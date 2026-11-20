@@ -3,6 +3,10 @@
 export const SHOT_KIND = 'shot';
 /** 隔多久在本地看一眼。只做比较，画面没变、还在动，都不上传。 */
 export const SHOT_LOOK_MS = 1000;
+/** 画面一直在动（放视频、动画）时，隔这么久也抓一张，回放才不会停在旧画面上 */
+export const SHOT_MOVING_MS = 10 * 1000;
+/** 上传失败后，等这么久再试同一个画面 */
+export const SHOT_RETRY_MS = 5 * 1000;
 export const SHOT_DIFF_W = 32;
 export const SHOT_DIFF_H = 18;
 /** 缩小后的平均灰度差达到这个值，才当作画面变了 */
@@ -38,6 +42,26 @@ export function frameChanged(prev: Uint8Array | null, next: Uint8Array): boolean
   let sum = 0;
   for (let i = 0; i < next.length; i++) sum += Math.abs(next[i] - prev[i]);
   return sum / next.length >= SHOT_DIFF_MIN;
+}
+
+/**
+ * shotDue — 这一眼看完，要不要抓一张上传
+ *
+ * @param look.changed     和上一张传成功的比，画面变了
+ * @param look.moving      和上一眼比，画面还在动
+ * @param look.sinceSentMs 距上一张传成功（还没有就从开始看算起）过了多久
+ * @param look.sinceFailMs 距上一次上传失败过了多久，没失败过为 null
+ */
+export function shotDue(look: {
+  changed: boolean;
+  moving: boolean;
+  sinceSentMs: number;
+  sinceFailMs: number | null;
+}): boolean {
+  if (!look.changed) return false;
+  if (look.sinceFailMs !== null && look.sinceFailMs < SHOT_RETRY_MS) return false;
+  if (!look.moving) return true;
+  return look.sinceSentMs >= SHOT_MOVING_MS;
 }
 
 /**

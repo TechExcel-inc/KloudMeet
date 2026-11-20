@@ -7,6 +7,7 @@ import {
   grayOf,
   SHOT_DIFF_H,
   SHOT_DIFF_W,
+  shotDue,
   SHOT_LOOK_MS,
   SHOT_JPEG_Q,
   SHOT_MAX_W,
@@ -16,7 +17,8 @@ import {
  * useShareShots — AI Notes Only 时，由正在共享的这台电脑抓画面
  *
  * 本地每秒看一眼。和上一张已经抓过的比，没有变化不上传。
- * 画面还在动就先等它停稳，停稳后再抓一张。
+ * 画面还在动就先等它停稳，停稳后再抓一张；一直在动（放视频）则每 10 秒抓一张。
+ * 上传失败不算传过，5 秒后同一个画面再试。
  *
  * @param room     当前房间
  * @param enabled  正在用 AI Notes Only 录、没有暂停、并且本地正在共享
@@ -35,6 +37,8 @@ export function useShareShots(room: Room, enabled: boolean, token: string, roomN
     let attached: MediaStreamTrack | null = null;
     let sent: Uint8Array | null = null;
     let seen: Uint8Array | null = null;
+    let sentAt = Date.now();
+    let failedAt: number | null = null;
     let stopped = false;
     let sending = false;
 
@@ -47,6 +51,8 @@ export function useShareShots(room: Room, enabled: boolean, token: string, roomN
       attached = media;
       sent = null;
       seen = null;
+      sentAt = Date.now();
+      failedAt = null;
       const el = document.createElement('video');
       el.muted = true;
       el.playsInline = true;
@@ -77,8 +83,14 @@ export function useShareShots(room: Room, enabled: boolean, token: string, roomN
       const changed = frameChanged(sent, gray);
       const moving = frameChanged(seen, gray);
       seen = gray;
-      if (!changed || moving || sending) return;
-      sent = gray;
+      const now = Date.now();
+      const due = shotDue({
+        changed,
+        moving,
+        sinceSentMs: now - sentAt,
+        sinceFailMs: failedAt === null ? null : now - failedAt,
+      });
+      if (!due || sending) return;
       sending = true;
       try {
         const scale = Math.min(1, SHOT_MAX_W / frame.videoWidth);
@@ -91,7 +103,15 @@ export function useShareShots(room: Room, enabled: boolean, token: string, roomN
         if (!blob || stopped) return;
         const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'image/jpeg' };
         const url = `/api/meetings/${encodeURIComponent(roomName)}/screen-shot`;
-        await fetch(url, { method: 'POST', headers, body: blob }).catch(() => null);
+        const res = await fetch(url, { method: 'POST', headers, body: blob }).catch(() => null);
+        // 网络断了或服务器出错：不记成已传，稍后同一个画面再试。服务器明确拒收的（4xx）不重试。
+        if (!res || res.status >= 500) {
+          failedAt = Date.now();
+          return;
+        }
+        failedAt = null;
+        sent = gray;
+        sentAt = Date.now();
       } finally {
         sending = false;
       }
