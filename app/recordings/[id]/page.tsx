@@ -1766,7 +1766,7 @@ export default function ReplayPage() {
             <div className={s.tabBody} role="tabpanel">
               {tab === 'summary' && (
                 <ReplayWritingPanel key={id} recordingKey={id}
-                  canManage={canManage} hasTranscript={hasTranscripts}
+                  canManage={canManage} hasTranscript={hasTranscripts} shots={recording.shots ?? []}
                   activeWriting={smartPlay?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
                   onSmartPlay={(writingId, recap) => {
                     pauseClock();

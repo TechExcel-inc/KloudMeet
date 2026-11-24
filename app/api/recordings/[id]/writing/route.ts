@@ -54,9 +54,6 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     try {
       const current = await loadWritings(recording.id);
-      if (recommending && current.some(item => item.status !== 'FAILED')) {
-        return apiJson({ suggestions: [] }, { headers });
-      }
       if (writing && current.some(item => item.id === writing.id && item.status !== 'FAILED')) {
         return apiJson({ writings: current }, { headers });
       }
@@ -65,7 +62,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       const lines = await loadWritingTranscript(recording);
       if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
       if (recommending) {
-        return apiJson({ suggestions: await recommendWriting(lines, recording.durationSeconds) }, { headers });
+        const notes = await prisma.meetingSummaryItem.findMany({
+          where: { meetingId: recording.meetingId },
+          orderBy: { sortOrder: 'asc' },
+          take: 30,
+          select: { title: true, content: true },
+        });
+        return apiJson({ suggestions: await recommendWriting(lines, recording.durationSeconds, JSON.stringify(notes).slice(0, 8000)) }, { headers });
       }
       if (!writing) {
         return apiJson({ error: 'Invalid AI Write settings' }, { status: 400, headers });
@@ -76,7 +79,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({ error: 'AI Write to improve not found' }, { status: 404, headers });
       }
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined);
-      if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined }));
+      if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), type: body?.type === 'recap' || body?.type === 'coding' ? body.type : undefined, source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined }));
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
     } catch {
       return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });

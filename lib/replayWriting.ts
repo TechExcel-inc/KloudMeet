@@ -27,6 +27,10 @@ export interface WritingBrief {
   minutes: WritingLength;
 }
 
+export const WRITING_TYPES = ['recap', 'coding'] as const;
+export type WritingType = (typeof WRITING_TYPES)[number];
+export type WritingSuggestion = WritingBrief & { type: WritingType };
+
 export interface ReplayWriting extends WritingBrief {
   id: string;
   voice: WritingVoice;
