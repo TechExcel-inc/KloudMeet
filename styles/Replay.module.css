@@ -2542,7 +2542,11 @@
 }
 
 .smartNotice {
-  top: 42%;
+  top: 48px;
+  inset-inline: 8px;
+  max-width: calc(100% - 16px);
+  margin-inline: 0;
+  font-size: 13px;
 }
 
 .smartNotice button {
@@ -2551,6 +2555,7 @@
 
 .smartCue {
   bottom: 64px;
+  pointer-events: none;
 }
 
 .videoCard[data-fullscreen] .smartCue {
