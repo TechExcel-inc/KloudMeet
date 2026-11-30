@@ -21,6 +21,7 @@ import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
 import { MeetingCornerStatus } from './MeetingCornerStatus';
 import { MeetingSignInDialog } from './MeetingSignInDialog';
+import { LiveDocShareWarning } from './LiveDocShareWarning';
 import { KLOUD_AUTH_CHANGED, readStoredKloudUser } from './kloudSession';
 
 export type ViewMode = 'liveDoc' | 'webcam' | 'shareScreen' | 'design';
@@ -520,6 +521,9 @@ export function KloudMeetToolbar({
   const [liveDocPluginLoaded, setLiveDocPluginLoaded] = useState(false);
   const [liveDocActionDialogVisible, setLiveDocActionDialogVisible] = useState(false);
   const [liveDocMenuVisible, setLiveDocMenuVisible] = useState(false);
+  /** 屏幕共享中请求切到 LiveDoc：确认前先挂起这次操作 */
+  const [liveDocShareWarnOpen, setLiveDocShareWarnOpen] = useState(false);
+  const pendingLiveDocActionRef = useRef<(() => void) | null>(null);
   const [liveDocAnnotationEnabled, setLiveDocAnnotationEnabled] = useState(true);
   /** LiveDoc SyncPlayer / AI Present 播放中：禁用底栏 catch 层，避免挡住 #syncplayer */
   const [syncPlayerActive, setSyncPlayerActive] = useState(false);
@@ -1479,10 +1483,42 @@ export function KloudMeetToolbar({
     onOpenLiveTranscript: openLiveTranscript,
   };
 
+  /**
+   * requestLiveDocView — 进入 LiveDoc。本机正在共享屏幕时先确认，取消则不执行。
+   */
+  const requestLiveDocView = (run: () => void) => {
+    if (!screenShareActive) {
+      run();
+      return;
+    }
+    pendingLiveDocActionRef.current = run;
+    setLiveDocShareWarnOpen(true);
+  };
+
+  const cancelLiveDocShareWarn = () => {
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  };
+
+  const confirmLiveDocShareWarn = () => {
+    const run = pendingLiveDocActionRef.current;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+    run?.();
+  };
+
+  useEffect(() => {
+    if (screenShareActive || !liveDocShareWarnOpen) return;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  }, [screenShareActive, liveDocShareWarnOpen]);
+
   const handleLiveDocDocumentOpen = (itemId: number) => {
-    void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
-    setLiveDocMenuVisible(false);
-    onViewChange('liveDoc');
+    requestLiveDocView(() => {
+      void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
+      setLiveDocMenuVisible(false);
+      onViewChange('liveDoc');
+    });
   };
 
   const postSetLiveDocAnnotation = (enabled: boolean) => {
@@ -1506,7 +1542,7 @@ export function KloudMeetToolbar({
     if (activeView === 'liveDoc' && !screenShareActive) {
       return;
     }
-    onViewChange('liveDoc');
+    requestLiveDocView(() => onViewChange('liveDoc'));
   };
 
   const handleWebcamLayoutSelect = (layout: 'tile' | 'spotlight') => {
@@ -3228,6 +3264,12 @@ export function KloudMeetToolbar({
         />
       )}
 
+      <LiveDocShareWarning
+        open={liveDocShareWarnOpen}
+        onCancel={cancelLiveDocShareWarn}
+        onConfirm={confirmLiveDocShareWarn}
+      />
+
       <MeetingSignInDialog
         open={signInOpen}
         onClose={() => setSignInOpen(false)}
@@ -3452,8 +3494,8 @@ function ActiveSheetContent({
             <button
               className={`${styles.actionSheetItem} ${activeView === 'liveDoc' ? styles.active : ''}`}
               onClick={() => {
-                onViewChange('liveDoc');
                 setActiveSheet(null);
+                requestLiveDocView(() => onViewChange('liveDoc'));
               }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">

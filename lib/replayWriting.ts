@@ -12,15 +12,9 @@ export const WRITING_LANGUAGES = ['auto', 'en', 'zh', 'ko', 'ja'] as const;
 export type WritingLanguage = (typeof WRITING_LANGUAGES)[number];
 export const DEFAULT_WRITING_LANGUAGE: WritingLanguage = 'auto';
 export const DEFAULT_WRITING_VOICE: WritingVoice = 'marin';
+/** 旧的 AI Notes 口播稿行，不再展示，列表里排除 */
 export const NOTES_AUDIO_ID = 'notes-audio';
 export const WRITING_SUGGESTIONS_ID = 'writing-suggestions';
-export type NotesAudio = {
-  status: 'GENERATING' | 'READY' | 'FAILED';
-  voice: WritingVoice;
-  language?: WritingLanguage;
-  revision: string;
-  presentation: MeetingPresentation | null;
-};
 export const WRITING_NAME_LIMIT = 200;
 export const WRITING_DESCRIPTION_LIMIT = 1500;
 export const WRITING_SECTION_LIMIT = 2400;

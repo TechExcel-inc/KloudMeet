@@ -36,7 +36,13 @@ export function SmartPlay({
   autoPlay: boolean;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
-  renderSpeakerChart: (lanes: ReturnType<typeof writingNarrationSpeakerLanes>, duration: number, onSeek: (time: number) => void) => ReactNode;
+  renderSpeakerChart: (
+    lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
+    duration: number,
+    onSeek: (time: number) => void,
+    chapters: { id: number; startSec: number; endSec: number; topic: string; speaker: string }[],
+    time: number,
+  ) => ReactNode;
 }) {
   const { t } = useI18n();
   const clipRequests = useRef(new Set<AbortController>());
@@ -162,8 +168,19 @@ export function SmartPlay({
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
     [slides, transcript, timestamps]);
+  const writeChapters = useMemo(() => slides.map((part, index) => ({
+    id: index,
+    startSec: timestamps[index] ?? 0,
+    endSec: timestamps[index + 1] ?? timestamps[index] ?? 0,
+    topic: part.title,
+    speaker: writingSpeakers(part, transcript).join(', '),
+  })), [slides, timestamps, transcript]);
   const sectionSeconds = timestamps[selection.index + 1] - timestamps[selection.index];
   const elapsed = timestamps[selection.index] + progress * sectionSeconds;
+  const activeNames = speakerLanes.flatMap(lane =>
+    lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
+      ? [lane.name] : []);
+  const cueName = [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
   const sourceSpan = Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
@@ -262,7 +279,10 @@ export function SmartPlay({
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
         {captionsOpen && cueIndex >= 0 && (
-          <div className={s.smartCue}>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</div>
+          <div className={s.smartCue}>
+            {cueName && <span className={s.cueWho}>{cueName}</span>}
+            <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
+          </div>
         )}
         <div className={s.smartStageHeader}>
           <div className={s.smartSpeakerContext}>
@@ -299,7 +319,7 @@ export function SmartPlay({
         </button>,
         playbackHost,
       )}
-      {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek), chartHost)}
+      {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
       {scriptHost && createPortal(slides.map((part, index) => (
         <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
           <h3><button type="button" onClick={() => select(index)}>{part.title}</button></h3>

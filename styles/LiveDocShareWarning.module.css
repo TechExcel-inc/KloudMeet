@@ -1,0 +1,165 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 15000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 9, 14, 0.66);
+  backdrop-filter: blur(6px);
+}
+
+.dialog {
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 26px 22px 18px;
+  text-align: center;
+  color: var(--km-stage-text, #e8eaed);
+  background: var(--km-menu, #2b2c32);
+  border: 1px solid rgba(255, 190, 90, 0.34);
+  border-radius: 18px;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
+  animation: liveDocShareWarnIn 0.22s ease;
+}
+
+.mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.markScreen,
+.markDoc {
+  width: 46px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  flex-shrink: 0;
+}
+
+.markScreen {
+  color: var(--km-warning, #ffd59a);
+  background: var(--km-warning-bg, rgba(255, 190, 90, 0.14));
+}
+
+.markDoc {
+  color: var(--km-on-dark-accent, #c9c8ff);
+  background: rgba(139, 135, 255, 0.18);
+}
+
+.markScreen svg,
+.markDoc svg {
+  width: 22px;
+  height: 22px;
+}
+
+.markArrow {
+  width: 22px;
+  height: 22px;
+  color: #9aa0a6;
+}
+
+.markArrow svg {
+  width: 22px;
+  height: 22px;
+}
+
+.title {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--km-stage-text, #e8eaed);
+}
+
+.body {
+  margin: 0 0 14px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #bdc1c6;
+}
+
+.note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+  color: var(--km-warning, #ffd59a);
+  background: var(--km-warning-bg, rgba(255, 190, 90, 0.14));
+  border-radius: 10px;
+}
+
+.note svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+}
+
+.actions button {
+  flex: 1;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.actions button:focus-visible {
+  outline: 2px solid #ffd59a;
+  outline-offset: 2px;
+}
+
+.cancel {
+  color: var(--km-stage-text, #e8eaed);
+  background: transparent;
+  border: 1px solid #3c4043;
+}
+
+.cancel:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.confirm,
+.confirm:hover {
+  color: #fff;
+  background: #4c9dff;
+  border: none;
+}
+
+@keyframes liveDocShareWarnIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog {
+    animation: none;
+  }
+}

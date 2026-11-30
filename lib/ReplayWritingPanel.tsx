@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Pencil, Play, Undo2, Plus, X, Check, Menu, Sparkles, Trash2, RefreshCw, FileDown, Paperclip, ExternalLink } from 'lucide-react';
+import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
 import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
@@ -17,6 +17,33 @@ import s from '@/styles/Replay.module.css';
 
 const improvementOptions = ['speakers', 'terms', 'review'] as const;
 type ImprovementOption = (typeof improvementOptions)[number];
+
+function WritingProgress({ title, detail, pace }: { title: string; detail: string; pace: number }) {
+  const [pct, setPct] = useState(8);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = (Date.now() - started) / pace;
+      setPct(Math.min(92, Math.round(8 + 84 * (1 - Math.exp(-elapsed * 3)))));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [pace]);
+  return (
+    <div className={s.writingProgress} role="status">
+      <div className={s.writingProgressHead}>
+        <span className={s.writingProgressOrb} aria-hidden="true" />
+        <div>
+          <strong>{title}</strong>
+          <p>{detail}</p>
+        </div>
+        <span className={s.writingProgressPct}>{pct}%</span>
+      </div>
+      <div className={s.writingProgressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={title}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
 
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
@@ -212,10 +239,6 @@ export function ReplayWritingPanel({
     }
   }
 
-  function regenerate(item: ReplayWriting) {
-    openDraft({ ...item, name: writeName(item), description: item.prompt ?? item.description }, item, 'regenerate');
-  }
-
   async function save(entry: Draft) {
     if (submitting) return;
     setSubmitting(true);
@@ -247,12 +270,9 @@ export function ReplayWritingPanel({
     return <>
       {suggestionFailed ? <div role="alert">
         <p>{t('replay.write.analysisFailed')}</p>
-        <button type="button" className={s.tab} onClick={() => setSuggestionFailed(false)}>{t('replay.write.retry')}</button>
+        <button type="button" className={s.writingSwitch} onClick={() => setSuggestionFailed(false)}>{t('replay.write.retry')}</button>
       </div> : suggestions === undefined ? (
-        <div className={s.writingAnalysis} role="status">
-          <span className={s.writingSpinner} aria-hidden="true" />
-          <div><strong>{t('replay.write.analyzing')}</strong><p>{t('replay.write.analysisDetail')}</p></div>
-        </div>
+        <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
       ) : availableSuggestions.length ? <>
         <p className={s.muted}>{t('replay.write.chooseSuggestion')}</p>
         {WRITING_TYPES.map(type => {
@@ -271,7 +291,7 @@ export function ReplayWritingPanel({
         })}
       </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
       {(suggestions !== undefined || suggestionFailed) &&
-        <button type="button" className={s.tab} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
+        <button type="button" className={s.writingSwitch} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
     </>;
   }
 
@@ -313,11 +333,10 @@ export function ReplayWritingPanel({
             const voice = event.target.value;
             if (isWritingVoice(voice)) setDraft({ ...draft, voice });
           }}>
-            {WRITING_VOICES.map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)} · {t(`replay.write.voiceStyle.${voice}`)}</option>)}
+            {WRITING_VOICES.map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
         </span>
-        <small className={s.muted}>{t(`replay.write.voiceStyle.${draft.voice}`)}</small>
       </label>
     );
   }
@@ -398,7 +417,7 @@ export function ReplayWritingPanel({
             </div>
           </details>
         ) : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
-        {(canManage || presenting || current?.presentation) && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
+        {canManage && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
               event.currentTarget.open = false;
@@ -409,13 +428,6 @@ export function ReplayWritingPanel({
             <Menu aria-hidden="true" />
           </summary>
           <div className={s.writingMenu + ' ' + s.writingActionMenu}>
-            {presenting && <button type="button" onClick={() => {
-              if (actions.current) {
-                actions.current.open = false;
-                actions.current.querySelector('summary')?.focus();
-              }
-              onReturn();
-            }}><Undo2 aria-hidden="true" /><span>{t('replay.write.originalPlayback')}</span></button>}
             {canManage && current?.presentation && !current.pdf && <button type="button" disabled={pdfBusy} onClick={() => {
               closeActions();
               void generatePdf(current);
@@ -459,21 +471,6 @@ export function ReplayWritingPanel({
           </div>
           {suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
           {suggestionList()}
-          {writings.length > 0 && <>
-            <h3>{t('replay.write.savedWrites')}</h3>
-            <div className={s.writingChooserSaved}>
-              {writings.map(item => (
-                <div key={item.id} className={s.writingChooserRow}>
-                  <button type="button" className={s.tab} onClick={() => selectWrite(item.id)}>{writeName(item)}</button>
-                  {item.status === 'GENERATING' ? <small>{t('replay.write.writing')}</small> : !item.sourceId && (
-                    <button type="button" className={s.tab} onClick={() => regenerate(item)}>
-                      <RefreshCw aria-hidden="true" />{t(item.status === 'FAILED' ? 'replay.write.retry' : 'replay.write.regenerate')}
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </>}
         </div> : draft && <form onSubmit={event => {
           event.preventDefault();
           if (validDraft) void save(draft);
@@ -557,24 +554,21 @@ export function ReplayWritingPanel({
                   placeholder={t('replay.write.promptExample')}
                   onChange={event => setDraft({ ...draft, description: event.target.value })} />
               </label>
-              <details className={s.writingOptions}>
-                <summary>{t('replay.write.playbackSettings')}</summary>
-                <div className={s.writingSettings}>
-                  <label>{t('replay.write.length')}
-                    <span className={s.writingSelect}>
-                      <select value={draft.minutes} onChange={event => {
-                        const minutes = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
-                        if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
-                      }}>
-                        <option value="auto">{t('replay.write.autoLength')}</option>
-                        {WRITING_LENGTHS.map(minutes => <option key={minutes} value={minutes}>{t('replay.minutes', { n: minutes })}</option>)}
-                      </select>
-                      <ChevronDown aria-hidden="true" />
-                    </span>
-                  </label>
-                  {voiceField()}
-                </div>
-              </details>
+              <div className={s.writingSettings}>
+                <label>{t('replay.write.length')}
+                  <span className={s.writingSelect}>
+                    <select value={draft.minutes} onChange={event => {
+                      const minutes = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
+                      if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
+                    }}>
+                      <option value="auto">{t('replay.write.autoLength')}</option>
+                      {WRITING_LENGTHS.map(minutes => <option key={minutes} value={minutes}>{t('replay.minutes', { n: minutes })}</option>)}
+                    </select>
+                    <ChevronDown aria-hidden="true" />
+                  </span>
+                </label>
+                {voiceField()}
+              </div>
             </>}
             {draft.mode !== 'delete' && draft.mode !== 'apply' && (
               <label>{t('replay.write.language')}
@@ -600,7 +594,7 @@ export function ReplayWritingPanel({
       </dialog>}
 
       {selected === 'legacy' ? <>
-        {!hasSavedWrite && canCreate && <button type="button" className={s.tab} onClick={() => selectWrite('')}>
+        {!hasSavedWrite && canCreate && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('')}>
           {t('replay.write.suggestions')}
         </button>}
         {legacy}
@@ -640,19 +634,25 @@ export function ReplayWritingPanel({
           <p className={s.muted}>{t('replay.aiNote')}</p>
         </div>
       ) : current?.status === 'GENERATING' ? (
-        <p className={s.writingNotice} role="status">{current.name ? t('replay.write.generating', { name: current.name }) : t('replay.write.writing')}</p>
+        <div className={s.writingContent}>
+          <WritingProgress
+            title={current.name ? t('replay.write.generating', { name: current.name }) : t('replay.write.writing')}
+            detail={t('replay.write.generatingDetail')}
+            pace={90000}
+          />
+        </div>
       ) : (
         <div className={s.scroll + ' ' + s.writingContent}>
           {current?.status === 'FAILED' && <>
             <p role="alert">{t('replay.write.failed')}</p>
-            {canCreate && <button type="button" className={s.tab}
+            {canCreate && <button type="button" className={s.writingSwitch}
               onClick={() => openDraft({ ...current, name: writeName(current) }, current, current.sourceId ? 'improve' : 'new')}>{t('replay.write.retry')}</button>}
           </>}
           {canCreate && !hasSavedWrite ? (
             <>
               {suggestions !== undefined && <h2>{t('replay.write.suggestions')}</h2>}
               {suggestionList()}
-              {legacy && <button type="button" className={s.tab} onClick={() => selectWrite('legacy')}>
+              {legacy && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
                 {t('replay.write.meetingNotes')}
               </button>}
             </>
