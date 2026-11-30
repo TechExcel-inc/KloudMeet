@@ -2854,6 +2854,7 @@ export function KloudMeetToolbar({
                 activeSheet={activeSheet}
                 activeView={activeView}
                 onViewChange={onViewChange}
+                requestLiveDocView={requestLiveDocView}
                 handleShareScreenClick={handleShareScreenClick}
                 canShareScreen={canShareScreen}
                 attendeeOpen={attendeeOpen}
@@ -2911,6 +2912,7 @@ export function KloudMeetToolbar({
               activeSheet={activeSheet}
               activeView={activeView}
               onViewChange={onViewChange}
+              requestLiveDocView={requestLiveDocView}
               handleShareScreenClick={handleShareScreenClick}
               canShareScreen={canShareScreen}
               attendeeOpen={attendeeOpen}
@@ -3069,6 +3071,7 @@ export function KloudMeetToolbar({
                         activeSheet={activeSheet}
                         activeView={activeView}
                         onViewChange={onViewChange}
+                        requestLiveDocView={requestLiveDocView}
                         handleShareScreenClick={handleShareScreenClick}
                         canShareScreen={canShareScreen}
                         attendeeOpen={attendeeOpen}
@@ -3326,6 +3329,7 @@ function ActiveSheetContent({
   activeSheet,
   activeView,
   onViewChange,
+  requestLiveDocView,
   handleShareScreenClick,
   canShareScreen,
   attendeeOpen,
