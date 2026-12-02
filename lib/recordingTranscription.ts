@@ -10,6 +10,7 @@ import {
   SPEAK_LAG_MS,
   type SpeakWindow,
   type TimedSentence,
+  type TimedWord,
 } from '@/lib/alignSpeakTranscript';
 import { submitProgress, toSttStatus, type TranscribeState } from '@/lib/recordingTranscribeState';
 
@@ -81,7 +82,7 @@ type TaskResult =
   | { state: 'running' }
   | { state: 'failed'; error: string }
   | { state: 'no_speech' }
-  | { state: 'succeeded'; loadSentences: () => Promise<TimedSentence[]> };
+  | { state: 'succeeded'; loadSentences: () => Promise<TimedSentence[]>; words?: TimedWord[] };
 
 async function queryDashscopeTask(taskId: string): Promise<TaskResult> {
   const res = await fetch(`${DASHSCOPE_BASE}/tasks/${encodeURIComponent(taskId)}`, {
@@ -152,10 +153,26 @@ async function queryTask(taskId: string): Promise<TaskResult> {
     case 'completed': {
       const transcript = field(data, 'text');
       if (typeof transcript !== 'string' || !transcript.trim()) return { state: 'no_speech' };
-      return { state: 'succeeded', loadSentences: () => fetchAssemblySentences(id) };
+      return {
+        state: 'succeeded',
+        loadSentences: () => fetchAssemblySentences(id),
+        words: readTimedWords(field(data, 'words')),
+      };
     }
     default: throw new Error('Unexpected AssemblyAI transcription status');
   }
+}
+
+function readTimedWords(value: unknown): TimedWord[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((word: unknown): TimedWord[] => {
+    const startMs = field(word, 'start');
+    const endMs = field(word, 'end');
+    const text = field(word, 'text');
+    if (typeof startMs !== 'number' || typeof endMs !== 'number' || typeof text !== 'string') return [];
+    const trimmed = text.trim();
+    return trimmed ? [{ startMs, endMs, text: trimmed }] : [];
+  });
 }
 
 async function fetchAssemblySentences(id: string): Promise<TimedSentence[]> {
@@ -190,10 +207,15 @@ async function speakWindows(recording: Recording): Promise<SpeakWindow[]> {
 }
 
 /** 识别结果对齐说话人后写入 MeetingTranscript；无采样数据时统一记为 Speaker 1 */
-async function saveTranscripts(recording: Recording, taskId: string, sentences: TimedSentence[]): Promise<void> {
+async function saveTranscripts(
+  recording: Recording,
+  taskId: string,
+  sentences: TimedSentence[],
+  words: TimedWord[] = [],
+): Promise<void> {
   const windows = await speakWindows(recording);
   const aligned = windows.length
-    ? alignSpeakTranscript(sentences, windows)
+    ? alignSpeakTranscript(sentences, windows, words)
     : sentences.map((sentence) => ({ ...sentence, speakerName: 'Speaker 1' }));
   const origin = (recording.mediaStartedAt ?? recording.createdAt).getTime();
   const source = taskId.startsWith(ASSEMBLY_TASK_PREFIX) ? 'assemblyai' : 'aliyun';
@@ -398,7 +420,7 @@ async function continueTask(recording: Recording): Promise<void> {
   if (claimed.count === 0) return;
 
   try {
-    await saveTranscripts(recording, taskId, await result.loadSentences());
+    await saveTranscripts(recording, taskId, await result.loadSentences(), result.words);
   } catch (err) {
     console.error('[recordingTranscription] save failed', err);
     await markFailed(recording.id, taskId, err);

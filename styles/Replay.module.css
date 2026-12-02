@@ -2441,15 +2441,45 @@
   color: #fff;
 }
 
+.writingSuggestHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+
+.writingContent .writingSuggestHead h3 {
+  margin: 0;
+}
+
+.writingSuggestGo {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--km-primary);
+  color: #fff;
+  font: 600 12.5px var(--km-font);
+  cursor: pointer;
+}
+
+.writingSuggestGo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .writingSuggestions {
   display: grid;
   gap: 8px;
 }
 
 .writingSuggestions button {
+  position: relative;
   display: grid;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 10px 36px 10px 12px;
   border: 1px solid var(--km-border);
   border-radius: var(--km-radius-sm);
   background: var(--km-surface);
@@ -2459,12 +2489,30 @@
   cursor: pointer;
 }
 
-.writingSuggestions button:hover {
+.writingSuggestions button:hover,
+.writingSuggestions button[aria-pressed='true'] {
   border-color: var(--km-primary);
+}
+
+.writingSuggestions button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
+}
+
+.writingSuggestMark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--km-primary);
+  color: #fff;
 }
 
 .writingSuggestions span {
   color: var(--km-text-muted);
+  font-size: calc(1em - 4px);
 }
 
 .writingContributor {
@@ -2493,6 +2541,95 @@
 
 .writingContent section {
   margin-top: 18px;
+}
+
+.writingPlay {
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+}
+
+.writingContent .writingPlay h3,
+.writingContent .writingPlay p {
+  margin: 0;
+}
+
+.writingPlayHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.writingPlayHead h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.writingPlayTime {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--km-primary);
+  font: 600 12px/1.4 var(--km-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.writingContent .writingPlay h3,
+.smartScript h3 {
+  margin-top: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.writingPlay h3 button,
+.writingContent .writingPlay button.writingPlayText {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.writingPlayJump {
+  cursor: pointer;
+}
+
+.writingContent .writingPlay p.writingPlayText,
+.writingContent .writingPlay button.writingPlayText,
+.smartScript p {
+  margin-top: 4px;
+  color: var(--km-text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.writingPlayShotBtn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.writingPlayShot {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  border-radius: var(--km-radius-sm);
+  object-fit: contain;
+  background: var(--km-bg-subtle);
 }
 
 .writingContent section p {
@@ -2591,9 +2728,10 @@
 }
 
 .smartScript section {
-  padding: 10px;
-  border-radius: 7px;
-  color: var(--km-text-muted);
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+  color: var(--km-text);
   scroll-margin: 10px;
 }
 
@@ -2605,6 +2743,10 @@
 .smartScript h3,
 .smartScript p {
   margin: 0;
+}
+
+.smartScript .writingPlayHead {
+  align-items: center;
 }
 
 .smartScript h3 button {

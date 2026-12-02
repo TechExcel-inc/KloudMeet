@@ -11,7 +11,7 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
-import type { ShareShot } from '@/lib/shareShot';
+import { firstShareShot, type ShareShot } from '@/lib/shareShot';
 import s from '@/styles/Replay.module.css';
 
 type Narration = { url: string; seconds: number };
@@ -19,12 +19,13 @@ type Selection = { index: number; fraction: number; revision: number; refresh?: 
 type NarrationError = 'signIn' | 'generation' | 'playback';
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots, notesOnly, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
   presentation: MeetingPresentation;
   shots: ShareShot[];
+  notesOnly?: boolean;
   transcript: readonly WritingTranscriptLine[];
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
@@ -215,6 +216,11 @@ export function SmartPlay({
     setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
   }
 
+  function playSection(index: number) {
+    wantsPlayback.current = true;
+    select(index);
+  }
+
   function retryNarration(refresh: boolean) {
     clips.current.delete(selection.index);
     select(selection.index, progress, refresh);
@@ -320,14 +326,31 @@ export function SmartPlay({
         playbackHost,
       )}
       {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
-      {scriptHost && createPortal(slides.map((part, index) => (
-        <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
-          <h3><button type="button" onClick={() => select(index)}>{part.title}</button></h3>
-          <p>{index === selection.index ? tokens.map((token, position) => (
-            position === tokenIndex ? <mark key={position} ref={activeToken}>{token}</mark> : token
-          )) : part.narration}</p>
-        </section>
-      )), scriptHost)}
+      {scriptHost && createPortal(slides.map((part, index) => {
+        const start = part.startSec;
+        const time = start === null ? null : part.endSec === null ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
+        const shot = notesOnly && start !== null ? firstShareShot(shots, start, part.endSec ?? start) : undefined;
+        return (
+          <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
+            <div className={s.writingPlayHead}>
+              <h3><button type="button" title={t('replay.jumpHere')}
+                onClick={() => playSection(index)}>{part.title}</button></h3>
+              {time && start !== null && <button type="button" className={s.writingPlayTime} onClick={() => onJump(start)}>{time}</button>}
+            </div>
+            <p className={s.writingPlayJump}
+              onClick={() => playSection(index)}>{index === selection.index ? tokens.map((token, position) => (
+              position === tokenIndex ? <mark key={position} ref={activeToken}>{token}</mark> : token
+            )) : part.narration}</p>
+            {shot && start !== null && (
+              <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
+                onClick={() => onJump(start)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className={s.writingPlayShot} src={shot} alt={part.title} />
+              </button>
+            )}
+          </section>
+        );
+      }), scriptHost)}
       <audio ref={audio} src={clip?.url} preload="auto"
         onLoadedMetadata={(event) => {
           if (!clip) return;

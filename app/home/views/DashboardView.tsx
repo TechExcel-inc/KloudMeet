@@ -14,6 +14,7 @@ import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { recordingModeOf } from '@/lib/recordingControls';
 import {
   inviteCalendarLines,
   isCalendarEligible,
@@ -1131,7 +1132,7 @@ export function DashboardView({
       chip = {
         cls: styles.statusFinished,
         rec: true,
-        text: `${tx('dash.hasRecording', 'Recording')} · ${
+        text: `${t(`toolbar.recordingMode.${recording.storageProvider === 'NONE' ? 'ai_notes' : recordingModeOf(recording.mode)}`)} · ${
           recording.visibility === 'PUBLIC' ? t('dash.recordingPublic') : t('dash.recordingPrivate')
         }`,
       };

@@ -274,156 +274,21 @@ interface SpeakerSegment {
   segments: [number, number][];
 }
 
-/* ─── Chapters / Speakers (one card, switched by pills) ───── */
+/* ─── Speakers under the player ───── */
 function StageViews({
-  chapters,
   speakers,
   duration,
-  currentTime,
-  onSelectChapter,
   onSeek,
 }: {
-  chapters: ChapterCard[];
   speakers: SpeakerSegment[];
   duration: number;
-  currentTime: number;
-  onSelectChapter: (ch: ChapterCard) => void;
   onSeek: (secs: number) => void;
 }) {
-  const { t } = useI18n();
-  const hasChapters = chapters.length > 0;
-  const hasSpeakers = speakers.length > 0 && duration > 0;
-  const [view, setView] = useState<'chapters' | 'speakers'>(hasChapters ? 'chapters' : 'speakers');
-  const shown = view === 'chapters' && !hasChapters ? 'speakers' : view === 'speakers' && !hasSpeakers ? 'chapters' : view;
-  if (!hasChapters && !hasSpeakers) return null;
-
+  if (!speakers.length || duration <= 0) return null;
   return (
     <section className={s.card}>
-      {/* A switch with one option is noise: show the pills only when both views exist */}
-      {hasChapters && hasSpeakers && (
-        <div className={s.pills} role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={shown === 'chapters'}
-            className={shown === 'chapters' ? s.pillOn : s.pill}
-            onClick={() => setView('chapters')}
-          >
-            <ListGlyph />
-            {t('replay.chapters')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={shown === 'speakers'}
-            className={shown === 'speakers' ? s.pillOn : s.pill}
-            onClick={() => setView('speakers')}
-          >
-            <PersonGlyph />
-            {t('replay.speakers')}
-          </button>
-        </div>
-      )}
-      {shown === 'chapters' ? (
-        <ChapterCardsCarousel chapters={chapters} currentTime={currentTime} onSelect={onSelectChapter} />
-      ) : (
-        <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
-      )}
+      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
     </section>
-  );
-}
-
-function ChapterCardsCarousel({
-  chapters,
-  currentTime,
-  onSelect,
-}: {
-  chapters: ChapterCard[];
-  currentTime: number;
-  onSelect: (ch: ChapterCard) => void;
-}) {
-  const { t } = useI18n();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [canLeft, setCanLeft] = useState(false);
-  const [canRight, setCanRight] = useState(false);
-
-  const check = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setCanLeft(el.scrollLeft > 4);
-    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
-  };
-  const scroll = (dir: 'l' | 'r') => {
-    scrollRef.current?.scrollBy({ left: dir === 'l' ? -220 : 220, behavior: 'smooth' });
-    setTimeout(check, 350);
-  };
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.addEventListener('scroll', check, { passive: true });
-    window.addEventListener('resize', check);
-    check();
-    return () => {
-      el.removeEventListener('scroll', check);
-      window.removeEventListener('resize', check);
-    };
-  }, []);
-
-  // 高亮始终跟随播放时间；点击卡片会跳到该章开头，高亮随之移过去
-  const autoIdx = chapters.reduce(
-    (acc, c, i) => (currentTime >= c.startSec && currentTime < c.endSec ? i : acc),
-    -1,
-  );
-
-  return (
-    <div className={s.chapterRow}>
-      {canLeft && (
-        <button
-          type="button"
-          className={`${s.scrollBtn} ${s.scrollLeft}`}
-          onClick={() => scroll('l')}
-          aria-label={t('replay.scrollChaptersLeft')}
-          title={t('replay.scrollChaptersLeft')}
-        >
-          <Chevron dir="left" />
-        </button>
-      )}
-      <div ref={scrollRef} className={s.chapterTrack}>
-        {chapters.map((ch, idx) => {
-          const isActive = idx === autoIdx;
-          return (
-            <button
-              type="button"
-              key={ch.id}
-              className={isActive ? s.chapterOn : s.chapter}
-              aria-current={isActive ? 'true' : undefined}
-              onClick={() => onSelect(ch)}
-              title={`${ch.timeRange} ${ch.topic}`}
-            >
-              <span className={s.chapterTime}>{fmtTime(ch.startSec)}</span>
-              <span className={s.chapterTopic}>{ch.topic}</span>
-              {ch.speaker && (
-                <span className={s.chapterSpeaker}>
-                  <Avatar name={ch.speaker} className={s.dot} />
-                  <span>{ch.speaker}</span>
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      {canRight && (
-        <button
-          type="button"
-          className={`${s.scrollBtn} ${s.scrollRight}`}
-          onClick={() => scroll('r')}
-          aria-label={t('replay.scrollChaptersRight')}
-          title={t('replay.scrollChaptersRight')}
-        >
-          <Chevron dir="right" />
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -994,8 +859,6 @@ export default function ReplayPage() {
   const [playing, setPlaying] = useState(false);
   // null = 还没手动选过：有纪要时先看纪要，否则看转写
   const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'info' | null>(null);
-  // 最近一次点击的章节，用来展开并滚动到对应摘要
-  const [chapterFocus, setChapterFocus] = useState<{ id: number; n: number } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [sessionOn, setSessionOn] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
@@ -1219,17 +1082,6 @@ export default function ReplayPage() {
       setPlaying(true);
     }
   }, []);
-
-  // 点击章节卡片：跳转视频 + 切换到摘要面板 + 展开并滚动到对应项
-  const handleChapterSelect = useCallback(
-    (ch: ChapterCard) => {
-      seekTo(ch.startSec);
-      setActiveTab('summary');
-      setPanelVisible(true);
-      setChapterFocus((prev) => ({ id: ch.id, n: (prev?.n ?? 0) + 1 }));
-    },
-    [seekTo],
-  );
 
   /* ── Loading ── */
   if (loading) {
@@ -1611,21 +1463,15 @@ export default function ReplayPage() {
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
               <SmartPlay key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
-                presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
+                presentation={smartPlay.presentation} shots={recording.shots ?? []} notesOnly={notesOnly} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} onJump={seekTo} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
-                renderSpeakerChart={(lanes, duration, onSeek, chapters, time) => (
+                renderSpeakerChart={(lanes, duration, onSeek) => (
                   <StageViews
-                    chapters={chapters.map(chapter => ({
-                      ...chapter,
-                      timeRange: `${fmtTime(chapter.startSec)}-${fmtTime(chapter.endSec)}`,
-                    }))}
                     speakers={lanes.map(lane => ({
                       ...lane, color: speakerColor(lane.name, avatarTones),
                     }))}
                     duration={duration}
-                    currentTime={time}
-                    onSelectChapter={chapter => onSeek(chapter.startSec)}
                     onSeek={onSeek}
                   />
                 )}
@@ -1736,11 +1582,8 @@ export default function ReplayPage() {
 
           {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
             <StageViews
-              chapters={realChapters}
               speakers={realSpeakerSegments}
               duration={realDuration}
-              currentTime={currentTime}
-              onSelectChapter={handleChapterSelect}
               onSeek={seekTo}
             />
           )}
@@ -1774,11 +1617,11 @@ export default function ReplayPage() {
                     setSmartPlay({ writingId, presentation: recap, autoPlay: true });
                   }}
                   onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
-                  legacyFocus={chapterFocus?.n}
+                  notesOnly={notesOnly} shots={recording.shots ?? []} onSeek={seekTo}
                   legacy={summaryItems.length > 0 ? (
                     <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
                       meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-                      focus={chapterFocus} canManage={canManage} head={meeting?.summary ?? null} />
+                      canManage={canManage} head={meeting?.summary ?? null} />
                   ) : undefined}
                 />
               )}
@@ -1849,23 +1692,6 @@ export default function ReplayPage() {
 }
 
 /* ─── Glyphs ─────────────────────────────────────────────── */
-function ListGlyph() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 6h16M4 12h16M4 18h10" />
-    </svg>
-  );
-}
-
-function PersonGlyph() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21a8 8 0 0116 0" />
-    </svg>
-  );
-}
-
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

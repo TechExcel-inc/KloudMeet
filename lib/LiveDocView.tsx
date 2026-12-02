@@ -4,9 +4,13 @@ import React from 'react';
 import {
   buildLiveDocIframeSrc,
   getLiveDocStageAccount,
+  LIVEDOC_STAGE_ACCOUNT_EVENT,
+  liveDocStageAccountEpoch,
   resolveLiveDocBaseUrl,
   type LiveDocEmbedRole,
   type LiveDocRuntimeSettings,
+  type LiveDocStageAccount,
+  type LiveDocStageAccountDetail,
 } from '@/lib/livedoc/client';
 import { useI18n } from '@/lib/i18n';
 import { authFetch } from '@/lib/kloudSession';
@@ -120,14 +124,23 @@ export function LiveDocView({
   React.useEffect(() => {
     const name = participantName?.trim() || 'Guest';
     let cancelled = false;
+    const epoch = liveDocStageAccountEpoch(meetingRoomName);
+    const applyAccount = (account: LiveDocStageAccount) => {
+      setUserToken(account.token);
+      setIsKloudLogin(account.isKloudLogin);
+      setTokenError(null);
+    };
+    const onReplace = (event: Event) => {
+      const detail = (event as CustomEvent<LiveDocStageAccountDetail>).detail;
+      if (cancelled || detail?.roomName !== meetingRoomName || !detail.account) return;
+      applyAccount(detail.account);
+    };
+    window.addEventListener(LIVEDOC_STAGE_ACCOUNT_EVENT, onReplace);
     setTokenLoading(true);
     setTokenError(null);
     getLiveDocStageAccount(name, meetingRoomName)
       .then((account) => {
-        if (!cancelled) {
-          setUserToken(account.token);
-          setIsKloudLogin(account.isKloudLogin);
-        }
+        if (!cancelled && liveDocStageAccountEpoch(meetingRoomName) === epoch) applyAccount(account);
       })
       .catch((e) => {
         if (!cancelled) {
@@ -142,6 +155,7 @@ export function LiveDocView({
       });
     return () => {
       cancelled = true;
+      window.removeEventListener(LIVEDOC_STAGE_ACCOUNT_EVENT, onReplace);
     };
   }, [participantName, meetingRoomName]);
 

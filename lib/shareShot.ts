@@ -46,6 +46,19 @@ export function frameChanged(prev: Uint8Array | null, next: Uint8Array): boolean
  * @param shots 按 startMs 升序
  * @param ms    播放时间（毫秒）
  */
+/** 一段会议时间里最早的那张屏幕共享截图。没有重叠就没有。 */
+export function firstShareShot(shots: readonly ShareShot[], startSec: number, endSec: number): string | undefined {
+  const start = startSec * 1000;
+  const end = endSec > startSec ? endSec * 1000 : start + 1;
+  let best: ShareShot | undefined;
+  for (const shot of shots) {
+    const shotEnd = shot.endMs ?? Number.POSITIVE_INFINITY;
+    if (shotEnd <= start || shot.startMs >= end) continue;
+    if (!best || shot.startMs < best.startMs) best = shot;
+  }
+  return best?.url;
+}
+
 export function shotAt(shots: readonly ShareShot[], ms: number): ShareShot | null {
   let found: ShareShot | null = null;
   for (const shot of shots) {

@@ -12,7 +12,9 @@ import {
   type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
-import type { MeetingPresentation } from '@/lib/meetingPresentation';
+import type { MeetingPresentation, PresentationSlide } from '@/lib/meetingPresentation';
+import { formatClock } from '@/lib/notesReplay/captions';
+import { firstShareShot, type ShareShot } from '@/lib/shareShot';
 import s from '@/styles/Replay.module.css';
 
 const improvementOptions = ['speakers', 'terms', 'review'] as const;
@@ -57,7 +59,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus,
+  recordingKey, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek,
 }: {
   recordingKey: string;
   canManage: boolean;
@@ -70,6 +72,9 @@ export function ReplayWritingPanel({
   playbackHostRef: (element: HTMLDivElement | null) => void;
   legacy?: ReactNode;
   legacyFocus?: number;
+  notesOnly?: boolean;
+  shots?: readonly ShareShot[];
+  onSeek?: (sec: number) => void;
 }) {
   const { t } = useI18n();
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
@@ -93,6 +98,7 @@ export function ReplayWritingPanel({
   const [selected, setSelected] = useState(activeWriting ?? (legacy && (legacyFocus || !canManage) ? 'legacy' : ''));
   const [draft, setDraft] = useState<Draft>();
   const [chooser, setChooser] = useState(false);
+  const [pickedId, setPickedId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
@@ -164,6 +170,7 @@ export function ReplayWritingPanel({
 
   const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
   const availableSuggestions = availableWritingSuggestions(suggestions ?? [], writings);
+  const pickedSuggestion = availableSuggestions.find(item => item.id === pickedId) ?? availableSuggestions[0];
   useEffect(() => {
     if (!shouldSuggest) return;
     const controller = new AbortController();
@@ -266,6 +273,17 @@ export function ReplayWritingPanel({
     }
   }
 
+  function slideTime(slide: Pick<PresentationSlide, 'startSec' | 'endSec'>): string | null {
+    if (slide.startSec === null) return null;
+    const start = formatClock(slide.startSec);
+    return slide.endSec === null ? start : `${start}–${formatClock(slide.endSec)}`;
+  }
+
+  function slideShot(slide: Pick<PresentationSlide, 'startSec' | 'endSec' | 'title'>): string | undefined {
+    if (!notesOnly || slide.startSec === null) return undefined;
+    return firstShareShot(shots ?? [], slide.startSec, slide.endSec ?? slide.startSec);
+  }
+
   function suggestionList() {
     return <>
       {suggestionFailed ? <div role="alert">
@@ -277,15 +295,26 @@ export function ReplayWritingPanel({
         <p className={s.muted}>{t('replay.write.chooseSuggestion')}</p>
         {WRITING_TYPES.map(type => {
           const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
+          const picked = group.find(suggestion => suggestion.id === pickedSuggestion?.id);
           return group.length > 0 && <section key={type}>
-            <h3>{t(`replay.write.type.${type}`)}</h3>
+            <div className={s.writingSuggestHead}>
+              <h3>{t(`replay.write.type.${type}`)}</h3>
+              <button type="button" className={s.writingSuggestGo} disabled={!picked}
+                onClick={() => picked && openDraft(picked, undefined, 'new', [], picked.type)}>
+                {t('replay.write.generateSelected')}
+              </button>
+            </div>
             <div className={s.writingSuggestions}>
-              {group.map(suggestion => (
-                <button key={suggestion.id} type="button"
-                  onClick={() => openDraft(suggestion, undefined, 'new', [], suggestion.type)}>
-                  <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
-                </button>
-              ))}
+              {group.map(suggestion => {
+                const on = suggestion.id === pickedSuggestion?.id;
+                return (
+                  <button key={suggestion.id} type="button" aria-pressed={on}
+                    onClick={() => setPickedId(suggestion.id)}>
+                    <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
+                    {on && <Check className={s.writingSuggestMark} aria-hidden="true" />}
+                  </button>
+                );
+              })}
             </div>
           </section>;
         })}
@@ -341,7 +370,13 @@ export function ReplayWritingPanel({
     );
   }
 
-  if (loading) return <p className={s.writingNotice} role="status">{t('replay.loading')}</p>;
+  if (loading && !canCreate) return (
+    <div className={s.tabBody}>
+      <div className={s.scroll + ' ' + s.writingContent}>
+        <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
+      </div>
+    </div>
+  );
   if (loadFailed) return (
     <div className={s.tabBody}>
       <p className={s.writingNotice} role="alert">{t('replay.write.loadFailed')}</p>
@@ -622,9 +657,33 @@ export function ReplayWritingPanel({
           )}
           {presenting ? (
             <div ref={scriptHostRef} className={s.smartScript} aria-label={t('replay.write.script')} />
-          ) : current.presentation.slides.map((slide, index) => (
-            <section key={index}><h3>{slide.title}</h3><p>{slide.narration}</p></section>
-          ))}
+          ) : current.presentation.slides.map((slide, index) => {
+            const time = slideTime(slide);
+            const shot = slideShot(slide);
+            const start = slide.startSec;
+            return (
+              <section key={index} className={s.writingPlay}>
+                <div className={s.writingPlayHead}>
+                  <h3>{start !== null ? (
+                    <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek?.(start)}>{slide.title}</button>
+                  ) : slide.title}</h3>
+                  {time && start !== null && <button type="button" className={s.writingPlayTime}
+                    onClick={() => onSeek?.(start)}>{time}</button>}
+                </div>
+                {start !== null ? (
+                  <button type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
+                    onClick={() => onSeek?.(start)}>{slide.narration}</button>
+                ) : <p className={s.writingPlayText}>{slide.narration}</p>}
+                {shot && start !== null && (
+                  <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
+                    onClick={() => onSeek?.(start)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className={s.writingPlayShot} src={shot} alt={slide.title} />
+                  </button>
+                )}
+              </section>
+            );
+          })}
           {!presenting && Boolean(current.presentation.reviewTerms?.length) && (
             <section className={s.writingReview}>
               <h3>{t('replay.write.reviewTerms')}</h3>
@@ -652,7 +711,7 @@ export function ReplayWritingPanel({
             <>
               {suggestions !== undefined && <h2>{t('replay.write.suggestions')}</h2>}
               {suggestionList()}
-              {legacy && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
+              {legacy && !loading && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
                 {t('replay.write.meetingNotes')}
               </button>}
             </>
