@@ -30,8 +30,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const presentation = writing?.status === 'READY' ? readPresentation(writing.content) : null;
       const slide = presentation?.slides[input.section];
       if (!presentation || !slide?.narration.trim()) return apiJson({ error: 'Narration section not found' }, { status: 404, headers });
-      const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
-      const narration = speak(slide);
+      const narration = (await loadReplaySpokenNames(recording.meetingId, presentation.language))(slide);
       const canGenerate = access.memberId !== null;
       const voice = isWritingVoice(writing?.voice) ? writing.voice : DEFAULT_WRITING_VOICE;
       let clip = await smartPlayNarration(recording.id, narration, presentation.language, canGenerate, {

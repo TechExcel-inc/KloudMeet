@@ -28,6 +28,7 @@
   top: 0;
   z-index: 20;
   display: flex;
+  flex: none;
   align-items: center;
   gap: 14px;
   min-height: 64px;
@@ -37,11 +38,16 @@
 }
 
 .titleBlock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1;
   min-width: 0;
 }
 
 .title {
+  min-width: 0;
+  max-width: 100%;
   margin: 0;
   overflow: hidden;
   font-size: 16px;
@@ -49,6 +55,18 @@
   line-height: 1.35;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.recordingType {
+  flex: none;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .headerRight {
@@ -674,8 +692,7 @@
   min-height: 0;
 }
 
-/* AI Taking Notes replay (no media file): the AI presentation or the caption stage. The stage
-   sizes its own text from this box (container queries), so the box must have a real height. */
+/* The AI presentation uses container queries, so its stage needs a real height. */
 .notesReplay {
   position: relative;
   width: 100%;
@@ -683,7 +700,6 @@
   min-height: 280px;
 }
 
-/* Recording type on the stage when the AI narration line is not showing */
 .stageCorner {
   position: absolute;
   z-index: 8;
@@ -694,15 +710,6 @@
   gap: 8px;
   max-width: calc(100% - 16px);
   pointer-events: none;
-}
-
-.stageType {
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: #101421dc;
-  color: #eef0f7;
-  font-size: 12px;
-  font-weight: 600;
 }
 
 /* Over a LiveDoc or shared screenshot: back to the AI presentation */
@@ -1832,18 +1839,44 @@
   }
 }
 
+@media (max-width: 480px) {
+  .titleBlock {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+}
+
+.page[data-fullscreen='fallback'] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+}
+
+.page[data-fullscreen] .layout {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0;
+  overflow: hidden;
+}
+
+.page[data-fullscreen] .stage {
+  overflow: hidden;
+}
+
+.page[data-fullscreen] .panel,
+.page[data-fullscreen] .stage > :not(.videoCard) {
+  display: none;
+}
+
 .videoCard[data-fullscreen] {
   display: flex;
+  flex: 1;
   flex-direction: column;
   justify-content: center;
   border-radius: 0;
   background: #000;
-}
-
-.videoCard[data-fullscreen='fallback'] {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
 }
 
 .videoCard[data-fullscreen] > .video,
@@ -1855,7 +1888,7 @@
 }
 
 .videoCard[data-fullscreen] .shot {
-  max-height: calc(100dvh - 56px);
+  max-height: 100%;
 }
 
 .videoCard[data-fullscreen] .cue {
@@ -2100,8 +2133,14 @@
   background: transparent;
 }
 
-.writingActionMenu .writingDanger {
-  color: light-dark(#b72236, #ff9ca7);
+.writingActionMenu .writingDanger,
+.writingActionMenu .writingDanger:hover:not(:disabled) {
+  color: light-dark(#e10600, #ff2424);
+  background: transparent;
+}
+
+.writingActionMenu .writingDanger:hover:not(:disabled) {
+  background: color-mix(in srgb, #e10600 16%, var(--km-surface));
 }
 
 .writingChecks {
@@ -2197,8 +2236,48 @@
   background: #15112380;
 }
 
-.writingDialog form {
+.writingDialog form,
+.writingChooser {
   padding: 18px;
+}
+
+.writingChooser h3 {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.writingChooserSaved {
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+}
+
+.writingChooserRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px;
+}
+
+.writingChooserRow + .writingChooserRow {
+  border-top: 1px solid var(--km-border);
+}
+
+.writingChooserRow > :first-child {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.writingChooserRow > :nth-child(2) {
+  flex: none;
+}
+
+.writingChooserRow svg {
+  width: 14px;
+  height: 14px;
 }
 
 .writingDialogHeader {
@@ -2339,15 +2418,68 @@
   border-top: 1px solid var(--km-border);
 }
 
+.writingSwitch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 34px;
+  margin: 20px 20px 0 0;
+  padding: 7px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #4c9dff;
+  color: #fff;
+  font: 600 13.5px var(--km-font);
+  cursor: pointer;
+}
+
+.writingSwitch:hover,
+.writingSwitch:disabled {
+  background: #4c9dff;
+  color: #fff;
+}
+
+.writingSuggestHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+}
+
+.writingContent .writingSuggestHead h3 {
+  margin: 0;
+}
+
+.writingSuggestGo {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--km-primary);
+  color: #fff;
+  font: 600 12.5px var(--km-font);
+  cursor: pointer;
+}
+
+.writingSuggestGo:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .writingSuggestions {
   display: grid;
   gap: 8px;
 }
 
 .writingSuggestions button {
+  position: relative;
   display: grid;
   gap: 4px;
-  padding: 10px 12px;
+  padding: 10px 36px 10px 12px;
   border: 1px solid var(--km-border);
   border-radius: var(--km-radius-sm);
   background: var(--km-surface);
@@ -2357,12 +2489,30 @@
   cursor: pointer;
 }
 
-.writingSuggestions button:hover {
+.writingSuggestions button:hover,
+.writingSuggestions button[aria-pressed='true'] {
   border-color: var(--km-primary);
+}
+
+.writingSuggestions button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
+}
+
+.writingSuggestMark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 18px;
+  height: 18px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--km-primary);
+  color: #fff;
 }
 
 .writingSuggestions span {
   color: var(--km-text-muted);
+  font-size: calc(1em - 4px);
 }
 
 .writingContributor {
@@ -2391,6 +2541,95 @@
 
 .writingContent section {
   margin-top: 18px;
+}
+
+.writingPlay {
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+}
+
+.writingContent .writingPlay h3,
+.writingContent .writingPlay p {
+  margin: 0;
+}
+
+.writingPlayHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.writingPlayHead h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.writingPlayTime {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--km-primary);
+  font: 600 12px/1.4 var(--km-font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.writingContent .writingPlay h3,
+.smartScript h3 {
+  margin-top: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.writingPlay h3 button,
+.writingContent .writingPlay button.writingPlayText {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.writingPlayJump {
+  cursor: pointer;
+}
+
+.writingContent .writingPlay p.writingPlayText,
+.writingContent .writingPlay button.writingPlayText,
+.smartScript p {
+  margin-top: 4px;
+  color: var(--km-text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.writingPlayShotBtn {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.writingPlayShot {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  border-radius: var(--km-radius-sm);
+  object-fit: contain;
+  background: var(--km-bg-subtle);
 }
 
 .writingContent section p {
@@ -2489,9 +2728,10 @@
 }
 
 .smartScript section {
-  padding: 10px;
-  border-radius: 7px;
-  color: var(--km-text-muted);
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+  color: var(--km-text);
   scroll-margin: 10px;
 }
 
@@ -2503,6 +2743,10 @@
 .smartScript h3,
 .smartScript p {
   margin: 0;
+}
+
+.smartScript .writingPlayHead {
+  align-items: center;
 }
 
 .smartScript h3 button {
@@ -2567,43 +2811,192 @@
   cursor: wait;
 }
 
-.writingAnalysis {
+.writingProgress {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid color-mix(in srgb, #4c9dff 32%, var(--km-border));
+  border-radius: 14px;
+  background: linear-gradient(180deg, color-mix(in srgb, #4c9dff 16%, var(--km-surface)), var(--km-surface));
+}
+
+.writingProgressHead {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding-block: 14px;
+  gap: 12px;
 }
 
-.writingAnalysis p {
+.writingProgressHead div {
+  min-width: 0;
+}
+
+.writingProgressHead strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.writingProgress p,
+.writingContent .writingProgress p {
   margin: 4px 0 0;
   color: var(--km-text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
 }
 
-.writingSpinner {
+.writingProgressOrb {
   flex: none;
-  width: 22px;
-  height: 22px;
-  border: 2px solid var(--km-border);
-  border-top-color: #8178ff;
+  width: 28px;
+  height: 28px;
+  border: 3px solid color-mix(in srgb, #4c9dff 28%, transparent);
+  border-top-color: #4c9dff;
   border-radius: 50%;
-  animation: writing-spin 850ms linear infinite;
+  box-shadow: 0 0 0 6px color-mix(in srgb, #4c9dff 14%, transparent);
+  animation: writing-spin 900ms linear infinite;
+}
+
+.writingProgressPct {
+  margin-inline-start: auto;
+  color: #4c9dff;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.writingProgressTrack {
+  overflow: hidden;
+  height: 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #4c9dff 16%, var(--km-border));
+}
+
+.writingProgressTrack span {
+  position: relative;
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2f86f6, #8fd0ff);
+  transition: width 280ms ease;
+}
+
+.writingProgressTrack span::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: writing-sheen 1.4s ease-in-out infinite;
 }
 
 @keyframes writing-spin {
   to { transform: rotate(360deg); }
 }
 
+@keyframes writing-sheen {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(120%); }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .writingSpinner { animation: none; }
+  .writingProgressOrb,
+  .writingProgressTrack span::after { animation: none; }
+  .writingProgressTrack span { transition: none; }
 }
 
-.writingNewDialog {
-  padding: 18px;
-  display: grid;
-  gap: 12px;
+.writingPdfAttachment {
+  margin-bottom: 12px;
 }
 
-.writingNewDialog > p,
-.writingNewDialog h3 {
-  margin: 0 0 6px;
+.writingPdfAttachment button {
+  max-width: 100%;
+}
+
+.writingPdfAttachment span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.writingPdfViewer {
+  box-sizing: border-box;
+  width: min(1320px, calc(100vw - 40px));
+  height: calc(100dvh - 40px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--km-border);
+  border-radius: 14px;
+  background: var(--km-surface);
+  color: var(--km-text);
+  box-shadow: 0 24px 72px #0006;
+}
+
+.writingPdfViewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.writingPdfViewer::backdrop {
+  background: #10131bb3;
+}
+
+.writingPdfToolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--km-border);
+}
+
+.writingPdfToolbar h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.writingPdfToolbar svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.writingPdfTool {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.writingPdfTool:hover,
+.writingPdfTool:focus-visible {
+  border-color: var(--km-border);
+  background: var(--km-bg-subtle);
+}
+
+.writingPdfFrame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: white;
+}
+
+@media (max-width: 640px) {
+  .writingPdfViewer {
+    width: calc(100vw - 12px);
+    height: calc(100dvh - 12px);
+  }
 }

@@ -1,39 +1,69 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, Pencil, Play, Undo2, Plus, X, Check, Menu, Sparkles, Trash2, FileDown } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
+import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
+import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
-  DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, isWritingLength, isWritingVoice,
-  type ReplayWriting, type WritingBrief, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
+  DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, isWritingLength, isWritingVoice,
+  type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
-import type { MeetingPresentation } from '@/lib/meetingPresentation';
-import type { ShareShot } from '@/lib/shareShot';
-import { printReplayWriting } from '@/lib/printReplayWriting';
+import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
+import type { MeetingPresentation, PresentationSlide } from '@/lib/meetingPresentation';
+import { formatClock } from '@/lib/notesReplay/captions';
+import { firstShareShot, type ShareShot } from '@/lib/shareShot';
 import s from '@/styles/Replay.module.css';
 
 const improvementOptions = ['speakers', 'terms', 'review'] as const;
 type ImprovementOption = (typeof improvementOptions)[number];
 
+function WritingProgress({ title, detail, pace }: { title: string; detail: string; pace: number }) {
+  const [pct, setPct] = useState(8);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = (Date.now() - started) / pace;
+      setPct(Math.min(92, Math.round(8 + 84 * (1 - Math.exp(-elapsed * 3)))));
+    }, 200);
+    return () => window.clearInterval(timer);
+  }, [pace]);
+  return (
+    <div className={s.writingProgress} role="status">
+      <div className={s.writingProgressHead}>
+        <span className={s.writingProgressOrb} aria-hidden="true" />
+        <div>
+          <strong>{title}</strong>
+          <p>{detail}</p>
+        </div>
+        <span className={s.writingProgressPct}>{pct}%</span>
+      </div>
+      <div className={s.writingProgressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={title}>
+        <span style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
+  language: WritingLanguage;
   minutes: WritingLength | 'auto';
-  mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply';
+  mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate';
   sourceId?: string;
   checks: ImprovementOption[];
   type?: WritingType;
 };
 
 export function ReplayWritingPanel({
-  recordingKey, canManage, hasTranscript, shots, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus,
+  recordingKey, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek,
 }: {
   recordingKey: string;
   canManage: boolean;
   hasTranscript: boolean;
-  shots: ShareShot[];
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
   onReturn: () => void;
@@ -42,6 +72,9 @@ export function ReplayWritingPanel({
   playbackHostRef: (element: HTMLDivElement | null) => void;
   legacy?: ReactNode;
   legacyFocus?: number;
+  notesOnly?: boolean;
+  shots?: readonly ShareShot[];
+  onSeek?: (sec: number) => void;
 }) {
   const { t } = useI18n();
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
@@ -51,24 +84,38 @@ export function ReplayWritingPanel({
   const [requestFailed, setRequestFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<WritingSuggestion[]>();
   const [suggestionFailed, setSuggestionFailed] = useState(false);
-  const [choosingSuggestion, setChoosingSuggestion] = useState(false);
-  const [exporting, setExporting] = useState(false);
-  const [exportFailed, setExportFailed] = useState(false);
+  const [pdfViewer, setPdfViewer] = useState<{ name: string; url: string }>();
+  const [pdfViewerOpen, setPdfViewerOpen] = useState(false);
+  const pdfViewerDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const element = pdfViewerDialog.current;
+    if (!pdfViewer || !element) return;
+    if (!element.open) element.showModal();
+    setPdfViewerOpen(true);
+  }, [pdfViewer]);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState(false);
   const [selected, setSelected] = useState(activeWriting ?? (legacy && (legacyFocus || !canManage) ? 'legacy' : ''));
   const [draft, setDraft] = useState<Draft>();
+  const [chooser, setChooser] = useState(false);
+  const [pickedId, setPickedId] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const actions = useRef<HTMLDetailsElement>(null);
-  const draftOpen = Boolean(draft || choosingSuggestion);
+  const dialogMode = draft?.mode ?? (chooser ? 'chooser' : null);
+  const dialogOpen = dialogMode !== null;
 
   useEffect(() => {
     const element = dialog.current;
-    if (!draftOpen || !element) return;
+    if (!dialogOpen || !element) return;
     element.showModal();
-    element.querySelector<HTMLElement>('textarea[required], input[required], input[type=checkbox]:enabled, [data-cancel]')?.focus();
     return () => element.close();
-  }, [draftOpen]);
+  }, [dialogOpen]);
+
+  useEffect(() => {
+    if (dialogMode) dialog.current?.querySelector<HTMLElement>('textarea[required], input[required], input[type=checkbox]:enabled, [data-cancel]')?.focus();
+  }, [dialogMode]);
 
   useEffect(() => {
     function closePicker(event: PointerEvent) {
@@ -115,13 +162,15 @@ export function ReplayWritingPanel({
 
   useEffect(() => {
     if (legacyFocus) {
-      setChoosingSuggestion(false);
+      setChooser(false);
       setDraft(undefined);
       setSelected('legacy');
     }
   }, [legacyFocus]);
 
-  const shouldSuggest = canCreate && !loading && !loadFailed && (!hasSavedWrite || choosingSuggestion) && suggestions === undefined && !suggestionFailed;
+  const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
+  const availableSuggestions = availableWritingSuggestions(suggestions ?? [], writings);
+  const pickedSuggestion = availableSuggestions.find(item => item.id === pickedId) ?? availableSuggestions[0];
   useEffect(() => {
     if (!shouldSuggest) return;
     const controller = new AbortController();
@@ -154,33 +203,47 @@ export function ReplayWritingPanel({
   function selectWrite(id: string) {
     if (picker.current) picker.current.open = false;
     setSelected(id);
-    setChoosingSuggestion(false);
-    setExportFailed(false);
+    setChooser(false);
+    setPdfError(false);
     setDraft(undefined);
     setRequestFailed(false);
   }
 
-  function openDraft(brief?: WritingBrief, item?: ReplayWriting, mode: Draft['mode'] = item?.presentation ? 'edit' : 'new', checks: ImprovementOption[] = [], type?: WritingType) {
+  function closeActions() {
     if (actions.current) {
       actions.current.open = false;
       actions.current.querySelector('summary')?.focus();
     }
+  }
+
+  function openDraft(brief?: WritingBrief & { id?: string }, item?: ReplayWriting, mode: Draft['mode'] = item?.presentation ? 'edit' : 'new', checks: ImprovementOption[] = [], type?: WritingType) {
+    closeActions();
     if (activeWriting) onReturn();
     setRequestFailed(false);
-    setChoosingSuggestion(false);
+    setChooser(false);
     setDraft({
-      id: mode === 'improve' && item?.presentation ? crypto.randomUUID() : item?.id ?? crypto.randomUUID(),
+      id: mode === 'improve' && item?.presentation ? crypto.randomUUID() : item?.id ?? brief?.id ?? crypto.randomUUID(),
       name: brief?.name ?? '',
       description: mode === 'improve' && item?.presentation
         ? checks.map(check => t(`replay.write.improvement.${check}.prompt`)).join('\n\n')
         : brief?.description ?? '',
-      minutes: item && (item.presentation || item.sourceId) ? item.minutes : brief?.minutes ?? 'auto',
+      minutes: brief?.minutes ?? 'auto',
       voice: item?.voice ?? DEFAULT_WRITING_VOICE,
+      language: item?.language ?? DEFAULT_WRITING_LANGUAGE,
       mode,
       checks,
       type,
       sourceId: mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
     });
+  }
+
+  function cancelDialog() {
+    if (draft && chooser) {
+      setDraft(undefined);
+      setRequestFailed(false);
+    } else {
+      selectWrite(selected);
+    }
   }
 
   async function save(entry: Draft) {
@@ -195,8 +258,9 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice }
-          : { id: entry.id, prompt: entry.description, minutes: entry.minutes, voice: entry.voice, type: entry.type, sourceId: entry.sourceId }),
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, language: entry.language }
+          : { id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
+              voice: entry.voice, language: entry.language, type: entry.type, sourceId: entry.sourceId, regenerate: entry.mode === 'regenerate' }),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
@@ -209,60 +273,83 @@ export function ReplayWritingPanel({
     }
   }
 
-  function chooseNewWrite() {
-    if (actions.current) {
-      actions.current.open = false;
-      actions.current.querySelector('summary')?.focus();
-    }
-    setSuggestionFailed(false);
-    setChoosingSuggestion(true);
+  function slideTime(slide: Pick<PresentationSlide, 'startSec' | 'endSec'>): string | null {
+    if (slide.startSec === null) return null;
+    const start = formatClock(slide.startSec);
+    return slide.endSec === null ? start : `${start}–${formatClock(slide.endSec)}`;
+  }
+
+  function slideShot(slide: Pick<PresentationSlide, 'startSec' | 'endSec' | 'title'>): string | undefined {
+    if (!notesOnly || slide.startSec === null) return undefined;
+    return firstShareShot(shots ?? [], slide.startSec, slide.endSec ?? slide.startSec);
   }
 
   function suggestionList() {
     return <>
       {suggestionFailed ? <div role="alert">
         <p>{t('replay.write.analysisFailed')}</p>
-        <button type="button" className={s.tab} onClick={() => setSuggestionFailed(false)}>{t('replay.write.retry')}</button>
+        <button type="button" className={s.writingSwitch} onClick={() => setSuggestionFailed(false)}>{t('replay.write.retry')}</button>
       </div> : suggestions === undefined ? (
-        <div className={s.writingAnalysis} role="status">
-          <span className={s.writingSpinner} aria-hidden="true" />
-          <div><strong>{t('replay.write.analyzing')}</strong><p>{t('replay.write.analysisDetail')}</p></div>
-        </div>
-      ) : suggestions.length ? <>
+        <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
+      ) : availableSuggestions.length ? <>
         <p className={s.muted}>{t('replay.write.chooseSuggestion')}</p>
         {WRITING_TYPES.map(type => {
-          const group = suggestions.filter(suggestion => suggestion.type === type);
+          const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
+          const picked = group.find(suggestion => suggestion.id === pickedSuggestion?.id);
           return group.length > 0 && <section key={type}>
-            <h3>{t(`replay.write.type.${type}`)}</h3>
+            <div className={s.writingSuggestHead}>
+              <h3>{t(`replay.write.type.${type}`)}</h3>
+              <button type="button" className={s.writingSuggestGo} disabled={!picked}
+                onClick={() => picked && openDraft(picked, undefined, 'new', [], picked.type)}>
+                {t('replay.write.generateSelected')}
+              </button>
+            </div>
             <div className={s.writingSuggestions}>
-              {group.map(suggestion => (
-                <button key={suggestion.name} type="button"
-                  onClick={() => openDraft(suggestion, undefined, 'new', [], suggestion.type)}>
-                  <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
-                </button>
-              ))}
+              {group.map(suggestion => {
+                const on = suggestion.id === pickedSuggestion?.id;
+                return (
+                  <button key={suggestion.id} type="button" aria-pressed={on}
+                    onClick={() => setPickedId(suggestion.id)}>
+                    <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
+                    {on && <Check className={s.writingSuggestMark} aria-hidden="true" />}
+                  </button>
+                );
+              })}
             </div>
           </section>;
         })}
       </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
       {(suggestions !== undefined || suggestionFailed) &&
-        <button type="button" className={s.tab} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
+        <button type="button" className={s.writingSwitch} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
     </>;
   }
 
-  async function exportPdf(presentation: MeetingPresentation, title: string) {
-    setExportFailed(false);
-    setExporting(true);
+  async function generatePdf(item: ReplayWriting) {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    setPdfError(false);
     try {
-      await printReplayWriting(presentation, title, shots, {
-        screenshot: t('replay.write.pdfScreenshot'),
-        unavailable: t('replay.write.pdfScreenshotUnavailable'),
-        review: t('replay.write.reviewTerms'),
-      });
+      const query = new URLSearchParams({ write: item.id });
+      let response = await authFetch(`${endpoint}/pdf?${query}`, { method: 'POST' });
+      if (!response.ok) throw new Error('Could not generate PDF');
+      if (response.headers.get('Content-Type')?.startsWith('application/pdf')) {
+        const revision = response.headers.get('X-Writing-Revision');
+        const meetingId = Number(response.headers.get('X-LiveDoc-Meeting'));
+        const name = decodeURIComponent(response.headers.get('X-Pdf-Name') ?? 'AI Write.pdf');
+        const attachmentId = await saveWritingPdf(meetingId, name, await response.arrayBuffer());
+        query.set('link', '1');
+        response = await authFetch(`${endpoint}/pdf?${query}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attachmentId, revision }),
+        });
+        if (!response.ok) throw new Error('Could not link the LiveDoc attachment');
+      }
+      const { pdf } = await response.json();
+      setWritings(items => items.map(entry => entry.id === item.id ? { ...entry, pdf } : entry));
     } catch {
-      setExportFailed(true);
+      setPdfError(true);
     } finally {
-      setExporting(false);
+      setPdfBusy(false);
     }
   }
 
@@ -275,16 +362,21 @@ export function ReplayWritingPanel({
             const voice = event.target.value;
             if (isWritingVoice(voice)) setDraft({ ...draft, voice });
           }}>
-            {WRITING_VOICES.map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)} · {t(`replay.write.voiceStyle.${voice}`)}</option>)}
+            {WRITING_VOICES.map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
         </span>
-        <small className={s.muted}>{t(`replay.write.voiceStyle.${draft.voice}`)}</small>
       </label>
     );
   }
 
-  if (loading) return <p className={s.writingNotice} role="status">{t('replay.loading')}</p>;
+  if (loading && !canCreate) return (
+    <div className={s.tabBody}>
+      <div className={s.scroll + ' ' + s.writingContent}>
+        <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
+      </div>
+    </div>
+  );
   if (loadFailed) return (
     <div className={s.tabBody}>
       <p className={s.writingNotice} role="alert">{t('replay.write.loadFailed')}</p>
@@ -301,9 +393,31 @@ export function ReplayWritingPanel({
     : [];
   const validDraft = draft && (draft.mode === 'delete' || draft.mode === 'apply' ||
     (draft.mode === 'edit' ? draft.name.trim() : draft.description.trim()));
-
+  const editLanguageChanged = draft?.mode === 'edit' && draft.language !== (current?.language ?? DEFAULT_WRITING_LANGUAGE);
   return (
     <div className={s.tabBody}>
+      {pdfViewer && <dialog ref={pdfViewerDialog} className={s.writingPdfViewer}
+        aria-labelledby="writing-pdf-title" onClose={() => {
+          setPdfViewerOpen(false);
+          setPdfViewer(undefined);
+        }}>
+        <header className={s.writingPdfToolbar}>
+          <Paperclip aria-hidden="true" />
+          <h2 id="writing-pdf-title">{pdfViewer.name}</h2>
+          <a className={s.writingPdfTool} href={pdfViewer.url} target="_blank" rel="noopener noreferrer"
+            aria-label={t('replay.write.openPdfTab')} title={t('replay.write.openPdfTab')}>
+            <ExternalLink aria-hidden="true" />
+          </a>
+          <button type="button" className={s.writingPdfTool} aria-label={t('replay.write.close')}
+            title={t('replay.write.close')} onClick={() => pdfViewerDialog.current?.close()}>
+            <X aria-hidden="true" />
+          </button>
+        </header>
+        {pdfViewerOpen && (
+          <iframe className={s.writingPdfFrame} src={pdfViewer.url} title={pdfViewer.name} allow="microphone" allowFullScreen />
+        )}
+      </dialog>}
+
       {hasSavedWrite && <div className={s.writingToolbar}>
         {writings.length || legacy ? (
           <details ref={picker} className={s.writingPicker + ' ' + s.writingSavedPicker} onKeyDown={event => {
@@ -326,6 +440,7 @@ export function ReplayWritingPanel({
                 <button key={item.id} type="button" aria-current={selected === item.id ? 'true' : undefined}
                   onClick={() => { selectWrite(item.id); picker.current?.querySelector('summary')?.focus(); }}>
                   <span>{writeName(item)}</span>
+                  {item.pdf && <Paperclip role="img" aria-label={t('replay.write.pdfAttachment')} />}
                   {selected === item.id && <Check aria-hidden="true" />}
                 </button>
               ))}
@@ -337,7 +452,7 @@ export function ReplayWritingPanel({
             </div>
           </details>
         ) : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
-        {(canManage || presenting || current?.presentation) && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
+        {canManage && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
               event.currentTarget.open = false;
@@ -348,24 +463,14 @@ export function ReplayWritingPanel({
             <Menu aria-hidden="true" />
           </summary>
           <div className={s.writingMenu + ' ' + s.writingActionMenu}>
-            {presenting && <button type="button" onClick={() => {
-              if (actions.current) {
-                actions.current.open = false;
-                actions.current.querySelector('summary')?.focus();
-              }
-              onReturn();
-            }}><Undo2 aria-hidden="true" /><span>{t('replay.write.originalPlayback')}</span></button>}
-            {current?.presentation && <button type="button" disabled={exporting} onClick={() => {
-              if (actions.current) {
-                actions.current.open = false;
-                actions.current.querySelector('summary')?.focus();
-              }
-              if (current.presentation) void exportPdf(current.presentation, writeName(current));
-            }}><FileDown aria-hidden="true" /><span>{t('replay.write.exportPdf')}</span></button>}
+            {canManage && current?.presentation && !current.pdf && <button type="button" disabled={pdfBusy} onClick={() => {
+              closeActions();
+              void generatePdf(current);
+            }}><FileDown aria-hidden="true" /><span>{t('replay.write.savePdfToLiveDoc')}</span></button>}
             {canManage && <>
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
-              <button type="button" disabled={!canCreate} onClick={chooseNewWrite}>
+              <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooser(true); }}>
                 <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
               <button type="button" disabled={!current?.presentation || !canCreate}
                 onClick={() => current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
@@ -385,28 +490,30 @@ export function ReplayWritingPanel({
           </div>
         </details>}
       </div>}
-      {exportFailed && <p role="alert" className={s.writingNotice}>{t('replay.write.exportFailed')}</p>}
+      {pdfBusy && <p className={s.writingNotice} role="status">{t('replay.write.pdfWorking')}</p>}
+      {pdfError && <p className={s.writingNotice} role="alert">{t('replay.write.pdfTransferFailed')}</p>}
 
-      {(draft || choosingSuggestion) && <dialog ref={dialog} className={s.writingDialog} aria-labelledby="ai-write-dialog-title"
+      {dialogOpen && <dialog ref={dialog} className={s.writingDialog} aria-labelledby="ai-write-dialog-title"
         onCancel={event => {
           event.preventDefault();
-          if (!submitting) selectWrite(selected);
+          if (!submitting) cancelDialog();
         }}>
-        {choosingSuggestion ? <div className={s.writingNewDialog}>
+        {chooser && !draft ? <div className={s.writingChooser}>
           <div className={s.writingDialogHeader}>
             <h2 id="ai-write-dialog-title">{t('replay.write.newTitle')}</h2>
             <button type="button" className={s.tab} data-cancel aria-label={t('replay.write.close')}
-              onClick={() => setChoosingSuggestion(false)}><X aria-hidden="true" /></button>
+              onClick={() => setChooser(false)}><X aria-hidden="true" /></button>
           </div>
+          {suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
           {suggestionList()}
         </div> : draft && <form onSubmit={event => {
           event.preventDefault();
           if (validDraft) void save(draft);
         }}>
           <div className={s.writingDialogHeader}>
-            <h2 id="ai-write-dialog-title">{t(draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'improve' ? 'replay.write.improve' : draft.mode === 'delete' ? 'replay.write.deleteTitle' : draft.mode === 'edit' ? 'replay.write.editTitle' : 'replay.write.newTitle')}</h2>
+            <h2 id="ai-write-dialog-title">{t(draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'improve' ? 'replay.write.improve' : draft.mode === 'delete' ? 'replay.write.deleteTitle' : draft.mode === 'edit' ? 'replay.write.editTitle' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : 'replay.write.newTitle')}</h2>
             <button type="button" className={s.tab} aria-label={t('replay.write.close')} disabled={submitting}
-              onClick={() => selectWrite(selected)}><X aria-hidden="true" /></button>
+              onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>
           <fieldset className={s.writingFields} disabled={submitting}>
             {draft.mode === 'apply' ? <>
@@ -482,42 +589,47 @@ export function ReplayWritingPanel({
                   placeholder={t('replay.write.promptExample')}
                   onChange={event => setDraft({ ...draft, description: event.target.value })} />
               </label>
-              <details className={s.writingOptions}>
-                <summary>{t('replay.write.playbackSettings')}</summary>
-                <div className={s.writingSettings}>
-                  <label>{t('replay.write.length')}
-                    <span className={s.writingSelect}>
-                      <select value={draft.minutes} onChange={event => {
-                        const minutes = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
-                        if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
-                      }}>
-                        <option value="auto">{t('replay.write.autoLength')}</option>
-                        {WRITING_LENGTHS.map(minutes => <option key={minutes} value={minutes}>{t('replay.minutes', { n: minutes })}</option>)}
-                      </select>
-                      <ChevronDown aria-hidden="true" />
-                    </span>
-                  </label>
-                  {voiceField()}
-                </div>
-              </details>
+              <div className={s.writingSettings}>
+                <label>{t('replay.write.length')}
+                  <span className={s.writingSelect}>
+                    <select value={draft.minutes} onChange={event => {
+                      const minutes = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
+                      if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
+                    }}>
+                      <option value="auto">{t('replay.write.autoLength')}</option>
+                      {WRITING_LENGTHS.map(minutes => <option key={minutes} value={minutes}>{t('replay.minutes', { n: minutes })}</option>)}
+                    </select>
+                    <ChevronDown aria-hidden="true" />
+                  </span>
+                </label>
+                {voiceField()}
+              </div>
             </>}
+            {draft.mode !== 'delete' && draft.mode !== 'apply' && (
+              <label>{t('replay.write.language')}
+                <span className={s.writingSelect}>
+                  <WritingLanguageSelect value={draft.language} onChange={language => setDraft({ ...draft, language })} />
+                  <ChevronDown aria-hidden="true" />
+                </span>
+              </label>
+            )}
           </fieldset>
           {requestFailed && <p className={s.writingDialogError} role="alert">
             {t(draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}
           </p>}
           <div className={s.writingActions}>
             <button type="button" className={s.tab} data-cancel disabled={submitting}
-              onClick={() => selectWrite(selected)}>{t('replay.write.cancel')}</button>
+              onClick={cancelDialog}>{t('replay.write.cancel')}</button>
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               disabled={submitting || !validDraft}>
-              {t(submitting ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.createImproved' : 'replay.write.generate')}
+              {t(submitting ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' || editLanguageChanged ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.createImproved' : 'replay.write.generate')}
             </button>
           </div>
         </form>}
       </dialog>}
 
       {selected === 'legacy' ? <>
-        {!hasSavedWrite && canCreate && <button type="button" className={s.tab} onClick={() => selectWrite('')}>
+        {!hasSavedWrite && canCreate && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('')}>
           {t('replay.write.suggestions')}
         </button>}
         {legacy}
@@ -528,6 +640,16 @@ export function ReplayWritingPanel({
           </div>
           {current.description && <p className={s.muted}>{current.description}</p>}
           <p className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</p>
+          {current.pdf && <div className={s.writingPdfAttachment}>
+            <button type="button" className={s.tab + ' ' + s.writingIconLabel} onClick={() => {
+              if (current.pdf) setPdfViewer({
+                name: current.pdf.name,
+                url: `${resolveLiveDocBaseUrl()}/attachment/${current.pdf.attachmentId}?syncOnlyAnnotations=1`,
+              });
+            }}>
+              <Paperclip aria-hidden="true" /><span>{current.pdf.name}</span>
+            </button>
+          </div>}
           {presenting ? <div ref={playbackHostRef} /> : (
             <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {
               if (current.presentation) onSmartPlay(current.id, current.presentation);
@@ -535,9 +657,33 @@ export function ReplayWritingPanel({
           )}
           {presenting ? (
             <div ref={scriptHostRef} className={s.smartScript} aria-label={t('replay.write.script')} />
-          ) : current.presentation.slides.map((slide, index) => (
-            <section key={index}><h3>{slide.title}</h3><p>{slide.narration}</p></section>
-          ))}
+          ) : current.presentation.slides.map((slide, index) => {
+            const time = slideTime(slide);
+            const shot = slideShot(slide);
+            const start = slide.startSec;
+            return (
+              <section key={index} className={s.writingPlay}>
+                <div className={s.writingPlayHead}>
+                  <h3>{start !== null ? (
+                    <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek?.(start)}>{slide.title}</button>
+                  ) : slide.title}</h3>
+                  {time && start !== null && <button type="button" className={s.writingPlayTime}
+                    onClick={() => onSeek?.(start)}>{time}</button>}
+                </div>
+                {start !== null ? (
+                  <button type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
+                    onClick={() => onSeek?.(start)}>{slide.narration}</button>
+                ) : <p className={s.writingPlayText}>{slide.narration}</p>}
+                {shot && start !== null && (
+                  <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
+                    onClick={() => onSeek?.(start)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className={s.writingPlayShot} src={shot} alt={slide.title} />
+                  </button>
+                )}
+              </section>
+            );
+          })}
           {!presenting && Boolean(current.presentation.reviewTerms?.length) && (
             <section className={s.writingReview}>
               <h3>{t('replay.write.reviewTerms')}</h3>
@@ -547,19 +693,25 @@ export function ReplayWritingPanel({
           <p className={s.muted}>{t('replay.aiNote')}</p>
         </div>
       ) : current?.status === 'GENERATING' ? (
-        <p className={s.writingNotice} role="status">{current.name ? t('replay.write.generating', { name: current.name }) : t('replay.write.writing')}</p>
+        <div className={s.writingContent}>
+          <WritingProgress
+            title={current.name ? t('replay.write.generating', { name: current.name }) : t('replay.write.writing')}
+            detail={t('replay.write.generatingDetail')}
+            pace={90000}
+          />
+        </div>
       ) : (
         <div className={s.scroll + ' ' + s.writingContent}>
           {current?.status === 'FAILED' && <>
             <p role="alert">{t('replay.write.failed')}</p>
-            {canCreate && <button type="button" className={s.tab}
+            {canCreate && <button type="button" className={s.writingSwitch}
               onClick={() => openDraft({ ...current, name: writeName(current) }, current, current.sourceId ? 'improve' : 'new')}>{t('replay.write.retry')}</button>}
           </>}
           {canCreate && !hasSavedWrite ? (
             <>
               {suggestions !== undefined && <h2>{t('replay.write.suggestions')}</h2>}
               {suggestionList()}
-              {legacy && <button type="button" className={s.tab} onClick={() => selectWrite('legacy')}>
+              {legacy && !loading && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
                 {t('replay.write.meetingNotes')}
               </button>}
             </>

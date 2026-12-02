@@ -274,156 +274,21 @@ interface SpeakerSegment {
   segments: [number, number][];
 }
 
-/* ─── Chapters / Speakers (one card, switched by pills) ───── */
+/* ─── Speakers under the player ───── */
 function StageViews({
-  chapters,
   speakers,
   duration,
-  currentTime,
-  onSelectChapter,
   onSeek,
 }: {
-  chapters: ChapterCard[];
   speakers: SpeakerSegment[];
   duration: number;
-  currentTime: number;
-  onSelectChapter: (ch: ChapterCard) => void;
   onSeek: (secs: number) => void;
 }) {
-  const { t } = useI18n();
-  const hasChapters = chapters.length > 0;
-  const hasSpeakers = speakers.length > 0 && duration > 0;
-  const [view, setView] = useState<'chapters' | 'speakers'>(hasChapters ? 'chapters' : 'speakers');
-  const shown = view === 'chapters' && !hasChapters ? 'speakers' : view === 'speakers' && !hasSpeakers ? 'chapters' : view;
-  if (!hasChapters && !hasSpeakers) return null;
-
+  if (!speakers.length || duration <= 0) return null;
   return (
     <section className={s.card}>
-      {/* A switch with one option is noise: show the pills only when both views exist */}
-      {hasChapters && hasSpeakers && (
-        <div className={s.pills} role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={shown === 'chapters'}
-            className={shown === 'chapters' ? s.pillOn : s.pill}
-            onClick={() => setView('chapters')}
-          >
-            <ListGlyph />
-            {t('replay.chapters')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={shown === 'speakers'}
-            className={shown === 'speakers' ? s.pillOn : s.pill}
-            onClick={() => setView('speakers')}
-          >
-            <PersonGlyph />
-            {t('replay.speakers')}
-          </button>
-        </div>
-      )}
-      {shown === 'chapters' ? (
-        <ChapterCardsCarousel chapters={chapters} currentTime={currentTime} onSelect={onSelectChapter} />
-      ) : (
-        <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
-      )}
+      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
     </section>
-  );
-}
-
-function ChapterCardsCarousel({
-  chapters,
-  currentTime,
-  onSelect,
-}: {
-  chapters: ChapterCard[];
-  currentTime: number;
-  onSelect: (ch: ChapterCard) => void;
-}) {
-  const { t } = useI18n();
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const [canLeft, setCanLeft] = useState(false);
-  const [canRight, setCanRight] = useState(false);
-
-  const check = () => {
-    const el = scrollRef.current;
-    if (!el) return;
-    setCanLeft(el.scrollLeft > 4);
-    setCanRight(el.scrollLeft < el.scrollWidth - el.clientWidth - 4);
-  };
-  const scroll = (dir: 'l' | 'r') => {
-    scrollRef.current?.scrollBy({ left: dir === 'l' ? -220 : 220, behavior: 'smooth' });
-    setTimeout(check, 350);
-  };
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.addEventListener('scroll', check, { passive: true });
-    window.addEventListener('resize', check);
-    check();
-    return () => {
-      el.removeEventListener('scroll', check);
-      window.removeEventListener('resize', check);
-    };
-  }, []);
-
-  // 高亮始终跟随播放时间；点击卡片会跳到该章开头，高亮随之移过去
-  const autoIdx = chapters.reduce(
-    (acc, c, i) => (currentTime >= c.startSec && currentTime < c.endSec ? i : acc),
-    -1,
-  );
-
-  return (
-    <div className={s.chapterRow}>
-      {canLeft && (
-        <button
-          type="button"
-          className={`${s.scrollBtn} ${s.scrollLeft}`}
-          onClick={() => scroll('l')}
-          aria-label={t('replay.scrollChaptersLeft')}
-          title={t('replay.scrollChaptersLeft')}
-        >
-          <Chevron dir="left" />
-        </button>
-      )}
-      <div ref={scrollRef} className={s.chapterTrack}>
-        {chapters.map((ch, idx) => {
-          const isActive = idx === autoIdx;
-          return (
-            <button
-              type="button"
-              key={ch.id}
-              className={isActive ? s.chapterOn : s.chapter}
-              aria-current={isActive ? 'true' : undefined}
-              onClick={() => onSelect(ch)}
-              title={`${ch.timeRange} ${ch.topic}`}
-            >
-              <span className={s.chapterTime}>{fmtTime(ch.startSec)}</span>
-              <span className={s.chapterTopic}>{ch.topic}</span>
-              {ch.speaker && (
-                <span className={s.chapterSpeaker}>
-                  <Avatar name={ch.speaker} className={s.dot} />
-                  <span>{ch.speaker}</span>
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      {canRight && (
-        <button
-          type="button"
-          className={`${s.scrollBtn} ${s.scrollRight}`}
-          onClick={() => scroll('r')}
-          aria-label={t('replay.scrollChaptersRight')}
-          title={t('replay.scrollChaptersRight')}
-        >
-          <Chevron dir="right" />
-        </button>
-      )}
-    </div>
   );
 }
 
@@ -994,13 +859,12 @@ export default function ReplayPage() {
   const [playing, setPlaying] = useState(false);
   // null = 还没手动选过：有纪要时先看纪要，否则看转写
   const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'info' | null>(null);
-  // 最近一次点击的章节，用来展开并滚动到对应摘要
-  const [chapterFocus, setChapterFocus] = useState<{ id: number; n: number } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [sessionOn, setSessionOn] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
   const [captionsOpen, setCaptionsOpen] = useState(true);
-  const [smartPlay, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
+  const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
+  const smartPlay = writingPlayback;
   const selectedWriteId = useRef<string | null>(null);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
@@ -1009,8 +873,10 @@ export default function ReplayPage() {
   const [meetingDialog, setMeetingDialog] = useState<'edit' | 'link' | null>(null);
   const [regenerateTranscript, setRegenerateTranscript] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  // AI Taking Notes replay: what the stage shows. null = not chosen yet (the presentation when there is one).
-  const [stageMode, setStageMode] = useState<NotesStageMode | null>(null);
+  // AI Taking Notes opens on the meeting timeline. The viewer can switch to the presentation.
+  const [stageMode, setStageMode] = useState<NotesStageMode>('timeline');
+  const [failedLiveDocReplay, setFailedLiveDocReplay] = useState<LiveDocReplayInfo['recordingId'] | null>(null);
+  const onLiveDocFailure = useCallback((recordingId: number) => setFailedLiveDocReplay(recordingId), []);
   const [presentation, setPresentation] = useState<PresentationState>(NO_PRESENTATION);
   const [regenerating, setRegenerating] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
@@ -1020,7 +886,7 @@ export default function ReplayPage() {
   );
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const langMenuRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1161,7 +1027,7 @@ export default function ReplayPage() {
 
   useEffect(() => {
     const onFullscreenChange = () => {
-      setFullscreen((current) => stageRef.current && document.fullscreenElement === stageRef.current
+      setFullscreen((current) => pageRef.current && document.fullscreenElement === pageRef.current
         ? 'native' : current === 'native' ? null : current);
     };
     document.addEventListener('fullscreenchange', onFullscreenChange);
@@ -1178,10 +1044,10 @@ export default function ReplayPage() {
   }, [fullscreen]);
 
   const enterFullscreen = () => {
-    const stage = stageRef.current;
-    if (!stage || fullscreen) return;
-    if (document.fullscreenEnabled && stage.requestFullscreen) {
-      void stage.requestFullscreen().catch(() => setFullscreen('fallback'));
+    const page = pageRef.current;
+    if (!page || fullscreen) return;
+    if (document.fullscreenEnabled && page.requestFullscreen) {
+      void page.requestFullscreen().catch(() => setFullscreen('fallback'));
     } else {
       setFullscreen('fallback');
     }
@@ -1216,17 +1082,6 @@ export default function ReplayPage() {
       setPlaying(true);
     }
   }, []);
-
-  // 点击章节卡片：跳转视频 + 切换到摘要面板 + 展开并滚动到对应项
-  const handleChapterSelect = useCallback(
-    (ch: ChapterCard) => {
-      seekTo(ch.startSec);
-      setActiveTab('summary');
-      setPanelVisible(true);
-      setChapterFocus((prev) => ({ id: ch.id, n: (prev?.n ?? 0) + 1 }));
-    },
-    [seekTo],
-  );
 
   /* ── Loading ── */
   if (loading) {
@@ -1328,12 +1183,21 @@ export default function ReplayPage() {
 
   const realSpeakerSegments = smartPlay ? [] : speakerSegments(transcripts);
 
-  const tabs = [
-    { key: 'transcript', label: t('replay.tabTranscript') },
+  const notesOnly = !!recording.notesOnly;
+  const notesReplay = recording.hasMedia === false;
+  const notesPlayback = notesOnly || notesReplay;
+  /** AI Notes Only 的右侧不再放转写（字幕）栏，默认打开 AI 写作 */
+  const tabs: Array<{ key: 'transcript' | 'summary' | 'info'; label: string }> = [
+    ...(notesOnly ? [] : [{ key: 'transcript' as const, label: t('replay.tabTranscript') }]),
     { key: 'summary', label: t('replay.write.tab') },
     { key: 'info', label: t('replay.tabInfo') },
-  ] as const;
-  const tab = activeTab ?? (summaryItems.length > 0 ? 'summary' : 'transcript');
+  ];
+  const preferredTab = notesOnly
+    ? 'summary'
+    : notesReplay || summaryItems.length === 0
+      ? 'transcript'
+      : 'summary';
+  const tab = activeTab && tabs.some((item) => item.key === activeTab) ? activeTab : preferredTab;
   const canManage = recording.canManage === true;
 
   const avatarPhotos: Record<string, string> = Object.fromEntries(
@@ -1359,17 +1223,15 @@ export default function ReplayPage() {
       : '';
   const viewPath = recordingReplayPath(recording.shareKey || id);
   const showPanel = panelVisible;
-  const livedoc = recording.livedoc ?? null;
-  const notesOnly = !!recording.notesOnly;
-  const noteShot = livedoc ? null : shotAt(recording.shots ?? [], currentTime * 1000);
-  // AI Taking Notes kept no audio or video: the stage shows the AI presentation, or the meeting's
-  // own timeline with the transcript as captions (a LiveDoc or shared screenshot, when there is one).
-  const notesReplay = recording.hasMedia === false;
-  const notesMode: NotesStageMode =
-    stageMode ?? (presentation.status === 'READY' || presentation.status === 'GENERATING' ? 'presentation' : 'timeline');
-  const presenting = notesReplay && notesMode === 'presentation';
-  const captioning = notesReplay && !presenting && !livedoc && !noteShot;
-  const showCaptionOverlay = !presenting && !captioning && hasTranscripts;
+  const linkedLiveDoc = recording.livedoc ?? null;
+  const livedoc = linkedLiveDoc && linkedLiveDoc.recordingId !== failedLiveDocReplay
+    && (notesPlayback || currentTime * 1000 + linkedLiveDoc.offsetMs >= 0) ? linkedLiveDoc : null;
+  const showLiveDocStage = notesPlayback || !!livedoc;
+  const recordingType = t(notesOnly ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
+  const noteShot = showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000);
+  const notesMode = stageMode;
+  const presenting = notesPlayback && notesMode === 'presentation';
+  const showCaptionOverlay = !presenting && hasTranscripts;
   // SmartCam: whoever is speaking now (from the transcript)
   const speakingNow = realSpeakerSegments.find((sp) =>
     sp.segments.some(([a, b]) => currentTime >= a && currentTime < b),
@@ -1380,7 +1242,7 @@ export default function ReplayPage() {
 
   const playerButtons = (
     <>
-      {(showCaptionOverlay || smartPlay) && (
+      {(smartPlay || showCaptionOverlay) && (
         <button type="button" className={s.replayControl} aria-pressed={captionsOpen}
           aria-label={t('replay.closedCaptions')}
           title={t(captionsOpen ? 'replay.captionCollapse' : 'replay.captionExpand')}
@@ -1424,7 +1286,7 @@ export default function ReplayPage() {
 
   return (
     <AvatarContext.Provider value={{ photos: avatarPhotos, tones: avatarTones }}>
-    <div className={s.page}>
+    <div ref={pageRef} className={s.page} data-fullscreen={fullscreen ?? undefined}>
       {/* ── Header ── */}
       <header className={s.header}>
         <Link href="/" className={s.backBtn} aria-label={t('replay.back')} title={t('replay.back')}>
@@ -1432,6 +1294,7 @@ export default function ReplayPage() {
         </Link>
         <div className={s.titleBlock}>
           <h1 className={s.title} title={meetingTitle}>{meetingTitle}</h1>
+          <span className={s.recordingType}>{recordingType}</span>
         </div>
         <div className={s.headerRight}>
           {/* Help */}
@@ -1588,7 +1451,7 @@ export default function ReplayPage() {
       </header>
 
       {/* Host: people asking to watch (Protected meetings) */}
-      {recording.canManage && (
+      {recording.canManage && !fullscreen && (
         <div style={{ flex: 'none', width: '100%', maxWidth: 1600, margin: '12px auto 0', padding: '0 20px' }}>
           <RecordingRequestsBar recordingKey={id} />
         </div>
@@ -1597,48 +1460,38 @@ export default function ReplayPage() {
       {/* ── Main: watch on the left, read on the right ── */}
       <main className={showPanel ? s.layout : `${s.layout} ${s.layoutWide}`}>
         <section className={s.stage}>
-          <div ref={stageRef} className={s.videoCard} data-fullscreen={fullscreen ?? undefined}
-          >
+          <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
               <SmartPlay key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
-                presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={livedoc}
-                viewerName={userInfo?.displayName || ''} notesOnly={notesOnly} scriptHost={scriptHost}
+                presentation={smartPlay.presentation} shots={recording.shots ?? []} notesOnly={notesOnly} transcript={transcripts} liveDoc={linkedLiveDoc}
+                viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} onJump={seekTo} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
                 renderSpeakerChart={(lanes, duration, onSeek) => (
-                  <section className={s.card} aria-label={t('replay.write.speakerChart')}>
-                    <h2 className={s.writingSpeakerChartTitle}>{t('replay.write.speakerChart')}</h2>
-                    {lanes.length ? (
-                      <SpeakerSegmentTimeline speakers={lanes.map(lane => ({
-                        ...lane, color: speakerColor(lane.name, avatarTones),
-                      }))} duration={duration} onSeek={onSeek} />
-                    ) : <p className={s.writingNotice}>{t('replay.write.noSpeakerChart')}</p>}
-                    <div className={s.lanes}>
-                      <div className={s.lane}>
-                        <div className={s.laneName}>
-                          <Avatar name="EAD Pilot" className={s.dot} />
-                          <span className={s.laneLabel}>EAD Pilot</span>
-                        </div>
-                        <span className={s.muted}>{t(smartPlay.presentation.slides.some(slide => slide.author === 'ead-pilot')
-                          ? 'replay.write.eadAuthor' : 'replay.write.eadAgent')}</span>
-                      </div>
-                    </div>
-                  </section>
+                  <StageViews
+                    speakers={lanes.map(lane => ({
+                      ...lane, color: speakerColor(lane.name, avatarTones),
+                    }))}
+                    duration={duration}
+                    onSeek={onSeek}
+                  />
                 )}
                 visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
                 {playerButtons}
               </SmartPlay>
             )}
-            {!smartPlay && livedoc && !presenting && (
+            {!smartPlay && showLiveDocStage && !presenting && (
               <LiveDocReplayStage
+                key={linkedLiveDoc?.recordingId ?? id}
                 info={livedoc}
+                onFailure={onLiveDocFailure}
                 mediaRef={videoRef}
                 viewerName={userInfo?.displayName || ''}
                 speaker={recording.presence && recording.presence.length > 0 ? null : replaySpeaker}
                 boxClass={s.notesStage}
                 shots={recording.shots ?? []}
-                coverWithShots={notesOnly}
+                coverWithShots={notesPlayback}
               >
-                {recording.presence && recording.presence.length > 0 && (
+                {livedoc && recording.presence && recording.presence.length > 0 && (
                   <ReplayPeople
                     events={recording.presence}
                     atMs={currentTime * 1000 + livedoc.offsetMs}
@@ -1655,7 +1508,7 @@ export default function ReplayPage() {
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
               </div>
             )}
-            {!smartPlay && (presenting || captioning) && (
+            {!smartPlay && presenting && (
               <div className={s.notesReplay}>
                 <NotesReplayStage
                   meetingTitle={meetingTitle}
@@ -1675,20 +1528,14 @@ export default function ReplayPage() {
                   onRegenerate={regeneratePresentation}
                   speakerColor={(name) => speakerColor(name, avatarTones)}
                 />
-                {captioning && !playing && <ReplayPlayButton onPlay={resumeClock} />}
               </div>
             )}
             {/* The LiveDoc or a shared screenshot has the stage: the presentation is one click away */}
-            {!smartPlay && (
+            {!smartPlay && notesPlayback && !presenting && (
               <div className={s.stageCorner}>
-                <span className={s.stageType}>
-                  {t(notesOnly ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}
-                </span>
-                {notesReplay && !presenting && !captioning && (
-                  <button type="button" className={s.presentBtn} onClick={() => setStageMode('presentation')}>
-                    {t('replay.present.modePresentation')}
-                  </button>
-                )}
+                <button type="button" className={s.presentBtn} onClick={() => setStageMode('presentation')}>
+                  {t('replay.present.modePresentation')}
+                </button>
               </div>
             )}
             <video
@@ -1697,7 +1544,7 @@ export default function ReplayPage() {
               playsInline
               disablePictureInPicture={notesReplay}
               muted={notesOnly}
-              className={smartPlay || presenting || livedoc || noteShot || captioning ? s.notesClock : s.video}
+              className={smartPlay || presenting || showLiveDocStage || noteShot ? s.notesClock : s.video}
               onLoadedMetadata={(e) => {
                 if (!notesOnly) return;
                 e.currentTarget.muted = true;
@@ -1722,7 +1569,7 @@ export default function ReplayPage() {
               <ReplayCaption lines={transcripts} time={currentTime} lift
                 open={captionsOpen} />
             )}
-            {!smartPlay && !livedoc && !noteShot && !presenting && !captioning && !playing && (
+            {!smartPlay && !showLiveDocStage && !noteShot && !playing && (
               <ReplayPlayButton onPlay={resumeClock} />
             )}
             {!smartPlay && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
@@ -1735,11 +1582,8 @@ export default function ReplayPage() {
 
           {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
             <StageViews
-              chapters={realChapters}
               speakers={realSpeakerSegments}
               duration={realDuration}
-              currentTime={currentTime}
-              onSelectChapter={handleChapterSelect}
               onSeek={seekTo}
             />
           )}
@@ -1766,18 +1610,18 @@ export default function ReplayPage() {
             <div className={s.tabBody} role="tabpanel">
               {tab === 'summary' && (
                 <ReplayWritingPanel key={id} recordingKey={id}
-                  canManage={canManage} hasTranscript={hasTranscripts} shots={recording.shots ?? []}
-                  activeWriting={smartPlay?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
+                  canManage={canManage} hasTranscript={hasTranscripts}
+                  activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
                   onSmartPlay={(writingId, recap) => {
                     pauseClock();
                     setSmartPlay({ writingId, presentation: recap, autoPlay: true });
                   }}
                   onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
-                  legacyFocus={chapterFocus?.n}
+                  notesOnly={notesOnly} shots={recording.shots ?? []} onSeek={seekTo}
                   legacy={summaryItems.length > 0 ? (
                     <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
                       meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-                      focus={chapterFocus} canManage={canManage} head={meeting?.summary ?? null} />
+                      canManage={canManage} head={meeting?.summary ?? null} />
                   ) : undefined}
                 />
               )}
@@ -1790,7 +1634,16 @@ export default function ReplayPage() {
         )}
       </main>
 
-      {canAskTranscribe && recording.hasMedia !== false && meeting && (
+      {(canAskTranscribe || (notesOnly && transcriptRunning)) && recording.hasMedia !== false && meeting && (
+        notesOnly && transcriptRunning && !regenerateTranscript ? (
+          <RecordingTranscribePrompt
+            key="auto-notes"
+            recordingKey={id}
+            initial={recording.transcribe ?? IDLE_TRANSCRIBE}
+            autoFollow
+            onDone={handleTranscribeDone}
+          />
+        ) :
         regenerateTranscript || (canManage && hasTranscripts && transcriptRunning) ? (
           <RecordingTranscribePrompt
             key="regenerate"
@@ -1839,23 +1692,6 @@ export default function ReplayPage() {
 }
 
 /* ─── Glyphs ─────────────────────────────────────────────── */
-function ListGlyph() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
-      <path d="M4 6h16M4 12h16M4 18h10" />
-    </svg>
-  );
-}
-
-function PersonGlyph() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21a8 8 0 0116 0" />
-    </svg>
-  );
-}
-
 function Chevron({ dir }: { dir: 'left' | 'right' }) {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

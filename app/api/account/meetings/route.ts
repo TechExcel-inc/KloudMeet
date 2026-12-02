@@ -173,6 +173,8 @@ export async function GET(request: NextRequest) {
                   id: true,
                   shareKey: true,
                   visibility: true,
+                  mode: true,
+                  storageProvider: true,
                   status: true,
                   durationSeconds: true,
                   teamMemberId: true,

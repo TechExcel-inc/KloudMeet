@@ -20,6 +20,9 @@ import { LiveDocAiPanel, type LiveDocDesignItem } from './LiveDocAiPanel';
 import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
 import { MeetingCornerStatus } from './MeetingCornerStatus';
+import { MeetingSignInDialog } from './MeetingSignInDialog';
+import { LiveDocShareWarning } from './LiveDocShareWarning';
+import { KLOUD_AUTH_CHANGED, readStoredKloudUser } from './kloudSession';
 
 export type ViewMode = 'liveDoc' | 'webcam' | 'shareScreen' | 'design';
 export type WebcamLayoutMode = 'tile' | 'spotlight';
@@ -411,6 +414,8 @@ export function KloudMeetToolbar({
   chatBadgeCount = 0,
 }: KloudMeetToolbarProps) {
   const [visible, setVisible] = useState(true);
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
   const { t } = useI18n();
   /** 新增文案在 locale 文件补齐前回退到英文，避免直接显示 key */
   const tr = React.useCallback(
@@ -423,6 +428,16 @@ export function KloudMeetToolbar({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maybeRoom = useMaybeRoomContext();
+
+  useEffect(() => {
+    const syncAccount = () => {
+      const user = readStoredKloudUser();
+      setAccountName(user ? user.displayName || user.username : null);
+    };
+    syncAccount();
+    window.addEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+    return () => window.removeEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+  }, []);
   const videoBackground = useRoomVideoBackground(maybeRoom);
   const [backgroundDialogOpen, setBackgroundDialogOpen] = useState(false);
   const [inviteMenuOpen, setInviteMenuOpen] = useState(false);
@@ -506,6 +521,9 @@ export function KloudMeetToolbar({
   const [liveDocPluginLoaded, setLiveDocPluginLoaded] = useState(false);
   const [liveDocActionDialogVisible, setLiveDocActionDialogVisible] = useState(false);
   const [liveDocMenuVisible, setLiveDocMenuVisible] = useState(false);
+  /** 屏幕共享中请求切到 LiveDoc：确认前先挂起这次操作 */
+  const [liveDocShareWarnOpen, setLiveDocShareWarnOpen] = useState(false);
+  const pendingLiveDocActionRef = useRef<(() => void) | null>(null);
   const [liveDocAnnotationEnabled, setLiveDocAnnotationEnabled] = useState(true);
   /** LiveDoc SyncPlayer / AI Present 播放中：禁用底栏 catch 层，避免挡住 #syncplayer */
   const [syncPlayerActive, setSyncPlayerActive] = useState(false);
@@ -1465,10 +1483,42 @@ export function KloudMeetToolbar({
     onOpenLiveTranscript: openLiveTranscript,
   };
 
+  /**
+   * requestLiveDocView — 进入 LiveDoc。本机正在共享屏幕时先确认，取消则不执行。
+   */
+  const requestLiveDocView = (run: () => void) => {
+    if (!screenShareActive) {
+      run();
+      return;
+    }
+    pendingLiveDocActionRef.current = run;
+    setLiveDocShareWarnOpen(true);
+  };
+
+  const cancelLiveDocShareWarn = () => {
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  };
+
+  const confirmLiveDocShareWarn = () => {
+    const run = pendingLiveDocActionRef.current;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+    run?.();
+  };
+
+  useEffect(() => {
+    if (screenShareActive || !liveDocShareWarnOpen) return;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  }, [screenShareActive, liveDocShareWarnOpen]);
+
   const handleLiveDocDocumentOpen = (itemId: number) => {
-    void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
-    setLiveDocMenuVisible(false);
-    onViewChange('liveDoc');
+    requestLiveDocView(() => {
+      void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
+      setLiveDocMenuVisible(false);
+      onViewChange('liveDoc');
+    });
   };
 
   const postSetLiveDocAnnotation = (enabled: boolean) => {
@@ -1489,10 +1539,10 @@ export function KloudMeetToolbar({
 
   const handleLiveDocTabClick = () => {
     // 仅切换到协作文档视图；不再弹菜单、不向 iframe 发 ToggleDocPopup
-    if (activeView === 'liveDoc') {
+    if (activeView === 'liveDoc' && !screenShareActive) {
       return;
     }
-    onViewChange('liveDoc');
+    requestLiveDocView(() => onViewChange('liveDoc'));
   };
 
   const handleWebcamLayoutSelect = (layout: 'tile' | 'spotlight') => {
@@ -2796,11 +2846,15 @@ export function KloudMeetToolbar({
                 ✕
               </button>
             </div>
+            {activeSheet === 'more' && (
+              <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+            )}
             <div className={styles.actionSheetList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
               <ActiveSheetContent
                 activeSheet={activeSheet}
                 activeView={activeView}
                 onViewChange={onViewChange}
+                requestLiveDocView={requestLiveDocView}
                 handleShareScreenClick={handleShareScreenClick}
                 canShareScreen={canShareScreen}
                 attendeeOpen={attendeeOpen}
@@ -2858,6 +2912,7 @@ export function KloudMeetToolbar({
               activeSheet={activeSheet}
               activeView={activeView}
               onViewChange={onViewChange}
+              requestLiveDocView={requestLiveDocView}
               handleShareScreenClick={handleShareScreenClick}
               canShareScreen={canShareScreen}
               attendeeOpen={attendeeOpen}
@@ -3007,11 +3062,16 @@ export function KloudMeetToolbar({
                   ) : desktopAnchorBubbleKind === 'attendee' && attendeePanelSlot ? (
                     <div className={styles.toolbarBubblePanelBody}>{attendeePanelSlot}</div>
                   ) : (
+                    <>
+                    {desktopAnchorBubbleKind === 'more' && (
+                      <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+                    )}
                     <div className={styles.toolbarBubbleList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
                       <ActiveSheetContent
                         activeSheet={activeSheet}
                         activeView={activeView}
                         onViewChange={onViewChange}
+                        requestLiveDocView={requestLiveDocView}
                         handleShareScreenClick={handleShareScreenClick}
                         canShareScreen={canShareScreen}
                         attendeeOpen={attendeeOpen}
@@ -3051,6 +3111,7 @@ export function KloudMeetToolbar({
                         recordingMenuArmed={recordingMenuArmed}
                       />
                     </div>
+                    </>
                   )}
                   {desktopAnchorBubbleKind === 'chat' && (
                     <button
@@ -3206,6 +3267,23 @@ export function KloudMeetToolbar({
         />
       )}
 
+      <LiveDocShareWarning
+        open={liveDocShareWarnOpen}
+        onCancel={cancelLiveDocShareWarn}
+        onConfirm={confirmLiveDocShareWarn}
+      />
+
+      <MeetingSignInDialog
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onSignedIn={({ synced }) => {
+          if (synced) return;
+          setToastMsg(t('toolbar.signInSyncFailed'));
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
+        }}
+      />
+
       <CaptionSettingsDialog
         isOpen={showSTTSettings}
         onClose={() => setShowSTTSettings(false)}
@@ -3219,10 +3297,39 @@ export function KloudMeetToolbar({
 }
 
 /* Helper Component so we don't duplicate the 100 lines of buttons */
+function MoreAccountRow({
+  name,
+  onSignIn,
+}: {
+  name: string | null;
+  onSignIn: () => void;
+}) {
+  const { t } = useI18n();
+  if (name) {
+    return (
+      <div className={styles.moreAccount}>
+        <span className={styles.moreAccountMark} aria-hidden>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className={styles.moreAccountName}>{name}</span>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className={`${styles.actionSheetItem} ${styles.moreAccountBtn}`} onClick={onSignIn}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM6 21v-1a6 6 0 0112 0v1" />
+      </svg>
+      {t('nav.signIn')}
+    </button>
+  );
+}
+
 function ActiveSheetContent({
   activeSheet,
   activeView,
   onViewChange,
+  requestLiveDocView,
   handleShareScreenClick,
   canShareScreen,
   attendeeOpen,
@@ -3391,8 +3498,8 @@ function ActiveSheetContent({
             <button
               className={`${styles.actionSheetItem} ${activeView === 'liveDoc' ? styles.active : ''}`}
               onClick={() => {
-                onViewChange('liveDoc');
                 setActiveSheet(null);
+                requestLiveDocView(() => onViewChange('liveDoc'));
               }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">

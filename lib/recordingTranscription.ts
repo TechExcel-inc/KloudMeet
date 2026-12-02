@@ -1,13 +1,16 @@
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Recording } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { assemblyAiKey } from '@/lib/speechSettings.server';
+import { storeClient } from '@/lib/objectStore';
+import { recordingModeOf } from '@/lib/recordingControls';
 import {
   alignSpeakTranscript,
   SPEAK_LAG_MS,
   type SpeakWindow,
   type TimedSentence,
+  type TimedWord,
 } from '@/lib/alignSpeakTranscript';
 import { submitProgress, toSttStatus, type TranscribeState } from '@/lib/recordingTranscribeState';
 
@@ -22,13 +25,7 @@ const SAVE_STALE_MS = 60 * 1000;
 /** DashScope's answer for a file it processed but found no speech in: done, not failed */
 const NO_SPEECH = 'SUCCESS_WITH_NO_VALID_FRAGMENT';
 
-const s3 = new S3Client({
-  region: process.env.S3_REGION || 'us-west-1',
-  credentials: {
-    accessKeyId: process.env.S3_ACCESS_KEY || '',
-    secretAccessKey: process.env.S3_SECRET || '',
-  },
-});
+const s3 = storeClient();
 
 function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
@@ -85,7 +82,7 @@ type TaskResult =
   | { state: 'running' }
   | { state: 'failed'; error: string }
   | { state: 'no_speech' }
-  | { state: 'succeeded'; loadSentences: () => Promise<TimedSentence[]> };
+  | { state: 'succeeded'; loadSentences: () => Promise<TimedSentence[]>; words?: TimedWord[] };
 
 async function queryDashscopeTask(taskId: string): Promise<TaskResult> {
   const res = await fetch(`${DASHSCOPE_BASE}/tasks/${encodeURIComponent(taskId)}`, {
@@ -156,10 +153,26 @@ async function queryTask(taskId: string): Promise<TaskResult> {
     case 'completed': {
       const transcript = field(data, 'text');
       if (typeof transcript !== 'string' || !transcript.trim()) return { state: 'no_speech' };
-      return { state: 'succeeded', loadSentences: () => fetchAssemblySentences(id) };
+      return {
+        state: 'succeeded',
+        loadSentences: () => fetchAssemblySentences(id),
+        words: readTimedWords(field(data, 'words')),
+      };
     }
     default: throw new Error('Unexpected AssemblyAI transcription status');
   }
+}
+
+function readTimedWords(value: unknown): TimedWord[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((word: unknown): TimedWord[] => {
+    const startMs = field(word, 'start');
+    const endMs = field(word, 'end');
+    const text = field(word, 'text');
+    if (typeof startMs !== 'number' || typeof endMs !== 'number' || typeof text !== 'string') return [];
+    const trimmed = text.trim();
+    return trimmed ? [{ startMs, endMs, text: trimmed }] : [];
+  });
 }
 
 async function fetchAssemblySentences(id: string): Promise<TimedSentence[]> {
@@ -194,10 +207,15 @@ async function speakWindows(recording: Recording): Promise<SpeakWindow[]> {
 }
 
 /** 识别结果对齐说话人后写入 MeetingTranscript；无采样数据时统一记为 Speaker 1 */
-async function saveTranscripts(recording: Recording, taskId: string, sentences: TimedSentence[]): Promise<void> {
+async function saveTranscripts(
+  recording: Recording,
+  taskId: string,
+  sentences: TimedSentence[],
+  words: TimedWord[] = [],
+): Promise<void> {
   const windows = await speakWindows(recording);
   const aligned = windows.length
-    ? alignSpeakTranscript(sentences, windows)
+    ? alignSpeakTranscript(sentences, windows, words)
     : sentences.map((sentence) => ({ ...sentence, speakerName: 'Speaker 1' }));
   const origin = (recording.mediaStartedAt ?? recording.createdAt).getTime();
   const source = taskId.startsWith(ASSEMBLY_TASK_PREFIX) ? 'assemblyai' : 'aliyun';
@@ -402,7 +420,7 @@ async function continueTask(recording: Recording): Promise<void> {
   if (claimed.count === 0) return;
 
   try {
-    await saveTranscripts(recording, taskId, await result.loadSentences());
+    await saveTranscripts(recording, taskId, await result.loadSentences(), result.words);
   } catch (err) {
     console.error('[recordingTranscription] save failed', err);
     await markFailed(recording.id, taskId, err);
@@ -432,6 +450,16 @@ export async function startRecordingTranscription(
     return advanceRecordingTranscription(recording);
   }
   return claimAndSubmit(recording, regenerate);
+}
+
+/** File-backed AI Notes always transcribes the recorded audio, including speech outside live captions. */
+export async function startAutomaticRecordingTranscription(recording: Recording): Promise<void> {
+  if (recordingModeOf(recording.mode) !== 'ai_notes') {
+    if (!recording.syncTranscript) return;
+    const captionLines = await prisma.meetingTranscript.count({ where: { meetingId: recording.meetingId } });
+    if (captionLines > 0) return;
+  }
+  await startRecordingTranscription(recording);
 }
 
 /**

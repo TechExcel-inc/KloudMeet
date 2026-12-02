@@ -3,8 +3,12 @@ import { RoomEvent, type Room } from 'livekit-client';
 import {
   bindLivedocToMeeting,
   createLivedocInstance,
+  createOrUpdateInstantAccount,
+  forgetLiveDocStageAccount,
   getLiveDocStageAccount,
+  isLivedocAuthRejected,
   keepLivedocInstanceActive,
+  replaceLiveDocStageAccount,
   syncLivedocLessonMember,
 } from '@/lib/livedoc/client';
 import type { ConnectionDetails } from '@/lib/types';
@@ -178,11 +182,23 @@ export function useLiveDocSession({
       boot.setLivedocInitInProgress(true);
       boot.setLivedocInitError(null);
       try {
-        const { token: userToken } = await getLiveDocStageAccount(boot.username, boot.meetingRoomName);
-        const id = await createLivedocInstance({
-          userToken,
-          jitsiInstanceId: boot.jitsiInstanceId,
-        });
+        let userToken = (await getLiveDocStageAccount(boot.username, boot.meetingRoomName)).token;
+        const open = (token: string) =>
+          createLivedocInstance({
+            userToken: token,
+            jitsiInstanceId: boot.jitsiInstanceId,
+          });
+        let id: string;
+        try {
+          id = await open(userToken);
+        } catch (error) {
+          // 登录在会议服务里已失效：换一个新的匿名账号再创建一次，不把这句报错丢给主持人
+          if (!isLivedocAuthRejected(error)) throw error;
+          forgetLiveDocStageAccount(boot.meetingRoomName);
+          userToken = await createOrUpdateInstantAccount(boot.username, true);
+          replaceLiveDocStageAccount(boot.meetingRoomName, { token: userToken, isKloudLogin: false });
+          id = await open(userToken);
+        }
         if (!aliveRef.current) return;
         boot.setLivedocInstanceId(id);
         boot.setAuthLivedocInstanceId(id);

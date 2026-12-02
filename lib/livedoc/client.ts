@@ -108,17 +108,22 @@ const instantAccountInFlight = new Map<string, Promise<string>>();
 const createInstanceInFlight = new Map<string, Promise<string>>();
 
 /**
- * Anonymous PeerTime account — calls same-origin API route to avoid third-party CORS.
+ * createOrUpdateInstantAccount — 取匿名会议账号的 UserToken
+ *
+ * @param userName  显示名
+ * @param forceNew  丢掉本机缓存，向会议服务重新要一份登录
  */
-export async function createOrUpdateInstantAccount(userName: string): Promise<string> {
+export async function createOrUpdateInstantAccount(userName: string, forceNew = false): Promise<string> {
   if (typeof window === 'undefined') {
     throw new Error('createOrUpdateInstantAccount is client-only');
   }
   const guid = getOrCreateKloudAnonymousSyncroomID();
   const cacheKey = `${TOKEN_CACHE_PREFIX}${guid}`;
-  const cached = localStorage.getItem(cacheKey);
-  if (cached) {
-    return cached;
+  if (forceNew) {
+    localStorage.removeItem(cacheKey);
+  } else {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) return cached;
   }
 
   const existing = instantAccountInFlight.get(guid);
@@ -164,6 +169,44 @@ export type LiveDocStageAccount = {
 };
 
 const stageAccountByRoom = new Map<string, Promise<LiveDocStageAccount>>();
+const stageAccountEpoch = new Map<string, number>();
+
+/** 会议里 LiveDoc 登录被换成兜底账号时发出，带上 roomName 和 account */
+export const LIVEDOC_STAGE_ACCOUNT_EVENT = 'kloud-livedoc-account';
+
+export type LiveDocStageAccountDetail = {
+  roomName: string;
+  account: LiveDocStageAccount;
+};
+
+/** 当前房间这份登录被换过几次。界面忽略换掉之前取到的旧令牌 */
+export function liveDocStageAccountEpoch(roomName: string): number {
+  return stageAccountEpoch.get(roomName) ?? 0;
+}
+
+/** 会议服务拒绝了这份登录。丢掉缓存，避免同一次会议继续用它 */
+export function forgetLiveDocStageAccount(roomName: string): void {
+  stageAccountByRoom.delete(roomName);
+  stageAccountEpoch.set(roomName, liveDocStageAccountEpoch(roomName) + 1);
+}
+
+/** 用兜底账号替换本场 LiveDoc 登录，后面的舞台、成员同步和保活都走这份 */
+export function replaceLiveDocStageAccount(roomName: string, account: LiveDocStageAccount): void {
+  stageAccountEpoch.set(roomName, liveDocStageAccountEpoch(roomName) + 1);
+  stageAccountByRoom.set(roomName, Promise.resolve(account));
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(
+    new CustomEvent<LiveDocStageAccountDetail>(LIVEDOC_STAGE_ACCOUNT_EVENT, {
+      detail: { roomName, account },
+    }),
+  );
+}
+
+/** create_meeting_instance 返回 code=1：会议服务 Redis 里没有这份 UserToken */
+export function isLivedocAuthRejected(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err);
+  return message.includes('create_meeting_instance:') && message.includes('(code=1)');
+}
 
 /**
  * The Kloud login this person uses everywhere in the meeting's LiveDoc (stage, instance, member

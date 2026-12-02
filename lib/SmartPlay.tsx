@@ -11,7 +11,7 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
-import type { ShareShot } from '@/lib/shareShot';
+import { firstShareShot, type ShareShot } from '@/lib/shareShot';
 import s from '@/styles/Replay.module.css';
 
 type Narration = { url: string; seconds: number };
@@ -19,17 +19,16 @@ type Selection = { index: number; fraction: number; revision: number; refresh?: 
 type NarrationError = 'signIn' | 'generation' | 'playback';
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, notesOnly = false, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots, notesOnly, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
   presentation: MeetingPresentation;
   shots: ShareShot[];
+  notesOnly?: boolean;
   transcript: readonly WritingTranscriptLine[];
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
-  /** AI Notes Only 或完整录制，显示在 AI 旁白说明上方 */
-  notesOnly?: boolean;
   scriptHost: HTMLElement | null;
   captionsOpen: boolean;
   children: ReactNode;
@@ -38,7 +37,13 @@ export function SmartPlay({
   autoPlay: boolean;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
-  renderSpeakerChart: (lanes: ReturnType<typeof writingNarrationSpeakerLanes>, duration: number, onSeek: (time: number) => void) => ReactNode;
+  renderSpeakerChart: (
+    lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
+    duration: number,
+    onSeek: (time: number) => void,
+    chapters: { id: number; startSec: number; endSec: number; topic: string; speaker: string }[],
+    time: number,
+  ) => ReactNode;
 }) {
   const { t } = useI18n();
   const clipRequests = useRef(new Set<AbortController>());
@@ -153,7 +158,8 @@ export function SmartPlay({
   const tokenIndex = timing.boundaries.findIndex((boundary) => boundary > progress * timing.total);
   const cueIndex = tokenIndex === -1 ? tokens.length - 1 : tokenIndex;
   const sourceSeconds = writingSourceSeconds(slide, progress);
-  const availableLiveDoc = liveDocFailed ? null : liveDoc;
+  const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
+    && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
   const shot = writingShot(shots, slide, progress);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
@@ -163,8 +169,19 @@ export function SmartPlay({
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
     [slides, transcript, timestamps]);
+  const writeChapters = useMemo(() => slides.map((part, index) => ({
+    id: index,
+    startSec: timestamps[index] ?? 0,
+    endSec: timestamps[index + 1] ?? timestamps[index] ?? 0,
+    topic: part.title,
+    speaker: writingSpeakers(part, transcript).join(', '),
+  })), [slides, timestamps, transcript]);
   const sectionSeconds = timestamps[selection.index + 1] - timestamps[selection.index];
   const elapsed = timestamps[selection.index] + progress * sectionSeconds;
+  const activeNames = speakerLanes.flatMap(lane =>
+    lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
+      ? [lane.name] : []);
+  const cueName = [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
   const sourceSpan = Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
@@ -197,6 +214,11 @@ export function SmartPlay({
     setEnded(false);
     setSeekId((id) => id + 1);
     setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
+  }
+
+  function playSection(index: number) {
+    wantsPlayback.current = true;
+    select(index);
   }
 
   function retryNarration(refresh: boolean) {
@@ -263,11 +285,13 @@ export function SmartPlay({
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
         {captionsOpen && cueIndex >= 0 && (
-          <div className={s.smartCue}>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</div>
+          <div className={s.smartCue}>
+            {cueName && <span className={s.cueWho}>{cueName}</span>}
+            <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
+          </div>
         )}
         <div className={s.smartStageHeader}>
           <div className={s.smartSpeakerContext}>
-            <span>{t(notesOnly ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</span>
             <span>{t('replay.write.aiVoice')}</span>
             {slide.author === 'ead-pilot' && <span>{t('replay.write.eadAuthor')}</span>}
             {originalSpeakers.length > 0 && <span className={s.smartOriginalSpeakers}>
@@ -301,15 +325,32 @@ export function SmartPlay({
         </button>,
         playbackHost,
       )}
-      {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek), chartHost)}
-      {scriptHost && createPortal(slides.map((part, index) => (
-        <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
-          <h3><button type="button" onClick={() => select(index)}>{part.title}</button></h3>
-          <p>{index === selection.index ? tokens.map((token, position) => (
-            position === tokenIndex ? <mark key={position} ref={activeToken}>{token}</mark> : token
-          )) : part.narration}</p>
-        </section>
-      )), scriptHost)}
+      {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
+      {scriptHost && createPortal(slides.map((part, index) => {
+        const start = part.startSec;
+        const time = start === null ? null : part.endSec === null ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
+        const shot = notesOnly && start !== null ? firstShareShot(shots, start, part.endSec ?? start) : undefined;
+        return (
+          <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
+            <div className={s.writingPlayHead}>
+              <h3><button type="button" title={t('replay.jumpHere')}
+                onClick={() => playSection(index)}>{part.title}</button></h3>
+              {time && start !== null && <button type="button" className={s.writingPlayTime} onClick={() => onJump(start)}>{time}</button>}
+            </div>
+            <p className={s.writingPlayJump}
+              onClick={() => playSection(index)}>{index === selection.index ? tokens.map((token, position) => (
+              position === tokenIndex ? <mark key={position} ref={activeToken}>{token}</mark> : token
+            )) : part.narration}</p>
+            {shot && start !== null && (
+              <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
+                onClick={() => onJump(start)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img className={s.writingPlayShot} src={shot} alt={part.title} />
+              </button>
+            )}
+          </section>
+        );
+      }), scriptHost)}
       <audio ref={audio} src={clip?.url} preload="auto"
         onLoadedMetadata={(event) => {
           if (!clip) return;
