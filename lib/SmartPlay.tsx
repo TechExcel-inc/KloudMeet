@@ -11,34 +11,14 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
-import { shotAt, type ShareShot } from '@/lib/shareShot';
+import type { ShareShot } from '@/lib/shareShot';
+import { screenLabel, writingDocument } from '@/lib/writingDocument';
+import { viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 
 type Narration = { url: string; seconds: number };
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
 type NarrationError = 'signIn' | 'generation' | 'playback';
-
-function sectionThumbnails(
-  shots: readonly ShareShot[],
-  { startSec, endSec }: MeetingPresentation['slides'][number],
-) {
-  if (startSec === null) return [];
-  const start = startSec * 1000;
-  const end = Math.max(start, (endSec ?? startSec) * 1000);
-  if (end === start) {
-    const shot = shotAt(shots, start);
-    return shot ? [{ shot, fraction: 0 }] : [];
-  }
-  const candidates = shots.flatMap((shot, index) => {
-    const from = Math.max(start, shot.startMs);
-    const to = Math.min(end, shot.endMs ?? end, shots[index + 1]?.startMs ?? end);
-    if (to <= from) return [];
-    // Seek inside the image's interval to avoid landing on a frame boundary.
-    return [{ shot, fraction: ((from + to) / 2 - start) / (end - start) }];
-  });
-  if (candidates.length <= 3) return candidates;
-  return [candidates[0], candidates[Math.floor(candidates.length / 2)], candidates[candidates.length - 1]];
-}
 
 export function SmartPlay({
   recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
@@ -111,7 +91,25 @@ export function SmartPlay({
     });
     return { tokens, boundaries, total, phrases };
   }), [slides]);
-  const sectionShots = useMemo(() => slides.map(part => sectionThumbnails(shots, part)), [shots, slides]);
+  // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
+  // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
+  const sectionShots = useMemo(() => {
+    const sections = writingDocument({}, presentation, viewShots(shots)).groups.flatMap(group => group.sections);
+    return slides.map((part, index) => {
+      const start = part.startSec ?? 0;
+      const span = Math.max(0, (part.endSec ?? start) - start);
+      let offset = 0;
+      return (sections.find(section => section.index === index)?.blocks ?? []).flatMap(block => {
+        if (block.kind !== 'image') {
+          offset += block.text.replace(/s/g, '').length;
+          return [];
+        }
+        // Play from just inside the image's moment, so playback shows this screen.
+        const fraction = span > 0 ? Math.min(0.999, Math.max(0, (block.shot.startMs / 1000 - start) / span + 0.001)) : 0;
+        return [{ shot: block.shot, seconds: block.seconds, offset, fraction }];
+      });
+    });
+  }, [presentation, shots, slides]);
   const { tokens, boundaries, total, phrases } = scripts[selection.index];
 
   const requestClip = useCallback((index: number, refresh = false) => {
@@ -373,27 +371,33 @@ export function SmartPlay({
                 onClick={() => playFrom(index)}>{part.title}</button></h3>
               <button type="button" className={s.writingPlayTime} onClick={() => playFrom(index)}>{time}</button>
             </div>
-            <p>{script.phrases.map((phrase, position) => {
-              const highlighted = active && position === phraseIndex;
-              // Keep trailing whitespace outside the button so phrases can wrap naturally.
-              const label = phrase.text.trimEnd();
-              return <span key={phrase.first}>
-                <button type="button" className={s.smartPhrase}
-                  onClick={() => playFrom(index, phrase.start / script.total)}>
-                  {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
-                </button>{phrase.text.slice(label.length)}
-              </span>;
-            })}</p>
-            {thumbnails.length > 0 && <div className={s.writingPlayThumbnails}>
-              {thumbnails.map(({ shot, fraction }) => (
-                <button key={shot.startMs} type="button" className={s.writingPlayShotBtn}
-                  aria-label={`${t('replay.write.screenshot')} · ${formatClock(timestamps[index] + fraction * (timestamps[index + 1] - timestamps[index]))}`}
-                  onClick={() => playFrom(index, fraction)}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img className={s.writingPlayShot} src={shot.url} alt="" loading="lazy" />
-                </button>
-              ))}
-            </div>}
+            <p>{(() => {
+              let covered = 0;
+              let placed = 0;
+              return script.phrases.map((phrase, position) => {
+                const highlighted = active && position === phraseIndex;
+                // Keep trailing whitespace outside the button so phrases can wrap naturally.
+                const label = phrase.text.trimEnd();
+                covered += phrase.text.replace(/s/g, '').length;
+                // The screenshots that belong after the text read so far; the last phrase takes any left over.
+                const from = placed;
+                while (placed < thumbnails.length && (thumbnails[placed].offset <= covered || position === script.phrases.length - 1)) placed++;
+                return <span key={phrase.first}>
+                  <button type="button" className={s.smartPhrase}
+                    onClick={() => playFrom(index, phrase.start / script.total)}>
+                    {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
+                  </button>{phrase.text.slice(label.length)}
+                  {thumbnails.slice(from, placed).map(({ shot, fraction, seconds: shownAt }) => (
+                    <button key={shot.key} type="button" className={s.writingDocThumb + ' ' + s.smartScriptThumb}
+                      aria-label={`${t('replay.write.screenshot')} · ${screenLabel(presentation.language, shownAt)}`}
+                      title={screenLabel(presentation.language, shownAt)} onClick={() => playFrom(index, fraction)}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={shot.url} alt="" loading="lazy" />
+                    </button>
+                  ))}
+                </span>;
+              });
+            })()}</p>
           </section>
         );
       }), scriptHost)}

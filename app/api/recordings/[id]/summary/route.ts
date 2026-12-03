@@ -174,6 +174,7 @@ export async function GET(
           { expiresIn: 3600 },
         );
         shots.push({
+          id: section.id,
           url,
           startMs: section.startMs + shotOffsetMs,
           endMs: section.endMs === null ? null : section.endMs + shotOffsetMs,

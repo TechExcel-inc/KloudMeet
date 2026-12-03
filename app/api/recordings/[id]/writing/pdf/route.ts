@@ -3,22 +3,18 @@ import type { NextRequest } from 'next/server';
 import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
-import { isWritingId } from '@/lib/replayWriting';
+import { isWritingId, type ReplayWriting } from '@/lib/replayWriting';
 import { readWritingPdf, writingRevision, writingState } from '@/lib/replayWriting.server';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { renderReplayWritingPdf } from '@/lib/renderReplayWritingPdf.server';
-import { SHOT_KIND } from '@/lib/shareShot';
+import { loadWritingDocument } from '@/lib/writingDocument.server';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
 type Params = { params: Promise<{ id: string }> };
 
-async function renderPdf(recording: Recording, presentation: MeetingPresentation, title: string) {
-  const shots = await prisma.recordingSection.findMany({
-    where: { recordingId: recording.id, kind: SHOT_KIND, status: 'READY' },
-    select: { storageKey: true, startMs: true, endMs: true },
-  });
-  return new Uint8Array(await renderReplayWritingPdf(presentation, title, recording, shots));
+async function renderPdf(recording: Recording, write: ReplayWriting, presentation: MeetingPresentation) {
+  return new Uint8Array(await renderReplayWritingPdf(await loadWritingDocument(recording, { ...write, presentation })));
 }
 
 export async function GET(req: NextRequest, { params }: Params) {
@@ -32,7 +28,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const write = row ? writingState(row) : null;
   if (!write?.presentation || !write.pdf) return apiJson({ error: 'PDF is not ready' }, { status: 404, headers });
   try {
-    const bytes = await renderPdf(recording, write.presentation, write.name || write.presentation.title || 'AI Write');
+    const bytes = await renderPdf(recording, write, write.presentation);
     return new Response(bytes, { headers: {
       ...headers,
       'Content-Type': 'application/pdf',
@@ -78,7 +74,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (!updated.count) return apiJson({ error: 'AI Write has changed. Try again.' }, { status: 409, headers });
       return apiJson({ pdf }, { headers });
     }
-    const bytes = await renderPdf(recording, write.presentation, title);
+    const bytes = await renderPdf(recording, write, write.presentation);
     return new Response(bytes, { headers: { ...headers, 'Content-Type': 'application/pdf',
       'X-Writing-Revision': revision, 'X-LiveDoc-Meeting': String(meeting.kloudMeetingId),
       'X-Pdf-Name': encodeURIComponent(name) } });

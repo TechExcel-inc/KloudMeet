@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
@@ -13,9 +13,10 @@ import {
   type ReplayWriting, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
-import type { MeetingPresentation, PresentationSlide } from '@/lib/meetingPresentation';
-import { formatClock } from '@/lib/notesReplay/captions';
-import { firstShareShot, type ShareShot } from '@/lib/shareShot';
+import type { MeetingPresentation } from '@/lib/meetingPresentation';
+import type { ShareShot } from '@/lib/shareShot';
+import { writingDocument } from '@/lib/writingDocument';
+import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 
 const improvementOptions = ['speakers', 'terms', 'review'] as const;
@@ -158,6 +159,11 @@ export function ReplayWritingPanel({
   const presenting = Boolean(current && activeWriting === current.id);
 
   const selectedPresentation = current?.presentation ?? null;
+  // The write as its document: text with each screenshot at the sentence it belongs to.
+  const currentDocument = useMemo(
+    () => current?.presentation ? writingDocument(current, current.presentation, viewShots(notesOnly ? shots : undefined)) : null,
+    [current, shots, notesOnly],
+  );
   useEffect(() => {
     onSelectionChange(selectedPresentation ? selected : null, selectedPresentation);
   }, [onSelectionChange, selected, selectedPresentation]);
@@ -316,17 +322,6 @@ export function ReplayWritingPanel({
     }
   }
 
-  function slideTime(slide: Pick<PresentationSlide, 'startSec' | 'endSec'>): string | null {
-    if (slide.startSec === null) return null;
-    const start = formatClock(slide.startSec);
-    return slide.endSec === null ? start : `${start}–${formatClock(slide.endSec)}`;
-  }
-
-  function slideShot(slide: Pick<PresentationSlide, 'startSec' | 'endSec' | 'title'>): string | undefined {
-    if (!notesOnly || slide.startSec === null) return undefined;
-    return firstShareShot(shots ?? [], slide.startSec, slide.endSec ?? slide.startSec);
-  }
-
   async function generateSelected() {
     if (submitting || !pickedSuggestions.length) return;
     setSubmitting(true);
@@ -417,6 +412,20 @@ export function ReplayWritingPanel({
 
   function pdfUrl(attachmentId: number) {
     return `${resolveLiveDocBaseUrl()}/attachment/${attachmentId}?syncOnlyAnnotations=1`;
+  }
+
+  /** The Markdown text itself, for pasting into a coding tool that cannot open links. */
+  async function copyMarkdown(writingId: string) {
+    setCopiedLink(undefined);
+    setManualLink(undefined);
+    try {
+      const response = await authFetch(`${endpoint}/markdown?write=${encodeURIComponent(writingId)}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Could not load Markdown');
+      await navigator.clipboard.writeText(await response.text());
+      setCopiedLink('markdown-text');
+    } catch {
+      setCopiedLink('markdown-failed');
+    }
   }
 
   async function copyShareLink(url: string) {
@@ -618,21 +627,32 @@ export function ReplayWritingPanel({
           </header>
           <div className={s.writingShareLinks}>
             {([
+              // Markdown: the page for people, and the file address a coding tool reads.
+              ['markdown', recordingReplayPath(recordingShareKey, current.id, 'md'),
+                `/api/recordings/${encodeURIComponent(recordingShareKey)}/writing/markdown?write=${current.id}`],
+              ['playback', recordingReplayPath(recordingShareKey, current.id, 'playback')],
               ['liveDoc', current.pdf ? pdfUrl(current.pdf.attachmentId) : undefined],
               ['pdf', current.pdf ? recordingReplayPath(recordingShareKey, current.id, 'pdf') : undefined],
-              ['playback', recordingReplayPath(recordingShareKey, current.id, 'playback')],
-            ] as const).map(([kind, path]) => {
-              const url = path ? new URL(path, window.location.origin).href : undefined;
+            ] as const).map(([kind, path, filePath]) => {
+              const page = path ? new URL(path, window.location.origin).href : undefined;
+              const url = filePath ? new URL(filePath, window.location.origin).href : page;
               return <div key={kind} className={s.writingShareRow}>
                 <div>
-                  {url ? <a href={url} target="_blank" rel="noopener noreferrer">{t(`replay.write.shareLink.${kind}`)}</a>
+                  {page ? <a href={page} target="_blank" rel="noopener noreferrer">{t(`replay.write.shareLink.${kind}`)}</a>
                     : <strong>{t(`replay.write.shareLink.${kind}`)}</strong>}
                   <p>{t(`replay.write.shareDetail.${kind}`)}</p>
+                  {kind === 'markdown' && copiedLink === 'markdown-failed' && <p role="alert">{t('replay.write.markdownCopyFailed')}</p>}
                 </div>
-                <button type="button" className={s.tab} disabled={!url}
-                  onClick={() => { if (url) void copyShareLink(url); }}>
-                  {t(url && copiedLink === url ? 'replay.write.linkCopied' : 'replay.write.copyLink')}
-                </button>
+                <div className={s.writingShareButtons}>
+                  <button type="button" className={s.tab} disabled={!url}
+                    onClick={() => { if (url) void copyShareLink(url); }}>
+                    {t(url && copiedLink === url ? 'replay.write.linkCopied' : 'replay.write.copyLink')}
+                  </button>
+                  {kind === 'markdown' && <button type="button" className={s.tab}
+                    onClick={() => void copyMarkdown(current.id)}>
+                    {t(copiedLink === 'markdown-text' ? 'replay.write.linkCopied' : 'replay.write.copyMarkdown')}
+                  </button>}
+                </div>
                 {url && manualLink === url && <label className={s.writingShareFallback}>
                   {t('replay.write.copyManually')}
                   <input type="url" readOnly value={url} onFocus={event => event.currentTarget.select()} />
@@ -859,39 +879,7 @@ export function ReplayWritingPanel({
           )}
           {presenting ? (
             <div ref={scriptHostRef} className={s.smartScript} aria-label={t('replay.write.script')} />
-          ) : current.presentation.slides.map((slide, index) => {
-            const time = slideTime(slide);
-            const shot = slideShot(slide);
-            const start = slide.startSec;
-            return (
-              <section key={index} className={s.writingPlay}>
-                <div className={s.writingPlayHead}>
-                  <h3>{start !== null ? (
-                    <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek?.(start)}>{slide.title}</button>
-                  ) : slide.title}</h3>
-                  {time && start !== null && <button type="button" className={s.writingPlayTime}
-                    onClick={() => onSeek?.(start)}>{time}</button>}
-                </div>
-                {start !== null ? (
-                  <button type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
-                    onClick={() => onSeek?.(start)}>{slide.narration}</button>
-                ) : <p className={s.writingPlayText}>{slide.narration}</p>}
-                {shot && start !== null && (
-                  <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
-                    onClick={() => onSeek?.(start)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className={s.writingPlayShot} src={shot} alt={slide.title} />
-                  </button>
-                )}
-              </section>
-            );
-          })}
-          {!presenting && Boolean(current.presentation.reviewTerms?.length) && (
-            <section className={s.writingReview}>
-              <h3>{t('replay.write.reviewTerms')}</h3>
-              <ul>{current.presentation.reviewTerms?.map(term => <li key={term}>{term}</li>)}</ul>
-            </section>
-          )}
+          ) : currentDocument && <WritingDocumentView doc={currentDocument} images="thumbnail" onSeek={onSeek} />}
           <p className={s.muted}>{t('replay.aiNote')}</p>
         </div>
       ) : current?.status === 'GENERATING' ? (

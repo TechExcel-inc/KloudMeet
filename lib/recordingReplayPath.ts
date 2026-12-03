@@ -2,7 +2,7 @@
 
 import { isWritingId } from './replayWriting';
 
-export type WritingReplayView = 'playback' | 'pdf';
+export type WritingReplayView = 'playback' | 'pdf' | 'md';
 
 export function recordingReplayPath(shareKey: string, writingId?: string, view?: WritingReplayView): string {
   const path = `/recordings/${encodeURIComponent(shareKey)}`;
@@ -16,7 +16,7 @@ export function replayWritingId(search: string): string | undefined {
 
 export function replayWritingView(search: string): WritingReplayView | undefined {
   const view = new URLSearchParams(search).get('view');
-  return view === 'playback' || view === 'pdf' ? view : undefined;
+  return view === 'playback' || view === 'pdf' || view === 'md' ? view : undefined;
 }
 
 /** Only allow a same-origin return path: a replay, or a meeting (sign in to join). */

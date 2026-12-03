@@ -3228,3 +3228,221 @@
   flex-direction: column;
   gap: 8px;
 }
+
+/* ── AI Write as a document (lib/WritingDocumentView.tsx) ───────────────────── */
+
+/* A screenshot at its place in the text: small in the panel, a click enlarges it. */
+.writingDocThumb {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  width: min(132px, 46%);
+  margin: 8px 8px 4px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--km-text-muted);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: start;
+  vertical-align: top;
+  cursor: zoom-in;
+}
+
+.writingDocThumb img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  object-fit: cover;
+  object-position: top left;
+  background: var(--km-bg-subtle);
+}
+
+.writingDocThumb:hover img,
+.writingDocThumb:focus-visible img {
+  border-color: var(--km-accent, #7c6cff);
+}
+
+.writingDocPart {
+  display: grid;
+  gap: 8px;
+}
+
+.writingContent .writingDocPartHead,
+.writingDocPartHead {
+  margin: 10px 0 0;
+  color: var(--km-text);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+
+.writingPlayHead h4 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+}
+
+.writingPlay h4 button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.writingDocChecks {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--km-text-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.writingDocChecks li {
+  position: relative;
+  padding-left: 18px;
+}
+
+.writingDocChecks li::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: .38em;
+  width: 9px;
+  height: 9px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}
+
+.writingShotViewer {
+  width: min(96vw, 1320px);
+  max-height: 94vh;
+  padding: 0;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+  background: var(--km-bg-elevated, #17171c);
+  color: var(--km-text);
+  overflow: auto;
+}
+
+.writingShotViewer::backdrop {
+  background: rgba(0, 0, 0, .72);
+}
+
+.writingShotViewer header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: inherit;
+  border-bottom: 1px solid var(--km-border);
+}
+
+.writingShotViewer header strong {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.writingShotViewer img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.writingShareButtons {
+  display: grid;
+  gap: 6px;
+  justify-items: stretch;
+}
+
+/* The shared Markdown page: reading width, screenshots at their captured size. */
+.sharedWritingDoc {
+  width: min(100%, 1360px);
+  display: grid;
+  gap: 12px;
+}
+
+.sharedWritingDoc h1 {
+  margin-bottom: 4px;
+}
+
+.sharedWritingDoc .sharedWritingDownload {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sharedWritingDoc .writingPlay {
+  padding: 16px 18px;
+}
+
+.sharedWritingDoc .writingPlay h3,
+.sharedWritingDoc .writingPlay h4 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.sharedWritingDoc .writingPlayText,
+.sharedWritingDoc .writingDocChecks {
+  margin: 8px 0 0;
+  color: var(--km-text);
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.sharedWritingDoc .writingDocPartHead {
+  margin-top: 14px;
+  font-size: 19px;
+}
+
+.writingDocFigure {
+  margin: 12px 0 6px;
+}
+
+.writingDocFigure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+}
+
+.writingDocFigure figcaption {
+  margin-top: 4px;
+  color: var(--km-text-muted);
+  font-size: 12px;
+}
+
+/* In the playback script a screenshot sits on its own line between the sentences around it. */
+.smartScript .smartScriptThumb {
+  display: flex;
+  margin: 6px 0 8px;
+  cursor: pointer;
+}
+
+/* html and body do not scroll, so the shared document scrolls itself, on the replay page's own background. */
+.sharedWritingScroll {
+  height: 100vh;
+  height: 100dvh;
+  overflow: auto;
+  background: var(--km-bg-subtle);
+  color: var(--km-text);
+  font-family: var(--km-font);
+}
+
+.sharedWritingDoc .writingPlay {
+  background: var(--km-bg, transparent);
+}

@@ -1,0 +1,42 @@
+import type { Recording } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { SHOT_KIND, shotAnchor } from '@/lib/shareShot';
+import type { ReplayWriting } from '@/lib/replayWriting';
+import { writingDocument, type WritingShot } from '@/lib/writingDocument';
+
+/** A stored shared-screen capture, on the replay timeline. */
+export interface StoredShot extends WritingShot {
+  id: number;
+  storageKey: string;
+}
+
+/** The recording's screenshots, timed the way the replay page times them. */
+export async function loadWritingShots(
+  recording: Pick<Recording, 'id' | 'createdAt' | 'livedocStartedAt' | 'mediaStartedAt'>,
+): Promise<StoredShot[]> {
+  const sections = await prisma.recordingSection.findMany({
+    where: { recordingId: recording.id, kind: SHOT_KIND, status: 'READY' },
+    select: { id: true, storageKey: true, startMs: true, endMs: true },
+  });
+  const offset = shotAnchor(recording).getTime() - (recording.mediaStartedAt ?? recording.createdAt).getTime();
+  return sections.flatMap(section => section.startMs === null ? [] : [{
+    id: section.id,
+    key: String(section.id),
+    storageKey: section.storageKey,
+    startMs: section.startMs + offset,
+    endMs: section.endMs === null ? null : section.endMs + offset,
+  }]).sort((a, b) => a.startMs - b.startMs);
+}
+
+/** The write as a document with its stored screenshots placed. */
+export async function loadWritingDocument(
+  recording: Pick<Recording, 'id' | 'createdAt' | 'livedocStartedAt' | 'mediaStartedAt'>,
+  writing: ReplayWriting & { presentation: NonNullable<ReplayWriting['presentation']> },
+) {
+  return writingDocument(writing, writing.presentation, await loadWritingShots(recording));
+}
+
+/** The address of one screenshot for readers of a shared document. It works as long as the reader may view the recording. */
+export function shotPath(shareKey: string, shotId: number): string {
+  return `/api/recordings/${encodeURIComponent(shareKey)}/shots/${shotId}`;
+}

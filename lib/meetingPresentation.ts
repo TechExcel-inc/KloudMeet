@@ -55,6 +55,8 @@ export interface PresentationSlide {
   attribution?: { key: string; name: string } | null;
   /** Username spans in the displayed narration, linked to verified attendees. */
   nameMentions?: { key: string; start: number; end: number }[];
+  /** Coding and Testing Specs: which fixed part of the spec this section belongs to (lib/writingDocument.ts). */
+  part?: string;
   /** Set by the writing service that actually authored the section. */
   author?: 'ead-pilot';
   /** 1 (background) to 5 (a decision, a commitment, a number): what the short version keeps */

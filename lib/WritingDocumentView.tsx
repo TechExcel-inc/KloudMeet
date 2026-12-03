@@ -1,0 +1,129 @@
+'use client';
+
+import { useLayoutEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
+import type { ShareShot } from '@/lib/shareShot';
+import {
+  screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
+} from '@/lib/writingDocument';
+import s from '@/styles/Replay.module.css';
+
+/** A replay screenshot as the document places it. */
+export type ViewShot = ShareShot & WritingShot;
+
+export function viewShots(shots: readonly ShareShot[] | undefined): ViewShot[] {
+  return (shots ?? []).map(shot => ({ ...shot, key: String(shot.id ?? shot.url) }));
+}
+
+/**
+ * WritingDocumentView — an AI Write laid out as its document
+ *
+ * The panel shows each screenshot as a thumbnail at its place in the text (a click enlarges
+ * it); the shared page shows them full size. With `onSeek`, a section's heading, time and text
+ * jump the replay to that part of the meeting.
+ */
+export function WritingDocumentView({ doc, images, onSeek }: {
+  doc: WritingDocument<ViewShot>;
+  images: 'thumbnail' | 'full';
+  onSeek?: (seconds: number) => void;
+}) {
+  const { t } = useI18n();
+  const words = writingWords(doc.language);
+  const [enlarged, setEnlarged] = useState<{ shot: ViewShot; seconds: number }>();
+  const viewer = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (enlarged && !viewer.current?.open) viewer.current?.showModal();
+  }, [enlarged]);
+
+  function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number) {
+    const label = screenLabel(doc.language, block.seconds);
+    if (images === 'full') return (
+      <figure key={key} className={s.writingDocFigure}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={block.shot.url} alt={label} />
+        <figcaption>{label}</figcaption>
+      </figure>
+    );
+    return (
+      <button key={key} type="button" className={s.writingDocThumb} title={t('replay.write.enlargeShot')}
+        aria-label={`${t('replay.write.enlargeShot')}: ${label}`} onClick={() => setEnlarged({ shot: block.shot, seconds: block.seconds })}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={block.shot.url} alt="" loading="lazy" />
+        <span>{label}</span>
+      </button>
+    );
+  }
+
+  function body(section: WritingSection<ViewShot>) {
+    const start = section.startSec;
+    const out: React.ReactNode[] = [];
+    let items: string[] = [];
+    const flush = () => {
+      if (items.length) out.push(<ul key={`list-${out.length}`} className={s.writingDocChecks}>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>);
+      items = [];
+    };
+    section.blocks.forEach((block, index) => {
+      if (block.kind === 'item') {
+        items.push(block.text);
+        return;
+      }
+      flush();
+      if (block.kind === 'image') out.push(figure(block, index));
+      else out.push(start !== null && onSeek ? (
+        <button key={index} type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
+          onClick={() => onSeek(start)}>{block.text}</button>
+      ) : <p key={index} className={s.writingPlayText}>{block.text}</p>);
+    });
+    flush();
+    return out;
+  }
+
+  return <>
+    {doc.groups.map((group, at) => (
+      <div key={group.part ?? at} className={group.part ? s.writingDocPart : undefined}>
+        {group.part && <h3 className={s.writingDocPartHead}>{words.parts[group.part]}</h3>}
+        {group.part && !group.sections.length && <p className={s.muted}>{words.empty}</p>}
+        {group.sections.map(section => {
+          const time = sectionTime(section);
+          const start = section.startSec;
+          const Heading = group.part ? 'h4' : 'h3';
+          return (
+            <section key={section.index} className={s.writingPlay}>
+              <div className={s.writingPlayHead}>
+                <Heading>{start !== null && onSeek ? (
+                  <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek(start)}>{section.title}</button>
+                ) : section.title}</Heading>
+                {time && (start !== null && onSeek ? <button type="button" className={s.writingPlayTime}
+                  onClick={() => onSeek(start)}>{time}</button> : <span className={s.writingPlayTime}>{time}</span>)}
+              </div>
+              {body(section)}
+            </section>
+          );
+        })}
+      </div>
+    ))}
+    {doc.reviewTerms.length > 0 && (
+      <section className={s.writingReview}>
+        <h3>{words.review}</h3>
+        <ul>{doc.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
+      </section>
+    )}
+    {enlarged && <dialog ref={viewer} className={s.writingShotViewer} aria-label={screenLabel(doc.language, enlarged.seconds)}
+      onClose={() => setEnlarged(undefined)} onClick={event => {
+        if (event.target === event.currentTarget) viewer.current?.close();
+      }}>
+      <header>
+        <strong>{screenLabel(doc.language, enlarged.seconds)}</strong>
+        {onSeek && <button type="button" className={s.tab} onClick={() => {
+          onSeek(enlarged.seconds);
+          viewer.current?.close();
+        }}>{t('replay.jumpHere')}</button>}
+        <button type="button" className={s.iconBtn} aria-label={t('replay.write.close')} title={t('replay.write.close')}
+          onClick={() => viewer.current?.close()}><X aria-hidden="true" /></button>
+      </header>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={enlarged.shot.url} alt={screenLabel(doc.language, enlarged.seconds)} />
+    </dialog>}
+  </>;
+}

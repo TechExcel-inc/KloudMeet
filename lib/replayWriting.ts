@@ -2,6 +2,7 @@ import { isAttendeeSpeakerKey } from '@/lib/replaySpeakerIdentity';
 import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide } from '@/lib/meetingPresentation';
 import { snapToTranscript, stripEmoji, type SummaryTranscriptLine } from '@/lib/meetingSummary';
 import { shotAt, type ShareShot } from '@/lib/shareShot';
+import { isWritingPart } from '@/lib/writingDocument';
 
 export const WRITING_LENGTHS = [3, 5, 10, 20] as const;
 export type WritingLength = (typeof WRITING_LENGTHS)[number];
@@ -144,6 +145,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),
       ...(requireAttribution || 'speakerKey' in section ? { attribution } : {}),
+      ...(isWritingPart(section.part) ? { part: section.part } : {}),
       startSec, endSec: startSec !== null && endSec !== null && endSec >= startSec ? endSec : startSec,
       importance: 3,
       // Keep slides long enough for the narration at normal speed, including a short transition.

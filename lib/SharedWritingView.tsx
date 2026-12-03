@@ -10,6 +10,8 @@ import type { LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import type { ReplayWriting, WritingTranscriptLine } from '@/lib/replayWriting';
 import type { WritingReplayView } from '@/lib/recordingReplayPath';
 import type { ShareShot } from '@/lib/shareShot';
+import { documentKind, writingDocument } from '@/lib/writingDocument';
+import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 
 export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, liveDoc, viewerName, visualVideoUrl }: {
@@ -29,6 +31,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
+  const [markdownCopy, setMarkdownCopy] = useState<'copied' | 'failed'>();
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
 
   useEffect(() => {
@@ -72,6 +75,30 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   }
 
   const title = writing.name || writing.presentation.title;
+  if (view === 'md') {
+    // The Markdown document as a page: the same text and placement as the file, screenshots full size.
+    const doc = writingDocument(writing, writing.presentation, viewShots(shots));
+    const file = `${endpoint}/markdown?write=${encodeURIComponent(writingId)}`;
+    const kind = documentKind(doc);
+    return <div className={s.sharedWritingScroll}><main className={s.sharedWritingPage + ' ' + s.sharedWritingDoc}>
+      <h1>{title}</h1>
+      {kind && <p className={s.muted}>{kind}</p>}
+      {doc.description && <p className={s.muted}>{doc.description}</p>}
+      <div className={s.sharedWritingDownload}>
+        <button type="button" className={s.primaryBtn} onClick={() => {
+          setMarkdownCopy(undefined);
+          void authFetch(file, { cache: 'no-store' }).then(async response => {
+            if (!response.ok) throw new Error('Could not load Markdown');
+            await navigator.clipboard.writeText(await response.text());
+            setMarkdownCopy('copied');
+          }).catch(() => setMarkdownCopy('failed'));
+        }}>{t(markdownCopy === 'copied' ? 'replay.write.linkCopied' : 'replay.write.copyMarkdown')}</button>
+        <a className={s.tab} href={`${file}&download=1`}>{t('replay.write.downloadMarkdown')}</a>
+        {markdownCopy === 'failed' && <p role="alert">{t('replay.write.markdownCopyFailed')}</p>}
+      </div>
+      <WritingDocumentView doc={doc} images="full" />
+    </main></div>;
+  }
   if (view === 'pdf') return <main className={s.sharedWritingPage}>
     <h1>{title}</h1>
     <div className={s.sharedWritingDownload}>

@@ -16,6 +16,8 @@ export const SHOT_JPEG_Q = 0.7;
 export const SHOT_MAX_BYTES = 1536 * 1024;
 
 export interface ShareShot {
+  /** The recording section holding the image; shared documents link to it instead of the short-lived url. */
+  id?: number;
   url: string;
   startMs: number;
   endMs: number | null;
