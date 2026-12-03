@@ -21,14 +21,17 @@ export function writingRevision(writing: ReplayWriting): string {
   ])).digest('hex');
 }
 
-export function readWritingPdf(content: Prisma.JsonValue) {
+/** A copy of the write saved in LiveDoc: its PDF (`pdf`) or its Markdown document (`markdownDoc`). */
+export function readWritingAttachment(content: Prisma.JsonValue, field: 'pdf' | 'markdownDoc' = 'pdf') {
   if (!content || typeof content !== 'object' || Array.isArray(content)) return null;
-  const pdf = content.pdf;
+  const pdf = content[field];
   return pdf && typeof pdf === 'object' && !Array.isArray(pdf) &&
     typeof pdf.name === 'string' && typeof pdf.attachmentId === 'number' &&
     Number.isSafeInteger(pdf.attachmentId) && pdf.attachmentId > 0
     ? { name: pdf.name, attachmentId: pdf.attachmentId } : null;
 }
+
+export const readWritingPdf = (content: Prisma.JsonValue) => readWritingAttachment(content, 'pdf');
 
 function writingClassification(content: Prisma.JsonValue): Pick<ReplayWriting, 'type' | 'product'> {
   if (!content || typeof content !== 'object' || Array.isArray(content)) return {};
@@ -51,6 +54,7 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     ...writingClassification(row.content),
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
     pdf: presentation ? readWritingPdf(row.content) ?? undefined : undefined,
+    markdownDoc: presentation ? readWritingAttachment(row.content, 'markdownDoc') ?? undefined : undefined,
     canApplyRepair: Boolean(presentation && isWritingId(sourceId) && row.content &&
       typeof row.content === 'object' && 'sourceRevision' in row.content && typeof row.content.sourceRevision === 'string'),
     name: row.name ?? presentation?.title ?? '',

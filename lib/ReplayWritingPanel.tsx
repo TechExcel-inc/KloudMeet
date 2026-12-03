@@ -55,6 +55,8 @@ function WritingProgressCard({ title, detail, pct }: { title: string; detail: st
 
 type PdfExport = {
   writingId: string;
+  /** What is being saved to LiveDoc: the PDF, or the Markdown document */
+  kind: 'pdf' | 'markdown';
   stage: 'render' | 'upload' | 'link' | 'done' | 'error';
 };
 
@@ -479,20 +481,6 @@ export function ReplayWritingPanel({
     return `${resolveLiveDocBaseUrl()}/attachment/${attachmentId}?syncOnlyAnnotations=1`;
   }
 
-  /** The Markdown text itself, for pasting into a coding tool that cannot open links. */
-  async function copyMarkdown(writingId: string) {
-    setCopiedLink(undefined);
-    setManualLink(undefined);
-    try {
-      const response = await authFetch(`${endpoint}/markdown?write=${encodeURIComponent(writingId)}`, { cache: 'no-store' });
-      if (!response.ok) throw new Error('Could not load Markdown');
-      await navigator.clipboard.writeText(await response.text());
-      setCopiedLink('markdown-text');
-    } catch {
-      setCopiedLink('markdown-failed');
-    }
-  }
-
   async function copyShareLink(url: string) {
     setCopiedLink(undefined);
     setManualLink(undefined);
@@ -510,7 +498,7 @@ export function ReplayWritingPanel({
 
   async function generatePdf(item: ReplayWriting) {
     if (pdfBusy) return;
-    const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, stage });
+    const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'pdf', stage });
     setStage('render');
     try {
       const query = new URLSearchParams({ write: item.id });
@@ -536,6 +524,41 @@ export function ReplayWritingPanel({
     } catch {
       setStage('error');
     }
+  }
+
+  /** Saves the write in LiveDoc as a Markdown document: readable and editable there. */
+  async function saveMarkdownDoc(item: ReplayWriting) {
+    if (pdfBusy) return;
+    const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'markdown', stage });
+    setStage('render');
+    try {
+      const query = new URLSearchParams({ write: item.id });
+      let response = await authFetch(`${endpoint}/markdown?${query}`, { method: 'POST' });
+      if (!response.ok) throw new Error('Could not prepare the Markdown');
+      if (response.headers.get('Content-Type')?.startsWith('text/markdown')) {
+        const revision = response.headers.get('X-Writing-Revision');
+        const meetingId = Number(response.headers.get('X-LiveDoc-Meeting'));
+        const name = decodeURIComponent(response.headers.get('X-Doc-Name') ?? 'AI Write.md');
+        setStage('upload');
+        const attachmentId = await saveWritingPdf(meetingId, name, await response.arrayBuffer(), 'text/markdown');
+        setStage('link');
+        query.set('link', '1');
+        response = await authFetch(`${endpoint}/markdown?${query}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ attachmentId, revision }),
+        });
+        if (!response.ok) throw new Error('Could not link the LiveDoc document');
+      }
+      const { markdownDoc } = await response.json();
+      setWritings(items => items.map(entry => entry.id === item.id ? { ...entry, markdownDoc } : entry));
+      setStage('done');
+    } catch {
+      setStage('error');
+    }
+  }
+
+  function markdownDocUrl(attachmentId: number) {
+    return `${resolveLiveDocBaseUrl()}/attachment/${attachmentId}`;
   }
 
   function voiceField() {
@@ -665,6 +688,12 @@ export function ReplayWritingPanel({
                 if (current.pdf) openPdf(current.pdf);
                 else void generatePdf(current);
               }}><FileDown aria-hidden="true" /><span>{t(current?.pdf ? 'replay.write.openPdfInLiveDoc' : 'replay.write.exportPdf')}</span></button>
+              <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
+                if (!current) return;
+                closeActions();
+                if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
+                else void saveMarkdownDoc(current);
+              }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
               <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooser(true); }}>
@@ -692,31 +721,26 @@ export function ReplayWritingPanel({
           </header>
           <div className={s.writingShareLinks}>
             {([
-              // Markdown: the page for people, and the file address a coding tool reads.
-              ['markdown', recordingReplayPath(recordingShareKey, current.id, 'md'),
-                `/api/recordings/${encodeURIComponent(recordingShareKey)}/writing/markdown?write=${current.id}`],
+              // One address per row: the page a person opens. A coding tool given the Markdown
+              // page's address reads the file behind it.
+              ['markdown', current.markdownDoc ? markdownDocUrl(current.markdownDoc.attachmentId)
+                : recordingReplayPath(recordingShareKey, current.id, 'md')],
               ['playback', recordingReplayPath(recordingShareKey, current.id, 'playback')],
               ['liveDoc', current.pdf ? pdfUrl(current.pdf.attachmentId) : undefined],
               ['pdf', current.pdf ? recordingReplayPath(recordingShareKey, current.id, 'pdf') : undefined],
-            ] as const).map(([kind, path, filePath]) => {
-              const page = path ? new URL(path, window.location.origin).href : undefined;
-              const url = filePath ? new URL(filePath, window.location.origin).href : page;
+            ] as const).map(([kind, path]) => {
+              const url = path ? new URL(path, window.location.origin).href : undefined;
               return <div key={kind} className={s.writingShareRow}>
                 <div>
-                  {page ? <a href={page} target="_blank" rel="noopener noreferrer">{t(`replay.write.shareLink.${kind}`)}</a>
+                  {url ? <a href={url} target="_blank" rel="noopener noreferrer">{t(`replay.write.shareLink.${kind}`)}</a>
                     : <strong>{t(`replay.write.shareLink.${kind}`)}</strong>}
-                  <p>{t(`replay.write.shareDetail.${kind}`)}</p>
-                  {kind === 'markdown' && copiedLink === 'markdown-failed' && <p role="alert">{t('replay.write.markdownCopyFailed')}</p>}
+                  <p>{t(kind === 'markdown' && current.markdownDoc ? 'replay.write.shareDetail.markdownDoc' : `replay.write.shareDetail.${kind}`)}</p>
                 </div>
                 <div className={s.writingShareButtons}>
                   <button type="button" className={s.tab} disabled={!url}
                     onClick={() => { if (url) void copyShareLink(url); }}>
                     {t(url && copiedLink === url ? 'replay.write.linkCopied' : 'replay.write.copyLink')}
                   </button>
-                  {kind === 'markdown' && <button type="button" className={s.tab}
-                    onClick={() => void copyMarkdown(current.id)}>
-                    {t(copiedLink === 'markdown-text' ? 'replay.write.linkCopied' : 'replay.write.copyMarkdown')}
-                  </button>}
                 </div>
                 {url && manualLink === url && <label className={s.writingShareFallback}>
                   {t('replay.write.copyManually')}
@@ -725,9 +749,16 @@ export function ReplayWritingPanel({
               </div>;
             })}
           </div>
+          {!current.markdownDoc && canManage && <div className={s.writingShareFooter}>
+            <p>{t('replay.write.shareMarkdownDocUnavailable')}</p>
+            <button type="button" className={s.primaryBtn} disabled={pdfBusy} onClick={() => {
+              shareDialog.current?.close();
+              void saveMarkdownDoc(current);
+            }}>{t('replay.write.saveMarkdownDoc')}</button>
+          </div>}
           {!current.pdf && <div className={s.writingShareFooter}>
             <p>{t('replay.write.sharePdfUnavailable')}</p>
-            {canManage && <button type="button" className={s.primaryBtn} disabled={pdfBusy} onClick={() => {
+            {canManage && <button type="button" className={s.tab} disabled={pdfBusy} onClick={() => {
               shareDialog.current?.close();
               void generatePdf(current);
             }}>{t('replay.write.exportPdf')}</button>}
@@ -737,27 +768,30 @@ export function ReplayWritingPanel({
       </dialog>}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>
         {pdfBusy ? <WritingProgressCard
-          title={t('replay.write.exportPdf')}
-          detail={t(`replay.write.pdfStage.${pdfExport.stage}`)}
+          title={t(pdfExport.kind === 'markdown' ? 'replay.write.saveMarkdownDoc' : 'replay.write.exportPdf')}
+          detail={t(pdfExport.kind === 'markdown' && pdfExport.stage !== 'upload'
+            ? `replay.write.mdStage.${pdfExport.stage}` : `replay.write.pdfStage.${pdfExport.stage}`)}
           pct={{ render: 0, upload: 33, link: 67, done: 100, error: 0 }[pdfExport.stage]}
         /> : <div className={s.writingProgress}>
-          {pdfExport.stage === 'done' && current.pdf ? <>
+          {pdfExport.stage === 'done' && (pdfExport.kind === 'markdown' ? current.markdownDoc : current.pdf) ? <>
             <div className={s.writingProgressHead} role="status">
               <Check aria-hidden="true" />
-              <strong>{t('replay.write.pdfStage.done')}</strong>
+              <strong>{t(pdfExport.kind === 'markdown' ? 'replay.write.mdStage.done' : 'replay.write.pdfStage.done')}</strong>
               <span className={s.writingProgressPct}>100%</span>
             </div>
             <div className={s.writingProgressTrack} aria-hidden="true"><span style={{ width: '100%' }} /></div>
             <div className={s.writingPdfStatusActions}>
               <button type="button" className={s.primaryBtn} onClick={() => {
-                if (current.pdf) openPdf(current.pdf);
-              }}>{t('replay.write.openPdfInLiveDoc')}</button>
+                if (pdfExport.kind === 'markdown') {
+                  if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
+                } else if (current.pdf) openPdf(current.pdf);
+              }}>{t(pdfExport.kind === 'markdown' ? 'replay.write.openMarkdownDoc' : 'replay.write.openPdfInLiveDoc')}</button>
               <button type="button" className={s.tab} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </> : <>
-            <p role="alert">{t('replay.write.pdfTransferFailed')}</p>
+            <p role="alert">{t(pdfExport.kind === 'markdown' ? 'replay.write.markdownDocFailed' : 'replay.write.pdfTransferFailed')}</p>
             <div className={s.writingPdfStatusActions}>
-              <button type="button" className={s.primaryBtn} onClick={() => void generatePdf(current)}>{t('replay.write.retry')}</button>
+              <button type="button" className={s.primaryBtn} onClick={() => void (pdfExport.kind === 'markdown' ? saveMarkdownDoc(current) : generatePdf(current))}>{t('replay.write.retry')}</button>
               <button type="button" className={s.tab} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </>}

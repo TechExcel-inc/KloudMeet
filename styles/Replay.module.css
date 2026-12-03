@@ -3378,13 +3378,26 @@
 
 /* The shared Markdown page: reading width, screenshots at their captured size. */
 .sharedWritingDoc {
-  width: min(100%, 1360px);
+  width: min(100%, 1080px);
   display: grid;
   gap: 12px;
+  padding-bottom: 64px;
 }
 
 .sharedWritingDoc h1 {
   margin-bottom: 4px;
+  font-size: clamp(24px, 3.2vw, 34px);
+  line-height: 1.25;
+}
+
+.sharedWritingDoc .writingDocPartHead {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--km-border);
+}
+
+.sharedWritingDoc .writingDocFigure img {
+  width: 100%;
+  box-shadow: 0 2px 12px rgb(0 0 0 / 12%);
 }
 
 .sharedWritingDoc .sharedWritingDownload {
