@@ -1,16 +1,17 @@
+import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { canManageRecording } from '@/lib/apiAuth';
-import { transcribeStateOf } from '@/lib/aliyunRecordingTranscription';
+import { transcribeStateOf } from '@/lib/recordingTranscription';
 import { RECORDING_STATUS_ARCHIVED, billingLimitResponse } from '@/lib/billing/limits';
 import { parsePauseSpans, pauseRangesInMedia, recordingModeOf } from '@/lib/recordingControls';
 import { hasNoMedia, silenceUrl } from '@/lib/liveNotes';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { loadPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
-import { SHOT_KIND, type ShareShot } from '@/lib/shareShot';
+import { SHOT_KIND, shotAnchor, type ShareShot } from '@/lib/shareShot';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
 import { isPresenceKind, type PresenceEvent } from '@/lib/livedoc/presence';
 import { isInternalMember } from '@/lib/internalStaff.server';
@@ -88,7 +89,7 @@ export async function GET(
               // Every line, so long meetings keep their whole transcript; only what the page shows
               transcripts: {
                 orderBy: { captionTime: 'asc' },
-                select: { id: true, speakerName: true, content: true, captionTime: true, offsetSeconds: true },
+                select: { id: true, speakerName: true, speakerMemberId: true, content: true, captionTime: true, offsetSeconds: true, sourceId: true },
               },
             },
           },
@@ -110,6 +111,7 @@ export async function GET(
     // 生成 S3 预签名播放 URL（1小时有效期）
     let streamUrl: string | null = null;
     const noMedia = hasNoMedia(recording);
+    const notesOnly = recordingModeOf(recording.mode) === 'ai_notes';
     if (noMedia) {
       // AI Taking Notes kept no audio: replay keeps time with a silent file of the session's length.
       const lastLine = recording.meeting?.transcripts.reduce((max, line) => Math.max(max, line.offsetSeconds ?? 0), 0) ?? 0;
@@ -126,6 +128,7 @@ export async function GET(
       }
     }
 
+    const mediaStart = recording.mediaStartedAt ?? recording.createdAt;
     // LiveDoc Full Recording: the replay shows LiveDoc (Kloud's saved actions) and the screen
     // shares on the voice's clock. Kloud time (ms) = media time (ms) + offsetMs.
     let livedoc: {
@@ -135,10 +138,9 @@ export async function GET(
       screens: Array<{ url: string; startMs: number; endMs: number | null }>;
     } | null = null;
     if (recording.kind === 'livedoc_full' && recording.livedocRecordingId && recording.meeting?.kloudMeetingId) {
-      const offsetMs =
-        recording.mediaStartedAt && recording.livedocStartedAt
-          ? recording.mediaStartedAt.getTime() - recording.livedocStartedAt.getTime()
-          : 0;
+      const offsetMs = recording.livedocStartedAt
+        ? mediaStart.getTime() - recording.livedocStartedAt.getTime()
+        : 0;
       const screens = [];
       for (const section of recording.sections) {
         if (section.kind !== 'screen' || section.startMs === null) continue;
@@ -162,6 +164,7 @@ export async function GET(
     }
 
     const shots: ShareShot[] = [];
+    const shotOffsetMs = shotAnchor(recording).getTime() - mediaStart.getTime();
     for (const section of recording.sections) {
       if (section.kind !== SHOT_KIND || section.startMs === null) continue;
       try {
@@ -172,8 +175,8 @@ export async function GET(
         );
         shots.push({
           url,
-          startMs: onPlayClock(recording, section.startMs),
-          endMs: section.endMs === null ? null : onPlayClock(recording, section.endMs),
+          startMs: section.startMs + shotOffsetMs,
+          endMs: section.endMs === null ? null : section.endMs + shotOffsetMs,
         });
       } catch (e) {
         console.error('[replay summary] S3 presign failed for shot', section.id, e);
@@ -183,13 +186,18 @@ export async function GET(
     // AI Taking Notes: the AI presentation of the meeting. It is made when the session ends; if
     // that didn't happen (the server restarted meanwhile), opening the replay starts it.
     let presentation: PresentationState = NO_PRESENTATION;
-    if (noMedia) {
+    if (noMedia || notesOnly) {
       presentation = await loadPresentation(recording.meetingId);
-      if (presentation.status === 'NONE' && (recording.meeting?.transcripts.length ?? 0) > 0) {
+      if (presentation.status === 'NONE' && (noMedia || recording.sttStatus === 'SUCCEEDED')
+        && (recording.meeting?.transcripts.length ?? 0) > 0) {
         schedulePresentation(recording.meetingId, { memberId: recording.teamMemberId });
         presentation = { status: 'GENERATING', content: null };
       }
     }
+
+    const transcripts = recording.meeting?.transcripts ?? [];
+    const resolveSpeaker = replaySpeakerResolver(recording.meeting?.participants ?? []);
+    const regenerated = transcripts.filter((row) => row.sourceId?.startsWith(`assemblyai-${recording.id}-`));
 
     return apiJson({
       recording: {
@@ -210,7 +218,7 @@ export async function GET(
         status: recording.status,
         createdAt: recording.createdAt,
         streamUrl,
-        notesOnly: recordingModeOf(recording.mode) === 'ai_notes',
+        notesOnly,
         recordedBy: recording.teamMember,
         transcribe: transcribeStateOf(recording),
         livedoc,
@@ -222,6 +230,7 @@ export async function GET(
             id: recording.meeting.id,
             kloudMeetingId: recording.meeting.kloudMeetingId,
             title: recording.meeting.title,
+            description: recording.meeting.description,
             roomName: recording.meeting.roomName,
             status: recording.meeting.status,
             actualStartedAt: recording.meeting.actualStartedAt,
@@ -242,7 +251,11 @@ export async function GET(
             summary: recording.meeting.summary
               ? await withInternalNote(recording.meeting.summary, access.memberId)
               : null,
-            transcripts: recording.meeting.transcripts,
+            transcripts: (regenerated.length ? regenerated : transcripts).map(row => {
+              const speaker = resolveSpeaker(row);
+              return { id: row.id, speakerName: speaker.name, speakerKey: speaker.key, verifiedAttendee: speaker.verifiedAttendee,
+                content: row.content, captionTime: row.captionTime, offsetSeconds: row.offsetSeconds };
+            }),
           }
         : null,
     });
@@ -252,22 +265,6 @@ export async function GET(
   }
 
   });
-}
-
-/**
- * 截图入库时相对活文档起点（没有则相对录制创建时间）。
- * 回放时钟：有活文档就是那条时间轴，否则是声音文件自己的时间。
- */
-function onPlayClock(
-  recording: { kind: string; livedocStartedAt: Date | null; createdAt: Date; mediaStartedAt: Date | null },
-  startMs: number,
-): number {
-  const stored = recording.livedocStartedAt ?? recording.createdAt;
-  const shown =
-    recording.kind === 'livedoc_full' && recording.livedocStartedAt
-      ? recording.livedocStartedAt
-      : recording.mediaStartedAt ?? recording.createdAt;
-  return startMs - (shown.getTime() - stored.getTime());
 }
 
 /** LiveDoc Full presence. Missing table (SQL not applied yet) leaves the replay without the people window. */

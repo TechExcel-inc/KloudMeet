@@ -23,6 +23,13 @@ export interface LiveDocReplayInfo {
   screens: Array<{ url: string; startMs: number; endMs: number | null }>;
 }
 
+export interface LiveDocReplayClock {
+  seconds: number;
+  playing: boolean;
+  rate: number;
+  seekId: number;
+}
+
 export interface ReplaySpeaker {
   name: string;
   photo?: string;
@@ -43,6 +50,8 @@ const SCREEN_DRIFT_S = 0.3;
 export function LiveDocReplayStage({
   info,
   mediaRef,
+  clock,
+  onFailure,
   viewerName,
   speaker,
   shots = [],
@@ -52,18 +61,20 @@ export function LiveDocReplayStage({
   boxClass,
   children,
 }: {
-  info: LiveDocReplayInfo;
-  mediaRef: React.RefObject<HTMLVideoElement | null>;
+  info: LiveDocReplayInfo | null;
+  mediaRef?: React.RefObject<HTMLVideoElement | null>;
+  clock?: LiveDocReplayClock;
+  onFailure?: (recordingId: number) => void;
   viewerName: string;
   speaker: ReplaySpeaker | null;
   shots?: ShareShot[];
   /** 有共享截图的时间段用图片盖住活文档，不再让共享视频挡住 */
   coverWithShots?: boolean;
-  /** 无字幕时占满剩余高度，把下方声音控制条留在可视区域内 */
+  /** 占满容器高度 */
   fill?: boolean;
   /** fill 时的布局类（桌面限高、窄屏改回 16:9） */
   fillClass?: string;
-  /** 有字幕时的布局类：和普通回放视频一样高，下面留出章节 */
+  /** 与普通回放视频同高，下面留出章节 */
   boxClass?: string;
   /** 叠在舞台上的回放浮层（参会人） */
   children?: React.ReactNode;
@@ -74,18 +85,35 @@ export function LiveDocReplayStage({
   const [src, setSrc] = React.useState<string | null>(null);
   const [ready, setReady] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [kloudMs, setKloudMs] = React.useState(0);
+  const [mediaMs, setMediaMs] = React.useState(0);
   const readyRef = React.useRef(false);
+  const clockRef = React.useRef(clock);
+  clockRef.current = clock;
+  const lastClock = React.useRef<{ seconds: number; seekId: number; playing: boolean } | undefined>(undefined);
+  const recordingId = info?.recordingId;
+  const kloudMeetingId = info?.kloudMeetingId;
+  const offsetMs = info?.offsetMs ?? 0;
+
+  React.useEffect(() => {
+    if (error && recordingId) onFailure?.(recordingId);
+  }, [error, recordingId, onFailure]);
+
+  React.useEffect(() => {
+    if (!onFailure || ready || !recordingId) return;
+    const timer = window.setTimeout(() => onFailure(recordingId), 15000);
+    return () => window.clearTimeout(timer);
+  }, [recordingId, ready, onFailure]);
 
   // LiveDoc plugin in replay mode, signed in as this viewer's LiveDoc guest
   React.useEffect(() => {
+    if (!recordingId || !kloudMeetingId) return;
     let cancelled = false;
     (async () => {
       try {
         const token = await createOrUpdateInstantAccount(viewerName || 'Viewer');
         await syncLivedocLessonMember({
           userToken: token,
-          livedocInstanceId: String(info.kloudMeetingId),
+          livedocInstanceId: String(kloudMeetingId),
         }).catch(() => undefined);
         let settings: LiveDocRuntimeSettings | null = null;
         if (process.env.NODE_ENV === 'development') {
@@ -97,8 +125,8 @@ export function LiveDocReplayStage({
             debugUrl: typeof data.livedoc_debug_url === 'string' ? data.livedoc_debug_url : '',
           };
         }
-        const base = buildLiveDocIframeSrc(String(info.kloudMeetingId), token, locale === 'zh' ? 0 : 1, settings);
-        if (!cancelled) setSrc(`${base}&replay=${encodeURIComponent(String(info.recordingId))}`);
+        const base = buildLiveDocIframeSrc(String(kloudMeetingId), token, locale === 'zh' ? 0 : 1, settings);
+        if (!cancelled) setSrc(`${base}&replay=${encodeURIComponent(String(recordingId))}`);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -106,20 +134,24 @@ export function LiveDocReplayStage({
     return () => {
       cancelled = true;
     };
-  }, [info.kloudMeetingId, info.recordingId, viewerName, locale]);
+  }, [kloudMeetingId, recordingId, viewerName, locale]);
 
   const postTime = React.useCallback(
     (seek: boolean) => {
-      const media = mediaRef.current;
+      const media = mediaRef?.current;
+      const external = clockRef.current;
       const frame = iframeRef.current;
-      if (!media || !frame?.contentWindow || !src) return;
-      const ms = Math.max(0, Math.round(media.currentTime * 1000 + info.offsetMs));
+      if ((!media && !external) || !frame?.contentWindow || !src) return;
+      const seconds = external?.seconds ?? media?.currentTime ?? 0;
+      const playing = external?.playing ?? (media ? !media.paused : false);
+      const rate = external?.rate ?? media?.playbackRate ?? 1;
+      const ms = Math.round(seconds * 1000 + offsetMs);
       frame.contentWindow.postMessage(
-        { type: 'Kloud-ReplayTime', ms, playing: !media.paused, rate: media.playbackRate, seek },
+        { type: 'Kloud-ReplayTime', ms: Math.max(0, ms), playing: playing && ms >= 0, rate, seek },
         new URL(src).origin,
       );
     },
-    [mediaRef, info.offsetMs, src],
+    [mediaRef, offsetMs, src],
   );
 
   // The plugin reports when it has loaded the recording
@@ -141,49 +173,62 @@ export function LiveDocReplayStage({
 
   // Clock: send the time while playing; a seek rebuilds the page
   React.useEffect(() => {
-    const media = mediaRef.current;
+    const media = mediaRef?.current;
     if (!media) return;
     const onSeeked = () => {
       if (readyRef.current) postTime(true);
     };
     media.addEventListener('seeked', onSeeked);
     const timer = window.setInterval(() => {
-      setKloudMs(Math.max(0, media.currentTime * 1000 + info.offsetMs));
+      setMediaMs(media.currentTime * 1000);
       if (readyRef.current) postTime(false);
     }, TICK_MS);
     return () => {
       media.removeEventListener('seeked', onSeeked);
       window.clearInterval(timer);
     };
-  }, [mediaRef, info.offsetMs, postTime]);
+  }, [mediaRef, postTime]);
 
+  React.useEffect(() => {
+    if (!clock) return;
+    const previous = lastClock.current;
+    lastClock.current = clock;
+    if (readyRef.current) postTime(
+      previous?.seekId !== clock.seekId || (!clock.playing && previous?.seconds !== clock.seconds),
+    );
+  }, [clock, postTime]);
+
+  const playbackMs = clock ? clock.seconds * 1000 : mediaMs;
+  const onscreenMs = playbackMs + offsetMs;
+  const showDocument = !!info && onscreenMs >= 0;
   // Screen share: full view while one was on, kept on the clock (muted: the voice is the media)
-  const shot = shotAt(shots, kloudMs);
+  const shot = shotAt(shots, playbackMs);
   const screen =
     shot && coverWithShots
       ? null
-      : (info.screens.find((sc) => kloudMs >= sc.startMs && (sc.endMs === null || kloudMs < sc.endMs)) ?? null);
+      : (info?.screens.find((sc) => onscreenMs >= sc.startMs && (sc.endMs === null || onscreenMs < sc.endMs)) ?? null);
   const shownShot = screen ? null : shot;
   React.useEffect(() => {
     const video = screenRef.current;
-    const media = mediaRef.current;
-    if (!video || !media || !screen) return;
-    const target = (kloudMs - screen.startMs) / 1000;
+    const media = mediaRef?.current;
+    if (!video || (!media && !clock) || !screen) return;
+    const target = (onscreenMs - screen.startMs) / 1000;
     if (Math.abs(video.currentTime - target) > SCREEN_DRIFT_S) video.currentTime = Math.max(0, target);
-    video.playbackRate = media.playbackRate;
-    if (media.paused && !video.paused) video.pause();
-    else if (!media.paused && video.paused) void video.play().catch(() => undefined);
-  }, [screen, kloudMs, mediaRef]);
+    video.playbackRate = clock?.rate ?? media?.playbackRate ?? 1;
+    const playing = clock?.playing ?? (media ? !media.paused : false);
+    if (!playing && !video.paused) video.pause();
+    else if (playing && video.paused) void video.play().catch(() => undefined);
+  }, [screen, onscreenMs, mediaRef, clock]);
 
   return (
-    <div className={fill ? fillClass : boxClass} style={fill ? stageFillStyle : boxClass ? stageBoxStyle : stageStyle}>
-      {src && (
+    <div role="region" aria-label="LiveDoc" className={fill ? fillClass : boxClass} style={fill ? stageFillStyle : boxClass ? stageBoxStyle : stageStyle}>
+      {info && src && (
         <iframe
           ref={iframeRef}
           src={src}
           title="LiveDoc replay"
-          style={{ ...fillStyle, border: 0, visibility: screen || shownShot ? 'hidden' : 'visible' }}
-          allow="autoplay *; fullscreen *"
+          style={{ ...fillStyle, border: 0, visibility: !showDocument || screen || shownShot ? 'hidden' : 'visible' }}
+          allow="autoplay *; fullscreen *; microphone 'none'"
           sandbox="allow-scripts allow-same-origin allow-popups"
         />
       )}
@@ -194,9 +239,9 @@ export function LiveDocReplayStage({
         // eslint-disable-next-line @next/next/no-img-element
         <img src={shownShot.url} alt="" style={{ ...fillStyle, objectFit: 'contain', background: '#000', zIndex: 2 }} />
       )}
-      {(!ready || error) && !screen && !shownShot && (
+      {!screen && !shownShot && (!showDocument || !ready || error) && (
         <div style={{ ...fillStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#cbd5e1', fontSize: 14 }}>
-          {error ? `${t('livedoc.errorTitle')}: ${error}` : t('livedoc.loading')}
+          {!showDocument ? 'LiveDoc' : error ? `${t('livedoc.errorTitle')}: ${error}` : t('livedoc.loading')}
         </div>
       )}
       {speaker && (

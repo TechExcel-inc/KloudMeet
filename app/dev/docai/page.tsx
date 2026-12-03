@@ -423,7 +423,6 @@ function PanelCase({
       designItem={c.design ? DESIGN : null}
       onShowDesign={c.design ? () => {} : undefined}
       onAddDesignLink={() => {}}
-      onToggleSmartCam={() => {}}
     />
   );
 }

@@ -7,7 +7,7 @@ import styles from '../styles/KloudMeetToolbar.module.css';
 import { useIsLandscape, useToolbarIsMobile } from './useToolbarIsMobile';
 import { ShareFullscreenButton } from './ShareFullscreenButton';
 import { TILES_PER_PAGE_OPTIONS, type GalleryPrefs } from './galleryPrefs';
-import { RECORDING_MODES, takesNotesOnly, type RecordingMode, type RecordingState } from './recordingControls';
+import { RECORDING_MODES, takesNotesOnly, visibleRecordingMode, type RecordingMode, type RecordingState } from './recordingControls';
 import type { LiveDocAiTab } from './liveDocAiProtocol';
 import { useI18n, LOCALE_OPTIONS } from './i18n';
 import type { Locale } from './i18n';
@@ -20,6 +20,9 @@ import { LiveDocAiPanel, type LiveDocDesignItem } from './LiveDocAiPanel';
 import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
 import { MeetingCornerStatus } from './MeetingCornerStatus';
+import { MeetingSignInDialog } from './MeetingSignInDialog';
+import { LiveDocShareWarning } from './LiveDocShareWarning';
+import { KLOUD_AUTH_CHANGED, readStoredKloudUser } from './kloudSession';
 
 export type ViewMode = 'liveDoc' | 'webcam' | 'shareScreen' | 'design';
 export type WebcamLayoutMode = 'tile' | 'spotlight';
@@ -411,6 +414,8 @@ export function KloudMeetToolbar({
   chatBadgeCount = 0,
 }: KloudMeetToolbarProps) {
   const [visible, setVisible] = useState(true);
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
   const { t } = useI18n();
   /** 新增文案在 locale 文件补齐前回退到英文，避免直接显示 key */
   const tr = React.useCallback(
@@ -423,6 +428,16 @@ export function KloudMeetToolbar({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maybeRoom = useMaybeRoomContext();
+
+  useEffect(() => {
+    const syncAccount = () => {
+      const user = readStoredKloudUser();
+      setAccountName(user ? user.displayName || user.username : null);
+    };
+    syncAccount();
+    window.addEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+    return () => window.removeEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+  }, []);
   const videoBackground = useRoomVideoBackground(maybeRoom);
   const [backgroundDialogOpen, setBackgroundDialogOpen] = useState(false);
   const [inviteMenuOpen, setInviteMenuOpen] = useState(false);
@@ -482,6 +497,8 @@ export function KloudMeetToolbar({
 
   type ActionSheetType = 'views' | 'more' | 'exit' | 'recording' | 'speaker' | null;
   const [activeSheet, setActiveSheet] = useState<ActionSheetType>(null);
+  /** False for the click that opened the recording menu, so that click cannot select a mode. */
+  const [recordingMenuArmed, setRecordingMenuArmed] = useState(false);
   const activeSheetRef = useRef<ActionSheetType>(null);
   activeSheetRef.current = activeSheet;
   const visibleRef = useRef(visible);
@@ -504,6 +521,9 @@ export function KloudMeetToolbar({
   const [liveDocPluginLoaded, setLiveDocPluginLoaded] = useState(false);
   const [liveDocActionDialogVisible, setLiveDocActionDialogVisible] = useState(false);
   const [liveDocMenuVisible, setLiveDocMenuVisible] = useState(false);
+  /** 屏幕共享中请求切到 LiveDoc：确认前先挂起这次操作 */
+  const [liveDocShareWarnOpen, setLiveDocShareWarnOpen] = useState(false);
+  const pendingLiveDocActionRef = useRef<(() => void) | null>(null);
   const [liveDocAnnotationEnabled, setLiveDocAnnotationEnabled] = useState(true);
   /** LiveDoc SyncPlayer / AI Present 播放中：禁用底栏 catch 层，避免挡住 #syncplayer */
   const [syncPlayerActive, setSyncPlayerActive] = useState(false);
@@ -820,8 +840,26 @@ export function KloudMeetToolbar({
     if (sheet !== null) {
       onOpenSheet?.(); // closes Chat & Attendee in parent synchronously
     }
+    if (sheet === 'recording') setRecordingMenuArmed(false);
     setActiveSheet(sheet);
   };
+
+  useEffect(() => {
+    if (activeSheet !== 'recording') return;
+    const id = window.setTimeout(() => setRecordingMenuArmed(true), 0);
+    return () => window.clearTimeout(id);
+  }, [activeSheet]);
+
+  useLayoutEffect(() => {
+    if (activeSheet !== 'recording') return;
+    const pin = () => {
+      const list = document.querySelector('[data-recording-scroll]');
+      if (list instanceof HTMLElement) list.scrollTop = 0;
+    };
+    pin();
+    const frame = requestAnimationFrame(pin);
+    return () => cancelAnimationFrame(frame);
+  }, [activeSheet]);
 
   const handleToggleChat = () => {
     closeInviteMenu();
@@ -1445,10 +1483,42 @@ export function KloudMeetToolbar({
     onOpenLiveTranscript: openLiveTranscript,
   };
 
+  /**
+   * requestLiveDocView — 进入 LiveDoc。本机正在共享屏幕时先确认，取消则不执行。
+   */
+  const requestLiveDocView = (run: () => void) => {
+    if (!screenShareActive) {
+      run();
+      return;
+    }
+    pendingLiveDocActionRef.current = run;
+    setLiveDocShareWarnOpen(true);
+  };
+
+  const cancelLiveDocShareWarn = () => {
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  };
+
+  const confirmLiveDocShareWarn = () => {
+    const run = pendingLiveDocActionRef.current;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+    run?.();
+  };
+
+  useEffect(() => {
+    if (screenShareActive || !liveDocShareWarnOpen) return;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  }, [screenShareActive, liveDocShareWarnOpen]);
+
   const handleLiveDocDocumentOpen = (itemId: number) => {
-    void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
-    setLiveDocMenuVisible(false);
-    onViewChange('liveDoc');
+    requestLiveDocView(() => {
+      void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
+      setLiveDocMenuVisible(false);
+      onViewChange('liveDoc');
+    });
   };
 
   const postSetLiveDocAnnotation = (enabled: boolean) => {
@@ -1469,10 +1539,10 @@ export function KloudMeetToolbar({
 
   const handleLiveDocTabClick = () => {
     // 仅切换到协作文档视图；不再弹菜单、不向 iframe 发 ToggleDocPopup
-    if (activeView === 'liveDoc') {
+    if (activeView === 'liveDoc' && !screenShareActive) {
       return;
     }
-    onViewChange('liveDoc');
+    requestLiveDocView(() => onViewChange('liveDoc'));
   };
 
   const handleWebcamLayoutSelect = (layout: 'tile' | 'spotlight') => {
@@ -2247,7 +2317,6 @@ export function KloudMeetToolbar({
               }
             : undefined
         }
-        onToggleSmartCam={onToggleDocumentPip}
       />
 
       {!visible && !syncPlayerActive && (
@@ -2776,11 +2845,15 @@ export function KloudMeetToolbar({
                 ✕
               </button>
             </div>
-            <div className={styles.actionSheetList}>
+            {activeSheet === 'more' && (
+              <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+            )}
+            <div className={styles.actionSheetList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
               <ActiveSheetContent
                 activeSheet={activeSheet}
                 activeView={activeView}
                 onViewChange={onViewChange}
+                requestLiveDocView={requestLiveDocView}
                 handleShareScreenClick={handleShareScreenClick}
                 canShareScreen={canShareScreen}
                 attendeeOpen={attendeeOpen}
@@ -2814,6 +2887,7 @@ export function KloudMeetToolbar({
                 onOpenDesktopApp={onOpenDesktopApp}
                 isMobile={isMobile}
                 canShowOperatorMenus={canShowOperatorMenus}
+                recordingMenuArmed={recordingMenuArmed}
               />
             </div>
           </div>
@@ -2837,6 +2911,7 @@ export function KloudMeetToolbar({
               activeSheet={activeSheet}
               activeView={activeView}
               onViewChange={onViewChange}
+              requestLiveDocView={requestLiveDocView}
               handleShareScreenClick={handleShareScreenClick}
               canShareScreen={canShareScreen}
               attendeeOpen={attendeeOpen}
@@ -2872,10 +2947,12 @@ export function KloudMeetToolbar({
           room={maybeRoom}
           isRecording={!!isRecording}
           paused={!!recordingState?.paused}
+          mode={visibleRecordingMode(recordingState)}
           notesOnly={!!recordingState && takesNotesOnly(recordingState)}
           canControlRecording={canRecord}
           controlsOpen={activeSheet === 'recording'}
           onOpenRecordingControls={() => openSheet('recording')}
+          onRecordingDragStart={() => { if (activeSheet === 'recording') setActiveSheet(null); }}
           recordingButtonRef={recordMenuBtnRef}
           besideLeftRail={activeView === 'liveDoc'}
         />
@@ -2984,11 +3061,16 @@ export function KloudMeetToolbar({
                   ) : desktopAnchorBubbleKind === 'attendee' && attendeePanelSlot ? (
                     <div className={styles.toolbarBubblePanelBody}>{attendeePanelSlot}</div>
                   ) : (
-                    <div className={styles.toolbarBubbleList}>
+                    <>
+                    {desktopAnchorBubbleKind === 'more' && (
+                      <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+                    )}
+                    <div className={styles.toolbarBubbleList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
                       <ActiveSheetContent
                         activeSheet={activeSheet}
                         activeView={activeView}
                         onViewChange={onViewChange}
+                        requestLiveDocView={requestLiveDocView}
                         handleShareScreenClick={handleShareScreenClick}
                         canShareScreen={canShareScreen}
                         attendeeOpen={attendeeOpen}
@@ -3025,8 +3107,10 @@ export function KloudMeetToolbar({
                         canDocumentPip={canDocumentPip}
                         documentPipEnabled={documentPipEnabled}
                         onToggleDocumentPip={onToggleDocumentPip}
+                        recordingMenuArmed={recordingMenuArmed}
                       />
                     </div>
+                    </>
                   )}
                   {desktopAnchorBubbleKind === 'chat' && (
                     <button
@@ -3182,6 +3266,23 @@ export function KloudMeetToolbar({
         />
       )}
 
+      <LiveDocShareWarning
+        open={liveDocShareWarnOpen}
+        onCancel={cancelLiveDocShareWarn}
+        onConfirm={confirmLiveDocShareWarn}
+      />
+
+      <MeetingSignInDialog
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onSignedIn={({ synced }) => {
+          if (synced) return;
+          setToastMsg(t('toolbar.signInSyncFailed'));
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
+        }}
+      />
+
       <CaptionSettingsDialog
         isOpen={showSTTSettings}
         onClose={() => setShowSTTSettings(false)}
@@ -3195,10 +3296,39 @@ export function KloudMeetToolbar({
 }
 
 /* Helper Component so we don't duplicate the 100 lines of buttons */
+function MoreAccountRow({
+  name,
+  onSignIn,
+}: {
+  name: string | null;
+  onSignIn: () => void;
+}) {
+  const { t } = useI18n();
+  if (name) {
+    return (
+      <div className={styles.moreAccount}>
+        <span className={styles.moreAccountMark} aria-hidden>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className={styles.moreAccountName}>{name}</span>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className={`${styles.actionSheetItem} ${styles.moreAccountBtn}`} onClick={onSignIn}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM6 21v-1a6 6 0 0112 0v1" />
+      </svg>
+      {t('nav.signIn')}
+    </button>
+  );
+}
+
 function ActiveSheetContent({
   activeSheet,
   activeView,
   onViewChange,
+  requestLiveDocView,
   handleShareScreenClick,
   canShareScreen,
   attendeeOpen,
@@ -3235,6 +3365,7 @@ function ActiveSheetContent({
   canDocumentPip = false,
   documentPipEnabled = false,
   onToggleDocumentPip,
+  recordingMenuArmed = false,
 }: any) {
   const { t, locale, setLocale } = useI18n();
   const [langOpen, setLangOpen] = useState(false);
@@ -3366,8 +3497,8 @@ function ActiveSheetContent({
             <button
               className={`${styles.actionSheetItem} ${activeView === 'liveDoc' ? styles.active : ''}`}
               onClick={() => {
-                onViewChange('liveDoc');
                 setActiveSheet(null);
+                requestLiveDocView(() => onViewChange('liveDoc'));
               }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -3491,13 +3622,13 @@ function ActiveSheetContent({
               </svg>
               <span className={styles.actionSheetItemLabel}>
                 {isRecording
-                  ? t(recordingControls?.state && takesNotesOnly(recordingControls.state) ? 'toolbar.stopNotes' : 'toolbar.stopRecording')
+                  ? t(visibleRecordingMode(recordingControls?.state) === 'ai_notes' ? 'toolbar.stopNotes' : 'toolbar.stopRecording')
                   : t('toolbar.record')}
               </span>
               {isRecording && (
                 <span className={styles.recStatus}>
                   <span className={styles.recStatusDot} aria-hidden="true" />
-                  {t(recordingControls?.state && takesNotesOnly(recordingControls.state) ? 'toolbar.takingNotes' : 'toolbar.recording')}
+                  {t(visibleRecordingMode(recordingControls?.state) === 'ai_notes' ? 'toolbar.takingNotes' : 'toolbar.recording')}
                 </span>
               )}
             </button>
@@ -3740,14 +3871,74 @@ function ActiveSheetContent({
         (() => {
           const rec: RecordingState | undefined = recordingControls?.state;
           const paused = !!rec?.paused;
-          const mode: RecordingMode = rec?.mode ?? 'full';
-          // AI Taking Notes keeps no recording, so its controls don't say "recording"
-          const notes = !!rec && takesNotesOnly(rec);
+          const mode: RecordingMode = visibleRecordingMode(rec);
+          const notes = mode === 'ai_notes';
           const policyTitle = recordingControls?.canChangePolicy
             ? undefined
             : t('toolbar.recordingHostSetting');
           return (
             <>
+              <div
+                style={{
+                  padding: '8px 16px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  color: '#9ca3af',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.05em',
+                }}
+              >
+                {t('toolbar.cloudRecordingMode')}
+              </div>
+              <div role="radiogroup" aria-label={t('toolbar.cloudRecordingMode')}>
+                {RECORDING_MODES.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    disabled={Boolean(rec?.active)}
+                    data-recording-mode={m}
+                    className={`${styles.actionSheetItem} ${mode === m ? styles.active : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      // The click that opened this menu must not change the type.
+                      if (!recordingMenuArmed || m === mode) return;
+                      recordingControls?.onSettings?.({ mode: m });
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 16,
+                        flex: 'none',
+                        display: 'inline-flex',
+                        justifyContent: 'center',
+                      }}
+                      aria-hidden="true"
+                    >
+                      {mode === m ? '✓' : ''}
+                    </span>
+                    <span
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'flex-start',
+                        gap: 2,
+                      }}
+                    >
+                      <span>{t(`toolbar.recordingMode.${m}`)}</span>
+                      <span style={{ fontSize: 11, opacity: 0.6 }}>
+                        {t(m === 'ai_notes' ? 'toolbar.recordingMode.ai_notesLiveHint' : `toolbar.recordingMode.${m}Hint`)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div
+                style={{ height: '1px', background: 'rgba(255,255,255,0.1)', margin: '8px 16px' }}
+              />
+
               <button
                 className={styles.actionSheetItem}
                 onClick={() => {
@@ -3797,57 +3988,6 @@ function ActiveSheetContent({
                 </svg>
                 {t('toolbar.liveTranscript')}
               </button>
-
-              <div
-                style={{
-                  padding: '8px 16px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  color: '#9ca3af',
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  marginTop: '4px',
-                }}
-              >
-                {t('toolbar.cloudRecordingMode')}
-              </div>
-              <div role="radiogroup" aria-label={t('toolbar.cloudRecordingMode')}>
-                {RECORDING_MODES.map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === m}
-                    className={`${styles.actionSheetItem} ${mode === m ? styles.active : ''}`}
-                    onClick={() => recordingControls?.onSettings?.({ mode: m })}
-                  >
-                    <span
-                      style={{
-                        width: 16,
-                        flex: 'none',
-                        display: 'inline-flex',
-                        justifyContent: 'center',
-                      }}
-                      aria-hidden="true"
-                    >
-                      {mode === m ? '✓' : ''}
-                    </span>
-                    <span
-                      style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'flex-start',
-                        gap: 2,
-                      }}
-                    >
-                      <span>{t(`toolbar.recordingMode.${m}`)}</span>
-                      <span style={{ fontSize: 11, opacity: 0.6 }}>
-                        {t(m === 'ai_notes' && rec?.notesLive ? 'toolbar.recordingMode.ai_notesLiveHint' : `toolbar.recordingMode.${m}Hint`)}
-                      </span>
-                    </span>
-                  </button>
-                ))}
-              </div>
 
               <label
                 className={styles.actionSheetItem}

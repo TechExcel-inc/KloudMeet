@@ -29,7 +29,7 @@ export function recordingModeOf(value: unknown): RecordingMode {
 
 /** 广播或接口里带来的录制状态，模式一律收成当前两种。 */
 export function coerceRecordingState(state: RecordingState): RecordingState {
-  return { ...state, mode: recordingModeOf(state.mode) };
+  return { ...state, mode: visibleRecordingMode(state) };
 }
 
 /** Pre-join Recording choice (Meeting.recordingOption). */
@@ -43,6 +43,7 @@ export function isRecordingOption(value: unknown): value is RecordingOption {
 /** What everyone in the meeting needs to know about recording. */
 export interface RecordingState {
   active: boolean;
+  recordingId?: number;
   paused: boolean;
   /** ai_notes 只录音频；full 录会议视频 */
   mode: RecordingMode;
@@ -64,6 +65,18 @@ export interface RecordingState {
 /** True when what is running (or would start) is AI Taking Notes with no audio kept. */
 export function takesNotesOnly(state: Pick<RecordingState, 'mode' | 'notesLive'>): boolean {
   return state.mode === 'ai_notes' && state.notesLive === true;
+}
+
+/**
+ * visibleRecordingMode — the type the meeting should show.
+ * A live notes session keeps no file; that is AI Notes Only even if an older row still says full.
+ */
+export function visibleRecordingMode(
+  state: Pick<RecordingState, 'mode' | 'notesLive' | 'active'> | undefined,
+): RecordingMode {
+  if (!state) return 'full';
+  if (state.active && state.notesLive === true) return 'ai_notes';
+  return recordingModeOf(state.mode);
 }
 
 export const IDLE_RECORDING_STATE: RecordingState = {

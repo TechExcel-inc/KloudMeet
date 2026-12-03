@@ -49,6 +49,14 @@ export interface PresentationSlide {
   /** The stretch of the real meeting a topic covers */
   startSec: number | null;
   endSec: number | null;
+  /** Replay AI Write evidence. Older slides are grounded by time only. */
+  sourceLineIds?: number[];
+  /** One attendee whose remarks this narration passage represents, or null for AI transitions. */
+  attribution?: { key: string; name: string } | null;
+  /** Username spans in the displayed narration, linked to verified attendees. */
+  nameMentions?: { key: string; start: number; end: number }[];
+  /** Set by the writing service that actually authored the section. */
+  author?: 'ead-pilot';
   /** 1 (background) to 5 (a decision, a commitment, a number): what the short version keeps */
   importance: number;
   /** Seconds the slide plays at normal pace */
@@ -65,6 +73,7 @@ export interface MeetingPresentation {
   /** Length of the meeting itself, in seconds */
   meetingSeconds: number;
   slides: PresentationSlide[];
+  reviewTerms?: string[];
 }
 
 /** What the replay page gets about a meeting's presentation. */
@@ -135,7 +144,7 @@ const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 
 /** 'zh' | 'ja' | 'ko' | 'en' from what the meeting was spoken in. */
-export function meetingLanguage(lines: SummaryTranscriptLine[]): string {
+export function meetingLanguage(lines: SummaryTranscriptLine[]): 'en' | 'zh' | 'ko' | 'ja' {
   const sample = lines.slice(0, 400).map((line) => line.content).join('');
   const count = (pattern: RegExp) => (sample.match(pattern) ?? []).length;
   const kana = count(/[぀-ヿ]/g);

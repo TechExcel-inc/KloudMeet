@@ -70,7 +70,20 @@ export function shotDue(look: {
  * @param shots 按 startMs 升序
  * @param ms    播放时间（毫秒）
  */
-export function shotAt(shots: ShareShot[], ms: number): ShareShot | null {
+/** 一段会议时间里最早的那张屏幕共享截图。没有重叠就没有。 */
+export function firstShareShot(shots: readonly ShareShot[], startSec: number, endSec: number): string | undefined {
+  const start = startSec * 1000;
+  const end = endSec > startSec ? endSec * 1000 : start + 1;
+  let best: ShareShot | undefined;
+  for (const shot of shots) {
+    const shotEnd = shot.endMs ?? Number.POSITIVE_INFINITY;
+    if (shotEnd <= start || shot.startMs >= end) continue;
+    if (!best || shot.startMs < best.startMs) best = shot;
+  }
+  return best?.url;
+}
+
+export function shotAt(shots: readonly ShareShot[], ms: number): ShareShot | null {
   let found: ShareShot | null = null;
   for (const shot of shots) {
     if (ms < shot.startMs) break;
@@ -79,9 +92,10 @@ export function shotAt(shots: ShareShot[], ms: number): ShareShot | null {
   return found;
 }
 
-/** 截图相对这个起点存毫秒：有活文档用它的时间轴，否则用录制创建时间。 */
+/** 截图起点在同一次录制中保持固定。旧录制可能在创建记录之前就启动了活文档。 */
 export function shotAnchor(recording: { livedocStartedAt: Date | null; createdAt: Date }): Date {
-  return recording.livedocStartedAt ?? recording.createdAt;
+  const { livedocStartedAt, createdAt } = recording;
+  return livedocStartedAt && livedocStartedAt < createdAt ? livedocStartedAt : createdAt;
 }
 
 /** shotOffset — 某个时刻在截图时间轴上的毫秒 */

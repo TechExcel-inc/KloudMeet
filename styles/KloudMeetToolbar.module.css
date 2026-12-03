@@ -1858,6 +1858,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
+  overflow-anchor: none;
 }
 .actionSheetItem {
   display: flex;
@@ -1902,6 +1903,10 @@
 }
 .actionSheetItem.active svg {
   opacity: 1;
+}
+
+.actionSheetItem[data-recording-mode] {
+  width: 100%;
 }
 
 /* Destructive rows (End meeting for everyone / Stop recording) */
@@ -2302,9 +2307,52 @@
   overflow-x: hidden;
   min-height: 0;
   scrollbar-gutter: auto;
+  /* Opening the menu must not anchor the scroll on the last mode (Full Recording). */
+  overflow-anchor: none;
 }
 
 /* Menu rows: 44px, flush, hover tint */
+.moreAccount {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  color: #fff;
+  font-weight: 650;
+  font-size: 16px;
+}
+
+.moreAccountMark {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(139, 135, 255, 0.32);
+  font-size: 13px;
+}
+
+.moreAccountName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moreAccountBtn {
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-radius: 0;
+}
+
+.toolbarBubble .moreAccount,
+.toolbarBubble .moreAccountBtn {
+  min-height: 48px;
+  padding: 8px 18px;
+  font-size: 14px;
+}
+
 .toolbarBubbleList .actionSheetItem {
   min-height: 44px;
   padding: 0 18px;
