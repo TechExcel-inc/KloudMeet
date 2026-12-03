@@ -248,6 +248,30 @@
   border-color: #1e293b;
 }
 
+.quote {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border-left: 3px solid #6366f1;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.mention,
+.mentionMe {
+  font-weight: 700;
+}
+
+.mention {
+  color: #4f46e5;
+}
+
+.mentionMe {
+  color: #e11d48;
+}
+
 @media (max-width: 640px) {
   .page {
     padding: 0;

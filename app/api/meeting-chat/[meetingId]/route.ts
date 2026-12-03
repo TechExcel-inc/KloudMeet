@@ -41,6 +41,7 @@ export async function GET(
         title: true,
         roomName: true,
         startedAt: true,
+        actualStartedAt: true,
         endedAt: true,
       },
     });
@@ -78,6 +79,8 @@ export async function GET(
           message: decoded.message,
           kind: decoded.kind,
           attachment: decoded.attachment,
+          mentions: decoded.mentions,
+          quote: decoded.quote,
           timestamp: message.sentAt.getTime(),
         };
       }),

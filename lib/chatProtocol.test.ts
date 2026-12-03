@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { countNewUnread, mergeChatMessages, setChatSendFailed, type ChatMsg } from './chatProtocol';
+import {
+  countNewMentions,
+  countNewUnread,
+  decodeChatContent,
+  encodeChatContent,
+  formatChatTime,
+  shouldShowChatTime,
+  insertMention,
+  mergeChatMessages,
+  mentionBeforeCaret,
+  setChatSendFailed,
+  type ChatMsg,
+} from './chatProtocol';
 
 const msg = (id: string, ts: number, isLocal = false): ChatMsg => ({
   clientMessageId: id,
@@ -31,5 +43,46 @@ describe('setChatSendFailed', () => {
     const marked = setChatSendFailed([msg('a', 1, true), msg('b', 2, true)], 'b', true);
     expect(marked.map((m) => !!m.sendFailed)).toEqual([false, true]);
     expect(setChatSendFailed(marked, 'b', false)[1].sendFailed).toBeUndefined();
+  });
+});
+
+describe('meeting clock and mentions', () => {
+  it('shows a WeChat clock, and only repeats it after five minutes', () => {
+    const at = (day: number, hour: number, minute: number) => new Date(2026, 11, day, hour, minute).getTime();
+    const now = at(3, 14, 0);
+    expect(formatChatTime(at(3, 13, 37), now, 'zh')).toBe('13:37');
+    expect(formatChatTime(at(2, 13, 37), now, 'zh')).toBe('昨天 13:37');
+    expect(formatChatTime(at(1, 9, 5), now, 'zh')).toBe('星期二 09:05');
+    expect(formatChatTime(new Date(2026, 10, 20, 8, 30).getTime(), now, 'zh')).toBe('11月20日 08:30');
+    expect(formatChatTime(new Date(2025, 0, 2, 8, 1).getTime(), now, 'zh')).toBe('2025年1月2日 08:01');
+    expect(shouldShowChatTime(null, at(3, 13, 37))).toBe(true);
+    expect(shouldShowChatTime(at(3, 13, 37), at(3, 13, 40))).toBe(false);
+    expect(shouldShowChatTime(at(3, 13, 37), at(3, 13, 42))).toBe(true);
+  });
+
+  it('round-trips a quote and a mention, and leaves plain text plain', () => {
+    const text = 'hi @Ada please look';
+    const encoded = encodeChatContent({
+      message: text,
+      mentions: [{ identity: 'ada', name: 'Ada', start: 3, end: 7 }],
+      quote: { clientMessageId: 'q1', senderName: 'Bea', preview: 'earlier' },
+    });
+    const decoded = decodeChatContent(encoded);
+    expect(decoded.message).toBe(text);
+    expect(decoded.mentions).toEqual([{ identity: 'ada', name: 'Ada', start: 3, end: 7 }]);
+    expect(decoded.quote?.clientMessageId).toBe('q1');
+    expect(encodeChatContent({ message: 'plain' })).toBe('plain');
+  });
+
+  it('inserts a whole mention and backspace removes that token', () => {
+    const next = insertMention('hello @', 8, 6, { identity: 'ada', name: 'Ada' }, []);
+    expect(next.text).toBe('hello @Ada ');
+    expect(mentionBeforeCaret(next.text, next.mentions[0].end, next.mentions)?.name).toBe('Ada');
+  });
+
+  it('counts mentions of me and of everyone', () => {
+    const incoming = [{ ...msg('c', 3), mentions: [{ identity: '*', name: 'Everyone', start: 0, end: 9 }] }];
+    expect(countNewMentions([msg('a', 1)], incoming, 'me')).toBe(1);
+    expect(countNewMentions([msg('c', 3)], incoming, 'me')).toBe(0);
   });
 });

@@ -3770,7 +3770,7 @@ export function VideoConferenceComponent(props: {
     setCaptionsOpen(newState);
   }, [captionsRunning, setCaptionsOpen, sendMeetingMsg]);
 
-  const { chatPanelNode, chatUnread } = useMeetingChat({
+  const { chatPanelNode, chatUnread, chatMentioned } = useMeetingChat({
     room,
     meetingRoomName,
     livedocInstanceId,
@@ -3778,6 +3778,7 @@ export function VideoConferenceComponent(props: {
     setLivedocHasBeenActivated,
     setActiveView,
     chatOpen,
+    canMentionAll: isHost || isCohost,
   });
 
   return (
@@ -4587,6 +4588,7 @@ export function VideoConferenceComponent(props: {
             livekitToken={props.connectionDetails.participantToken}
             chatOpen={chatOpen}
             chatBadgeCount={chatUnread}
+            chatMentioned={chatMentioned}
             onToggleChat={() => {
               setChatOpen((prev) => !prev);
               setAttendeeOpen(false);

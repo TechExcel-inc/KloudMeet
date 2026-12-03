@@ -1016,6 +1016,13 @@
   "chat.uploadConsentBody": "This article will be available to meeting attendees and will remain viewable after the meeting ends.",
   "chat.uploadConsentAgree": "Agree and upload",
   "chat.uploadConsentCancel": "Cancel",
+  "chat.copy": "Copy",
+  "chat.resize": "Resize chat",
+  "chat.quote": "Quote",
+  "chat.quoteCancel": "Cancel quote",
+  "chat.mentionAll": "Everyone",
+  "toolbar.chatUnreadCount": "{count} unread",
+  "toolbar.chatMentionedCount": "{count} unread, you were mentioned",
 
   "replay.loading": "Loading replay...",
   "replay.notReady": "Video Not Ready",

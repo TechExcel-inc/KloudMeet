@@ -34,12 +34,42 @@ type ChatBubbleRect = {
   height: number;
 };
 
+type ChatResizeEdge = 'n' | 'e' | 's' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
 type ChatBubbleInteraction = {
   mode: 'move' | 'resize';
+  edge: ChatResizeEdge | null;
   startX: number;
   startY: number;
   startRect: ChatBubbleRect;
 };
+
+/** Resize from an edge or corner and keep the opposite side still. */
+function resizeChatBubble(start: ChatBubbleRect, dx: number, dy: number, edge: ChatResizeEdge): ChatBubbleRect {
+  const fixedRight = start.left + start.width;
+  const fixedBottom = start.top + start.height;
+  const fromLeft = edge === 'w' || edge === 'nw' || edge === 'sw';
+  const fromRight = edge === 'e' || edge === 'ne' || edge === 'se';
+  const fromTop = edge === 'n' || edge === 'nw' || edge === 'ne';
+  const fromBottom = edge === 's' || edge === 'sw' || edge === 'se';
+  const maxWidth = Math.max(CHAT_BUBBLE_MIN_WIDTH, window.innerWidth - CHAT_BUBBLE_VIEWPORT_MARGIN * 2);
+  const maxHeight = Math.max(CHAT_BUBBLE_MIN_HEIGHT, window.innerHeight - CHAT_BUBBLE_VIEWPORT_MARGIN * 2);
+  const width = fromLeft || fromRight
+    ? Math.min(maxWidth, Math.max(CHAT_BUBBLE_MIN_WIDTH, fromLeft ? start.width - dx : start.width + dx))
+    : start.width;
+  const height = fromTop || fromBottom
+    ? Math.min(maxHeight, Math.max(CHAT_BUBBLE_MIN_HEIGHT, fromTop ? start.height - dy : start.height + dy))
+    : start.height;
+  const left = Math.min(
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, fromLeft ? fixedRight - width : start.left),
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, window.innerWidth - width - CHAT_BUBBLE_VIEWPORT_MARGIN),
+  );
+  const top = Math.min(
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, fromTop ? fixedBottom - height : start.top),
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, window.innerHeight - height - CHAT_BUBBLE_VIEWPORT_MARGIN),
+  );
+  return { left, top, width, height };
+}
 
 /** Earpiece / Bluetooth / speaker switching on phones is not wired to real audio output yet. */
 const MOBILE_AUDIO_ROUTE_SUPPORTED = false;
@@ -195,6 +225,8 @@ interface KloudMeetToolbarProps {
   meetingTitle?: string;
   /** 桌面底栏 Chats 角标（未读数）；缺省 / 0 时不显示 */
   chatBadgeCount?: number;
+  /** 未读里有人 @ 了自己或所有人 */
+  chatMentioned?: boolean;
 }
 
 /* ───────── Desktop bar icons (Google Meet–style stroke set) ───────── */
@@ -412,6 +444,7 @@ export function KloudMeetToolbar({
   livekitToken = '',
   meetingTitle,
   chatBadgeCount = 0,
+  chatMentioned = false,
 }: KloudMeetToolbarProps) {
   const [visible, setVisible] = useState(true);
   const [accountName, setAccountName] = useState<string | null>(null);
@@ -489,7 +522,24 @@ export function KloudMeetToolbar({
     height?: number;
   };
   const [desktopBubblePos, setDesktopBubblePos] = useState<BubblePos | null>(null);
-  const [chatBubbleRect, setChatBubbleRect] = useState<ChatBubbleRect | null>(null);
+  const [chatBubbleRect, setChatBubbleRect] = useState<ChatBubbleRect | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('skymeet-chat-bubble');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const top = parsed.top;
+      const left = parsed.left;
+      const width = parsed.width;
+      const height = parsed.height;
+      if ([top, left, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+        return { top, left, width, height };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  });
   const [isChatBubbleInteracting, setIsChatBubbleInteracting] = useState(false);
   const chatBubbleInteractionRef = useRef<ChatBubbleInteraction | null>(null);
   const chatBubbleRectRef = useRef<ChatBubbleRect | null>(null);
@@ -583,11 +633,33 @@ export function KloudMeetToolbar({
 
   useEffect(() => {
     if (!chatOpen) {
-      setChatBubbleRect(null);
       chatBubbleInteractionRef.current = null;
       setIsChatBubbleInteracting(false);
+      return;
     }
-  }, [chatOpen]);
+    setChatBubbleRect((prev) => {
+      if (!prev) return prev;
+      const next = clampChatBubbleRect(prev);
+      if (
+        next.top === prev.top &&
+        next.left === prev.left &&
+        next.width === prev.width &&
+        next.height === prev.height
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [chatOpen, clampChatBubbleRect]);
+
+  useEffect(() => {
+    if (!chatBubbleRect) return;
+    try {
+      sessionStorage.setItem('skymeet-chat-bubble', JSON.stringify(chatBubbleRect));
+    } catch {
+      /* private mode */
+    }
+  }, [chatBubbleRect]);
 
   const clearDesktopToolbarAutoHide = React.useCallback(() => {
     if (desktopAutoHideTimerRef.current) {
@@ -1373,11 +1445,7 @@ export function KloudMeetToolbar({
               left: interaction.startRect.left + dx,
               top: interaction.startRect.top + dy,
             }
-          : {
-              ...interaction.startRect,
-              width: interaction.startRect.width + dx,
-              height: interaction.startRect.height + dy,
-            };
+          : resizeChatBubble(interaction.startRect, dx, dy, interaction.edge ?? 'se');
 
       setChatBubbleRect(clampChatBubbleRect(next));
     };
@@ -1407,7 +1475,7 @@ export function KloudMeetToolbar({
   }, [desktopBubblePos]);
 
   const beginChatBubbleInteraction = React.useCallback(
-    (event: React.PointerEvent, mode: ChatBubbleInteraction['mode']) => {
+    (event: React.PointerEvent, mode: ChatBubbleInteraction['mode'], edge: ChatResizeEdge | null = null) => {
       if (desktopAnchorBubbleKind !== 'chat') return;
       const startRect = getCurrentChatBubbleRect();
       if (!startRect) return;
@@ -1417,6 +1485,7 @@ export function KloudMeetToolbar({
       const clampedStartRect = clampChatBubbleRect(startRect);
       chatBubbleInteractionRef.current = {
         mode,
+        edge,
         startX: event.clientX,
         startY: event.clientY,
         startRect: clampedStartRect,
@@ -2172,6 +2241,21 @@ export function KloudMeetToolbar({
       </span>
     ) : null;
 
+  const chatUnreadLabel =
+    chatBadgeCount > 0
+      ? chatMentioned
+        ? t('toolbar.chatMentionedCount', { count: chatBadgeCount > 99 ? '99+' : chatBadgeCount })
+        : t('toolbar.chatUnreadCount', { count: chatBadgeCount > 99 ? '99+' : chatBadgeCount })
+      : t('toolbar.chats');
+
+  const renderChatUnread = () =>
+    !chatOpen && chatBadgeCount > 0 ? (
+      <span className={styles.chatUnreadBadge} aria-hidden="true">
+        {chatMentioned ? <span className={styles.chatUnreadAt}>@</span> : null}
+        {chatBadgeCount > 99 ? '99+' : chatBadgeCount}
+      </span>
+    ) : null;
+
   /** LiveDoc AI：操作者始终显示；普通参会者由主持人开关决定 */
   const renderLiveDocSettingsButton = (variant: 'desktop' | 'mobile') => {
     if (!canOpenLiveDocAi) return null;
@@ -2712,18 +2796,17 @@ export function KloudMeetToolbar({
                 <button
                   ref={chatMenuBtnRef}
                   type="button"
-                  className={`${styles.actBtn} ${chatOpen ? styles.actBtnActive : ''}`}
+                  className={`${styles.actBtn} ${chatOpen ? styles.actBtnActive : ''} ${
+                    !chatOpen && chatBadgeCount > 0 ? styles.actBtnUnread : ''
+                  }`}
                   onClick={handleToggleChat}
                   aria-pressed={chatOpen}
-                  aria-label={
-                    chatBadgeCount > 0
-                      ? `${t('toolbar.chats')} (${chatBadgeCount})`
-                      : t('toolbar.chats')
-                  }
+                  aria-label={chatUnreadLabel}
+                  title={chatUnreadLabel}
                 >
                   <span className={styles.actIcon}>
                     <IconChat />
-                    {!chatOpen && renderCountBadge(chatBadgeCount)}
+                    {renderChatUnread()}
                   </span>
                   <span className={styles.actLabel}>{t('toolbar.chats')}</span>
                 </button>
@@ -3112,15 +3195,16 @@ export function KloudMeetToolbar({
                     </div>
                     </>
                   )}
-                  {desktopAnchorBubbleKind === 'chat' && (
-                    <button
-                      type="button"
-                      className={styles.toolbarBubbleResizeHandle}
-                      onPointerDown={(e) => beginChatBubbleInteraction(e, 'resize')}
-                      aria-label="Resize chat"
-                      title="Resize chat"
-                    />
-                  )}
+                  {desktopAnchorBubbleKind === 'chat' &&
+                    (['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'] as const).map((edge) => (
+                      <button
+                        key={edge}
+                        type="button"
+                        className={`${styles.toolbarBubbleEdge} ${styles[`toolbarBubbleEdge${edge[0].toUpperCase()}${edge.slice(1)}`]}`}
+                        onPointerDown={(e) => beginChatBubbleInteraction(e, 'resize', edge)}
+                        aria-label={t('chat.resize')}
+                      />
+                    ))}
                 </div>
               </>,
               document.body,
@@ -3198,15 +3282,13 @@ export function KloudMeetToolbar({
               e.stopPropagation();
               handleToggleChat();
             }}
-            aria-label={
-              chatBadgeCount > 0 ? `${t('toolbar.chats')} (${chatBadgeCount})` : t('toolbar.chats')
-            }
-            title={t('toolbar.chats') || 'Chat'}
+            aria-label={chatUnreadLabel}
+            title={chatUnreadLabel}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
-            {!chatOpen && renderCountBadge(chatBadgeCount)}
+            {renderChatUnread()}
           </button>
 
           {/* Record — host/co-host only. While recording, "Recording" sits in the top-left corner instead */}

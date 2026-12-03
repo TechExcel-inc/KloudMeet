@@ -1006,6 +1006,13 @@
   "chat.uploadConsentBody": "文章将对参会人开放，会议结束后仍可查看。",
   "chat.uploadConsentAgree": "同意并上传",
   "chat.uploadConsentCancel": "取消",
+  "chat.copy": "复制",
+  "chat.resize": "调整聊天窗口大小",
+  "chat.quote": "引用",
+  "chat.quoteCancel": "取消引用",
+  "chat.mentionAll": "所有人",
+  "toolbar.chatUnreadCount": "{count} 条未读",
+  "toolbar.chatMentionedCount": "{count} 条未读，有人@你",
 
   "replay.loading": "正在加载回放...",
   "replay.notReady": "视频暂未就绪",

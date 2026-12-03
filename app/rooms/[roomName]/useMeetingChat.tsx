@@ -14,6 +14,7 @@ import {
   CHAT_PONG_TYPE,
   CHAT_UPLOAD_REQUEST_TYPE,
   CHAT_UPLOAD_RESULT_TYPE,
+  countNewMentions,
   countNewUnread,
   createChatMessageId,
   getLiveDocIframe,
@@ -22,7 +23,9 @@ import {
   setChatSendFailed,
   wireToChatMsg,
   type ChatAttachment,
+  type ChatMention,
   type ChatMsg,
+  type ChatQuote,
   type ChatUploadState,
   type ChatWireMessage,
 } from '@/lib/chatProtocol';
@@ -30,7 +33,13 @@ import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { useI18n } from '@/lib/i18n';
 import type { ConnectionDetails } from '@/lib/types';
 import type { ViewMode } from '@/lib/KloudMeetToolbar';
-import { isPersistedChatMessage, mergeChatMessages, type ChatHistoryResponse } from './roomChatHistory';
+import { isRecorderParticipant } from '@/lib/recorderParticipant';
+import {
+  isPersistedChatMessage,
+  mergeChatMessages,
+  persistedChatExtras,
+  type ChatHistoryResponse,
+} from './roomChatHistory';
 
 const CHAT_TOPIC = 'kloud-chat';
 
@@ -43,6 +52,8 @@ export interface MeetingChatOptions {
   setActiveView: React.Dispatch<React.SetStateAction<ViewMode>>;
   /** Whether the chat panel is open; messages that arrive while it is closed count as unread */
   chatOpen: boolean;
+  /** Host and co-host may @ everyone */
+  canMentionAll?: boolean;
 }
 
 export interface MeetingChatApi {
@@ -50,7 +61,9 @@ export interface MeetingChatApi {
   chatAttachBusy: boolean;
   /** Messages from others that arrived while the chat was closed */
   chatUnread: number;
-  sendChatMessage: (text: string) => void;
+  /** An unread message @'d this person or everyone */
+  chatMentioned: boolean;
+  sendChatMessage: (text: string, extra?: { mentions?: ChatMention[]; quote?: ChatQuote }) => void;
   handleAttachFile: (file: File) => Promise<void>;
   openLivedocFromChat: (msg: ChatMsg) => Promise<void>;
   chatPanelNode: React.ReactNode;
@@ -67,6 +80,7 @@ export function useMeetingChat({
   setLivedocHasBeenActivated,
   setActiveView,
   chatOpen,
+  canMentionAll = false,
 }: MeetingChatOptions): MeetingChatApi {
   const { t } = useI18n();
   const chatEncoder = React.useMemo(() => new TextEncoder(), []);
@@ -78,11 +92,36 @@ export function useMeetingChat({
   const [chatUpload, setChatUpload] = React.useState<ChatUploadState | null>(null);
   const chatUploadFileRef = React.useRef<File | null>(null);
   const [chatUnread, setChatUnread] = React.useState(0);
+  const [chatMentioned, setChatMentioned] = React.useState(false);
+  const [peers, setPeers] = React.useState<Array<{ identity: string; name: string }>>([]);
   const chatOpenRef = React.useRef(chatOpen);
   chatOpenRef.current = chatOpen;
   React.useEffect(() => {
-    if (chatOpen) setChatUnread(0);
+    if (chatOpen) {
+      setChatUnread(0);
+      setChatMentioned(false);
+    }
   }, [chatOpen]);
+  React.useEffect(() => {
+    const sync = () => {
+      const people = [room.localParticipant, ...room.remoteParticipants.values()];
+      setPeers(
+        people
+          .filter((person) => !isRecorderParticipant(person))
+          .map((person) => ({
+            identity: person.identity,
+            name: person.name?.trim() || person.identity,
+          })),
+      );
+    };
+    sync();
+    room.on(RoomEvent.ParticipantConnected, sync);
+    room.on(RoomEvent.ParticipantDisconnected, sync);
+    return () => {
+      room.off(RoomEvent.ParticipantConnected, sync);
+      room.off(RoomEvent.ParticipantDisconnected, sync);
+    };
+  }, [room]);
   const livedocInstanceIdRef = React.useRef(livedocInstanceId);
   livedocInstanceIdRef.current = livedocInstanceId;
 
@@ -198,6 +237,8 @@ export function useMeetingChat({
       message: string;
       kind?: ChatMsg['kind'];
       attachment?: ChatAttachment;
+      mentions?: ChatMention[];
+      quote?: ChatQuote;
     }): Promise<'ok' | 'rejected' | 'failed'> => {
       for (let attempt = 0; attempt < 2; attempt += 1) {
         try {
@@ -266,11 +307,15 @@ export function useMeetingChat({
             isLocal: message.senderIdentity === room.localParticipant.identity,
             kind: message.kind,
             attachment: message.attachment,
+            ...persistedChatExtras(message),
           }));
         setChatMessages((current) => {
           if (!chatOpenRef.current && current.length > 0) {
             const missed = countNewUnread(current, history);
             if (missed > 0) setChatUnread((n) => n + missed);
+            if (countNewMentions(current, history, room.localParticipant.identity) > 0) {
+              setChatMentioned(true);
+            }
           }
           return mergeChatMessages(current, history);
         });
@@ -310,6 +355,9 @@ export function useMeetingChat({
           if (!chatOpenRef.current) {
             const fresh = countNewUnread(current, [incoming]);
             if (fresh > 0) setChatUnread((n) => n + fresh);
+            if (countNewMentions(current, [incoming], room.localParticipant.identity) > 0) {
+              setChatMentioned(true);
+            }
           }
           return mergeChatMessages(current, [incoming]);
         });
@@ -324,7 +372,7 @@ export function useMeetingChat({
   }, [room, chatDecoder]);
 
   const sendChatMessage = React.useCallback(
-    (text: string) => {
+    (text: string, extra?: { mentions?: ChatMention[]; quote?: ChatQuote }) => {
       const now = Date.now();
       const clientMessageId = createChatMessageId();
       const senderName =
@@ -337,12 +385,20 @@ export function useMeetingChat({
         message: text,
         timestamp: now,
         kind: 'text',
+        mentions: extra?.mentions,
+        quote: extra?.quote,
       };
       setChatMessages((current) =>
         mergeChatMessages(current, [wireToChatMsg(wire, room.localParticipant.identity)]),
       );
       publishChatWire(wire);
-      void persistChatMessage({ clientMessageId, message: text, kind: 'text' }).then((result) => {
+      void persistChatMessage({
+        clientMessageId,
+        message: text,
+        kind: 'text',
+        mentions: extra?.mentions,
+        quote: extra?.quote,
+      }).then((result) => {
         if (result === 'failed') setChatMessages((current) => setChatSendFailed(current, clientMessageId, true));
       });
     },
@@ -362,6 +418,8 @@ export function useMeetingChat({
         timestamp: msg.timestamp,
         kind: msg.kind ?? 'text',
         attachment: msg.attachment,
+        mentions: msg.mentions,
+        quote: msg.quote,
       };
       publishChatWire(wire);
       void persistChatMessage({
@@ -369,6 +427,8 @@ export function useMeetingChat({
         message: msg.message,
         kind: msg.kind ?? 'text',
         attachment: msg.attachment,
+        mentions: msg.mentions,
+        quote: msg.quote,
       }).then((result) => {
         if (result === 'failed') setChatMessages((current) => setChatSendFailed(current, msg.clientMessageId, true));
       });
@@ -551,6 +611,9 @@ export function useMeetingChat({
       attachBusy={chatAttachBusy}
       onRetrySend={retryChatMessage}
       upload={chatUpload}
+      peers={peers}
+      localIdentity={room.localParticipant.identity}
+      canMentionAll={canMentionAll}
       onRetryUpload={() => {
         const file = chatUploadFileRef.current;
         if (file) void handleAttachFile(file);
@@ -566,6 +629,7 @@ export function useMeetingChat({
     chatMessages,
     chatAttachBusy,
     chatUnread,
+    chatMentioned,
     sendChatMessage,
     handleAttachFile,
     openLivedocFromChat,

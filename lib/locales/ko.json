@@ -1020,6 +1020,13 @@
   "chat.uploadConsentBody": "이 문서는 회의 참석자에게 공개되며, 회의가 끝난 후에도 볼 수 있습니다.",
   "chat.uploadConsentAgree": "동의하고 업로드",
   "chat.uploadConsentCancel": "취소",
+  "chat.copy": "복사",
+  "chat.resize": "채팅 크기 조절",
+  "chat.quote": "인용",
+  "chat.quoteCancel": "인용 취소",
+  "chat.mentionAll": "모두",
+  "toolbar.chatUnreadCount": "읽지 않음 {count}",
+  "toolbar.chatMentionedCount": "읽지 않음 {count}, 멘션됨",
 
   "replay.loading": "다시보기 로딩 중...",
   "replay.notReady": "동영상 준비 중",

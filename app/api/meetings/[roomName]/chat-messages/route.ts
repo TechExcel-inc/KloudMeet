@@ -19,6 +19,8 @@ interface ChatMessageBody {
   message?: unknown;
   kind?: unknown;
   attachment?: unknown;
+  mentions?: unknown;
+  quote?: unknown;
 }
 
 interface VerifiedParticipant {
@@ -34,6 +36,8 @@ interface SerializedChatMessage {
   timestamp: number;
   kind?: ChatMessageKind;
   attachment?: ChatAttachment;
+  mentions?: ReturnType<typeof decodeChatContent>['mentions'];
+  quote?: ReturnType<typeof decodeChatContent>['quote'];
 }
 
 function getBearerToken(request: NextRequest): string {
@@ -91,6 +95,8 @@ function serializeMessage(message: {
     timestamp: message.sentAt.getTime(),
     kind: decoded.kind,
     attachment: decoded.attachment,
+    mentions: decoded.mentions,
+    quote: decoded.quote,
   };
 }
 
@@ -113,7 +119,7 @@ export async function GET(
 
     const meeting = await prisma.meeting.findUnique({
       where: { roomName },
-      select: { id: true },
+      select: { id: true, actualStartedAt: true, startedAt: true },
     });
     if (!meeting) {
       return apiJson({ error: 'Meeting not found' }, { status: 404 });
@@ -132,8 +138,10 @@ export async function GET(
       },
     });
 
+    const started = meeting.actualStartedAt ?? meeting.startedAt;
     return apiJson({
       messages: messages.reverse().map(serializeMessage),
+      meetingStartedAt: started.getTime(),
     });
   } catch (error) {
     console.error('[GET /api/meetings/[roomName]/chat-messages]', error);
@@ -205,7 +213,13 @@ export async function POST(
       }
     }
 
-    const content = encodeChatContent({ message, kind, attachment });
+    const content = encodeChatContent({
+      message,
+      kind,
+      attachment,
+      mentions: body.mentions,
+      quote: body.quote,
+    });
 
     const saved = await prisma.meetingChatMessage.upsert({
       where: {

@@ -8,7 +8,15 @@ import { useI18n } from '@/lib/i18n';
 import { authHeaders } from '@/lib/kloudSession';
 import { createOrUpdateInstantAccount } from '@/lib/livedoc/client';
 import { parseKloudMemberIdFromIdentity } from '@/lib/meetingOwner';
-import type { ChatAttachment, ChatMessageKind } from '@/lib/chatProtocol';
+import {
+  CHAT_ALL_IDENTITY,
+  formatChatTime,
+  messageSegments,
+  type ChatAttachment,
+  type ChatMention,
+  type ChatMessageKind,
+  type ChatQuote,
+} from '@/lib/chatProtocol';
 import styles from '@/styles/MeetingChatHistory.module.css';
 
 interface MeetingInfo {
@@ -27,6 +35,8 @@ interface HistoryMessage {
   timestamp: number;
   kind?: ChatMessageKind;
   attachment?: ChatAttachment;
+  mentions?: ChatMention[];
+  quote?: ChatQuote;
 }
 
 interface HistoryResponse {
@@ -88,7 +98,7 @@ function resolveLiveDocOpenUrl(attachment: ChatAttachment): string {
 /** MeetingChatHistoryPage — 显示指定会议的完整会后聊天记录。 */
 export default function MeetingChatHistoryPage(): React.ReactElement {
   const params = useParams<{ meetingId: string }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [meeting, setMeeting] = React.useState<MeetingInfo | null>(null);
   const [messages, setMessages] = React.useState<HistoryMessage[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -228,6 +238,7 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                 const isOwn = isOwnHistoryMessage(message, currentUser);
                 const isLivedoc =
                   message.kind === 'livedoc' || !!message.attachment;
+                const segments = messageSegments(message.message, message.mentions);
                 return (
                   <article
                     key={message.clientMessageId}
@@ -239,8 +250,11 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                     <div className={`${styles.messageBody} ${isOwn ? styles.messageBodyOwn : ''}`}>
                       <div className={styles.messageMeta}>
                         <strong>{message.senderName}</strong>
-                        <time dateTime={new Date(message.timestamp).toISOString()}>
-                          {new Date(message.timestamp).toLocaleString()}
+                        <time
+                          dateTime={new Date(message.timestamp).toISOString()}
+                          title={new Date(message.timestamp).toLocaleString()}
+                        >
+                          {formatChatTime(message.timestamp, Date.now(), locale)}
                         </time>
                       </div>
                       {isLivedoc && message.attachment ? (
@@ -262,7 +276,28 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                           </span>
                         </button>
                       ) : (
-                        <p>{message.message}</p>
+                        <p>
+                          {message.quote ? (
+                            <span className={styles.quote}>
+                              <strong>{message.quote.senderName}</strong>
+                              {message.quote.preview}
+                            </span>
+                          ) : null}
+                          {segments.map((segment, index) =>
+                            segment.identity ? (
+                              <strong
+                                key={`${segment.identity}-${index}`}
+                                className={
+                                  segment.identity === CHAT_ALL_IDENTITY ? styles.mentionMe : styles.mention
+                                }
+                              >
+                                {segment.text}
+                              </strong>
+                            ) : (
+                              <span key={index}>{segment.text}</span>
+                            ),
+                          )}
+                        </p>
                       )}
                     </div>
                   </article>
