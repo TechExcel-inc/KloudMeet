@@ -1432,6 +1432,8 @@
   "dash.inHours": "{n}시간 후",
   "dash.statusNotHeld": "열리지 않음",
   "dash.hasRecording": "녹화 있음",
+  "dash.tagAiNotes": "AI 회의록",
+  "dash.tagRecorded": "녹화됨",
   "dash.chatRecord": "기록",
   "dash.moreActions": "더 보기",
   "dash.open": "열기",

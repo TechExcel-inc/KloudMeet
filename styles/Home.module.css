@@ -2766,8 +2766,9 @@ a.dropdownItem:focus-visible {
 .meetingCardTitleRow {
   grid-area: title;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 8px;
   min-width: 0;
 }
 
@@ -2863,6 +2864,36 @@ a.dropdownItem:focus-visible {
   border: 1px solid var(--dash-line);
   background: var(--dash-canvas);
   color: var(--dash-muted);
+}
+
+/* Host and access tags after the title */
+.rowTag {
+  flex: none;
+  max-width: 100%;
+  border: 1px solid var(--dash-line);
+  color: var(--dash-muted);
+}
+
+.rowTag > svg {
+  flex: none;
+}
+
+.rowTagText,
+.attendeeNames {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attendeeNames {
+  max-width: 220px;
+}
+
+.attendeeMore {
+  flex: none;
+  color: var(--dash-faint);
+  font-variant-numeric: tabular-nums;
 }
 
 .statusPastDue {
@@ -3613,12 +3644,6 @@ a.dropdownItem:focus-visible {
     column-gap: 10px;
     row-gap: 2px;
     padding: 10px 8px 10px 14px;
-  }
-
-  /* The title gets the full width; the status chip drops to its own line when it doesn't fit */
-  .meetingCardTitleRow {
-    flex-wrap: wrap;
-    row-gap: 4px;
   }
 
   .meetingCardActions > .rowAction,

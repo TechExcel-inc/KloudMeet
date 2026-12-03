@@ -1592,6 +1592,8 @@
   "dash.inHours": "In {n} h",
   "dash.statusNotHeld": "Not held",
   "dash.hasRecording": "Recording",
+  "dash.tagAiNotes": "AI Notes",
+  "dash.tagRecorded": "Recorded",
   "dash.chatRecord": "Chat",
   "dash.moreActions": "More actions",
   "dash.open": "Open",

@@ -10,6 +10,7 @@ import {
 import { fillShareKeys } from '@/lib/recordingShare';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
 import { attendanceOverlapsRecording } from '@/lib/recordingAttendance';
+import { attendeePreview, ROW_ATTENDEE_NAMES } from '@/lib/meetingAttendees';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
 /** ids=1,2,3 from the home page's 30s refresh: status only, for meetings this member can see. */
@@ -185,6 +186,16 @@ export async function GET(request: NextRequest) {
               createdByMember: {
                 select: { fullName: true, username: true },
               },
+              // One more than the row names: the host may be among them and is named last
+              participants: {
+                select: {
+                  teamMemberId: true,
+                  displayName: true,
+                  teamMember: { select: { username: true } },
+                },
+                orderBy: { id: 'asc' },
+                take: ROW_ATTENDEE_NAMES + 1,
+              },
               _count: {
                 select: { participants: true },
               },
@@ -234,12 +245,14 @@ export async function GET(request: NextRequest) {
     );
 
     const enhancedMeetings = meetingsWithKeys.map((m) => {
-      const mx = m as any;
+      const { participants, ...rest } = m;
+      const mx = rest as any;
       const isLive = isRoomLiveInList(m.roomName, activeRooms);
       const isActive = isMeetingPermanentlyClosed(m.status) ? false : isLive;
       return {
         ...mx,
         isActive,
+        attendeeNames: attendeePreview(participants, m.createdByMemberId),
         isIdle: m.status === 'IDLE',
         actualStartedAt:
           isActive && !mx.actualStartedAt

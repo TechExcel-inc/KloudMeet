@@ -15,6 +15,7 @@ import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { recordingModeOf } from '@/lib/recordingControls';
+import { joinLevelOf } from '@/lib/meetingAccess';
 import {
   inviteCalendarLines,
   isCalendarEligible,
@@ -27,7 +28,7 @@ import {
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
-import { CalendarDays, CalendarPlus, ChevronDown, Copy, Hash, Keyboard, MessageSquare, Pencil, Video, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Lock, MessageSquare, Pencil, Shield, User, Video, X } from 'lucide-react';
 import { PersonalRoomIdDialog } from '@/lib/PersonalRoomIdDialog';
 import {
   isPersonalIdPromptVisible,
@@ -1113,8 +1114,8 @@ export function DashboardView({
             ? t('dash.mins', { n: m.durationMinutes })
             : '';
 
-    // One chip per row, only when it says something the row doesn't already show
-    let chip: { cls: string; text: string; live?: boolean; rec?: boolean } | null = null;
+    // One status chip per row (the host and access tags are separate), only when it says something the row doesn't already show
+    let chip: { cls: string; text: string; title?: string; live?: boolean; rec?: boolean } | null = null;
     if (isLive) chip = { cls: styles.statusInProgress, text: t('dash.statusInProgress'), live: true };
     else if (canceled) chip = { cls: styles.statusCanceled, text: t('dash.statusCanceled') };
     else if (upcoming && m.scheduledFor) {
@@ -1128,18 +1129,32 @@ export function DashboardView({
           cls: styles.statusScheduled,
           text: d.toLocaleDateString(locale, { month: 'short', day: 'numeric', weekday: 'short', timeZone: userTZ }),
         };
-    } else if (recording)
+    } else if (recording) {
+      const notesOnly = recording.storageProvider === 'NONE' || recordingModeOf(recording.mode) === 'ai_notes';
       chip = {
         cls: styles.statusFinished,
         rec: true,
-        text: `${t(`toolbar.recordingMode.${recording.storageProvider === 'NONE' ? 'ai_notes' : recordingModeOf(recording.mode)}`)} · ${
+        text: notesOnly ? tx('dash.tagAiNotes', 'AI Notes') : tx('dash.tagRecorded', 'Recorded'),
+        // Who can watch the recording is its own setting, apart from the meeting's access tag
+        title: `${t('dash.recordingShare')}: ${
           recording.visibility === 'PUBLIC' ? t('dash.recordingPublic') : t('dash.recordingPrivate')
         }`,
       };
+    }
     else if (processingRecording) chip = { cls: styles.statusFinished, rec: true, text: t('common.processing') };
     else if (notHeld) chip = { cls: styles.statusPastDue, text: t('dash.statusPastDue') };
 
     const hostLabel = m.createdByMember?.fullName || m.createdByMember?.username || '';
+    // Meetings from before access levels join as Public
+    const accessLevel = joinLevelOf(m.accessLevel);
+    const access = {
+      PUBLIC: { icon: <Globe size={12} aria-hidden="true" />, text: t('prejoin.accessLevelPublic') },
+      PROTECTED: { icon: <Shield size={12} aria-hidden="true" />, text: t('prejoin.accessLevelProtected') },
+      PRIVATE: { icon: <Lock size={12} aria-hidden="true" />, text: t('prejoin.accessLevelPrivate') },
+    }[accessLevel];
+    const attendeeNames: string[] = m.attendeeNames ?? [];
+    const attendeeCount: number = m._count?.participants ?? 0;
+    const moreAttendees = Math.max(0, attendeeCount - attendeeNames.length);
     const instant = !m.title && !m.scheduledFor;
     const displayTitle = m.title || (instant ? tx('dash.instantMeeting', 'Instant meeting') : m.roomName || t('dash.untitledMeeting'));
     const showCode = (upcoming || isLive) && !!m.roomName;
@@ -1205,8 +1220,19 @@ export function DashboardView({
 
         <div className={styles.meetingCardTitleRow}>
           <h4 className={`${styles.meetingCardTitle}${instant ? ` ${styles.meetingCardTitleQuiet}` : ''}`}>{displayTitle}</h4>
+          {hostLabel && (
+            <span className={`${styles.statusBadge} ${styles.rowTag}`} title={tx('dash.hostedBy', 'Host: {name}', { name: hostLabel })}>
+              <User size={12} aria-hidden="true" />
+              <span className={styles.srOnly}>{t('dash.host')}</span>
+              <span className={styles.rowTagText}>{hostLabel}</span>
+            </span>
+          )}
+          <span className={`${styles.statusBadge} ${styles.rowTag}`}>
+            {access.icon}
+            {access.text}
+          </span>
           {chip && (
-            <span className={`${styles.statusBadge} ${chip.cls}`}>
+            <span className={`${styles.statusBadge} ${chip.cls}`} title={chip.title}>
               {chip.live && <span className={styles.liveDot} aria-hidden="true" />}
               {chip.rec && recIcon(11)}
               {chip.text}
@@ -1215,11 +1241,17 @@ export function DashboardView({
         </div>
 
         <div className={styles.meetingCardMeta}>
-          {!isHost && hostLabel && <span>{tx('dash.hostedBy', 'Host: {name}', { name: hostLabel })}</span>}
-          {m._count?.participants > 0 && (
-            <span className={styles.meetingCardMetaItem} title={t('dash.attendees')}>
+          {attendeeCount > 0 && (
+            <span className={styles.meetingCardMetaItem} title={`${t('dash.attendees')} (${attendeeCount}): ${attendeeNames.join(', ')}${moreAttendees > 0 ? ` +${moreAttendees}` : ''}`}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              {m._count.participants}
+              {attendeeNames.length > 0 ? (
+                <>
+                  <span className={styles.attendeeNames}>{attendeeNames.join(tx('dash.listSep', ', '))}</span>
+                  {moreAttendees > 0 && <span className={styles.attendeeMore}>+{moreAttendees}</span>}
+                </>
+              ) : (
+                attendeeCount
+              )}
             </span>
           )}
           {showCode && (

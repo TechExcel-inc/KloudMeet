@@ -1418,6 +1418,8 @@
   "dash.inHours": "{n} 小时后",
   "dash.statusNotHeld": "未开始",
   "dash.hasRecording": "有录制",
+  "dash.tagAiNotes": "AI 纪要",
+  "dash.tagRecorded": "已录制",
   "dash.chatRecord": "记录",
   "dash.moreActions": "更多操作",
   "dash.open": "打开",

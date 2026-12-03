@@ -1432,6 +1432,8 @@
   "dash.inHours": "{n} 時間後",
   "dash.statusNotHeld": "未開催",
   "dash.hasRecording": "録画あり",
+  "dash.tagAiNotes": "AI 議事録",
+  "dash.tagRecorded": "録画済み",
   "dash.chatRecord": "記録",
   "dash.moreActions": "その他の操作",
   "dash.open": "開く",
