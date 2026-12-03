@@ -549,6 +549,7 @@ export function KloudMeetToolbar({
   });
   const [isChatBubbleInteracting, setIsChatBubbleInteracting] = useState(false);
   const chatBubbleInteractionRef = useRef<ChatBubbleInteraction | null>(null);
+  const chatDragCleanupRef = useRef<(() => void) | null>(null);
   const chatBubbleRectRef = useRef<ChatBubbleRect | null>(null);
   chatBubbleRectRef.current = chatBubbleRect;
 
@@ -640,6 +641,8 @@ export function KloudMeetToolbar({
 
   useEffect(() => {
     if (!chatOpen) {
+      chatDragCleanupRef.current?.();
+      chatDragCleanupRef.current = null;
       chatBubbleInteractionRef.current = null;
       setIsChatBubbleInteracting(false);
       return;
@@ -1436,39 +1439,7 @@ export function KloudMeetToolbar({
     return () => window.removeEventListener('resize', onResize);
   }, [chatBubbleRect, clampChatBubbleRect, isMobile]);
 
-  useEffect(() => {
-    if (!isChatBubbleInteracting) return;
-
-    const onPointerMove = (event: PointerEvent) => {
-      const interaction = chatBubbleInteractionRef.current;
-      if (!interaction) return;
-
-      const dx = event.clientX - interaction.startX;
-      const dy = event.clientY - interaction.startY;
-      const next =
-        interaction.mode === 'move'
-          ? {
-              ...interaction.startRect,
-              left: interaction.startRect.left + dx,
-              top: interaction.startRect.top + dy,
-            }
-          : resizeChatBubble(interaction.startRect, dx, dy, interaction.edge ?? 'se');
-
-      setChatBubbleRect(clampChatBubbleRect(next));
-    };
-
-    const onPointerUp = () => {
-      chatBubbleInteractionRef.current = null;
-      setIsChatBubbleInteracting(false);
-    };
-
-    document.addEventListener('pointermove', onPointerMove);
-    document.addEventListener('pointerup', onPointerUp, { once: true });
-    return () => {
-      document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerup', onPointerUp);
-    };
-  }, [clampChatBubbleRect, isChatBubbleInteracting]);
+  useEffect(() => () => chatDragCleanupRef.current?.(), []);
 
   const getCurrentChatBubbleRect = React.useCallback((): ChatBubbleRect | null => {
     if (chatBubbleRectRef.current) return chatBubbleRectRef.current;
@@ -1489,7 +1460,10 @@ export function KloudMeetToolbar({
 
       event.preventDefault();
       event.stopPropagation();
+      chatDragCleanupRef.current?.();
       const clampedStartRect = clampChatBubbleRect(startRect);
+      const pointerId = event.pointerId;
+      const handle = event.currentTarget;
       chatBubbleInteractionRef.current = {
         mode,
         edge,
@@ -1499,6 +1473,53 @@ export function KloudMeetToolbar({
       };
       setChatBubbleRect(clampedStartRect);
       setIsChatBubbleInteracting(true);
+
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        window.removeEventListener('pointermove', onPointerMove, true);
+        window.removeEventListener('pointerup', stop, true);
+        window.removeEventListener('pointercancel', stop, true);
+        window.removeEventListener('blur', stop);
+        chatDragCleanupRef.current = null;
+        chatBubbleInteractionRef.current = null;
+        setIsChatBubbleInteracting(false);
+        try {
+          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        } catch {
+          /* capture already released */
+        }
+      };
+      const onPointerMove = (move: PointerEvent) => {
+        const interaction = chatBubbleInteractionRef.current;
+        if (!interaction || move.buttons === 0) {
+          stop();
+          return;
+        }
+        const dx = move.clientX - interaction.startX;
+        const dy = move.clientY - interaction.startY;
+        const next =
+          interaction.mode === 'move'
+            ? {
+                ...interaction.startRect,
+                left: interaction.startRect.left + dx,
+                top: interaction.startRect.top + dy,
+              }
+            : resizeChatBubble(interaction.startRect, dx, dy, interaction.edge ?? 'se');
+        setChatBubbleRect(clampChatBubbleRect(next));
+      };
+
+      window.addEventListener('pointermove', onPointerMove, true);
+      window.addEventListener('pointerup', stop, true);
+      window.addEventListener('pointercancel', stop, true);
+      window.addEventListener('blur', stop);
+      chatDragCleanupRef.current = stop;
+      try {
+        handle.setPointerCapture(pointerId);
+      } catch {
+        /* pointer already gone */
+      }
     },
     [clampChatBubbleRect, desktopAnchorBubbleKind, getCurrentChatBubbleRect],
   );
