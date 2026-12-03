@@ -58,6 +58,8 @@ type PdfExport = {
   stage: 'render' | 'upload' | 'link' | 'done' | 'error';
 };
 
+const LAST_PRODUCT = 'kloudmeet-ai-write-product';
+
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
@@ -124,6 +126,24 @@ export function ReplayWritingPanel({
   const [summaryFormat, setSummaryFormat] = useState<'brief' | 'detail'>('brief');
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
+  // The product picked last time, offered again so a spec is not held up by an empty field.
+  const [lastProduct, setLastProduct] = useState<number>();
+  useEffect(() => {
+    try { setLastProduct(Number(localStorage.getItem(LAST_PRODUCT)) || undefined); } catch { /* Nothing remembered. */ }
+  }, []);
+  /** The product a spec suggestion will be written for: the one picked on its card, else the only or last-used one. */
+  function productFor(id: string, type: 'coding' | 'testing'): number | undefined {
+    const supported = products?.filter(product => product[type]) ?? [];
+    const picked = productIds[id];
+    if (picked !== undefined) return supported.some(product => product.id === picked) ? picked : undefined;
+    return supported.length === 1 ? supported[0].id : supported.find(product => product.id === lastProduct)?.id;
+  }
+  function pickProduct(id: string, productId: number | undefined) {
+    setProductIds(prior => ({ ...prior, [id]: productId ?? 0 }));
+    if (!productId) return;
+    setLastProduct(productId);
+    try { localStorage.setItem(LAST_PRODUCT, String(productId)); } catch { /* Ask again next time. */ }
+  }
   const [batchFailed, setBatchFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -342,7 +362,7 @@ export function ReplayWritingPanel({
           body: JSON.stringify({
             id: item.id, name: item.name, description: item.description, prompt: item.description,
             minutes: item.minutes, voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
-            productId: productIds[item.id],
+            productId: item.type === 'coding' || item.type === 'testing' ? productFor(item.id, item.type) : undefined,
           }),
         });
         if (!response.ok) throw new Error('Could not generate AI Write');
@@ -359,11 +379,12 @@ export function ReplayWritingPanel({
     else if (firstStarted) selectWrite(firstStarted);
   }
 
-  function productField(type: 'coding' | 'testing', value: number | undefined, onChange: (id?: number) => void) {
+  function productField(type: 'coding' | 'testing', value: number | undefined, onChange: (id?: number) => void, missing = false) {
     const supported = products?.filter(product => product[type]) ?? [];
-    return supported.length ? <label className={s.writingProductField}>
+    return supported.length ? <label className={s.writingProductField} data-missing={missing || undefined}>
       {t('replay.write.product')}
-      <select disabled={submitting} value={value ?? ''} onChange={event => onChange(Number(event.target.value) || undefined)}>
+      <select disabled={submitting} required aria-invalid={missing || undefined} value={value ?? ''}
+        onChange={event => onChange(Number(event.target.value) || undefined)}>
         <option value="">{t('replay.write.chooseProduct')}</option>
         {supported.map(product => <option key={product.id} value={product.id}>{product.name}</option>)}
       </select>
@@ -371,6 +392,8 @@ export function ReplayWritingPanel({
   }
 
   function suggestionList() {
+    const productMissing = pickedSuggestions.some(item =>
+      (item.type === 'coding' || item.type === 'testing') && !productFor(item.id, item.type));
     return <>
       {suggestionFailed ? <div role="alert">
         <p>{t('replay.write.analysisFailed')}</p>
@@ -428,22 +451,23 @@ export function ReplayWritingPanel({
                   <div className={s.writingSuggestionSide}>
                     <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: suggestion.minutes })}</span>
                   </div>
-                  {(type === 'coding' || type === 'testing') && productField(type, productIds[suggestion.id],
-                    id => setProductIds(prior => ({ ...prior, [suggestion.id]: id ?? 0 })))}
+                  {(type === 'coding' || type === 'testing') && productField(type, productFor(suggestion.id, type),
+                    id => pickProduct(suggestion.id, id),
+                    pickedIds.includes(suggestion.id) && !productFor(suggestion.id, type))}
                 </div>
               ))}
             </div>
           </section>;
         })}
         <div className={s.writingSuggestActions}>
-          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length ||
-            pickedSuggestions.some(item => (item.type === 'coding' || item.type === 'testing') &&
-              !products?.some(product => product.id === productIds[item.id] && product[item.type as 'coding' | 'testing']))}
+          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || productMissing}
             onClick={() => void generateSelected()}>
             {t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
         </div>
+        {/* Says why Generate is off: a ticked spec has no product yet. */}
+        {productMissing && !submitting && <p className={s.writingProductNeeded} role="status">{t('replay.write.productNeeded')}</p>}
         {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
       </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
       {(suggestionFailed || (suggestions !== undefined && !availableSuggestions.length)) &&
@@ -841,7 +865,7 @@ export function ReplayWritingPanel({
                   </select>
                 </label>
                 {(draft.type === 'coding' || draft.type === 'testing') &&
-                  productField(draft.type, draft.productId, productId => setDraft({ ...draft, productId }))}
+                  productField(draft.type, draft.productId, productId => setDraft({ ...draft, productId }), !draft.productId)}
               </>}
               <label>{t('replay.write.prompt')}
                 <textarea required rows={4} maxLength={WRITING_DESCRIPTION_LIMIT} value={draft.description}

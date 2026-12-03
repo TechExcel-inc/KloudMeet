@@ -3113,6 +3113,17 @@
   margin-top: 8px;
 }
 
+.writingProductField[data-missing] select {
+  border-color: #f59e0b;
+  outline: 1px solid #f59e0b;
+}
+
+.writingProductNeeded {
+  margin: 10px 0 0;
+  color: #f59e0b;
+  font-size: 0.9rem;
+}
+
 .writingChoiceMeta {
   display: block;
   color: var(--km-text-muted);
