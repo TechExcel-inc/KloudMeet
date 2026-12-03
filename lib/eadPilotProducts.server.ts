@@ -1,22 +1,33 @@
 import type { NextRequest } from 'next/server';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
+import { ensureKloudMembership } from '@/lib/kloudSubsystem.server';
 import { fetchKloudUserId } from '@/lib/kloudAuth';
 import { EAD_PILOT_WEB_ORIGIN, EAD_PILOT_WEB_URL, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
 import type { WritingProduct } from '@/lib/replayWriting';
 
 async function openEadPilotAccount(req: NextRequest) {
   const origin = process.env.EAD_PILOT_API_URL?.trim() || EAD_PILOT_WEB_ORIGIN;
-  const sso = req.cookies.get('kloud_sso_token')?.value;
-  if (!sso) return null;
   const base = new URL(origin);
   if (base.protocol !== 'https:') throw new Error('The EAD Pilot API must use HTTPS');
-  const signal = AbortSignal.timeout(8_000);
-  let kloudToken: string;
-  try { kloudToken = decodeURIComponent(sso); } catch { kloudToken = sso; }
 
-  const [member, kloudUserId] = await Promise.all([getSessionTeamMember(req), fetchKloudUserId(kloudToken)]);
-  if (!kloudUserId || member?.kloudUserId !== kloudUserId) return null;
+  const member = await getSessionTeamMember(req);
+  if (!member) return null;
+  const sso = req.cookies.get('kloud_sso_token')?.value;
+  let kloudToken: string | undefined;
+  if (sso && member.kloudUserId) {
+    let cookieToken = sso;
+    try { cookieToken = decodeURIComponent(sso); } catch { /* Use the raw cookie value. */ }
+    if (await fetchKloudUserId(cookieToken) === member.kloudUserId) kloudToken = cookieToken;
+  }
 
+  if (!kloudToken) {
+    // LiveDoc uses this same server-side exchange when the browser is on a different origin.
+    const membership = await ensureKloudMembership(member);
+    if (membership && member.kloudUserId === membership.kloudUserId) kloudToken = membership.token;
+  }
+  if (!kloudToken) return null;
+
+  const signal = AbortSignal.timeout(12_000);
   const signIn = await fetch(new URL('/api/auth/kloud', base), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-EAD-Client': 'eadpilot' },

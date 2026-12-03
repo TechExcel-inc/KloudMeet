@@ -1,9 +1,11 @@
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadEadPilotProducts, loadEadPilotSetup } from '@/lib/eadPilotProducts.server';
+import { ensureKloudMembership } from '@/lib/kloudSubsystem.server';
 import { fetchKloudUserId } from '@/lib/kloudAuth';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 
+vi.mock('@/lib/kloudSubsystem.server', () => ({ ensureKloudMembership: vi.fn() }));
 vi.mock('@/lib/kloudAuth', () => ({ fetchKloudUserId: vi.fn() }));
 vi.mock('@/lib/getSessionTeamMember', () => ({ getSessionTeamMember: vi.fn() }));
 
@@ -66,5 +68,37 @@ describe('EAD Pilot product discovery', () => {
       status: 'connected', plan: { id: 9, name: 'EAD 3.1' }, productCount: 1,
     });
     expect(fetch).toHaveBeenNthCalledWith(2, new URL('https://pilot.example/api/account-settings/llm-plans/assignment'), expect.anything());
+  });
+
+  it('uses the signed-in Meet user’s subsystem identity without a browser SSO cookie', async () => {
+    vi.stubEnv('EAD_PILOT_API_URL', 'https://pilot.example');
+    vi.mocked(getSessionTeamMember).mockResolvedValue({ kloudUserId: 'meet-user' } as Awaited<ReturnType<typeof getSessionTeamMember>>);
+    vi.mocked(ensureKloudMembership).mockResolvedValue({
+      kloudUserId: 'meet-user', subsystemId: 5, token: 'member-token', role: 2, isAdmin: false, expiresAt: Date.now() + 1000,
+    });
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ success: true, token: 'pilot-token' }))
+      .mockResolvedValueOnce(Response.json([]));
+    vi.stubGlobal('fetch', fetch);
+
+    const localRequest = new NextRequest('http://127.0.0.1:3203/api/account/ead-pilot');
+    await expect(loadEadPilotProducts(localRequest)).resolves.toEqual([]);
+    expect(fetch).toHaveBeenNthCalledWith(1, new URL('https://pilot.example/api/auth/kloud'), expect.objectContaining({
+      body: JSON.stringify({ kloudToken: 'member-token' }),
+    }));
+  });
+
+  it('rejects subsystem membership for a different Kloud account', async () => {
+    vi.stubEnv('EAD_PILOT_API_URL', 'https://pilot.example');
+    vi.mocked(getSessionTeamMember).mockResolvedValue({ kloudUserId: 'meet-user' } as Awaited<ReturnType<typeof getSessionTeamMember>>);
+    vi.mocked(ensureKloudMembership).mockResolvedValue({
+      kloudUserId: 'other-user', subsystemId: 5, token: 'other-token', role: 2, isAdmin: false, expiresAt: Date.now() + 1000,
+    });
+    const fetch = vi.fn();
+    vi.stubGlobal('fetch', fetch);
+
+    const localRequest = new NextRequest('http://127.0.0.1:3203/api/account/ead-pilot');
+    await expect(loadEadPilotProducts(localRequest)).resolves.toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
