@@ -11,28 +11,48 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
-import { firstShareShot, type ShareShot } from '@/lib/shareShot';
+import { shotAt, type ShareShot } from '@/lib/shareShot';
 import s from '@/styles/Replay.module.css';
 
 type Narration = { url: string; seconds: number };
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
 type NarrationError = 'signIn' | 'generation' | 'playback';
 
+function sectionThumbnails(
+  shots: readonly ShareShot[],
+  { startSec, endSec }: MeetingPresentation['slides'][number],
+) {
+  if (startSec === null) return [];
+  const start = startSec * 1000;
+  const end = Math.max(start, (endSec ?? startSec) * 1000);
+  if (end === start) {
+    const shot = shotAt(shots, start);
+    return shot ? [{ shot, fraction: 0 }] : [];
+  }
+  const candidates = shots.flatMap((shot, index) => {
+    const from = Math.max(start, shot.startMs);
+    const to = Math.min(end, shot.endMs ?? end, shots[index + 1]?.startMs ?? end);
+    if (to <= from) return [];
+    // Seek inside the image's interval to avoid landing on a frame boundary.
+    return [{ shot, fraction: ((from + to) / 2 - start) / (end - start) }];
+  });
+  if (candidates.length <= 3) return candidates;
+  return [candidates[0], candidates[Math.floor(candidates.length / 2)], candidates[candidates.length - 1]];
+}
+
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, notesOnly, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
   presentation: MeetingPresentation;
   shots: ShareShot[];
-  notesOnly?: boolean;
   transcript: readonly WritingTranscriptLine[];
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   scriptHost: HTMLElement | null;
   captionsOpen: boolean;
   children: ReactNode;
-  onJump: (seconds: number) => void;
   visualVideoUrl?: string;
   autoPlay: boolean;
   chartHost: HTMLElement | null;
@@ -50,7 +70,7 @@ export function SmartPlay({
   const audio = useRef<HTMLAudioElement>(null);
   const replayVisual = useRef<HTMLVideoElement>(null);
   const activeText = useRef<HTMLElement>(null);
-  const activeToken = useRef<HTMLElement>(null);
+  const activePhrase = useRef<HTMLElement>(null);
   const clips = useRef(new Map<number, Promise<Narration>>());
   const didPreload = useRef(new Set<number>());
   const wantsPlayback = useRef(autoPlay);
@@ -69,12 +89,30 @@ export function SmartPlay({
   const [error, setError] = useState<NarrationError | null>(null);
   const slides = presentation.slides;
   const slide = slides[selection.index];
-  const tokens = useMemo(() => narrationTokens(slide.narration), [slide.narration]);
-  const timing = useMemo(() => {
+  const scripts = useMemo(() => slides.map(({ narration }) => {
+    const tokens = narrationTokens(narration);
     let total = 0;
-    const boundaries = tokens.map((token) => (total += Math.max(0.1, speakSeconds(token))));
-    return { boundaries, total };
-  }, [tokens]);
+    let phraseStart = 0;
+    let phraseStartSeconds = 0;
+    const phrases: { first: number; last: number; start: number; text: string }[] = [];
+    const boundaries = tokens.map((token, index) => {
+      total += Math.max(0.1, speakSeconds(token));
+      if (index === tokens.length - 1 || index - phraseStart >= 7 || /[.!?。！？,，;；]$/u.test(token.trimEnd())) {
+        phrases.push({
+          first: phraseStart,
+          last: index,
+          start: phraseStartSeconds,
+          text: tokens.slice(phraseStart, index + 1).join(''),
+        });
+        phraseStart = index + 1;
+        phraseStartSeconds = total;
+      }
+      return total;
+    });
+    return { tokens, boundaries, total, phrases };
+  }), [slides]);
+  const sectionShots = useMemo(() => slides.map(part => sectionThumbnails(shots, part)), [shots, slides]);
+  const { tokens, boundaries, total, phrases } = scripts[selection.index];
 
   const requestClip = useCallback((index: number, refresh = false) => {
     const existing = clips.current.get(index);
@@ -155,8 +193,9 @@ export function SmartPlay({
   }, [selection.index, scriptHost]);
 
   const progress = clip ? Math.min(1, seconds / clip.seconds) : selection.fraction;
-  const tokenIndex = timing.boundaries.findIndex((boundary) => boundary > progress * timing.total);
+  const tokenIndex = boundaries.findIndex((boundary) => boundary > progress * total + 1e-7);
   const cueIndex = tokenIndex === -1 ? tokens.length - 1 : tokenIndex;
+  const phraseIndex = phrases.findIndex(({ first, last }) => cueIndex >= first && cueIndex <= last);
   const sourceSeconds = writingSourceSeconds(slide, progress);
   const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
@@ -185,8 +224,8 @@ export function SmartPlay({
   const sourceSpan = Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
-    activeToken.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [tokenIndex, selection.index, scriptHost]);
+    activePhrase.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [phraseIndex, selection.index, scriptHost]);
 
   const showReplayVisual = Boolean(visualVideoUrl && !videoFailed && !shot && !availableLiveDoc && sourceSeconds !== null);
   const visualRate = Math.max(0.1, Math.min(4, sourceSpan * rate / sectionSeconds));
@@ -216,9 +255,22 @@ export function SmartPlay({
     setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
   }
 
-  function playSection(index: number) {
+  function playFrom(index: number, fraction = 0) {
     wantsPlayback.current = true;
-    select(index);
+    const media = audio.current;
+    if (index === selection.index && clip && media && media.readyState >= 1) {
+      seekSection(media, fraction * clip.seconds);
+      playMedia(media);
+    } else {
+      select(index, fraction);
+    }
+  }
+
+  function seekSection(media: HTMLAudioElement, time: number) {
+    media.currentTime = time;
+    setSeconds(media.currentTime);
+    setSeekId((id) => id + 1);
+    setEnded(false);
   }
 
   function retryNarration(refresh: boolean) {
@@ -231,11 +283,8 @@ export function SmartPlay({
     const target = index < 0 ? slides.length - 1 : index;
     const span = timestamps[target + 1] - timestamps[target];
     const fraction = Math.min(1, Math.max(0, (time - timestamps[target]) / span));
-    if (target === selection.index && clip && audio.current) {
-      audio.current.currentTime = fraction * clip.seconds;
-      setSeconds(audio.current.currentTime);
-      setSeekId((id) => id + 1);
-      setEnded(false);
+    if (target === selection.index && clip && audio.current && audio.current.readyState >= 1) {
+      seekSection(audio.current, fraction * clip.seconds);
     } else {
       select(target, fraction);
     }
@@ -290,20 +339,6 @@ export function SmartPlay({
             <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
           </div>
         )}
-        <div className={s.smartStageHeader}>
-          <div className={s.smartSpeakerContext}>
-            <span>{t('replay.write.aiVoice')}</span>
-            {slide.author === 'ead-pilot' && <span>{t('replay.write.eadAuthor')}</span>}
-            {originalSpeakers.length > 0 && <span className={s.smartOriginalSpeakers}>
-              {t('replay.write.originalSpeakers')}{' '}{originalSpeakers.join(', ')}
-            </span>}
-          </div>
-          {slide.startSec !== null && (
-            <button type="button" className={s.smartJump} onClick={() => onJump(slide.startSec!)}>
-              {t('replay.present.jump', { time: formatClock(slide.startSec) })}
-            </button>
-          )}
-        </div>
         {!playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
         {(buffering || error) && (
           <div className={s.smartNotice} role={error ? 'alert' : 'status'}>
@@ -327,27 +362,38 @@ export function SmartPlay({
       )}
       {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
       {scriptHost && createPortal(slides.map((part, index) => {
-        const start = part.startSec;
-        const time = start === null ? null : part.endSec === null ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
-        const shot = notesOnly && start !== null ? firstShareShot(shots, start, part.endSec ?? start) : undefined;
+        const time = `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`;
+        const script = scripts[index];
+        const thumbnails = sectionShots[index];
+        const active = index === selection.index;
         return (
-          <section key={index} ref={index === selection.index ? activeText : undefined} aria-current={index === selection.index || undefined}>
+          <section key={index} ref={active ? activeText : undefined} aria-current={active || undefined}>
             <div className={s.writingPlayHead}>
               <h3><button type="button" title={t('replay.jumpHere')}
-                onClick={() => playSection(index)}>{part.title}</button></h3>
-              {time && start !== null && <button type="button" className={s.writingPlayTime} onClick={() => onJump(start)}>{time}</button>}
+                onClick={() => playFrom(index)}>{part.title}</button></h3>
+              <button type="button" className={s.writingPlayTime} onClick={() => playFrom(index)}>{time}</button>
             </div>
-            <p className={s.writingPlayJump}
-              onClick={() => playSection(index)}>{index === selection.index ? tokens.map((token, position) => (
-              position === tokenIndex ? <mark key={position} ref={activeToken}>{token}</mark> : token
-            )) : part.narration}</p>
-            {shot && start !== null && (
-              <button type="button" className={s.writingPlayShotBtn} title={t('replay.jumpHere')}
-                onClick={() => onJump(start)}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className={s.writingPlayShot} src={shot} alt={part.title} />
-              </button>
-            )}
+            <p>{script.phrases.map((phrase, position) => {
+              const highlighted = active && position === phraseIndex;
+              // Keep trailing whitespace outside the button so phrases can wrap naturally.
+              const label = phrase.text.trimEnd();
+              return <span key={phrase.first}>
+                <button type="button" className={s.smartPhrase}
+                  onClick={() => playFrom(index, phrase.start / script.total)}>
+                  {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
+                </button>{phrase.text.slice(label.length)}
+              </span>;
+            })}</p>
+            {thumbnails.length > 0 && <div className={s.writingPlayThumbnails}>
+              {thumbnails.map(({ shot, fraction }) => (
+                <button key={shot.startMs} type="button" className={s.writingPlayShotBtn}
+                  aria-label={`${t('replay.write.screenshot')} · ${formatClock(timestamps[index] + fraction * (timestamps[index + 1] - timestamps[index]))}`}
+                  onClick={() => playFrom(index, fraction)}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img className={s.writingPlayShot} src={shot.url} alt="" loading="lazy" />
+                </button>
+              ))}
+            </div>}
           </section>
         );
       }), scriptHost)}

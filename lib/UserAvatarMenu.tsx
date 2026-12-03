@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useI18n } from '@/lib/i18n';
+import { ArrowUpRight, ChevronDown, Globe, Settings2 } from 'lucide-react';
+import { LOCALE_OPTIONS, useI18n } from '@/lib/i18n';
 import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { CalendarSubscribeModal } from '@/lib/CalendarSubscribeModal';
 import { useBillingEnabled } from '@/lib/billing/useBillingSummary';
@@ -22,6 +23,9 @@ export interface UserAvatarMenuProps {
   onOpenSettings?: () => void;
   onOpenDesktopApp?: () => void;
   onSignOut?: () => void;
+  showLanguage?: boolean;
+  onOpenPilotSetup?: () => void;
+  pilotWorkspaceUrl?: string;
 }
 
 export function UserAvatarMenu({
@@ -31,8 +35,12 @@ export function UserAvatarMenu({
   onOpenSettings,
   onOpenDesktopApp,
   onSignOut,
+  showLanguage,
+  onOpenPilotSetup,
+  pilotWorkspaceUrl,
 }: UserAvatarMenuProps) {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
+  const [languageOpen, setLanguageOpen] = useState(false);
   const isAccountAdmin = useIsAccountAdmin();
   const billingEnabled = useBillingEnabled();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -75,7 +83,8 @@ export function UserAvatarMenu({
     <div style={{ position: 'relative' }} ref={menuRef}>
       <button
         className={styles.avatarBtn}
-        onClick={() => setMenuOpen(!menuOpen)}
+        onClick={() => { setLanguageOpen(false); setMenuOpen(!menuOpen); }}
+        aria-expanded={menuOpen}
         aria-label={t('nav.userMenu')}
         title={t('nav.userMenu')}
         style={{ overflow: 'hidden' }}
@@ -173,6 +182,30 @@ export function UserAvatarMenu({
             >
               {t('toolbar.openDesktop.menuItem')}
             </button>
+            {onOpenPilotSetup && <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+              onClick={() => { closeMenu(); onOpenPilotSetup(); }}>
+              {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
+            </button>}
+            {pilotWorkspaceUrl && <a className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+              href={pilotWorkspaceUrl} target="_blank" rel="noopener noreferrer" onClick={closeMenu}>
+              {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
+            </a>}
+            {showLanguage && <>
+              <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+                aria-expanded={languageOpen} onClick={() => setLanguageOpen(open => !open)}>
+                {t('eadPilot.language')} <span className={styles.avatarLocaleHint}>
+                  <Globe size={14} aria-hidden="true" />{LOCALE_OPTIONS.find(option => option.code === locale)?.shortCode}
+                  <ChevronDown size={12} aria-hidden="true" />
+                </span>
+              </button>
+              {languageOpen && <div className={styles.avatarLocaleOptions} role="group" aria-label={t('eadPilot.language')}>
+                {LOCALE_OPTIONS.map(option => <button key={option.code} type="button"
+                  className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`} aria-pressed={locale === option.code}
+                  onClick={() => { setLocale(option.code); closeMenu(); }}>
+                  {option.label}<span className={styles.avatarLocaleHint}>{option.shortCode}</span>
+                </button>)}
+              </div>}
+            </>}
             <button
               className={styles.orgDropdownItem}
               onClick={() => {

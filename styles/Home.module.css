@@ -3674,3 +3674,50 @@ a.dropdownItem:focus-visible {
     transition: none;
   }
 }
+
+.topNavIconBtn.navEadPlanBtn {
+  width: auto;
+  max-width: clamp(95px, 26vw, 190px);
+  gap: 6px;
+  padding-inline: 9px;
+  border: 1px solid var(--km-border);
+  color: var(--km-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.navEadPlanBtn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navEadPlanBtn svg {
+  flex: none;
+}
+
+.orgDropdownItem.avatarMenuRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.avatarLocaleHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--km-text-muted);
+}
+
+.avatarLocaleOptions {
+  margin-inline-start: 10px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--km-border);
+}
+
+.avatarLocaleOptions [aria-pressed='true'] {
+  background: var(--km-hover);
+}

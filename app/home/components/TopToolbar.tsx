@@ -1,10 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import { ChevronDown, Layers3 } from 'lucide-react';
 import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
 import styles from '../../../styles/Home.module.css';
 import type { AuthUser } from '../types';
 import { KloudLogo } from './KloudLogo';
+import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
+import { EAD_PILOT_WEB_URL } from '@/lib/eadPilotIntegration';
+import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
 
 /** Kloud platform switcher (9-dot menu): hidden until kloud.cn is ready to receive users from Meet. */
@@ -101,6 +105,11 @@ export function TopToolbar({
     };
   }, []);
 
+  const showPilot = Boolean(user && !hideAvatar);
+  const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(showPilot);
+  const [pilotSetupOpen, setPilotSetupOpen] = useState(false);
+  const pilotButton = React.useRef<HTMLButtonElement>(null);
+  const pilotPlanName = pilotSetup?.status === 'connected' ? pilotSetup.plan?.name : undefined;
   const currentLocale = LOCALE_OPTIONS.find((l) => l.code === locale);
   const themeLabel = theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme');
   const showAuthButtons = !user && !!onSignIn && !!onSignUp;
@@ -176,8 +185,14 @@ export function TopToolbar({
             )}
           </button>
 
-          {/* Language selector */}
-          <div style={{ position: 'relative' }} ref={langMenuRef}>
+          {showPilot ? <button ref={pilotButton} type="button"
+            className={`${styles.topNavIconBtn} ${styles.navEadPlanBtn}`} aria-haspopup="dialog"
+            title={t('eadPilot.setup')} aria-label={pilotPlanName ? `${pilotPlanName} · ${t('eadPilot.setup')}` : t('eadPilot.setup')}
+            onClick={() => setPilotSetupOpen(true)}>
+            <Layers3 size={17} aria-hidden="true" />
+            <span>{pilotPlanName ?? t('eadPilot.plan')}</span>
+            <ChevronDown size={13} aria-hidden="true" />
+          </button> : <div style={{ position: 'relative' }} ref={langMenuRef}>
             <button
               type="button"
               className={`${styles.topNavIconBtn} ${styles.navLangBtn}${langMenuOpen ? ` ${styles.topNavIconBtnActive}` : ''}`}
@@ -216,7 +231,7 @@ export function TopToolbar({
                 })}
               </div>
             )}
-          </div>
+          </div>}
 
           {/* App Switcher — only for logged-in users with a Kloud platform account */}
           {SHOW_APP_SWITCHER && user && (
@@ -297,10 +312,15 @@ export function TopToolbar({
               onOpenSettings={onOpenSettings}
               onOpenDesktopApp={onOpenDesktopApp}
               onSignOut={onSignOut}
+              showLanguage={showPilot}
+              onOpenPilotSetup={showPilot ? () => setPilotSetupOpen(true) : undefined}
+              pilotWorkspaceUrl={showPilot ? pilotSetup?.webUrl ?? EAD_PILOT_WEB_URL : undefined}
             />
           )}
         </div>
       </div>
+      {showPilot && pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup} onRefresh={refreshPilot}
+        onClose={() => { setPilotSetupOpen(false); pilotButton.current?.focus(); }} />}
     </nav>
   );
 }

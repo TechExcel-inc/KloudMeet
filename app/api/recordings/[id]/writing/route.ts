@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
+import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { Prisma } from '@prisma/client';
@@ -8,7 +9,7 @@ import { prisma } from '@/lib/db';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
-import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingVoice, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
@@ -19,6 +20,15 @@ type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
   return runWithLocale(req, async () => {
+    if (req.nextUrl.searchParams.get('catalog') === '1') {
+      const loaded = await loadManagedRecording(req, (await params).id);
+      if (isRecordingResponse(loaded)) return loaded;
+      try {
+        return apiJson({ products: await loadEadPilotProducts(req) }, { headers });
+      } catch {
+        return apiJson({ error: 'EAD Pilot catalog unavailable' }, { status: 502, headers });
+      }
+    }
     const recording = await findRecordingByKey((await params).id);
     if (!recording) return apiJson({ error: 'Recording not found' }, { status: 404, headers });
     const access = await authorizeRecordingView(req, recording);
@@ -89,8 +99,17 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({ error: 'AI Write to improve not found' }, { status: 404, headers });
       }
       const language = isWritingLanguage(requestedLanguage) ? requestedLanguage : existing?.language ?? source?.language ?? DEFAULT_WRITING_LANGUAGE;
-      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language);
-      if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type: body?.type === 'recap' || body?.type === 'coding' ? body.type : undefined, source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined }));
+      const requestedType: unknown = body?.type;
+      const type = isWritingType(requestedType) ? requestedType : existing?.type ?? source?.type;
+      let product = existing?.product ?? source?.product;
+      if ((type === 'coding' || type === 'testing') && (body?.productId !== undefined || !product)) {
+        const catalog = await loadEadPilotProducts(req);
+        const selected = catalog?.find(item => item.id === body?.productId && item[type]);
+        if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
+        product = { id: selected.id, name: selected.name };
+      }
+      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product });
+      if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined }));
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
     } catch {
       return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });
@@ -105,13 +124,16 @@ function readDetails(body: { name?: unknown; description?: unknown } | null) {
   return { name, description };
 }
 
-function repairedContent(presentation: MeetingPresentation, title: string, originalPrompt?: string) {
+function repairedContent(presentation: MeetingPresentation, title: string, writing: NonNullable<ReturnType<typeof writingState>>) {
   const content = { ...presentation, title } as MeetingPresentation & { sourceId?: string; sourceRevision?: string; originalPrompt?: string };
   delete content.sourceId;
   delete content.sourceRevision;
-  if (originalPrompt) content.originalPrompt = originalPrompt;
+  if (writing.prompt) content.originalPrompt = writing.prompt;
   else delete content.originalPrompt;
-  return content;
+  return { ...content,
+    ...(writing.type ? { writingType: writing.type } : {}),
+    ...(writing.product ? { writingProduct: writing.product } : {}),
+  };
 }
 
 async function applyRepair(recordingId: number, repairId: string) {
@@ -132,11 +154,11 @@ async function applyRepair(recordingId: number, repairId: string) {
       data: {
         recordingId, id: randomUUID(), name: backupName, description: original.description,
         minutes: original.minutes, voice: original.voice, status: 'READY',
-        content: repairedContent(prior.presentation, backupName, prior.prompt) as unknown as Prisma.InputJsonValue,
+        content: repairedContent(prior.presentation, backupName, prior) as unknown as Prisma.InputJsonValue,
       },
     });
 
-    const repaired = repairedContent(draft, prior.name, prior.prompt);
+    const repaired = repairedContent(draft, prior.name, prior);
     await tx.recordingWriting.update({
       where: key(original.id),
       data: { content: repaired as unknown as Prisma.InputJsonValue },
@@ -192,7 +214,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, true, requestedLanguage);
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          auto: false, fromPrompt: false, language: requestedLanguage,
+          auto: false, fromPrompt: false, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: existing.sourceId,
             sourceRevision: typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));

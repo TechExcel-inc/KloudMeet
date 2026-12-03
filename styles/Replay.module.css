@@ -2405,7 +2405,7 @@
 }
 
 .writingHeading h2,
-.writingSuggestions button,
+.writingSuggestionCard,
 .writingContent p {
   overflow-wrap: anywhere;
 }
@@ -2473,41 +2473,6 @@
 .writingSuggestions {
   display: grid;
   gap: 8px;
-}
-
-.writingSuggestions button {
-  position: relative;
-  display: grid;
-  gap: 4px;
-  padding: 10px 36px 10px 12px;
-  border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-sm);
-  background: var(--km-surface);
-  color: var(--km-text);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.writingSuggestions button:hover,
-.writingSuggestions button[aria-pressed='true'] {
-  border-color: var(--km-primary);
-}
-
-.writingSuggestions button[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
-}
-
-.writingSuggestMark {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  padding: 3px;
-  border-radius: 50%;
-  background: var(--km-primary);
-  color: #fff;
 }
 
 .writingSuggestions span {
@@ -2599,8 +2564,36 @@
   cursor: pointer;
 }
 
-.writingPlayJump {
+.smartPhrase {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   cursor: pointer;
+}
+
+.smartPhrase:hover {
+  color: var(--km-text);
+  text-decoration: underline;
+}
+
+.writingPlayThumbnails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.writingPlayThumbnails .writingPlayShotBtn {
+  width: min(86px, 30%);
+  margin: 0;
+}
+
+.writingPlayThumbnails .writingPlayShot {
+  aspect-ratio: 16 / 9;
 }
 
 .writingContent .writingPlay p.writingPlayText,
@@ -2686,47 +2679,6 @@
   font-size: clamp(18px, 3vw, 30px);
 }
 
-.smartStageHeader {
-  position: absolute;
-  z-index: 3;
-  top: 8px;
-  inset-inline: 8px;
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px;
-  pointer-events: none;
-}
-
-.smartSpeakerContext {
-  display: grid;
-  justify-items: start;
-  gap: 4px;
-  min-width: 0;
-}
-
-.smartOriginalSpeakers {
-  overflow-wrap: anywhere;
-}
-
-.smartStageHeader span {
-  padding: 5px 8px;
-  border-radius: 6px;
-  background: #101421dc;
-  color: #eef0f7;
-  font-size: 12px;
-}
-
-.smartJump {
-  pointer-events: auto;
-  padding: 7px 10px;
-  border: 1px solid #ffffff40;
-  border-radius: 6px;
-  background: #101421dc;
-  color: #fff;
-  cursor: pointer;
-}
-
 .smartScript section {
   padding: 12px;
   border: 1px solid var(--km-border);
@@ -2809,6 +2761,17 @@
 .replayControl:disabled {
   opacity: 0.55;
   cursor: wait;
+}
+
+.writingPdfStatus {
+  flex: none;
+  margin: 12px 14px 0;
+}
+
+.writingPdfStatusActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .writingProgress {
@@ -2999,4 +2962,238 @@
     width: calc(100vw - 12px);
     height: calc(100dvh - 12px);
   }
+}
+
+.writingShareFallback {
+  display: grid;
+  gap: 8px;
+}
+
+.writingShareFallback input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  background: var(--km-surface);
+  color: var(--km-text);
+  font: inherit;
+}
+
+.writingShareLinks {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.writingShareRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+}
+
+.writingShareRow a,
+.writingShareRow strong {
+  color: var(--km-text);
+  font-weight: 650;
+}
+
+.writingShareRow a:hover {
+  text-decoration: underline;
+}
+
+.writingShareRow p,
+.writingShareFooter p {
+  margin: 4px 0 0;
+  color: var(--km-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.writingShareRow .writingShareFallback {
+  grid-column: 1 / -1;
+}
+
+.writingShareRow button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.writingShareFooter {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  margin-top: 12px;
+}
+
+.sharedWritingPage {
+  box-sizing: border-box;
+  width: min(100%, 1240px);
+  margin: 0 auto;
+  padding: clamp(16px, 4vw, 36px);
+  color: var(--km-text);
+}
+
+.sharedWritingPage h1 {
+  margin: 0 0 20px;
+  font-size: clamp(20px, 3vw, 28px);
+  overflow-wrap: anywhere;
+}
+
+.sharedWritingDownload {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.writingSuggestionCard {
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+}
+
+.writingSuggestionCard:has(input:checked) {
+  border-color: var(--km-primary);
+  background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
+}
+
+.writingSuggestionChoice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 8px;
+  cursor: pointer;
+}
+
+.writingSuggestionChoice input {
+  accent-color: var(--km-primary);
+}
+
+.writingSuggestionChoice span {
+  grid-column: 2;
+}
+
+.writingProductField {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.writingChoiceMeta {
+  display: block;
+  color: var(--km-text-muted);
+}
+
+.eadPlanButton {
+  gap: 6px;
+  color: var(--km-text);
+  max-width: clamp(92px, 25vw, 190px);
+}
+
+.eadPlanButton span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eadPlanButton svg {
+  flex: none;
+}
+
+.eadLocaleHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--km-text-muted);
+}
+
+.eadLocaleOptions {
+  margin-inline-start: 10px;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--km-border);
+}
+
+.eadPilotDetail {
+  color: var(--km-text-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.eadPilotSetupDetails {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+}
+
+.eadPilotSetupDetails div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eadPilotSetupDetails dt {
+  color: var(--km-text-muted);
+}
+
+.eadPilotSetupDetails dd {
+  margin: 0;
+  font-weight: 650;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.eadPilotSetupDetails dd[data-connected] {
+  color: light-dark(#146440, #91e0ad);
+}
+
+.replayContextActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: none;
+  padding: 10px 14px;
+}
+
+.replayPaneDivider {
+  display: none;
+}
+
+@media (min-width: 961px) {
+  .layout:has(> .replayPaneDivider) {
+    grid-template-columns: minmax(0, 1fr) 16px clamp(320px, var(--replay-pane-width, 420px), 58%);
+    column-gap: 0;
+  }
+
+  .replayPaneDivider {
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    cursor: col-resize;
+  }
+
+  .replayPaneDivider::after {
+    content: '';
+    width: 3px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--km-border);
+  }
+
+  .replayPaneDivider:hover::after,
+  .replayPaneDivider:focus-visible::after {
+    background: var(--km-primary);
+  }
+}
+
+
+.sharedWritingScript {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }

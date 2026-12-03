@@ -44,13 +44,19 @@ export interface WritingBrief {
   minutes: WritingLength;
 }
 
-export const WRITING_TYPES = ['recap', 'coding'] as const;
+export const WRITING_TYPES = ['brief', 'detail', 'recap', 'coding', 'testing'] as const;
 export type WritingType = (typeof WRITING_TYPES)[number];
+export function isWritingType(value: unknown): value is WritingType {
+  return WRITING_TYPES.some(type => type === value);
+}
+export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
 export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType };
 
 export interface ReplayWriting extends WritingBrief {
   id: string;
   voice: WritingVoice;
+  type?: WritingType;
+  product?: Pick<WritingProduct, 'id' | 'name'>;
   language?: WritingLanguage;
   prompt?: string;
   sourceId?: string;
