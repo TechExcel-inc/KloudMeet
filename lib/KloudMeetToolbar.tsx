@@ -527,12 +527,19 @@ export function KloudMeetToolbar({
     try {
       const raw = sessionStorage.getItem('skymeet-chat-bubble');
       if (!raw) return null;
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const top = parsed.top;
-      const left = parsed.left;
-      const width = parsed.width;
-      const height = parsed.height;
-      if ([top, left, width, height].every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const record = parsed as Record<string, unknown>;
+      const top = record.top;
+      const left = record.left;
+      const width = record.width;
+      const height = record.height;
+      if (
+        typeof top === 'number' && Number.isFinite(top) &&
+        typeof left === 'number' && Number.isFinite(left) &&
+        typeof width === 'number' && Number.isFinite(width) &&
+        typeof height === 'number' && Number.isFinite(height)
+      ) {
         return { top, left, width, height };
       }
     } catch {
