@@ -3446,3 +3446,54 @@
 .sharedWritingDoc .writingPlay {
   background: var(--km-bg, transparent);
 }
+
+/* Suggestion card: what it is on the left; how long it runs, and the summary's format, at the far right. */
+.writingSuggestionCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+}
+
+.writingSuggestionCard > :not(.writingSuggestionChoice, .writingSuggestionSide) {
+  grid-column: 1 / -1;
+}
+
+.writingSuggestionSide {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+.writingSuggestions .writingSuggestionTime {
+  color: var(--km-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.writingFormat {
+  display: inline-flex;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  overflow: hidden;
+}
+
+.writingFormat button {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--km-text-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.writingFormat button[aria-checked="true"] {
+  background: var(--km-primary);
+  color: #fff;
+}
+
+.writingFormat button:disabled {
+  cursor: default;
+  opacity: .6;
+}

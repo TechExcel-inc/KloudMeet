@@ -121,6 +121,7 @@ export function ReplayWritingPanel({
   const [draft, setDraft] = useState<Draft>();
   const [chooser, setChooser] = useState(false);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [summaryFormat, setSummaryFormat] = useState<'brief' | 'detail'>('brief');
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
   const [batchFailed, setBatchFailed] = useState(false);
@@ -205,6 +206,12 @@ export function ReplayWritingPanel({
   const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
   const availableSuggestions = availableWritingSuggestions(suggestions ?? [], writings);
   const pickedSuggestions = availableSuggestions.filter(item => pickedIds.includes(item.id));
+  // The two summary suggestions are offered as one card; the format on it says which one is meant.
+  const summaries = {
+    brief: availableSuggestions.find(item => item.type === 'brief'),
+    detail: availableSuggestions.find(item => item.type === 'detail'),
+  };
+  const summaryChoice = summaries[summaryFormat] ?? summaries.brief ?? summaries.detail;
   const needsCatalog = canCreate && (chooser || draft?.mode === 'new' ||
     availableSuggestions.some(item => item.type === 'coding' || item.type === 'testing'));
   useEffect(() => {
@@ -372,7 +379,38 @@ export function ReplayWritingPanel({
         <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
       ) : availableSuggestions.length ? <>
         <p className={s.muted}>{t('replay.write.chooseSuggestion')}</p>
-        {WRITING_TYPES.map(type => {
+        {/* One Meeting Summary: brief or detailed is a format picked on the card, not two suggestions. */}
+        {summaryChoice && <section>
+          <div className={s.writingSuggestHead}><h3>{t('replay.write.type.summary')}</h3></div>
+          <div className={s.writingSuggestions}>
+            <div className={s.writingSuggestionCard}>
+              <label className={s.writingSuggestionChoice}>
+                <input type="checkbox" disabled={submitting} checked={pickedIds.includes(summaryChoice.id)}
+                  onChange={event => {
+                    const checked = event.currentTarget.checked;
+                    setPickedIds(ids => checked ? [...ids, summaryChoice.id] : ids.filter(id => id !== summaryChoice.id));
+                  }} />
+                <strong>{summaryChoice.name}</strong><span>{summaryChoice.description}</span>
+              </label>
+              <div className={s.writingSuggestionSide}>
+                <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: summaryChoice.minutes })}</span>
+                {summaries.brief && summaries.detail && <div className={s.writingFormat} role="radiogroup" aria-label={t('replay.write.format')}>
+                  {(['brief', 'detail'] as const).map(format => (
+                    <button key={format} type="button" role="radio" aria-checked={summaryChoice.type === format} disabled={submitting}
+                      onClick={() => {
+                        const next = summaries[format];
+                        if (!next || next.id === summaryChoice.id) return;
+                        setSummaryFormat(format);
+                        // A ticked summary stays ticked in its new format.
+                        setPickedIds(ids => ids.includes(summaryChoice.id) ? [...ids.filter(id => id !== summaryChoice.id), next.id] : ids);
+                      }}>{t(`replay.write.format.${format}`)}</button>
+                  ))}
+                </div>}
+              </div>
+            </div>
+          </div>
+        </section>}
+        {WRITING_TYPES.filter(type => type !== 'brief' && type !== 'detail').map(type => {
           const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
           return group.length > 0 && <section key={type}>
             <div className={s.writingSuggestHead}><h3>{t(`replay.write.type.${type}`)}</h3></div>
@@ -387,6 +425,9 @@ export function ReplayWritingPanel({
                       }} />
                     <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
                   </label>
+                  <div className={s.writingSuggestionSide}>
+                    <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: suggestion.minutes })}</span>
+                  </div>
                   {(type === 'coding' || type === 'testing') && productField(type, productIds[suggestion.id],
                     id => setProductIds(prior => ({ ...prior, [suggestion.id]: id ?? 0 })))}
                 </div>
