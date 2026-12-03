@@ -3497,3 +3497,20 @@
   cursor: default;
   opacity: .6;
 }
+
+/* EAD Pilot Setup: what happened when opening the plugin on this computer. */
+.eadPilotOpening {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.eadPilotOpening:empty {
+  display: none;
+}
+
+.eadPilotHosts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

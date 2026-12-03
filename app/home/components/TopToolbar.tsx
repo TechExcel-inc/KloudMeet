@@ -7,7 +7,6 @@ import styles from '../../../styles/Home.module.css';
 import type { AuthUser } from '../types';
 import { KloudLogo } from './KloudLogo';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
-import { EAD_PILOT_WEB_URL } from '@/lib/eadPilotIntegration';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
 
@@ -108,6 +107,7 @@ export function TopToolbar({
   const showPilot = Boolean(user && !hideAvatar);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(showPilot);
   const [pilotSetupOpen, setPilotSetupOpen] = useState(false);
+  const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const pilotButton = React.useRef<HTMLButtonElement>(null);
   const pilotPlanName = pilotSetup?.status === 'connected' ? pilotSetup.plan?.name : undefined;
   const currentLocale = LOCALE_OPTIONS.find((l) => l.code === locale);
@@ -314,13 +314,13 @@ export function TopToolbar({
               onSignOut={onSignOut}
               showLanguage={showPilot}
               onOpenPilotSetup={showPilot ? () => setPilotSetupOpen(true) : undefined}
-              pilotWorkspaceUrl={showPilot ? pilotSetup?.webUrl ?? EAD_PILOT_WEB_URL : undefined}
+              onOpenPilot={showPilot ? () => { setPilotAutoOpen(true); setPilotSetupOpen(true); } : undefined}
             />
           )}
         </div>
       </div>
-      {showPilot && pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup} onRefresh={refreshPilot}
-        onClose={() => { setPilotSetupOpen(false); pilotButton.current?.focus(); }} />}
+      {showPilot && pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup} onRefresh={refreshPilot} autoOpen={pilotAutoOpen}
+        onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
     </nav>
   );
 }

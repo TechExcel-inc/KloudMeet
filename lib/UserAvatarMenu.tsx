@@ -25,7 +25,8 @@ export interface UserAvatarMenuProps {
   onSignOut?: () => void;
   showLanguage?: boolean;
   onOpenPilotSetup?: () => void;
-  pilotWorkspaceUrl?: string;
+  /** Open the EAD Pilot plugin running on this computer */
+  onOpenPilot?: () => void;
 }
 
 export function UserAvatarMenu({
@@ -37,7 +38,7 @@ export function UserAvatarMenu({
   onSignOut,
   showLanguage,
   onOpenPilotSetup,
-  pilotWorkspaceUrl,
+  onOpenPilot,
 }: UserAvatarMenuProps) {
   const { t, locale, setLocale } = useI18n();
   const [languageOpen, setLanguageOpen] = useState(false);
@@ -186,10 +187,10 @@ export function UserAvatarMenu({
               onClick={() => { closeMenu(); onOpenPilotSetup(); }}>
               {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
             </button>}
-            {pilotWorkspaceUrl && <a className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
-              href={pilotWorkspaceUrl} target="_blank" rel="noopener noreferrer" onClick={closeMenu}>
+            {onOpenPilot && <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+              onClick={() => { closeMenu(); onOpenPilot(); }}>
               {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
-            </a>}
+            </button>}
             {showLanguage && <>
               <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
                 aria-expanded={languageOpen} onClick={() => setLanguageOpen(open => !open)}>

@@ -7,7 +7,6 @@ import { useParams } from 'next/navigation';
 import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
-import { EAD_PILOT_WEB_URL } from '@/lib/eadPilotIntegration';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
@@ -897,6 +896,7 @@ export default function ReplayPage() {
   const [regenerating, setRegenerating] = useState(false);
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [pilotSetupOpen, setPilotSetupOpen] = useState(false);
+  const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
@@ -1394,10 +1394,10 @@ export default function ReplayPage() {
                   onClick={() => { setAvatarMenuOpen(false); setPilotSetupOpen(true); }}>
                   {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
                 </button>}
-                <a role="menuitem" className={s.menuItem} href={pilotSetup?.webUrl ?? EAD_PILOT_WEB_URL}
-                  target="_blank" rel="noopener noreferrer" onClick={() => setAvatarMenuOpen(false)}>
+                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
+                  onClick={() => { setAvatarMenuOpen(false); setPilotAutoOpen(true); setPilotSetupOpen(true); }}>
                   {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
-                </a>
+                </button>}
                 <button type="button" role="menuitem" className={s.menuItem} aria-expanded={langMenuOpen}
                   onClick={() => setLangMenuOpen(open => !open)}>
                   <span>{t('eadPilot.language')}</span><span className={s.eadLocaleHint}>
@@ -1683,7 +1683,7 @@ export default function ReplayPage() {
 
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
-        onClose={() => { setPilotSetupOpen(false); pilotButton.current?.focus(); }} />}
+        autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </AvatarContext.Provider>

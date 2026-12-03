@@ -1,22 +1,55 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { EAD_PILOT_WEB_URL, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
+import { PILOT_HOSTS, findPilots, preparePilotHandoff, type PilotHost } from '@/lib/openEadPilot';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
-export function EadPilotSetupDialog({ setup, onRefresh, onClose }: {
+type Opening =
+  | { phase: 'idle' | 'looking' | 'notFound' | 'failed' }
+  | { phase: 'opened'; host: PilotHost }
+  // The browser kept the new tab from opening: the person opens it with a click of their own.
+  | { phase: 'blocked'; host: PilotHost; url: string };
+
+export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = false }: {
   setup?: EadPilotSetupState;
   onRefresh: () => void;
   onClose: () => void;
+  /** Opened from "Open EAD Pilot plugin": look for the plugin straight away */
+  autoOpen?: boolean;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const [opening, setOpening] = useState<Opening>({ phase: 'idle' });
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
   }, []);
+
+  /** Open the plugin running on this computer; `chosen` skips the look for one. */
+  const openPilot = useCallback(async (chosen?: PilotHost) => {
+    setOpening({ phase: 'looking' });
+    try {
+      const host = chosen ?? (await findPilots())[0];
+      if (!host) {
+        setOpening({ phase: 'notFound' });
+        return;
+      }
+      const url = await preparePilotHandoff(host);
+      setOpening(window.open(url, '_blank') ? { phase: 'opened', host } : { phase: 'blocked', host, url });
+    } catch {
+      setOpening({ phase: 'failed' });
+    }
+  }, []);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (!autoOpen || started.current) return;
+    started.current = true;
+    void openPilot();
+  }, [autoOpen, openPilot]);
 
   const status = setup?.status ?? 'checking';
   return (
@@ -38,12 +71,37 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose }: {
           </div>}
         </dl>
         <p className={s.eadPilotDetail}>{t(`eadPilot.detail.${status}`)}</p>
+        <div className={s.eadPilotOpening} role="status">
+          {opening.phase === 'looking' && <p className={s.eadPilotDetail}>{t('eadPilot.looking')}</p>}
+          {opening.phase === 'opened' && <p className={s.eadPilotDetail}>{t('eadPilot.opened', { host: opening.host.label })}</p>}
+          {opening.phase === 'failed' && <p className={s.eadPilotDetail}>{t('eadPilot.openFailed')}</p>}
+          {opening.phase === 'blocked' && <>
+            <p className={s.eadPilotDetail}>{t('eadPilot.blocked')}</p>
+            <a className={s.primaryBtn} href={opening.url} target="_blank" rel="noreferrer"
+              onClick={() => setOpening({ phase: 'opened', host: opening.host })}>
+              {t('eadPilot.openIn', { host: opening.host.label })} <ArrowUpRight size={15} aria-hidden="true" />
+            </a>
+          </>}
+          {opening.phase === 'notFound' && <>
+            <p className={s.eadPilotDetail}>{t('eadPilot.notFound')}</p>
+            <div className={s.eadPilotHosts}>
+              {PILOT_HOSTS.map(host => (
+                <button key={host.id} type="button" className={s.tab} onClick={() => void openPilot(host)}>
+                  {t('eadPilot.openIn', { host: host.label })}
+                </button>
+              ))}
+              <a className={s.tab} href={setup?.webUrl ?? EAD_PILOT_WEB_URL} target="_blank" rel="noopener noreferrer">
+                {t('eadPilot.openWeb')} <ArrowUpRight size={13} aria-hidden="true" />
+              </a>
+            </div>
+          </>}
+        </div>
         <div className={s.writingActions}>
           {setup?.status !== 'serverUpdate' &&
             <button type="button" className={s.tab} disabled={!setup} onClick={onRefresh}>{t('eadPilot.refresh')}</button>}
-          <a className={s.primaryBtn} href={setup?.webUrl ?? EAD_PILOT_WEB_URL} target="_blank" rel="noopener noreferrer">
+          <button type="button" className={s.primaryBtn} disabled={opening.phase === 'looking'} onClick={() => void openPilot()}>
             {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
-          </a>
+          </button>
         </div>
       </div>
     </dialog>

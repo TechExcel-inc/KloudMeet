@@ -1,0 +1,71 @@
+/**
+ * Opening the EAD Pilot plugin from SiMeet.
+ *
+ * The plugin is a page served by the person's coding tool on their own computer, one address per
+ * tool. SiMeet looks for a running one, tells its server that this person is opening it, and
+ * opens the plugin's hand-off address; the plugin lets the tab in once it has confirmed with
+ * SiMeet that it is signed in as the same person (lib/eadPilotHandoff.server.ts).
+ */
+
+import { authFetch } from '@/lib/kloudSession';
+
+export const PILOT_HOSTS = [
+  { id: 'claude', label: 'Claude Code', port: 5196 },
+  { id: 'codex', label: 'Codex', port: 5195 },
+] as const;
+export type PilotHost = (typeof PILOT_HOSTS)[number];
+export type PilotHostId = PilotHost['id'];
+
+const REMEMBER = 'kloudmeet-ead-pilot-host';
+const address = (host: PilotHost) => `http://127.0.0.1:${host.port}`;
+
+export function rememberedPilotHost(): PilotHostId | undefined {
+  try {
+    const value = localStorage.getItem(REMEMBER);
+    return PILOT_HOSTS.find(host => host.id === value)?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+function remember(host: PilotHost) {
+  try { localStorage.setItem(REMEMBER, host.id); } catch { /* Ask again next time. */ }
+}
+
+/** Running plugins on this computer, the one used last first. Empty also when the browser blocks the look. */
+export async function findPilots(timeoutMs = 1500): Promise<PilotHost[]> {
+  const found = await Promise.all(PILOT_HOSTS.map(async host => {
+    try {
+      const response = await fetch(`${address(host)}/hello`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+      const body = response.ok ? await response.json() : null;
+      return typeof body?.service === 'string' && body.service.startsWith('ead-pilot') ? host : null;
+    } catch {
+      return null;
+    }
+  }));
+  return orderPilots(found.filter((host): host is PilotHost => host !== null), rememberedPilotHost());
+}
+
+export function orderPilots(hosts: readonly PilotHost[], last: PilotHostId | undefined): PilotHost[] {
+  return [...hosts].sort((a, b) => Number(b.id === last) - Number(a.id === last));
+}
+
+export function newHandoffNonce(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function pilotHandoffUrl(host: PilotHost, nonce: string, origin: string): string {
+  return `${address(host)}/open?from=${encodeURIComponent(origin)}&nonce=${nonce}`;
+}
+
+/** The address that opens this plugin for the signed-in person, good for one minute. */
+export async function preparePilotHandoff(host: PilotHost): Promise<string> {
+  const nonce = newHandoffNonce();
+  const response = await authFetch('/api/account/ead-pilot/handoff', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nonce }),
+  });
+  if (!response.ok) throw new Error('Could not start the hand-off');
+  remember(host);
+  return pilotHandoffUrl(host, nonce, window.location.origin);
+}
