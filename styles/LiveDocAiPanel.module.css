@@ -151,7 +151,6 @@
 .close:focus-visible,
 .moreButton:focus-visible,
 .addButton:focus-visible,
-.smartCamButton:focus-visible,
 .primaryButton:focus-visible,
 .documentRow:focus-visible,
 .dropdown button:focus-visible,
@@ -227,42 +226,6 @@
 .emptyIconError {
   color: #f6aea9;
   background: rgba(242, 139, 130, 0.12);
-}
-
-.smartCamButton {
-  height: 32px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  color: var(--km-stage-text, #e8eaed);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 8px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
-}
-
-.smartCamButton svg {
-  flex: none;
-  color: var(--km-on-dark-accent, #c9c8ff);
-}
-
-.smartCamButton:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.smartCamButton:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .primaryButton {

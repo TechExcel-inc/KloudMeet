@@ -4628,9 +4628,9 @@ export function VideoConferenceComponent(props: {
           />
 
           {/* --- MODALS --- */}
-          {/* Not over the LiveDoc view: its own page is the first thing people see */}
+          {/* Also over LiveDoc: the suggestion is how people open SmartCam from that view */}
           <MeetingPipSuggestPrompt
-            visible={showPipSuggest && activeView !== 'liveDoc'}
+            visible={showPipSuggest}
             attendeeCount={1 + shownRemoteParticipants(room.remoteParticipants.values()).length}
             onEnable={() => {
               void documentPip.open({ sticky: true });

@@ -399,15 +399,18 @@ export function ReplayWritingPanel({
             </div>
           </section>;
         })}
-        <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length ||
-          pickedSuggestions.some(item => (item.type === 'coding' || item.type === 'testing') &&
-            !products?.some(product => product.id === productIds[item.id] && product[item.type as 'coding' | 'testing']))}
-          onClick={() => void generateSelected()}>
-          {t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
-        </button>
+        <div className={s.writingSuggestActions}>
+          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length ||
+            pickedSuggestions.some(item => (item.type === 'coding' || item.type === 'testing') &&
+              !products?.some(product => product.id === productIds[item.id] && product[item.type as 'coding' | 'testing']))}
+            onClick={() => void generateSelected()}>
+            {t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
+          </button>
+          <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
+        </div>
         {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
       </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
-      {(suggestions !== undefined || suggestionFailed) &&
+      {(suggestionFailed || (suggestions !== undefined && !availableSuggestions.length)) &&
         <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
     </>;
   }

@@ -401,7 +401,6 @@
   "liveDocAi.dropPrompt": "ファイルをここにドロップして提示",
   "liveDocAi.dropHint": "PDF、PowerPoint、Word、Excel、Keynote、画像、動画、音声、CAD/設計",
   "liveDocAi.browseFiles": "ファイルを選択",
-  "liveDocAi.enableSmartCam": "SmartCam を有効化",
   "liveDocAi.selectLiveDoc": "LiveDoc を選択",
   "liveDocAi.selectLiveDocHint": "LiveDoc スペースから選択",
   "liveDocAi.liveBoardHint": "描画ツール付きの空白キャンバス",

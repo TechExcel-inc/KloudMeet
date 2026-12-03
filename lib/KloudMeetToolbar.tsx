@@ -2317,7 +2317,6 @@ export function KloudMeetToolbar({
               }
             : undefined
         }
-        onToggleSmartCam={onToggleDocumentPip}
       />
 
       {!visible && !syncPlayerActive && (

@@ -402,7 +402,6 @@
   "liveDocAi.dropPrompt": "将文件拖放到此处以展示",
   "liveDocAi.dropHint": "PDF、PPT、Word、Excel、Keynote、图片、视频、音频、CAD/设计文件",
   "liveDocAi.browseFiles": "浏览文件",
-  "liveDocAi.enableSmartCam": "启用智视窗",
   "liveDocAi.selectLiveDoc": "选择我的 LiveDoc",
   "liveDocAi.selectLiveDocHint": "从 LiveDoc 空间中选择",
   "liveDocAi.liveBoardHint": "带绘图工具的空白画布",

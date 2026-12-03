@@ -401,7 +401,6 @@
   "liveDocAi.dropPrompt": "제시할 파일을 여기에 끌어다 놓으세요",
   "liveDocAi.dropHint": "PDF, PowerPoint, Word, Excel, Keynote, 이미지, 동영상, 오디오, CAD/설계",
   "liveDocAi.browseFiles": "파일 찾아보기",
-  "liveDocAi.enableSmartCam": "SmartCam 활성화",
   "liveDocAi.selectLiveDoc": "내 LiveDoc 선택",
   "liveDocAi.selectLiveDocHint": "LiveDoc 스페이스에서 선택",
   "liveDocAi.liveBoardHint": "그리기 도구가 있는 빈 캔버스",

@@ -70,8 +70,6 @@ interface LiveDocAiPanelProps {
   onShowDesign?: () => void;
   /** "Link" next to the upload options opens "Show a link" (only for people who may switch views) */
   onAddDesignLink?: () => void;
-  /** Toggle SmartCam (Document PiP) from the empty state */
-  onToggleSmartCam?: () => void;
 }
 
 interface MeetingCaption {
@@ -544,7 +542,6 @@ export function LiveDocAiPanel({
   designItem = null,
   onShowDesign,
   onAddDesignLink,
-  onToggleSmartCam,
 }: LiveDocAiPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = React.useState<LiveDocAiTab>('file');
@@ -1205,17 +1202,6 @@ export function LiveDocAiPanel({
                             />
                             {t('liveDocAi.enableAnnotation')}
                           </label>
-                          {onToggleSmartCam && (
-                            <button
-                              type="button"
-                              className={styles.smartCamButton}
-                              disabled={busy}
-                              onClick={onToggleSmartCam}
-                            >
-                              <Glyph name="camera" size={16} />
-                              <span>{t('liveDocAi.enableSmartCam')}</span>
-                            </button>
-                          )}
                         </div>
                         <input
                           ref={fileInputRef}
@@ -2017,8 +2003,7 @@ type GlyphName =
   | 'sparkle'
   | 'transcript'
   | 'info'
-  | 'alert'
-  | 'camera';
+  | 'alert';
 
 /** Line icons of the panel, 24-unit grid, drawn in the current text colour */
 function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
@@ -2134,13 +2119,6 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
         <svg {...common}>
           <circle cx="12" cy="12" r="8.5" />
           <path d="M12 7.5V13M12 16.2v.2" />
-        </svg>
-      );
-    case 'camera':
-      return (
-        <svg {...common}>
-          <path d="M3.5 8a2 2 0 012-2h1.7l1-1.5h5.6l1 1.5H17.5a2 2 0 012 2v8.5a2 2 0 01-2 2h-12a2 2 0 01-2-2z" />
-          <circle cx="11.5" cy="12" r="3.2" />
         </svg>
       );
   }

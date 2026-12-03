@@ -406,7 +406,6 @@
   "liveDocAi.dropPrompt": "Drop a file here to present it",
   "liveDocAi.dropHint": "PDF, PowerPoint, Word, Excel, Keynote, images, video, audio, CAD/design",
   "liveDocAi.browseFiles": "Browse files",
-  "liveDocAi.enableSmartCam": "Enable SmartCam",
   "liveDocAi.selectLiveDoc": "Select my LiveDoc",
   "liveDocAi.selectLiveDocHint": "Pick from your LiveDoc Space",
   "liveDocAi.liveBoardHint": "Blank canvas with drawing tools",
