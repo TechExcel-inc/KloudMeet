@@ -2693,6 +2693,80 @@
   min-height: 0;
 }
 
+/* AI Play's screenshot: fitted to the stage, with a camera that eases in on what is read */
+.smartShot {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  animation: smart-shot-in 420ms ease both;
+}
+
+.smartShotFrame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+  transition: transform 950ms cubic-bezier(0.33, 0, 0.2, 1);
+  will-change: transform;
+}
+
+.smartShotFrame > img {
+  display: block;
+}
+
+/* Keep strokes, labels and numbers the same size on screen while zoomed in */
+.smartShotFrame .docMark .docMarkStroke {
+  stroke-width: calc(4.5px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMark .docMarkGlow {
+  stroke-width: calc(13px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMarkLabel {
+  padding: calc(3px / var(--zoom, 1)) calc(10px / var(--zoom, 1));
+  font-size: calc(13px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMarkBadge {
+  width: calc(22px / var(--zoom, 1));
+  height: calc(22px / var(--zoom, 1));
+  font-size: calc(12px / var(--zoom, 1));
+}
+
+@keyframes smart-shot-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.smartCueBadge {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  color: #fff;
+  font: 700 12px/1 var(--km-font);
+  vertical-align: 1px;
+}
+
+.smartMarksNote {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  right: 12px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #101421d0;
+  color: #dcd6ff;
+  font-size: 12px;
+  pointer-events: none;
+}
+
 .smartTextVisual {
   max-width: 85%;
   text-align: center;
@@ -3947,6 +4021,56 @@
   animation-delay: calc(var(--delay) + var(--draw));
 }
 
+/* A brush: a wide, see-through highlighter stroke */
+.docMark[data-shape='brush'] .docMarkGlow {
+  display: none;
+}
+
+.docMark[data-shape='brush'] .docMarkStroke,
+.smartShotFrame .docMark[data-shape='brush'] .docMarkStroke {
+  stroke-width: 18px;
+  opacity: 0.38;
+  stroke-linecap: round;
+}
+
+.smartShotFrame .docMark[data-shape='brush'] .docMarkStroke {
+  stroke-width: calc(18px / var(--zoom, 1));
+}
+
+/* Drawings from sentences already read step back */
+.docMark {
+  transition: opacity 500ms ease;
+}
+
+.docMark[data-old] {
+  opacity: 0.5;
+}
+
+/* A drawing's number, matching the badge beside the sentence */
+.docMarkBadge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--pen);
+  color: #fff;
+  font: 700 12px/1 var(--km-font);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: doc-mark-badge 360ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--delay) forwards;
+}
+
+@keyframes doc-mark-badge {
+  to {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
 @keyframes doc-mark-draw {
   to {
     stroke-dashoffset: 0;
@@ -4041,8 +4165,13 @@
   .docInk,
   .docMark path,
   .docMarkShade,
-  .docMarkLabel {
+  .docMarkLabel,
+  .docMarkBadge {
     animation-duration: 1ms;
+  }
+
+  .smartShotFrame {
+    transition: none;
   }
 
   .docMarkPen {

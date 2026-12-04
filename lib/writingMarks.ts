@@ -1,7 +1,9 @@
 /**
- * AI drawings on an AI Write's screenshots: rectangles, ovals, arrows, lines and underlines with
- * colors and labels, planned by AI from the screenshot, the narration and the presenter's own pen
- * strokes, and drawn during AI Play in time with the voice. Pure rules only (unit-tested).
+ * AI drawings on an AI Write's screenshots: rectangles, ovals, brush strokes, underlines, lines,
+ * arrows, crosses and ticks with colors and labels, planned by AI from the screenshots, the narration
+ * and the presenter's own pen strokes, and drawn during AI Play in time with the voice. The AI also
+ * picks, for each sentence, the screenshot that shows it and the area to zoom to. Pure rules only
+ * (unit-tested).
  *
  * Coordinates are 0–1 within the screenshot, origin top left.
  */
@@ -10,8 +12,10 @@ import { inkShape, type InkStroke } from '@/lib/shareInk';
 import { imageLines, type PlaybackSection } from '@/lib/writingPlayback';
 import type { WritingBlock, WritingShot } from '@/lib/writingDocument';
 
-export const MARK_SHAPES = ['rect', 'ellipse', 'arrow', 'line', 'underline'] as const;
+export const MARK_SHAPES = ['rect', 'ellipse', 'brush', 'underline', 'line', 'arrow', 'cross', 'tick'] as const;
 export type MarkShape = (typeof MARK_SHAPES)[number];
+/** Shapes given by two corners of their box; the others go from one point to another. */
+const BOX_SHAPES: ReadonlySet<MarkShape> = new Set(['rect', 'ellipse', 'cross', 'tick']);
 /** Most drawings one screenshot gets */
 export const MARKS_PER_SHOT = 6;
 /** Colors offered to the model, by meaning; it may pick another. */
@@ -20,12 +24,14 @@ export const MARK_COLORS = {
   attention: '#f59e0b',
   done: '#22c55e',
   info: '#3b82f6',
-  idea: '#a855f7',
+  idea: '#7c5cff',
 } as const;
+
+export type Box = [number, number, number, number];
 
 export interface WritingMark {
   shape: MarkShape;
-  /** rect, ellipse: two corners; arrow, line, underline: from and to */
+  /** rect, ellipse, cross, tick: two corners; brush, underline, line, arrow: from and to */
   points: [number, number, number, number];
   color: string;
   /** A few words shown beside the drawing */
@@ -46,14 +52,24 @@ export interface ShotMarks {
   marks: WritingMark[];
 }
 
+/** What AI Play shows while one sentence is read. */
+export interface LineShow {
+  /** Key of the screenshot that shows what the sentence is about; null: none does */
+  shot: string | null;
+  /** Area of that screenshot to zoom to, 0–1 */
+  focus?: Box;
+}
+
 export interface WritingMarks {
-  version: 1;
+  version: 2;
   /** writingRevision() of the write they were made for */
   revision: string;
   /** ai: a model planned them; ink: only the presenter's strokes, cleaned up */
   source: 'ai' | 'ink';
   /** By screenshot key */
   shots: Record<string, ShotMarks>;
+  /** By the write's own section number: per sentence (playback line), what to show */
+  sections: Record<string, LineShow[]>;
 }
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -77,7 +93,7 @@ export function parseMarks(raw: unknown, lineCount: number, strokeCount = 0): Wr
     let [x1, y1, x2, y2] = (coords as number[]).map((v) =>
       clamp01(v > 1 && v <= 100 ? v / 100 : v),
     );
-    if (shape === 'rect' || shape === 'ellipse') {
+    if (BOX_SHAPES.has(shape)) {
       [x1, x2] = [Math.min(x1, x2), Math.max(x1, x2)];
       [y1, y2] = [Math.min(y1, y2), Math.max(y1, y2)];
       if (x2 - x1 < 0.01 || y2 - y1 < 0.01) return [];
@@ -104,6 +120,43 @@ export function parseMarks(raw: unknown, lineCount: number, strokeCount = 0): Wr
     ];
   });
   return marks.slice(0, MARKS_PER_SHOT).sort((a, b) => a.line - b.line);
+}
+
+/** A box 0–1 from a model's answer, or null. */
+export function parseBox(raw: unknown): Box | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const values = raw.map(num);
+  if (values.some((v) => v === null)) return null;
+  const [a, b, c, d] = (values as number[]).map((v) => clamp01(v > 1 && v <= 100 ? v / 100 : v));
+  const box: Box = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+  return box[2] - box[0] >= 0.02 && box[3] - box[1] >= 0.02 ? box : null;
+}
+
+/**
+ * What to show for each of a section's `lineCount` sentences, from a model's `lines` answer. A
+ * sentence the model left out keeps the screenshot of the sentence before it.
+ */
+export function parseLineShows(raw: unknown, lineCount: number, shotKeys: readonly string[]): LineShow[] {
+  const list = raw && typeof raw === 'object' ? (raw as { lines?: unknown }).lines : null;
+  const given = new Map<number, LineShow>();
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const value = item as Record<string, unknown>;
+      const n = num(value.n ?? value.line);
+      if (n === null || !Number.isInteger(n) || n < 0 || n >= lineCount) continue;
+      const shot = value.shot === null ? null : String(value.shot ?? '');
+      if (shot !== null && !shotKeys.includes(shot)) continue;
+      const focus = shot === null ? null : parseBox(value.focus);
+      given.set(n, { shot, ...(focus ? { focus } : {}) });
+    }
+  }
+  const out: LineShow[] = [];
+  for (let n = 0; n < lineCount; n++) {
+    const before = out[n - 1];
+    out.push(given.get(n) ?? (before ? { shot: before.shot } : { shot: null }));
+  }
+  return out;
 }
 
 /**
@@ -170,21 +223,15 @@ const INK_DRAW = 0.55;
 const MARK_GAP = 0.9;
 
 export function drawSeconds(shape: MarkShape): number {
-  return shape === 'ellipse' ? 1.1 : shape === 'rect' ? 1.2 : shape === 'arrow' ? 0.8 : 0.6;
+  return shape === 'ellipse' ? 1.1 : shape === 'rect' ? 1.2 : shape === 'arrow' ? 0.8 : shape === 'brush' ? 0.7 : 0.6;
 }
 
 /**
- * When each drawing of a screenshot plays. A drawing whose sentence is read while another screenshot
- * shows is moved to the nearest sentence read with this one, so none is left out; drawings on the
- * same sentence follow one another, and the first sentence waits for the presenter's strokes.
+ * When each drawing of a screenshot plays, given the sentences (`lines`) read while it is shown. A
+ * drawing planned for another sentence moves to the nearest of those, so none is left out; drawings
+ * on the same sentence follow one another, and the first sentence waits for the presenter's strokes.
  */
-export function planShotMarks<S extends WritingShot>(
-  marks: ShotMarks,
-  section: PlaybackSection,
-  blocks: readonly WritingBlock<S>[],
-  image: number,
-): ShotPlan | null {
-  const lines = imageLines(section, blocks, image);
+export function planLineMarks(marks: ShotMarks, lines: readonly number[]): ShotPlan | null {
   if (!lines.length) return null;
   const ink = marks.ink.slice(0, 24);
   const inkSeconds = ink.length ? (ink.length - 1) * INK_STEP + INK_DRAW : 0;
@@ -200,6 +247,20 @@ export function planShotMarks<S extends WritingShot>(
     return { ...mark, line, id: `m${index}`, delay, draw: drawSeconds(mark.shape) };
   });
   return { ink, inkSeconds, marks: planned };
+}
+
+/**
+ * When each drawing of a screenshot plays. A drawing whose sentence is read while another screenshot
+ * shows is moved to the nearest sentence read with this one, so none is left out; drawings on the
+ * same sentence follow one another, and the first sentence waits for the presenter's strokes.
+ */
+export function planShotMarks<S extends WritingShot>(
+  marks: ShotMarks,
+  section: PlaybackSection,
+  blocks: readonly WritingBlock<S>[],
+  image: number,
+): ShotPlan | null {
+  return planLineMarks(marks, imageLines(section, blocks, image));
 }
 
 const f1 = (v: number) => Math.round(v * 10) / 10;
@@ -242,6 +303,19 @@ export function markPath(
         return `${f1(cx + Math.cos(a) * rx * grow)} ${f1(cy + Math.sin(a) * ry * grow)}`;
       });
       return `M${points[0]}L${points.slice(1).join(' ')}`;
+    }
+    case 'brush': {
+      // A marker swipe: a little wavy, the way a hand moves a highlighter.
+      const third = (x2 - x1) / 3;
+      const wave = Math.min(3, Math.abs(x2 - x1) * 0.01);
+      return `M${f1(x1)} ${f1(y1)}C${f1(x1 + third)} ${f1(y1 - wave)} ${f1(x2 - third)} ${f1(y2 + wave)} ${f1(x2)} ${f1(y2)}`;
+    }
+    case 'cross':
+      return `M${f1(x1)} ${f1(y1)}L${f1(x2)} ${f1(y2)}M${f1(x2)} ${f1(y1)}L${f1(x1)} ${f1(y2)}`;
+    case 'tick': {
+      const w = x2 - x1;
+      const h = y2 - y1;
+      return `M${f1(x1)} ${f1(y1 + h * 0.55)}L${f1(x1 + w * 0.38)} ${f1(y2)}L${f1(x2)} ${f1(y1)}`;
     }
     case 'underline': {
       const mx = (x1 + x2) / 2;
@@ -302,12 +376,60 @@ export function markBox(
   return [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)];
 }
 
+/** The area the drawings of one sentence cover, padded, or null when there are none. */
+export function marksFocus(marks: readonly Pick<WritingMark, 'shape' | 'points'>[]): Box | null {
+  if (!marks.length) return null;
+  const boxes = marks.map(markBox);
+  const pad = 0.04;
+  return [
+    clamp01(Math.min(...boxes.map((b) => b[0])) - pad),
+    clamp01(Math.min(...boxes.map((b) => b[1])) - pad),
+    clamp01(Math.max(...boxes.map((b) => b[2])) + pad),
+    clamp01(Math.max(...boxes.map((b) => b[3])) + pad),
+  ];
+}
+
+/** Most the camera zooms in */
+export const CAMERA_MAX = 1.8;
+
+/**
+ * The camera on a picture `width` × `height` pixels: zoomed so the focus area fills about 80% of
+ * the view (never past CAMERA_MAX, never out), and moved to put it in the middle without showing
+ * anything beyond the picture's edges. Apply as `translate(x, y) scale(scale)` from the top left.
+ */
+export function cameraFor(focus: Box | null | undefined, width: number, height: number): { scale: number; x: number; y: number } {
+  if (!focus || width <= 0 || height <= 0) return { scale: 1, x: 0, y: 0 };
+  const size = Math.max(focus[2] - focus[0], focus[3] - focus[1]);
+  const scale = Math.min(CAMERA_MAX, Math.max(1, 0.8 / Math.max(size, 0.05)));
+  if (scale < 1.05) return { scale: 1, x: 0, y: 0 };
+  const cx = ((focus[0] + focus[2]) / 2) * width;
+  const cy = ((focus[1] + focus[3]) / 2) * height;
+  const x = Math.min(0, Math.max(width - width * scale, width / 2 - cx * scale));
+  const y = Math.min(0, Math.max(height - height * scale, height / 2 - cy * scale));
+  return { scale: Math.round(scale * 1000) / 1000, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 };
+}
+
+/** The largest picture of `picture`'s shape that fits in `frame`. */
+export function containSize(
+  picture: { width: number; height: number },
+  frame: { width: number; height: number },
+): { width: number; height: number } {
+  if (picture.width <= 0 || picture.height <= 0 || frame.width <= 0 || frame.height <= 0) {
+    return { width: 0, height: 0 };
+  }
+  const scale = Math.min(frame.width / picture.width, frame.height / picture.height);
+  return {
+    width: Math.round(picture.width * scale * 10) / 10,
+    height: Math.round(picture.height * scale * 10) / 10,
+  };
+}
+
 /** Read stored drawings back; anything malformed is dropped. */
 export function readWritingMarks(raw: unknown): WritingMarks | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
   if (
-    value.version !== 1 ||
+    value.version !== 2 ||
     typeof value.revision !== 'string' ||
     (value.source !== 'ai' && value.source !== 'ink')
   )
@@ -335,5 +457,17 @@ export function readWritingMarks(raw: unknown): WritingMarks | null {
       marks: parseMarks({ marks: shot.marks }, 1000, ink.length),
     };
   }
-  return { version: 1, revision: value.revision, source: value.source, shots };
+  const sections: Record<string, LineShow[]> = {};
+  const keys = Object.keys(shots);
+  if (value.sections && typeof value.sections === 'object') {
+    for (const [index, lines] of Object.entries(value.sections as Record<string, unknown>)) {
+      if (!Array.isArray(lines)) continue;
+      sections[index] = parseLineShows(
+        { lines: lines.map((line, n) => (line && typeof line === 'object' ? { ...line, n } : line)) },
+        lines.length,
+        keys,
+      );
+    }
+  }
+  return { version: 2, revision: value.revision, source: value.source, shots, sections };
 }

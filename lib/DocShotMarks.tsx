@@ -26,11 +26,14 @@ export function DocShotMarks({
   plan,
   line,
   paused,
+  numbered = false,
 }: {
   plan: ShotPlan;
   /** Sentence being read, as a position in its section's lines */
   line: number;
   paused: boolean;
+  /** Put a number by each drawing, matching the badges beside the sentence */
+  numbered?: boolean;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -40,7 +43,9 @@ export function DocShotMarks({
     const element = layer.current;
     if (!element) return;
     const measure = () => {
-      const { width, height } = element.getBoundingClientRect();
+      // Layout size, not the size on screen: the layer may sit inside a zoomed camera.
+      const width = element.clientWidth;
+      const height = element.clientHeight;
       if (width > 1 && height > 1)
         setSize((old) =>
           old && Math.abs(old.width - width) < 0.5 && Math.abs(old.height - height) < 0.5
@@ -102,6 +107,8 @@ export function DocShotMarks({
               <g
                 key={mark.id}
                 className={s.docMark}
+                data-shape={mark.shape}
+                data-old={mark.line < line ? '' : undefined}
                 style={
                   {
                     '--delay': `${mark.delay}s`,
@@ -137,6 +144,16 @@ export function DocShotMarks({
             .filter((mark) => mark.label)
             .map((mark) => (
               <Label key={mark.id} mark={mark} width={size.width} height={size.height} />
+            ))}
+          {numbered &&
+            shown.map((mark) => (
+              <Badge
+                key={mark.id}
+                mark={mark}
+                number={markNumber(plan, mark)}
+                width={size.width}
+                height={size.height}
+              />
             ))}
         </>
       )}
@@ -215,6 +232,38 @@ function Label({ mark, width, height }: { mark: PlannedMark; width: number; heig
   return (
     <span className={s.docMarkLabel} data-below={above ? undefined : ''} style={style}>
       {mark.label}
+    </span>
+  );
+}
+
+/** A drawing's number: its place among the drawings of the picture, from 1. */
+export function markNumber(plan: ShotPlan, mark: PlannedMark): number {
+  return plan.marks.indexOf(mark) + 1;
+}
+
+/** The drawing's number by its top left corner (an arrow's or line's start). */
+function Badge({
+  mark,
+  number,
+  width,
+  height,
+}: {
+  mark: PlannedMark;
+  number: number;
+  width: number;
+  height: number;
+}) {
+  const [x1, y1] = markBox(mark);
+  const start = mark.shape === 'arrow' || mark.shape === 'line';
+  const style: Vars = {
+    left: Math.min(Math.max((start ? mark.points[0] : x1) * width, 12), width - 12),
+    top: Math.min(Math.max((start ? mark.points[1] : y1) * height, 12), height - 12),
+    '--delay': `${mark.delay + 0.1}s`,
+    '--pen': mark.color,
+  };
+  return (
+    <span className={s.docMarkBadge} style={style}>
+      {number}
     </span>
   );
 }

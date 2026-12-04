@@ -14,6 +14,11 @@ import type { ShareShot } from '@/lib/shareShot';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
+import { authFetch } from '@/lib/kloudSession';
+import { SmartShotStage } from '@/lib/SmartShotStage';
+import { markNumber } from '@/lib/DocShotMarks';
+import { imageLines, playbackSections } from '@/lib/writingPlayback';
+import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
@@ -65,6 +70,10 @@ export function SmartPlay({
   const [videoFailed, setVideoFailed] = useState(false);
   const onLiveDocFailure = useCallback(() => setLiveDocFailed(true), []);
   const [error, setError] = useState<NarrationError | null>(null);
+  const [marks, setMarks] = useState<WritingMarks | null>(null);
+  /** AI Play was pressed: the drawings are made if they are not yet */
+  const [wantMarks, setWantMarks] = useState(false);
+  const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
   const slides = presentation.slides;
   const slide = slides[selection.index];
   const scripts = useMemo(() => slides.map(({ narration }) => {
@@ -91,8 +100,11 @@ export function SmartPlay({
   }), [slides]);
   // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
   // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
+  const viewed = useMemo(() => viewShots(shots), [shots]);
+  const doc = useMemo(() => writingDocument({}, presentation, viewed), [presentation, viewed]);
+  const queue = useMemo(() => playbackSections(doc), [doc]);
   const sectionShots = useMemo(() => {
-    const sections = writingDocument({}, presentation, viewShots(shots)).groups.flatMap(group => group.sections);
+    const sections = doc.groups.flatMap(group => group.sections);
     return slides.map((part, index) => {
       const start = part.startSec ?? 0;
       const span = Math.max(0, (part.endSec ?? start) - start);
@@ -107,8 +119,54 @@ export function SmartPlay({
         return [{ shot: block.shot, seconds: block.seconds, offset, fraction }];
       });
     });
-  }, [presentation, shots, slides]);
+  }, [doc, slides]);
   const { tokens, boundaries, total, phrases } = scripts[selection.index];
+
+  // The AI drawings: shown when already made; made once someone plays.
+  useEffect(() => {
+    if (playing) setWantMarks(true);
+  }, [playing]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer = 0;
+    let tries = 0;
+    const url = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/marks?write=${encodeURIComponent(writingId)}${wantMarks ? '&generate=1' : ''}`;
+    const ask = () => {
+      void authFetch(url, { cache: 'no-store', signal: controller.signal })
+        .then(response => response.ok ? response.json() : null)
+        .then((body: { status?: string; marks?: unknown } | null) => {
+          if (controller.signal.aborted) return;
+          if (body?.status === 'ready') {
+            setMarks(readWritingMarks(body.marks));
+            setMarksState(null);
+            return;
+          }
+          if (body?.status === 'generating' && ++tries < 45) {
+            setMarksState('generating');
+            timer = window.setTimeout(ask, 4000);
+            return;
+          }
+          if (body?.status === 'none' && !wantMarks) return;
+          console.warn('[ai-write marks]', body?.status ?? 'no answer');
+          if (wantMarks) setMarksState('unavailable');
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && wantMarks) setMarksState('unavailable');
+        });
+    };
+    ask();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [recordingKey, writingId, wantMarks]);
+
+  useEffect(() => {
+    if (marksState !== 'unavailable') return;
+    const timer = window.setTimeout(() => setMarksState(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [marksState]);
 
   const requestClip = useCallback((index: number, refresh = false) => {
     const existing = clips.current.get(index);
@@ -172,7 +230,28 @@ export function SmartPlay({
   const sourceSeconds = writingSourceSeconds(slide, progress);
   const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
-  const shot = writingShot(shots, slide, progress);
+  // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
+  const playSection = queue.find(item => item.index === selection.index);
+  const found = playSection ? playSection.lines.findIndex(item => progress < item.end) : -1;
+  const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
+  const shows = marks?.sections[String(selection.index)];
+  const chosen = shows?.[line]?.shot;
+  const shot = (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
+  const shotKey = shot ? String(shot.id ?? shot.url) : null;
+  const plan = useMemo(() => {
+    const drawn = shotKey ? marks?.shots[shotKey] : undefined;
+    if (!drawn || drawn.section !== selection.index || !playSection) return null;
+    let lines = shows ? shows.flatMap((show, n) => show.shot === shotKey ? [n] : []) : [];
+    if (!lines.length) {
+      const blocks = doc.groups.flatMap(group => group.sections).find(item => item.index === selection.index)?.blocks ?? [];
+      const image = blocks.findIndex(block => block.kind === 'image' && block.shot.key === shotKey);
+      lines = image >= 0 ? imageLines(playSection, blocks, image) : [];
+    }
+    const planned = planLineMarks(drawn, lines);
+    return planned && (planned.ink.length || planned.marks.length) ? planned : null;
+  }, [marks, shotKey, selection.index, playSection, shows, doc]);
+  const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
+  const focus = (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
     starts.push(starts[index] + (durations[index] ?? part.seconds));
@@ -301,18 +380,26 @@ export function SmartPlay({
             onLoadedMetadata={syncReplayVisual} onError={() => setVideoFailed(true)} />
         )}
         {shot ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={shot.url} alt={t('replay.write.screenshot')} />
+          <SmartShotStage key={`${selection.index}:${shotKey}`} src={shot.url} alt={t('replay.write.screenshot')}
+            plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
         {captionsOpen && cueIndex >= 0 && (
           <div className={s.smartCue}>
             {cueName && <span className={s.cueWho}>{cueName}</span>}
+            {plan && lineMarks.map(mark => (
+              <span key={mark.id} className={s.smartCueBadge} style={{ background: mark.color }}>{markNumber(plan, mark)}</span>
+            ))}
             <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
           </div>
         )}
         {!playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
+        {marksState && !buffering && !error && (
+          <div className={s.smartMarksNote} role="status">
+            {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}
+          </div>
+        )}
         {(buffering || error) && (
           <div className={s.smartNotice} role={error ? 'alert' : 'status'}>
             {t(error === 'signIn' ? 'replay.write.voiceSignIn' :

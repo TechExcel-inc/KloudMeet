@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { WritingBlock, WritingDocument } from '@/lib/writingDocument';
 import {
   arrowHead,
+  cameraFor,
+  containSize,
   inkMarks,
   markPath,
+  marksFocus,
+  parseBox,
+  parseLineShows,
   parseMarks,
+  planLineMarks,
   planShotMarks,
   readWritingMarks,
 } from '@/lib/writingMarks';
@@ -132,7 +138,7 @@ describe('markPath', () => {
 describe('readWritingMarks', () => {
   it('reads stored drawings back and refuses anything else', () => {
     const stored = {
-      version: 1,
+      version: 2,
       revision: 'r',
       source: 'ai',
       shots: {
@@ -145,5 +151,115 @@ describe('readWritingMarks', () => {
     };
     expect(readWritingMarks(stored)?.shots['7'].marks).toHaveLength(1);
     expect(readWritingMarks({ status: 'generating' })).toBeNull();
+    // Drawings from before sentences had their own screenshot are made again.
+    expect(readWritingMarks({ ...stored, version: 1 })).toBeNull();
+  });
+
+  it('reads what each sentence shows', () => {
+    const read = readWritingMarks({
+      version: 2,
+      revision: 'r',
+      source: 'ai',
+      shots: { 7: { section: 0, ink: [], marks: [] } },
+      sections: { 0: [{ shot: '7', focus: [0.1, 0.1, 0.4, 0.3] }, { shot: '9' }, { shot: null }] },
+    });
+    expect(read?.sections['0']).toEqual([
+      { shot: '7', focus: [0.1, 0.1, 0.4, 0.3] },
+      { shot: '7' },
+      { shot: null },
+    ]);
+  });
+});
+
+describe('parseBox', () => {
+  it('reads fractions or percents and refuses tiny or broken boxes', () => {
+    expect(parseBox([0.5, 0.6, 0.1, 0.2])).toEqual([0.1, 0.2, 0.5, 0.6]);
+    expect(parseBox([10, 20, 50, 60])).toEqual([0.1, 0.2, 0.5, 0.6]);
+    expect(parseBox([0.1, 0.1, 0.11, 0.5])).toBeNull();
+    expect(parseBox([0.1, 'x', 0.5, 0.5])).toBeNull();
+    expect(parseBox(null)).toBeNull();
+  });
+});
+
+describe('parseLineShows', () => {
+  it('gives every sentence a known screenshot, keeping the one before when left out', () => {
+    const shows = parseLineShows(
+      {
+        lines: [
+          { n: 0, shot: 'a', focus: [0, 0, 0.5, 0.5] },
+          { n: 2, shot: 'b' },
+          { n: 3, shot: 'zzz' },
+          { n: 9, shot: 'a' },
+        ],
+      },
+      5,
+      ['a', 'b'],
+    );
+    expect(shows).toEqual([
+      { shot: 'a', focus: [0, 0, 0.5, 0.5] },
+      { shot: 'a' },
+      { shot: 'b' },
+      { shot: 'b' },
+      { shot: 'b' },
+    ]);
+    expect(parseLineShows(null, 2, [])).toEqual([{ shot: null }, { shot: null }]);
+  });
+});
+
+describe('planLineMarks', () => {
+  it('plays each drawing with the sentence it belongs to, or the nearest one shown', () => {
+    const plan = planLineMarks(
+      {
+        section: 0,
+        ink: [],
+        marks: [
+          { shape: 'brush', points: [0.1, 0.1, 0.5, 0.2], color: '#7c5cff', line: 1 },
+          { shape: 'tick', points: [0.6, 0.6, 0.7, 0.7], color: '#22c55e', line: 4 },
+          { shape: 'cross', points: [0.2, 0.6, 0.3, 0.7], color: '#ef4444', line: 4 },
+        ],
+      },
+      [1, 2, 3],
+    );
+    expect(plan?.marks.map((mark) => mark.line)).toEqual([1, 3, 3]);
+    expect(plan?.marks[2].delay).toBeGreaterThan(plan!.marks[1].delay);
+    expect(planLineMarks({ section: 0, ink: [], marks: [] }, [])).toBeNull();
+  });
+});
+
+describe('new shapes', () => {
+  it('draws a brush, a cross and a tick', () => {
+    expect(markPath({ shape: 'cross', points: [0, 0, 1, 1] }, 100, 100)).toBe('M0 0L100 100M100 0L0 100');
+    expect(markPath({ shape: 'tick', points: [0, 0, 1, 1] }, 100, 100)).toMatch(/^M0 55L38 100L100 0$/);
+    expect(markPath({ shape: 'brush', points: [0, 0.5, 1, 0.5] }, 100, 100)).toMatch(/^M0 50/);
+  });
+});
+
+describe('camera', () => {
+  it('zooms in on a small focus, keeping the picture over the whole view', () => {
+    expect(cameraFor(null, 800, 450)).toEqual({ scale: 1, x: 0, y: 0 });
+    expect(cameraFor([0, 0, 1, 1], 800, 450)).toEqual({ scale: 1, x: 0, y: 0 });
+    const near = cameraFor([0.4, 0.4, 0.6, 0.6], 800, 450);
+    expect(near.scale).toBe(1.8);
+    expect(near.x).toBe(400 - 400 * 1.8);
+    // A corner: moved only as far as the picture's edge allows.
+    const corner = cameraFor([0, 0, 0.2, 0.2], 800, 450);
+    expect(corner).toEqual({ scale: 1.8, x: 0, y: 0 });
+    const far = cameraFor([0.8, 0.8, 1, 1], 800, 450);
+    expect(far.x).toBeCloseTo(800 - 800 * 1.8);
+    expect(far.y).toBeCloseTo(450 - 450 * 1.8);
+  });
+
+  it('frames the drawings of a sentence', () => {
+    expect(marksFocus([])).toBeNull();
+    const focus = marksFocus([
+      { shape: 'rect', points: [0.2, 0.2, 0.3, 0.3] },
+      { shape: 'arrow', points: [0.5, 0.5, 0.4, 0.4] },
+    ]);
+    expect(focus?.map((v) => Math.round(v * 100) / 100)).toEqual([0.16, 0.16, 0.54, 0.54]);
+  });
+
+  it('fits the screenshot in the stage', () => {
+    expect(containSize({ width: 1600, height: 900 }, { width: 800, height: 600 })).toEqual({ width: 800, height: 450 });
+    expect(containSize({ width: 1000, height: 1000 }, { width: 800, height: 400 })).toEqual({ width: 400, height: 400 });
   });
 });
