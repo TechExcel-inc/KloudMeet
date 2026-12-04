@@ -1766,6 +1766,7 @@
   "replay.write.batchFailed": "일부 AI 글쓰기를 시작하지 못했습니다. 남은 항목을 다시 시도하세요.",
   "replay.write.generateSelected": "생성",
   "replay.write.customPrompt": "프롬프트 직접 작성",
+  "replay.write.playLiveDoc": "AI Write LiveDoc 재생",
   "replay.write.share": "공유",
   "replay.resizePanel": "읽기 패널 크기 조절",
   "eadPilot.setup": "EAD Pilot 설정",

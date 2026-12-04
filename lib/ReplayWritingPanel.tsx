@@ -675,6 +675,12 @@ export function ReplayWritingPanel({
           <div className={s.writingMenu + ' ' + s.writingActionMenu}>
             {current?.presentation && <button type="button" onClick={() => {
               closeActions();
+              window.open(`${recordingReplayPath(recordingShareKey, current.id, 'md')}&play=1`, '_blank', 'noopener');
+            }}>
+              <Play aria-hidden="true" /><span>{t('replay.write.playLiveDoc')}</span>
+            </button>}
+            {current?.presentation && <button type="button" onClick={() => {
+              closeActions();
               setCopiedLink(undefined);
               setManualLink(undefined);
               setShareOpen(true);
