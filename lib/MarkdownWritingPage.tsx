@@ -13,6 +13,7 @@ import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
 import { DocPlayLaser } from '@/lib/DocPlayLaser';
+import { planShotMarks, readWritingMarks, type ShotPlan, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
 const RATES = [1, 1.25, 1.5] as const;
@@ -89,6 +90,9 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const [menuOpen, setMenuOpen] = useState(false);
   const [noSpeaker, setNoSpeaker] = useState(false);
   const [note, setNote] = useState<'copied' | 'markdownFailed' | 'linkFailed' | null>(null);
+  const [marks, setMarks] = useState<WritingMarks | null>(null);
+  /** AI Play was pressed: the drawings are made if they are not yet */
+  const [wantMarks, setWantMarks] = useState(false);
 
   const title = writing.name || presentation.title;
   const kind = documentKind(doc);
@@ -114,6 +118,46 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       .catch(() => { if (clips.current.get(section) === loaded) clips.current.delete(section); });
     return loaded;
   }
+
+  // The AI drawings on the screenshots. Shown when already made; made once someone plays.
+  useEffect(() => {
+    if (regenerating) return;
+    const controller = new AbortController();
+    let timer = 0;
+    let tries = 0;
+    const url = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/marks?write=${encodeURIComponent(writingId)}${wantMarks ? '&generate=1' : ''}`;
+    const ask = () => {
+      void authFetch(url, { cache: 'no-store', signal: controller.signal })
+        .then(response => response.ok ? response.json() : null)
+        .then((body: { status?: string; marks?: unknown } | null) => {
+          if (controller.signal.aborted) return;
+          if (body?.status === 'ready') {
+            setMarks(readWritingMarks(body.marks));
+            return;
+          }
+          if (body?.status === 'generating' && ++tries < 45) timer = window.setTimeout(ask, 4000);
+        })
+        .catch(() => undefined);
+    };
+    ask();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [recordingKey, writingId, wantMarks, regenerating]);
+
+  const plans = useMemo(() => {
+    const out = new Map<string, ShotPlan>();
+    if (!marks) return out;
+    for (const [key, shot] of Object.entries(marks.shots)) {
+      const section = queue.find(item => item.index === shot.section);
+      const blocks = blocksOf.get(shot.section);
+      const image = blocks?.findIndex(block => block.kind === 'image' && block.shot.key === key) ?? -1;
+      const plan = section && blocks && image >= 0 ? planShotMarks(shot, section, blocks, image) : null;
+      if (plan && (plan.ink.length || plan.marks.length)) out.set(key, plan);
+    }
+    return out;
+  }, [marks, queue, blocksOf]);
 
   function startMedia() {
     void audio.current?.play().catch(() => {
@@ -184,6 +228,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       return;
     }
     setFollowing(true);
+    setWantMarks(true);
     if (at === null || ended) playFrom(0);
     else playFrom(at, fraction, error === 'playback');
   }
@@ -342,15 +387,16 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       {t('replay.write.backToCurrent')}
     </button>}
     <main ref={page} className={`${s.sharedWritingPage} ${s.sharedWritingDoc} ${s.docPlayPage}`}
-      data-playing={cue && (playing || busy) ? '' : undefined}>
+      data-playing={cue && (playing || busy) ? '' : undefined} data-presenting={at !== null && !ended ? '' : undefined}>
       <DocPlayLaser page={page} audio={audio} clipSeconds={clip?.seconds ?? null} span={span} active={playing && !!cue} />
       <h1>{title}</h1>
       {kind && <p className={s.muted}>{kind}</p>}
       {doc.description && <p className={s.muted}>{doc.description}</p>}
-      <WritingDocumentView doc={doc} images="full" cue={cue} onPlaySection={index => {
+      <WritingDocumentView doc={doc} images="full" cue={cue} marks={plans} paused={!playing} onPlaySection={index => {
         const position = queue.findIndex(section => section.index === index);
         if (position < 0 || regenerating) return;
         setFollowing(true);
+        setWantMarks(true);
         playFrom(position);
       }} />
     </main>

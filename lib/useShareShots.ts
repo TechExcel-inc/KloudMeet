@@ -12,6 +12,7 @@ import {
   SHOT_JPEG_Q,
   SHOT_MAX_W,
 } from '@/lib/shareShot';
+import { useShareInk } from '@/lib/useShareInk';
 
 /**
  * useShareShots — AI Notes Only 时，由正在共享的这台电脑抓画面
@@ -24,8 +25,11 @@ import {
  * @param enabled  正在用 AI Notes Only 录、没有暂停、并且本地正在共享
  * @param token    参会 token，用来把图交给服务器
  * @param roomName 房间名
+ *
+ * The pen strokes drawn over the shared screen are kept alongside (useShareInk).
  */
 export function useShareShots(room: Room, enabled: boolean, token: string, roomName: string): void {
+  useShareInk(room, enabled, token, roomName);
   React.useEffect(() => {
     if (!enabled || !token || !roomName) return;
 

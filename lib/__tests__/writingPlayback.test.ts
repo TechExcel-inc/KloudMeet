@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WritingBlock, WritingDocument } from '@/lib/writingDocument';
-import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { cueSpan, followScrollTop, imageLines, playbackCue, playbackSections } from '@/lib/writingPlayback';
 
 const image: WritingBlock = { kind: 'image', shot: { key: 'a', startMs: 0, endMs: null }, seconds: 0 };
 const section = (index: number, blocks: WritingBlock[]) => ({ index, title: `S${index}`, startSec: 0, endSec: 40, blocks });
@@ -26,10 +26,15 @@ describe('playbackCue', () => {
   const blocks: WritingBlock[] = [{ kind: 'text', text: 'One. Two.' }, image, { kind: 'text', text: 'Three. Four.' }];
   const [only] = playbackSections(doc([section(7, blocks)]));
   it('follows the sentences, with the screenshot from the sentence that leads to it', () => {
-    expect(playbackCue(only, blocks, 0)).toEqual({ section: 7, block: 0, sentence: 0, image: null });
-    expect(playbackCue(only, blocks, 0.3)).toEqual({ section: 7, block: 0, sentence: 1, image: 1 });
-    expect(playbackCue(only, blocks, 0.6)).toEqual({ section: 7, block: 2, sentence: 0, image: 1 });
-    expect(playbackCue(only, blocks, 1)).toEqual({ section: 7, block: 2, sentence: 1, image: 1 });
+    expect(playbackCue(only, blocks, 0)).toEqual({ section: 7, block: 0, sentence: 0, line: 0, image: null });
+    expect(playbackCue(only, blocks, 0.3)).toEqual({ section: 7, block: 0, sentence: 1, line: 1, image: 1 });
+    expect(playbackCue(only, blocks, 0.6)).toEqual({ section: 7, block: 2, sentence: 0, line: 2, image: 1 });
+    expect(playbackCue(only, blocks, 1)).toEqual({ section: 7, block: 2, sentence: 1, line: 3, image: 1 });
+  });
+
+  it('lists the sentences read while a screenshot is shown', () => {
+    expect(imageLines(only, blocks, 1)).toEqual([1, 2, 3]);
+    expect(imageLines(only, blocks, 0)).toEqual([]);
   });
 });
 
@@ -65,7 +70,18 @@ describe('followScrollTop', () => {
     expect(fits + 800).toBeGreaterThanOrEqual(1900);
   });
 
-  it('ignores a screenshot above the sentence', () => {
+  it('shows a screenshot above the sentence whole when both fit', () => {
+    const top = followScrollTop({ top: 1300, height: 800 }, { markTop: 1700, markBottom: 1730, shotTop: 1150, shotBottom: 1650 })!;
+    expect(top).toBeLessThanOrEqual(1150 - 76);
+    expect(top + 800).toBeGreaterThanOrEqual(1730);
+    expect(followScrollTop({ top: 1060, height: 800 }, { markTop: 1700, markBottom: 1730, shotTop: 1150, shotBottom: 1650 })).toBeNull();
+  });
+
+  it('keeps clear of the play bar at the top', () => {
+    expect(followScrollTop(view, { markTop: 1010, markBottom: 1040, shotTop: 1060, shotBottom: 1500 })).toBe(1010 - 128);
+  });
+
+  it('ignores a screenshot far above the sentence', () => {
     expect(followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 400, shotBottom: 900 })).toBeNull();
   });
 });

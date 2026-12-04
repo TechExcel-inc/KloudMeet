@@ -17,6 +17,8 @@ import {
   type Stroke,
 } from '@/lib/annotationModel';
 import { findShareVideo, shareContentClientRect, toContentNormalized, type Rect } from '@/lib/shareContentRect';
+import { INK_EVENT } from '@/lib/shareInk';
+import type { InkEventDetail } from '@/lib/useShareInk';
 
 declare global {
   interface Window {
@@ -462,6 +464,11 @@ export function AnnotationLayer({
     if (stroke) {
       stroke.done = true;
       forwardToDesktopOverlay({ kind: 'none' }, true, stroke);
+      // While AI Notes records a share, the sharer keeps finished strokes for the AI Write (useShareInk).
+      if (stroke.base === 0 && stroke.pts.length >= 2) {
+        const detail: InkEventDetail = { color: stroke.color, width: stroke.width, pts: stroke.pts.slice() };
+        window.dispatchEvent(new CustomEvent(INK_EVENT, { detail }));
+      }
     }
   };
 

@@ -44,6 +44,12 @@ export function screenShotKey(room: string, at: number, id: string): string {
   return `ScreenShot/${safe}/${at}-${id}.jpg`;
 }
 
+/** Pen strokes drawn over a shared screen during AI Notes Only, next to the screenshots. */
+export function inkKey(room: string, at: number, id: string): string {
+  const safe = room.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `ScreenShot/${safe}/ink-${at}-${id}.json`;
+}
+
 /** 按当前环境的桶配置建一个客户端。阿里云和自建地址会带上 endpoint。 */
 export function storeClient(): S3Client {
   const endpoint = process.env.S3_ENDPOINT;

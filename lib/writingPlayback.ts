@@ -32,6 +32,8 @@ export interface PlaybackCue {
   section: number;
   block: number;
   sentence: number;
+  /** Position of the sentence in its section's `lines` */
+  line: number;
   /** Block of the screenshot that goes with the sentence */
   image: number | null;
 }
@@ -58,12 +60,27 @@ export function playbackSections<S extends WritingShot>(doc: WritingDocument<S>)
 export function playbackCue<S extends WritingShot>(
   section: PlaybackSection, blocks: readonly WritingBlock<S>[], fraction: number,
 ): PlaybackCue {
-  const line = section.lines.find(item => fraction < item.end) ?? section.lines[section.lines.length - 1];
+  const found = section.lines.findIndex(item => fraction < item.end);
+  return lineCue(section, blocks, found < 0 ? section.lines.length - 1 : found);
+}
+
+/** The cue of one sentence of a section, by its position in `lines`. */
+export function lineCue<S extends WritingShot>(
+  section: PlaybackSection, blocks: readonly WritingBlock<S>[], at: number,
+): PlaybackCue {
+  const line = section.lines[at];
   const lastOfBlock = !section.lines.some(item => item.block === line.block && item.sentence > line.sentence);
   let image: number | null = null;
   if (lastOfBlock && blocks[line.block + 1]?.kind === 'image') image = line.block + 1;
-  else for (let at = line.block - 1; at >= 0 && image === null; at--) if (blocks[at].kind === 'image') image = at;
-  return { section: section.index, block: line.block, sentence: line.sentence, image };
+  else for (let block = line.block - 1; block >= 0 && image === null; block--) if (blocks[block].kind === 'image') image = block;
+  return { section: section.index, block: line.block, sentence: line.sentence, line: at, image };
+}
+
+/** The sentences (positions in `lines`) read while the screenshot in block `image` is the one shown. */
+export function imageLines<S extends WritingShot>(
+  section: PlaybackSection, blocks: readonly WritingBlock<S>[], image: number,
+): number[] {
+  return section.lines.flatMap((_, at) => lineCue(section, blocks, at).image === image ? [at] : []);
 }
 
 /** Where the sentence being read starts and ends, as fractions of its section's narration. */
@@ -85,29 +102,49 @@ export interface FollowTarget {
   headingTop?: number;
 }
 
+/** Room the floating play bar takes at the top of the view, in pixels. */
+const TOP_CLEAR = 76;
+
+const settle = (view: { top: number }, want: number) => {
+  const top = Math.max(0, Math.round(want));
+  return Math.abs(top - view.top) < 24 ? null : top;
+};
+
 /**
  * Where to scroll so the reader sees what is being read: the sentence in the upper third, the
- * heading when a section starts, and the screenshot it leads to (as much of it as fits). Null
- * when the view is fine as it is, so the page does not twitch with every sentence.
+ * heading when a section starts, and the screenshot that goes with the sentence. When the sentence
+ * and its screenshot fit in the view together, both are shown whole; a screenshot far above that
+ * would push the sentence out is left alone. Null when the view is fine as it is, so the page does
+ * not twitch with every sentence.
  */
 export function followScrollTop(view: { top: number; height: number }, target: FollowTarget): number | null {
   const { height } = view;
+  const room = height - TOP_CLEAR - height * 0.03;
+  if (target.shotTop !== undefined && target.shotBottom !== undefined) {
+    const shotBelow = target.shotTop >= target.markTop;
+    const spanTop = Math.min(target.shotTop, target.markTop);
+    const spanBottom = Math.max(target.shotBottom, target.markBottom);
+    if (spanBottom - spanTop <= room) {
+      // Take the heading along when it still fits.
+      const top = target.headingTop !== undefined && spanBottom - target.headingTop <= room
+        ? Math.min(spanTop, target.headingTop) : spanTop;
+      const visible = top >= view.top + TOP_CLEAR * 0.75 && spanBottom <= view.top + height - height * 0.02;
+      if (visible) return null;
+      const gap = Math.max(TOP_CLEAR, Math.min(height * 0.16, (height - (spanBottom - top)) / 2));
+      return settle(view, top - gap);
+    }
+    if (shotBelow) {
+      // Too tall to show whole: bring the screenshot up as far as possible with the sentence in sight.
+      return settle(view, target.markTop - Math.max(TOP_CLEAR, Math.min(height * 0.3, 48)));
+    }
+  }
   const markHeight = target.markBottom - target.markTop;
   let want = target.markTop - height * 0.3;
   if (target.headingTop !== undefined && target.markTop - target.headingTop < height * 0.45) {
     want = target.headingTop - height * 0.14;
   }
-  const shotBelow = target.shotTop !== undefined && target.shotBottom !== undefined && target.shotTop >= target.markTop;
-  if (shotBelow) {
-    // Bring the screenshot up as far as possible while the sentence stays in sight.
-    const fitShot = target.shotBottom! - height * 0.94;
-    const keepMark = target.markTop - Math.max(height * 0.08, Math.min(height * 0.3, 48));
-    want = Math.max(want, Math.min(fitShot, keepMark));
-  }
   const markInView = target.markTop >= view.top + height * 0.12 && target.markTop + markHeight <= view.top + height * 0.7;
-  const shotInView = !shotBelow || target.shotBottom! <= view.top + height || target.shotTop! <= view.top + height * 0.25;
   const headingInView = target.headingTop === undefined || target.headingTop >= view.top;
-  if (markInView && shotInView && headingInView) return null;
-  const top = Math.max(0, Math.round(want));
-  return Math.abs(top - view.top) < 24 ? null : top;
+  if (markInView && headingInView) return null;
+  return settle(view, want);
 }

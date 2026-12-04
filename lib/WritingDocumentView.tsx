@@ -8,6 +8,8 @@ import {
   screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
 } from '@/lib/writingDocument';
 import { blockSentences, type PlaybackCue } from '@/lib/writingPlayback';
+import { DocShotMarks } from '@/lib/DocShotMarks';
+import type { ShotPlan } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
 /** A replay screenshot as the document places it. */
@@ -23,14 +25,18 @@ export function viewShots(shots: readonly ShareShot[] | undefined): ViewShot[] {
  * The panel shows each screenshot as a thumbnail at its place in the text (a click enlarges
  * it); the shared page shows them full size. With `onSeek`, a section's heading, time and text
  * jump the replay to that part of the meeting. With `onPlaySection`, a section's time plays the
- * document from there; `cue` is the sentence being read and its screenshot.
+ * document from there; `cue` is the sentence being read and its screenshot, and `marks` the
+ * drawings played over screenshots (by screenshot key).
  */
-export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }: {
+export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, marks, paused = false }: {
   doc: WritingDocument<ViewShot>;
   images: 'thumbnail' | 'full';
   onSeek?: (seconds: number) => void;
   cue?: PlaybackCue | null;
   onPlaySection?: (index: number) => void;
+  marks?: ReadonlyMap<string, ShotPlan>;
+  /** Playback is paused: drawings in progress hold still */
+  paused?: boolean;
 }) {
   const { t } = useI18n();
   const words = writingWords(doc.language);
@@ -40,13 +46,18 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }:
     if (enlarged && !viewer.current?.open) viewer.current?.showModal();
   }, [enlarged]);
 
-  function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number, showing: boolean) {
+  function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number, reading: PlaybackCue | null) {
     const label = screenLabel(doc.language, block.seconds);
+    const showing = reading?.image === key;
+    const plan = showing ? marks?.get(block.shot.key) : undefined;
     if (images === 'full') return (
       <figure key={key} className={showing ? `${s.writingDocFigure} ${s.docPlayShot}` : s.writingDocFigure}
         data-reading-shot={showing ? '' : undefined}>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={block.shot.url} alt={label} />
+        <span className={s.docShotFrame}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={block.shot.url} alt={label} />
+          {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} />}
+        </span>
         <figcaption>{label}</figcaption>
       </figure>
     );
@@ -85,7 +96,7 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }:
         return;
       }
       flush();
-      if (block.kind === 'image') out.push(figure(block, index, reading?.image === index));
+      if (block.kind === 'image') out.push(figure(block, index, reading));
       else out.push(start !== null && onSeek ? (
         <button key={index} type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
           onClick={() => onSeek(start)}>{block.text}</button>
