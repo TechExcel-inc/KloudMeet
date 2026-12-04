@@ -43,7 +43,8 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }:
   function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number, showing: boolean) {
     const label = screenLabel(doc.language, block.seconds);
     if (images === 'full') return (
-      <figure key={key} className={showing ? `${s.writingDocFigure} ${s.docPlayShot}` : s.writingDocFigure}>
+      <figure key={key} className={showing ? `${s.writingDocFigure} ${s.docPlayShot}` : s.writingDocFigure}
+        data-reading-shot={showing ? '' : undefined}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={block.shot.url} alt={label} />
         <figcaption>{label}</figcaption>
@@ -103,8 +104,10 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }:
           const time = sectionTime(section);
           const start = section.startSec;
           const Heading = group.part ? 'h4' : 'h3';
+          const reading = cue?.section === section.index;
           return (
-            <section key={section.index} className={s.writingPlay}>
+            <section key={section.index} className={reading ? `${s.writingPlay} ${s.docPlaySection}` : s.writingPlay}
+              data-reading-section={reading ? '' : undefined}>
               <div className={s.writingPlayHead}>
                 <Heading>{start !== null && onSeek ? (
                   <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek(start)}>{section.title}</button>

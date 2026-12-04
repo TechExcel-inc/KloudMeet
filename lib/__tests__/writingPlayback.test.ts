@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WritingBlock, WritingDocument } from '@/lib/writingDocument';
-import { playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
 
 const image: WritingBlock = { kind: 'image', shot: { key: 'a', startMs: 0, endMs: null }, seconds: 0 };
 const section = (index: number, blocks: WritingBlock[]) => ({ index, title: `S${index}`, startSec: 0, endSec: 40, blocks });
@@ -30,5 +30,42 @@ describe('playbackCue', () => {
     expect(playbackCue(only, blocks, 0.3)).toEqual({ section: 7, block: 0, sentence: 1, image: 1 });
     expect(playbackCue(only, blocks, 0.6)).toEqual({ section: 7, block: 2, sentence: 0, image: 1 });
     expect(playbackCue(only, blocks, 1)).toEqual({ section: 7, block: 2, sentence: 1, image: 1 });
+  });
+});
+
+describe('cueSpan', () => {
+  const [only] = playbackSections(doc([section(0, [{ kind: 'text', text: 'One two. Three four five six.' }])]));
+  it('gives the start and end of the sentence being read', () => {
+    expect(cueSpan(only, 0.1)).toEqual({ start: 0, end: only.lines[0].end });
+    expect(cueSpan(only, 0.5)).toEqual({ start: only.lines[0].end, end: 1 });
+    expect(cueSpan(only, 1)).toEqual({ start: only.lines[0].end, end: 1 });
+  });
+});
+
+describe('followScrollTop', () => {
+  const view = { top: 1000, height: 800 };
+  it('leaves the page alone while the sentence is comfortably in view', () => {
+    expect(followScrollTop(view, { markTop: 1300, markBottom: 1330 })).toBeNull();
+  });
+
+  it('brings a sentence below the view up to the upper third', () => {
+    expect(followScrollTop(view, { markTop: 2000, markBottom: 2030 })).toBe(2000 - 240);
+  });
+
+  it('shows the heading of a section that has just started', () => {
+    expect(followScrollTop(view, { markTop: 2060, markBottom: 2090, headingTop: 2000 })).toBe(Math.round(2000 - 800 * 0.14));
+  });
+
+  it('scrolls the screenshot the sentence leads to into view, keeping the sentence in sight', () => {
+    const top = followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 1360, shotBottom: 2100 })!;
+    expect(top).toBeGreaterThan(1000);
+    expect(top).toBeLessThanOrEqual(1300 - 48);
+    // A screenshot that fits is shown whole.
+    const fits = followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 1360, shotBottom: 1900 })!;
+    expect(fits + 800).toBeGreaterThanOrEqual(1900);
+  });
+
+  it('ignores a screenshot above the sentence', () => {
+    expect(followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 400, shotBottom: 900 })).toBeNull();
   });
 });

@@ -11,10 +11,31 @@ import type { ShareShot } from '@/lib/shareShot';
 import { clock, documentKind, writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
-import { playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { DocPlayLaser } from '@/lib/DocPlayLaser';
 import s from '@/styles/Replay.module.css';
 
 const RATES = [1, 1.25, 1.5] as const;
+
+/** Scroll with an ease in and out, like a presenter moving the page; a newer move takes over. */
+function glide(scroller: HTMLElement, top: number, reduced: boolean, frame: { current: number }) {
+  cancelAnimationFrame(frame.current);
+  if (reduced) {
+    scroller.scrollTop = top;
+    return;
+  }
+  const from = scroller.scrollTop;
+  const distance = top - from;
+  const duration = Math.min(950, Math.max(420, Math.abs(distance) * 0.55));
+  const begin = performance.now();
+  const step = (now: number) => {
+    const progress = Math.min(1, (now - begin) / duration);
+    const eased = progress < 0.5 ? 4 * progress ** 3 : 1 - (-2 * progress + 2) ** 3 / 2;
+    scroller.scrollTop = from + distance * eased;
+    if (progress < 1) frame.current = requestAnimationFrame(step);
+  };
+  frame.current = requestAnimationFrame(step);
+}
 
 /**
  * MarkdownWritingPage — the Markdown document as a page that can be played
@@ -42,6 +63,9 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const blocksOf = useMemo(() => new Map(doc.groups.flatMap(group => group.sections).map(section => [section.index, section.blocks])), [doc]);
 
   const root = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
+  const scrolling = useRef(0);
+  const shownSection = useRef<number | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const stop = useRef<AbortController | null>(null);
@@ -174,11 +198,41 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const cue = current && !ended ? playbackCue(current, blocksOf.get(current.index) ?? [], fraction) : null;
   const cueKey = cue ? `${cue.section}:${cue.block}:${cue.sentence}` : '';
 
+  const span = current && cue ? cueSpan(current, fraction) : null;
+
+  // Keep what is being read in sight: the section's heading as it starts, the sentence in the
+  // upper third, and the screenshot the sentence leads to.
   useEffect(() => {
-    if (!cueKey || !following) return;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    root.current?.querySelector('[data-reading]')?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+    const scroller = root.current;
+    if (!following || !scroller) {
+      cancelAnimationFrame(scrolling.current);
+      return;
+    }
+    if (!cue) return;
+    const mark = scroller.querySelector('[data-reading]');
+    if (!mark) return;
+    const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const box = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top - origin, bottom: rect.bottom - origin };
+    };
+    const sentence = box(mark);
+    const shot = scroller.querySelector('[data-reading-shot]');
+    const heading = scroller.querySelector('[data-reading-section]');
+    const startsSection = shownSection.current !== cue.section;
+    shownSection.current = cue.section;
+    const top = followScrollTop({ top: scroller.scrollTop, height: scroller.clientHeight }, {
+      markTop: sentence.top,
+      markBottom: sentence.bottom,
+      ...(shot ? { shotTop: box(shot).top, shotBottom: box(shot).bottom } : {}),
+      ...(startsSection && heading ? { headingTop: box(heading).top } : {}),
+    });
+    if (top === null) return;
+    glide(scroller, top, window.matchMedia('(prefers-reduced-motion: reduce)').matches, scrolling);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cueKey, following]);
+
+  useEffect(() => () => cancelAnimationFrame(scrolling.current), []);
 
   // Space plays or pauses, unless it belongs to what has the focus.
   const toggleRef = useRef(toggle);
@@ -287,7 +341,9 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     {playing && !following && <button type="button" className={s.docPlayFollow} onClick={() => setFollowing(true)}>
       {t('replay.write.backToCurrent')}
     </button>}
-    <main className={`${s.sharedWritingPage} ${s.sharedWritingDoc} ${s.docPlayPage}`}>
+    <main ref={page} className={`${s.sharedWritingPage} ${s.sharedWritingDoc} ${s.docPlayPage}`}
+      data-playing={cue && (playing || busy) ? '' : undefined}>
+      <DocPlayLaser page={page} audio={audio} clipSeconds={clip?.seconds ?? null} span={span} active={playing && !!cue} />
       <h1>{title}</h1>
       {kind && <p className={s.muted}>{kind}</p>}
       {doc.description && <p className={s.muted}>{doc.description}</p>}

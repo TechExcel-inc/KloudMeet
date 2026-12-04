@@ -65,3 +65,49 @@ export function playbackCue<S extends WritingShot>(
   else for (let at = line.block - 1; at >= 0 && image === null; at--) if (blocks[at].kind === 'image') image = at;
   return { section: section.index, block: line.block, sentence: line.sentence, image };
 }
+
+/** Where the sentence being read starts and ends, as fractions of its section's narration. */
+export function cueSpan(section: PlaybackSection, fraction: number): { start: number; end: number } {
+  const found = section.lines.findIndex(item => fraction < item.end);
+  const at = found < 0 ? section.lines.length - 1 : found;
+  return { start: at > 0 ? section.lines[at - 1].end : 0, end: section.lines[at].end };
+}
+
+/** Positions in the scrolling document, in pixels from its top. */
+export interface FollowTarget {
+  /** The sentence being read */
+  markTop: number;
+  markBottom: number;
+  /** The screenshot that goes with it, when there is one */
+  shotTop?: number;
+  shotBottom?: number;
+  /** The heading of the section being read, when it has just started */
+  headingTop?: number;
+}
+
+/**
+ * Where to scroll so the reader sees what is being read: the sentence in the upper third, the
+ * heading when a section starts, and the screenshot it leads to (as much of it as fits). Null
+ * when the view is fine as it is, so the page does not twitch with every sentence.
+ */
+export function followScrollTop(view: { top: number; height: number }, target: FollowTarget): number | null {
+  const { height } = view;
+  const markHeight = target.markBottom - target.markTop;
+  let want = target.markTop - height * 0.3;
+  if (target.headingTop !== undefined && target.markTop - target.headingTop < height * 0.45) {
+    want = target.headingTop - height * 0.14;
+  }
+  const shotBelow = target.shotTop !== undefined && target.shotBottom !== undefined && target.shotTop >= target.markTop;
+  if (shotBelow) {
+    // Bring the screenshot up as far as possible while the sentence stays in sight.
+    const fitShot = target.shotBottom! - height * 0.94;
+    const keepMark = target.markTop - Math.max(height * 0.08, Math.min(height * 0.3, 48));
+    want = Math.max(want, Math.min(fitShot, keepMark));
+  }
+  const markInView = target.markTop >= view.top + height * 0.12 && target.markTop + markHeight <= view.top + height * 0.7;
+  const shotInView = !shotBelow || target.shotBottom! <= view.top + height || target.shotTop! <= view.top + height * 0.25;
+  const headingInView = target.headingTop === undefined || target.headingTop >= view.top;
+  if (markInView && shotInView && headingInView) return null;
+  const top = Math.max(0, Math.round(want));
+  return Math.abs(top - view.top) < 24 ? null : top;
+}
