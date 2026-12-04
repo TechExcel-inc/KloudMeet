@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client';
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import { apiJson } from '@/lib/apiMsg';
 import { publicOrigin } from '@/lib/calendar/server';
 import { prisma } from '@/lib/db';
@@ -9,6 +9,9 @@ import { isWritingId } from '@/lib/replayWriting';
 import { readWritingAttachment, writingRevision, writingState } from '@/lib/replayWriting.server';
 import { writingMarkdown } from '@/lib/writingDocument';
 import { loadWritingDocument, shotPath } from '@/lib/writingDocument.server';
+import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
+import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
+import { playScriptPath, playToken, withPlayLink } from '@/lib/writingPlay';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -63,6 +66,9 @@ export async function GET(req: NextRequest, { params }: Params) {
  *
  * Two steps, as for the PDF: the first answers with the Markdown for the browser to hand to
  * LiveDoc; `link=1` then records the LiveDoc attachment it became. Only who manages the recording.
+ *
+ * The Markdown ends with the write's play link (lib/writingPlay.ts), so LiveDoc can play it with
+ * its voice; the narration clips are prepared meanwhile, so playing starts without a wait.
  */
 export async function POST(req: NextRequest, { params }: Params) {
   const access = await loadManagedRecording(req, (await params).id);
@@ -100,7 +106,26 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const shareKey = await ensureShareKey(recording);
     const origin = publicOrigin(req);
-    return new Response(writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`), { headers: {
+    let markdown = writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`);
+    let token: string | null = null;
+    try {
+      token = playToken(recording.id, id);
+    } catch {
+      console.warn('[ai-write-play] no secret for play links; saving the Markdown without its voice');
+    }
+    if (token) {
+      markdown = withPlayLink(markdown, `${origin}${playScriptPath(shareKey, id, token)}`);
+      const voice = saved.voice;
+      after(async () => {
+        try {
+          const spoken = await loadReplaySpokenNames(recording.meetingId, presentation.language);
+          await prepareSmartPlayVoice(recording.id, presentation, voice, spoken);
+        } catch (error) {
+          console.warn('[ai-write-play] could not prepare the narration', error instanceof Error ? error.name : 'UnknownError');
+        }
+      });
+    }
+    return new Response(markdown, { headers: {
       ...headers, 'Content-Type': 'text/markdown; charset=utf-8',
       'X-Writing-Revision': revision, 'X-LiveDoc-Meeting': String(meeting.kloudMeetingId), 'X-Doc-Name': encodeURIComponent(name),
     } });
