@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
 import { authFetch } from '@/lib/kloudSession';
@@ -11,9 +11,10 @@ import type { ReplayWriting, WritingTranscriptLine } from '@/lib/replayWriting';
 import type { WritingReplayView } from '@/lib/recordingReplayPath';
 import type { ShareShot } from '@/lib/shareShot';
 import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
+import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, liveDoc, viewerName, visualVideoUrl }: {
+export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, liveDoc, viewerName, visualVideoUrl, canManage }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
@@ -22,9 +23,30 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   visualVideoUrl?: string;
+  canManage: boolean;
 }) {
   const { t } = useI18n();
-  const [writing, setWriting] = useState<ReplayWriting | null>();
+  const [latest, setLatest] = useState<ReplayWriting | null>();
+  /** The last version with text: stays on the page while a new one is written. `version` changes with its content. */
+  const [shown, setShown] = useState<{ writing: ReplayWriting; content: string; version: number }>();
+  const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<'updated' | 'kept'>();
+  /** What was shown when a regeneration started */
+  const replacing = useRef<string | null>(null);
+  const apply = useCallback((item: ReplayWriting | null) => {
+    setLatest(item);
+    if (item?.presentation) {
+      const content = JSON.stringify([item.name, item.description, item.voice, item.presentation]);
+      setShown(prior => prior?.content === content ? { ...prior, writing: item }
+        : { writing: item, content, version: (prior?.version ?? 0) + 1 });
+      if (replacing.current !== null) setNotice(replacing.current === content ? 'kept' : 'updated');
+      replacing.current = null;
+    } else if (item?.status === 'FAILED' && replacing.current !== null) {
+      replacing.current = null;
+      setNotice('kept');
+    }
+  }, []);
+  const writing = latest === null ? null : shown?.writing;
   const [scriptVisible, setScriptVisible] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
@@ -37,12 +59,35 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
     void authFetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('Could not load AI Write');
       const { writings }: { writings: ReplayWriting[] } = await response.json();
-      if (!controller.signal.aborted) setWriting(writings.find(item => item.id === writingId) ?? null);
+      if (!controller.signal.aborted) apply(writings.find(item => item.id === writingId) ?? null);
     }).catch(() => {
-      if (!controller.signal.aborted) setWriting(null);
+      if (!controller.signal.aborted) apply(null);
     });
     return () => controller.abort();
-  }, [endpoint, writingId]);
+  }, [endpoint, writingId, apply]);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(undefined), notice === 'kept' ? 12_000 : 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const generating = latest?.status === 'GENERATING';
+  useEffect(() => {
+    if (!generating) return;
+    const controller = new AbortController();
+    let timer: number;
+    const poll = async () => {
+      await authFetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
+        if (!response.ok) return;
+        const { writings }: { writings: ReplayWriting[] } = await response.json();
+        if (!controller.signal.aborted) apply(writings.find(item => item.id === writingId) ?? null);
+      }).catch(() => undefined);
+      if (!controller.signal.aborted) timer = window.setTimeout(poll, 3500);
+    };
+    timer = window.setTimeout(poll, 3500);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [generating, endpoint, writingId, apply]);
 
   async function downloadPdf(name: string) {
     if (downloading) return;
@@ -68,14 +113,26 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
 
   if (!writing?.presentation) {
     return <main className={s.center}>
-      <p role="status">{t(writing === undefined ? 'replay.loading' : 'replay.write.sharedUnavailable')}</p>
+      <p role="status">{t(latest === undefined ? 'replay.loading' : generating ? 'replay.write.regenerating' : 'replay.write.sharedUnavailable')}</p>
     </main>;
   }
 
   const title = writing.name || writing.presentation.title;
   if (view === 'md') {
-    return <MarkdownWritingPage key={writingId} recordingKey={recordingKey} writing={writing}
-      presentation={writing.presentation} shots={shots} />;
+    return <>
+      <MarkdownWritingPage key={`${writingId}:${shown?.version}`} recordingKey={recordingKey} writing={writing}
+        presentation={writing.presentation} shots={shots} regenerating={generating}
+        notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
+        onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
+      {editing && <WritingEditDialog endpoint={endpoint} writing={writing} canRegenerate={transcript.length > 0}
+        onClose={() => setEditing(false)} onSaved={(writings, regenerating) => {
+          setEditing(false);
+          const item = writings.find(entry => entry.id === writingId) ?? null;
+          replacing.current = regenerating ? shown?.content ?? null : null;
+          if (!regenerating) setNotice('updated');
+          apply(item);
+        }} />}
+    </>;
   }
   if (view === 'pdf') return <main className={s.sharedWritingPage}>
     <h1>{title}</h1>

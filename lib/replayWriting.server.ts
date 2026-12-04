@@ -145,6 +145,8 @@ export async function generateReplayWriting(
     source?: { id: string; revision: string; presentation: MeetingPresentation };
     edit?: { presentation: MeetingPresentation; description: string; originalPrompt?: string; sourceId?: string; sourceRevision?: string };
     prepare?: (presentation: MeetingPresentation) => Promise<void>;
+    /** Writing again over a finished write: if it fails, the text there was stays */
+    keepOnFailure?: boolean;
   },
 ) {
   const { id, name, description, minutes } = writing;
@@ -222,7 +224,7 @@ export async function generateReplayWriting(
     });
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
   } catch {
-    await prisma.recordingWriting.updateMany({ where: held, data: { status: 'FAILED' } });
+    await prisma.recordingWriting.updateMany({ where: held, data: { status: options.keepOnFailure ? 'READY' : 'FAILED' } });
   }
 }
 

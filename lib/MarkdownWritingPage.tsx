@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Menu, Pause, Play } from 'lucide-react';
+import { Loader2, Menu, Pause, Pencil, Play } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -23,11 +23,17 @@ const RATES = [1, 1.25, 1.5] as const;
  * it aloud in document order and highlights the sentence being read. Playing lives in the page
  * only: the file stays plain Markdown.
  */
-export function MarkdownWritingPage({ recordingKey, writing, presentation, shots }: {
+export function MarkdownWritingPage({ recordingKey, writing, presentation, shots, regenerating, notice, onEdit }: {
   recordingKey: string;
   writing: ReplayWriting;
   presentation: MeetingPresentation;
   shots: ShareShot[];
+  /** The text is being written again; what is shown is the version before */
+  regenerating: boolean;
+  /** Something to tell about the last change */
+  notice?: { text: string; alert: boolean };
+  /** Set for whoever manages the recording */
+  onEdit?: () => void;
 }) {
   const { t } = useI18n();
   const writingId = writing.id;
@@ -57,6 +63,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const [rate, setRate] = useState<number>(1);
   const [following, setFollowing] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [noSpeaker, setNoSpeaker] = useState(false);
   const [note, setNote] = useState<'copied' | 'markdownFailed' | 'linkFailed' | null>(null);
 
   const title = writing.name || presentation.title;
@@ -106,6 +113,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       return;
     }
     media?.pause();
+    checkSpeaker();
     if (refresh) clips.current.delete(queue[position].index);
     refreshed.current = refresh;
     startFraction.current = fraction;
@@ -127,7 +135,24 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const fraction = clip ? Math.min(1, seconds / clip.seconds) : startFraction.current;
   const busy = loading && wantsPlayback.current && !playing;
 
+  // Chromium lists its speakers without asking; with none, playing is silent and looks broken.
+  function checkSpeaker() {
+    if (!('userAgentData' in navigator)) return;
+    void navigator.mediaDevices?.enumerateDevices().then(devices => {
+      setNoSpeaker(!devices.some(device => device.kind === 'audiooutput'));
+    }).catch(() => undefined);
+  }
+
+  useEffect(() => {
+    if (!regenerating) return;
+    wantsPlayback.current = false;
+    request.current++;
+    audio.current?.pause();
+    setLoading(false);
+  }, [regenerating]);
+
   function toggle() {
+    if (regenerating) return;
     if (playing || busy) {
       wantsPlayback.current = false;
       audio.current?.pause();
@@ -164,7 +189,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       if (event.key === 'Escape') setMenuOpen(false);
       if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) setFollowing(false);
       if (event.key !== ' ' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
-      if (target?.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+      if (target?.closest('dialog, input, textarea, select, button, a, [contenteditable="true"]')) return;
       event.preventDefault();
       toggleRef.current();
     }
@@ -216,19 +241,29 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     : error === 'generation' ? 'replay.write.voiceGenerationFailed' : 'replay.write.voicePlaybackFailed';
   const noteKey = note === 'copied' ? 'replay.write.linkCopied'
     : note === 'markdownFailed' ? 'replay.write.markdownCopyFailed' : 'replay.write.copyLinkFailed';
-  const message = note ? t(noteKey) : error ? t(errorKey) : busy ? t('replay.write.preparingVoice') : '';
-  const alert = note ? note !== 'copied' : !!error;
+  const message = note ? t(noteKey) : error ? t(errorKey) : busy ? t('replay.write.preparingVoice')
+    : regenerating ? t('replay.write.regenerating') : notice ? notice.text : noSpeaker && playing ? t('replay.write.noSpeaker') : '';
+  const alert = note ? note !== 'copied' : !!error || (!busy && !regenerating && (notice ? notice.alert : noSpeaker && playing));
 
   return <div ref={root} className={s.sharedWritingScroll} onWheel={() => setFollowing(false)} onTouchMove={() => setFollowing(false)}>
     <div className={s.docPlayBar} role="toolbar" aria-label={t('replay.write.aiPlay')}>
       {queue.length > 0 && <>
-        <button type="button" className={s.docPlayBtn} onClick={toggle} title={label}>
-          {busy ? <Loader2 className={s.docPlaySpin} size={16} aria-hidden="true" />
+        <button type="button" className={s.docPlayBtn} onClick={toggle} title={label} disabled={regenerating}>
+          {busy || regenerating ? <Loader2 className={s.docPlaySpin} size={16} aria-hidden="true" />
             : playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
           <span>{label}</span>
         </button>
         <span className={s.docPlayTime}>{clock(elapsed)} / {clock(total)}</span>
       </>}
+      {onEdit && <button type="button" className={s.iconBtn + ' ' + s.docPlayEdit} disabled={regenerating} title={t('replay.write.editTitle')}
+        aria-label={t('replay.write.editTitle')} onClick={() => {
+          audio.current?.pause();
+          wantsPlayback.current = false;
+          setLoading(false);
+          onEdit();
+        }}>
+        <Pencil size={16} aria-hidden="true" />
+      </button>}
       <div ref={menu} className={s.docPlayMenuWrap}>
         <button type="button" className={s.iconBtn} aria-expanded={menuOpen} aria-label={t('replay.write.docMenu')}
           title={t('replay.write.docMenu')} onClick={() => setMenuOpen(open => !open)}>
@@ -258,7 +293,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       {doc.description && <p className={s.muted}>{doc.description}</p>}
       <WritingDocumentView doc={doc} images="full" cue={cue} onPlaySection={index => {
         const position = queue.findIndex(section => section.index === index);
-        if (position < 0) return;
+        if (position < 0 || regenerating) return;
         setFollowing(true);
         playFrom(position);
       }} />

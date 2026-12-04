@@ -3730,3 +3730,13 @@
     animation: none;
   }
 }
+
+.docPlayBtn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.docPlayEdit:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

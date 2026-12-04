@@ -1911,5 +1911,14 @@
   "download.useBrowser": "Join in your browser",
   "download.noInstall": "Don't want to install anything?",
   "download.backHome": "Back to Kloud Meet home",
-  "replay.write.openPdfTab": "Open in new tab"
+  "replay.write.openPdfTab": "Open in new tab",
+  "replay.write.saveVoice": "Save voice",
+  "replay.write.regenerateAll": "Regenerate text and voice",
+  "replay.write.regenerating": "Writing a new version…",
+  "replay.write.regenerateNote": "A new voice alone keeps the text. Regenerating replaces the text, and its links to copies saved in LiveDoc.",
+  "replay.write.regenerateImproved": "This is an improved copy: only its voice and language can be changed here.",
+  "replay.write.regenerateNoTranscript": "The text can’t be regenerated because the meeting has no transcript.",
+  "replay.write.regenerateFailed": "The new version couldn’t be made. This is the version from before.",
+  "replay.write.updated": "Updated",
+  "replay.write.noSpeaker": "No speaker was found on this computer, so the voice can’t be heard."
 }
