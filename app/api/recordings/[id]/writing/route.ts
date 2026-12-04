@@ -111,8 +111,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         product = { id: selected.id, name: selected.name };
       }
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product });
-      // A new Coding or Test Spec is filed in P1 once it is written; improved and rewritten ones are not filed again.
-      const filesP1Spec = (type === 'coding' || type === 'testing') && !existing && !source;
+      // A Coding or Test Spec is filed in P1 once it is written (and again when opened, until it is).
+      const filesP1Spec = type === 'coding' || type === 'testing';
       const origin = appOrigin(req);
       if (startedAt) after(async () => {
         await generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });

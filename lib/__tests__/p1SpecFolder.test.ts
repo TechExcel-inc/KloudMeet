@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseSpecFolder, roadmapMonth, unloadedFolders, type P1FolderNode } from '@/lib/p1SpecFolder';
+import { chooseSpecFolder, readFolderLoad, readMonthChoice, roadmapMonth, specFolderCandidates, unloadedFolders, type P1FolderNode } from '@/lib/p1SpecFolder';
 import { readP1Link } from '@/lib/eadPilotProducts.server';
 
 const month = (id: number, name: string, start: string, end = start, extra: Partial<P1FolderNode> = {}): P1FolderNode =>
@@ -18,28 +18,34 @@ describe('roadmapMonth', () => {
 
 describe('chooseSpecFolder', () => {
   const year = (n: number, children: P1FolderNode[]) => folder(n, `Roadmap ${n}`, children);
+  const pick = (tree: P1FolderNode[], preferNext = false) => chooseSpecFolder(specFolderCandidates(tree, now), preferNext);
+  const both = [folder(1, 'Root', [year(2026, [month(10, 'Dec', '202612')]), year(2027, [month(11, 'Jan', '202701')])])];
 
-  it('prefers next month over this month', () => {
-    const tree = [folder(1, 'Root', [year(2026, [month(10, 'Dec', '202612')]), year(2027, [month(11, 'Jan', '202701')])])];
-    expect(chooseSpecFolder(tree, now)).toEqual({ id: 11, name: 'Jan', month: '202701', kind: 'nextMonth' });
+  it('uses this month first', () => {
+    expect(pick(both)).toEqual({ id: 10, name: 'Dec', month: '202612', kind: 'currentMonth' });
   });
 
-  it('uses this month when next month has no folder', () => {
-    const tree = [folder(1, 'Root', [year(2026, [month(10, 'Dec', '202612'), folder(12, 'To be committed')])])];
-    expect(chooseSpecFolder(tree, now)).toEqual({ id: 10, name: 'Dec', month: '202612', kind: 'currentMonth' });
+  it('uses next month when the AI prefers it', () => {
+    expect(pick(both, true)).toEqual({ id: 11, name: 'Jan', month: '202701', kind: 'nextMonth' });
+  });
+
+  it('uses next month when this month has no folder', () => {
+    expect(pick([year(2027, [month(11, 'Jan', '202701')])])?.id).toBe(11);
+  });
+
+  it('keeps this month when next month has no folder, even if next is preferred', () => {
+    expect(pick([month(10, 'Dec', '202612')], true)?.id).toBe(10);
   });
 
   it('picks the folder made for the month over a wider range', () => {
-    const tree = [month(20, 'H2', '202607', '202612'), month(21, 'Dec only', '202612')];
-    expect(chooseSpecFolder(tree, now)?.id).toBe(21);
+    expect(pick([month(20, 'H2', '202607', '202612'), month(21, 'Dec only', '202612')])?.id).toBe(21);
   });
 
   it('skips closed folders and regular folders with months', () => {
-    const tree = [
-      month(30, 'Closed Jan', '202701', '202701', { FolderStatusID: 2 }),
-      { ...month(31, 'Not roadmap', '202701'), TypeID: 0 },
-    ];
-    expect(chooseSpecFolder(tree, now)).toBeNull();
+    expect(pick([
+      month(30, 'Closed Dec', '202612', '202612', { FolderStatusID: 2 }),
+      { ...month(31, 'Not roadmap', '202612'), TypeID: 0 },
+    ])).toBeNull();
   });
 
   it('falls back to To be committed in this year', () => {
@@ -47,20 +53,39 @@ describe('chooseSpecFolder', () => {
       year(2025, [folder(40, 'To be committed')]),
       year(2026, [month(41, 'Oct', '202610'), folder(42, 'To Be Committed')]),
     ])];
-    expect(chooseSpecFolder(tree, now)).toEqual({ id: 42, name: 'To Be Committed', kind: 'toBeCommitted' });
+    expect(pick(tree)).toEqual({ id: 42, name: 'To Be Committed', kind: 'toBeCommitted' });
   });
 
   it('knows the year from a roadmap range above the folder', () => {
-    const tree = [month(50, 'FY', '202601', '202611', { FolderNodes: [folder(51, 'to be committed')] })];
-    expect(chooseSpecFolder(tree, now)?.id).toBe(51);
+    expect(pick([month(50, 'FY', '202601', '202611', { FolderNodes: [folder(51, 'to be committed')] })])?.id).toBe(51);
   });
 
   it('uses a lone To be committed folder without a year', () => {
-    expect(chooseSpecFolder([folder(60, 'Backlog', [folder(61, 'To be committed')])], now)?.id).toBe(61);
+    expect(pick([folder(60, 'Backlog', [folder(61, 'To be committed')])])?.id).toBe(61);
   });
 
   it('finds nothing in an unrelated tree', () => {
-    expect(chooseSpecFolder([folder(1, 'Root', [folder(2, 'Design')])], now)).toBeNull();
+    expect(pick([folder(1, 'Root', [folder(2, 'Design')])])).toBeNull();
+  });
+});
+
+describe('readFolderLoad', () => {
+  it('counts specs, open specs and points, nested rows included', () => {
+    expect(readFolderLoad({ Data: { ListItems: [
+      { 1112: 1, 1131: '3' },
+      { 1112: 2, 1131: 2.5, IsClosed: true, children: [{ 1112: 3, 1131: '' }] },
+      { Title: 'no id' },
+    ] } })).toEqual({ specs: 3, open: 2, points: 5.5 });
+    expect(readFolderLoad(undefined)).toEqual({ specs: 0, open: 0, points: 0 });
+  });
+});
+
+describe('readMonthChoice', () => {
+  it('moves to next month only when the AI says so', () => {
+    expect(readMonthChoice({ month: 'next', reason: ' December is full. ' })).toEqual({ next: true, reason: 'December is full.' });
+    expect(readMonthChoice({ month: 'current' })).toEqual({ next: false });
+    expect(readMonthChoice({ month: 'Next' })).toEqual({ next: false });
+    expect(readMonthChoice('next')).toEqual({ next: false });
   });
 });
 

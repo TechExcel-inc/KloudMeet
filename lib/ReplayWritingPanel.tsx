@@ -181,6 +181,25 @@ export function ReplayWritingPanel({
   const current = writings.find(item => item.id === selected);
   const presenting = Boolean(current && activeWriting === current.id);
 
+  // An opened Coding or Test Spec with no P1 Spec gets one, as the manager who opened it. Asked once per write here.
+  const p1Asked = useRef(new Set<string>());
+  const p1Pending = current?.presentation && current.product && (current.type === 'coding' || current.type === 'testing') &&
+    current.p1Spec?.status !== 'filed' && current.p1Spec?.status !== 'filing';
+  const p1WriteId = canManage && p1Pending ? current.id : undefined;
+  useEffect(() => {
+    if (!p1WriteId || p1Asked.current.has(p1WriteId)) return;
+    p1Asked.current.add(p1WriteId);
+    const query = new URLSearchParams({ write: p1WriteId });
+    setWritings(items => items.map(item => item.id === p1WriteId ? { ...item, p1Spec: { status: 'filing', since: Date.now() } } : item));
+    void authFetch(`${endpoint}/p1spec?${query}`, { method: 'POST' }).then(async response => {
+      const result = response.ok ? await response.json() : null;
+      setWritings(items => items.map(item => item.id === p1WriteId
+        ? { ...item, p1Spec: result?.p1Spec ?? { status: 'failed' } } : item));
+    }).catch(() => {
+      setWritings(items => items.map(item => item.id === p1WriteId ? { ...item, p1Spec: { status: 'failed' } } : item));
+    });
+  }, [endpoint, p1WriteId]);
+
   const selectedPresentation = current?.presentation ?? null;
   // The write as its document: text with each screenshot at the sentence it belongs to.
   const currentDocument = useMemo(
@@ -969,8 +988,9 @@ export function ReplayWritingPanel({
               {current.product && ` · ${current.product.name}`}</p>}
             {current.p1Spec && <p className={s.muted} role="status">
               {current.p1Spec.status === 'filed'
-                ? t(current.p1Spec.pdfMissing ? 'replay.write.p1Spec.filedNoPdf' : 'replay.write.p1Spec.filed',
-                  { id: current.p1Spec.itemId, folder: current.p1Spec.folderName })
+                ? <>{t(current.p1Spec.pdfMissing ? 'replay.write.p1Spec.filedNoPdf' : 'replay.write.p1Spec.filed',
+                  { id: current.p1Spec.itemId, folder: current.p1Spec.folderName })}
+                  {current.p1Spec.reason && ` ${t('replay.write.p1Spec.nextMonth', { reason: current.p1Spec.reason })}`}</>
                 : current.p1Spec.status === 'failed' && current.p1Spec.reason
                   ? `${t('replay.write.p1Spec.failed')} ${current.p1Spec.reason}`
                   : t(`replay.write.p1Spec.${current.p1Spec.status}`)}

@@ -1844,6 +1844,8 @@
   "replay.write.edit": "编辑",
   "replay.write.select": "选择 AI Write",
   "replay.write.p1Spec.filed": "已在 P1 中创建规格 #{id}（{folder}），并附上 PDF。",
+  "replay.write.p1Spec.filing": "正在 P1 中创建规格…",
+  "replay.write.p1Spec.nextMonth": "放入下个月：{reason}",
   "replay.write.p1Spec.filedNoPdf": "已在 P1 中创建规格 #{id}（{folder}），但未能附上 PDF。",
   "replay.write.p1Spec.notLinked": "未在 P1 中创建：此 EAD Pilot 产品未关联 P1 项目。",
   "replay.write.p1Spec.noFolder": "未在 P1 中创建：没有本月或下月的路线图月份文件夹，也没有今年的 To be committed 文件夹。",

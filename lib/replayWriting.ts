@@ -54,7 +54,10 @@ export type WritingProduct = { id: number; name: string; coding: boolean; testin
 export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType };
 
 export type P1SpecState =
-  | { status: 'filed'; itemId: number; projectId: number; folderId: number; folderName: string; pdfMissing?: boolean }
+  /** reason: why the AI put it in next month's folder rather than this month's */
+  | { status: 'filed'; itemId: number; projectId: number; folderId: number; folderName: string; pdfMissing?: boolean; reason?: string }
+  /** Being filed now, since a time in ms */
+  | { status: 'filing'; since: number }
   | { status: 'notLinked' | 'noFolder' }
   | { status: 'failed'; reason?: string };
 
@@ -65,7 +68,11 @@ export function readP1Spec(value: unknown): P1SpecState | undefined {
   const id = (key: string) => Number.isSafeInteger(spec[key]) && (spec[key] as number) > 0 ? spec[key] as number : 0;
   if (spec.status === 'filed' && id('itemId') && id('projectId') && id('folderId') && typeof spec.folderName === 'string') {
     return { status: 'filed', itemId: id('itemId'), projectId: id('projectId'), folderId: id('folderId'),
-      folderName: spec.folderName, ...(spec.pdfMissing === true ? { pdfMissing: true } : {}) };
+      folderName: spec.folderName, ...(spec.pdfMissing === true ? { pdfMissing: true } : {}),
+      ...(typeof spec.reason === 'string' && spec.reason ? { reason: spec.reason } : {}) };
+  }
+  if (spec.status === 'filing' && typeof spec.since === 'number' && Number.isFinite(spec.since)) {
+    return { status: 'filing', since: spec.since };
   }
   if (spec.status === 'notLinked' || spec.status === 'noFolder') return { status: spec.status };
   if (spec.status === 'failed') return { status: 'failed', ...(typeof spec.reason === 'string' ? { reason: spec.reason } : {}) };

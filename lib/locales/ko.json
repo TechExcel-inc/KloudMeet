@@ -1858,6 +1858,8 @@
   "replay.write.edit": "편집",
   "replay.write.select": "AI Write 선택",
   "replay.write.p1Spec.filed": "P1에 스펙 #{id}(으)로 {folder}에 등록하고 PDF를 첨부했습니다.",
+  "replay.write.p1Spec.filing": "P1에 등록하는 중…",
+  "replay.write.p1Spec.nextMonth": "다음 달에 넣음: {reason}",
   "replay.write.p1Spec.filedNoPdf": "P1에 스펙 #{id}(으)로 {folder}에 등록했습니다. PDF는 첨부하지 못했습니다.",
   "replay.write.p1Spec.notLinked": "P1에 등록하지 않음: 이 EAD Pilot 제품에 연결된 P1 프로젝트가 없습니다.",
   "replay.write.p1Spec.noFolder": "P1에 등록하지 않음: 이번 달·다음 달 로드맵 월 폴더도, 올해의 To be committed 폴더도 없습니다.",

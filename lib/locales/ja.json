@@ -1858,6 +1858,8 @@
   "replay.write.edit": "編集",
   "replay.write.select": "AI Write を選択",
   "replay.write.p1Spec.filed": "P1 にスペック #{id} として {folder} に登録し、PDF を添付しました。",
+  "replay.write.p1Spec.filing": "P1 に登録しています…",
+  "replay.write.p1Spec.nextMonth": "来月に入れました：{reason}",
   "replay.write.p1Spec.filedNoPdf": "P1 にスペック #{id} として {folder} に登録しました。PDF は添付できませんでした。",
   "replay.write.p1Spec.notLinked": "P1 に登録していません：この EAD Pilot 製品には P1 プロジェクトがありません。",
   "replay.write.p1Spec.noFolder": "P1 に登録していません：今月・来月のロードマップ月フォルダも、今年の To be committed フォルダもありません。",
