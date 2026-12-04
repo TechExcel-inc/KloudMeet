@@ -25,6 +25,7 @@ import { ActiveMeetingConflictModal } from '@/lib/ActiveMeetingConflictModal';
 import {
   checkMeetingStartGuard,
   endMeetingByHost,
+  markActiveRoomForDirectJoin,
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
@@ -668,6 +669,7 @@ export function DashboardView({
               /* ignore */
             }
           }
+          markActiveRoomForDirectJoin(result.roomName);
           router.push(`/rooms/${result.roomName}`);
           return true;
         }
@@ -725,6 +727,7 @@ export function DashboardView({
     } catch {
       /* ignore */
     }
+    markActiveRoomForDirectJoin(roomName);
     router.push(`/rooms/${roomName}`);
   };
 

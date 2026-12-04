@@ -43,6 +43,18 @@ export async function fetchActiveMeeting(
   return data.meeting as ActiveMeetingInfo;
 }
 
+const ACTIVE_ROOM_KEY = 'activeKloudRoom';
+
+/** 继续进行中的会议：记下房间，入会页按刷新重连直接进入，不再停在准备页。 */
+export function markActiveRoomForDirectJoin(roomName: string): void {
+  if (typeof window === 'undefined' || !roomName) return;
+  try {
+    sessionStorage.setItem(ACTIVE_ROOM_KEY, roomName);
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function endMeetingByHost(
   token: string,
   roomName: string,

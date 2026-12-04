@@ -97,7 +97,7 @@ import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { VideoConferenceComponent } from './VideoConferenceComponent';
 import { connectionDetailsFetchInit, authHeaders, authFetch, getKloudSessionBearer } from '@/lib/kloudSession';
 import { ActiveMeetingConflictModal } from '@/lib/ActiveMeetingConflictModal';
-import { endMeetingByHost, type ActiveMeetingInfo } from '@/lib/meetingStartGuard';
+import { endMeetingByHost, markActiveRoomForDirectJoin, type ActiveMeetingInfo } from '@/lib/meetingStartGuard';
 import { fetchPersonalRoomResolve, getResolvedLiveRoomName } from '@/lib/personalRoomResolveClient';
 import { isCurrentUserMeetingCreator } from '@/lib/meetingOwner';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
@@ -1035,7 +1035,9 @@ export function PageClientImpl(props: {
   const handleHostConflictContinue = React.useCallback(() => {
     const room = hostConflict?.activeMeeting.roomName;
     setHostConflict(null);
-    if (room) window.location.assign(`/rooms/${encodeURIComponent(room)}`);
+    if (!room) return;
+    markActiveRoomForDirectJoin(room);
+    window.location.assign(`/rooms/${encodeURIComponent(room)}`);
   }, [hostConflict]);
 
   const handleHostConflictStartNew = React.useCallback(async () => {
