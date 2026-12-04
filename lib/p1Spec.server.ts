@@ -289,7 +289,7 @@ async function file(
   const replay = new URL(recordingReplayPath(await ensureShareKey(recording), write.id, 'md'), appOrigin).href;
   const itemId = await createSpec(p1, space.project, folder, user, title, write.description, replay);
   const filed = { status: 'filed' as const, itemId, projectId: space.project, folderId: folder.id, folderName: folder.name,
-    ...(reason ? { reason } : {}) };
+    ...(folder.month ? { month: folder.month } : {}), ...(reason ? { reason } : {}) };
   try {
     const bytes = new Uint8Array(await renderReplayWritingPdf(await loadWritingDocument(recording, { ...write, presentation })));
     await attachPdf(p1, space.project, itemId, pdfName(write), bytes);

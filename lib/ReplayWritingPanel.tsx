@@ -984,18 +984,25 @@ export function ReplayWritingPanel({
         <div className={s.scroll + ' ' + s.writingContent}>
           <div className={s.writingHeading}>
             <h2>{writeName(current)}</h2>
-            {current.type && <p className={s.muted}>{t(`replay.write.type.${current.type}`)}
-              {current.product && ` · ${current.product.name}`}</p>}
-            {current.p1Spec && <p className={s.muted} role="status">
-              {current.p1Spec.status === 'filed'
-                ? <>{t(current.p1Spec.pdfMissing ? 'replay.write.p1Spec.filedNoPdf' : 'replay.write.p1Spec.filed',
-                  { id: current.p1Spec.itemId, folder: current.p1Spec.folderName })}
-                  {current.p1Spec.reason && ` ${t('replay.write.p1Spec.nextMonth', { reason: current.p1Spec.reason })}`}</>
+          </div>
+          {current.type && <dl className={s.writingProps}>
+            <dt>{t('replay.write.prop.type')}</dt>
+            <dd>{t(`replay.write.type.${current.type}`)}</dd>
+            {current.product && <><dt>{t('replay.write.prop.product')}</dt><dd>{current.product.name}</dd></>}
+            {(current.type === 'coding' || current.type === 'testing') && current.product && <>
+              <dt>{t('replay.write.p1Spec.label')}</dt>
+              <dd role="status">{current.p1Spec?.status === 'filed' ? <>
+                <strong className={s.writingP1Item}>#{current.p1Spec.itemId}</strong>
+                {' '}{t('replay.write.p1Spec.item', { folder: current.p1Spec.folderName })}
+                {current.p1Spec.month && ` (${current.p1Spec.month.slice(0, 4)}-${current.p1Spec.month.slice(4)})`}
+                {current.p1Spec.pdfMissing && <small>{t('replay.write.p1Spec.pdfMissing')}</small>}
+                {current.p1Spec.reason && <small>{t('replay.write.p1Spec.nextMonth', { reason: current.p1Spec.reason })}</small>}
+              </> : !current.p1Spec ? t(canManage ? 'replay.write.p1Spec.filing' : 'replay.write.p1Spec.none')
                 : current.p1Spec.status === 'failed' && current.p1Spec.reason
                   ? `${t('replay.write.p1Spec.failed')} ${current.p1Spec.reason}`
-                  : t(`replay.write.p1Spec.${current.p1Spec.status}`)}
-            </p>}
-          </div>
+                  : t(`replay.write.p1Spec.${current.p1Spec.status}`)}</dd>
+            </>}
+          </dl>}
           {current.description && <p className={s.muted}>{current.description}</p>}
           <p className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</p>
           {current.pdf && <div className={s.writingPdfAttachment}>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chooseSpecFolder, readFolderLoad, readMonthChoice, roadmapMonth, specFolderCandidates, unloadedFolders, type P1FolderNode } from '@/lib/p1SpecFolder';
 import { readP1Link } from '@/lib/eadPilotProducts.server';
+import { readP1Spec } from '@/lib/replayWriting';
 
 const month = (id: number, name: string, start: string, end = start, extra: Partial<P1FolderNode> = {}): P1FolderNode =>
   ({ FolderID: id, FolderName: name, TypeID: 30, RoadMapMonthStart: start, RoadMapMonthEnd: end, ...extra });
@@ -107,5 +108,19 @@ describe('readP1Link', () => {
     expect(readP1Link({ p1ProjectId: 0 })).toBeNull();
     expect(readP1Link({ name: 'x' })).toBeNull();
     expect(readP1Link({ p1ServerUrl: 'http://p1.example.com', p1ProjectId: 7 })).toBeNull();
+  });
+});
+
+describe('readP1Spec', () => {
+  it('keeps a filed Spec with its month and reason', () => {
+    expect(readP1Spec({ status: 'filed', itemId: 12, projectId: 3, folderId: 4, folderName: 'Dec', month: '202612', reason: 'Full.' }))
+      .toEqual({ status: 'filed', itemId: 12, projectId: 3, folderId: 4, folderName: 'Dec', month: '202612', reason: 'Full.' });
+    expect(readP1Spec({ status: 'filed', itemId: 12, projectId: 3, folderId: 4, folderName: 'Dec', month: '2026-12' }))
+      .toEqual({ status: 'filed', itemId: 12, projectId: 3, folderId: 4, folderName: 'Dec' });
+  });
+
+  it('reads filing and refuses a filed Spec without an id', () => {
+    expect(readP1Spec({ status: 'filing', since: 5 })).toEqual({ status: 'filing', since: 5 });
+    expect(readP1Spec({ status: 'filed', itemId: 0, projectId: 3, folderId: 4, folderName: 'Dec' })).toBeUndefined();
   });
 });

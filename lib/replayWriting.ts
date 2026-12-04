@@ -55,7 +55,7 @@ export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType 
 
 export type P1SpecState =
   /** reason: why the AI put it in next month's folder rather than this month's */
-  | { status: 'filed'; itemId: number; projectId: number; folderId: number; folderName: string; pdfMissing?: boolean; reason?: string }
+  | { status: 'filed'; itemId: number; projectId: number; folderId: number; folderName: string; month?: string; pdfMissing?: boolean; reason?: string }
   /** Being filed now, since a time in ms */
   | { status: 'filing'; since: number }
   | { status: 'notLinked' | 'noFolder' }
@@ -69,6 +69,7 @@ export function readP1Spec(value: unknown): P1SpecState | undefined {
   if (spec.status === 'filed' && id('itemId') && id('projectId') && id('folderId') && typeof spec.folderName === 'string') {
     return { status: 'filed', itemId: id('itemId'), projectId: id('projectId'), folderId: id('folderId'),
       folderName: spec.folderName, ...(spec.pdfMissing === true ? { pdfMissing: true } : {}),
+      ...(typeof spec.month === 'string' && /^\d{6}$/.test(spec.month) ? { month: spec.month } : {}),
       ...(typeof spec.reason === 'string' && spec.reason ? { reason: spec.reason } : {}) };
   }
   if (spec.status === 'filing' && typeof spec.since === 'number' && Number.isFinite(spec.since)) {
