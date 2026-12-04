@@ -9,16 +9,19 @@ export function narrationErrorOf(failure: unknown): NarrationError {
   return reason === 'signIn' || reason === 'generation' ? reason : 'playback';
 }
 
-/** One section's narration audio. Waits while it is being made; throws a NarrationError as message. */
+/**
+ * One section's narration audio. Waits while it is being made; throws a NarrationError as message.
+ * With `script`, the voice reads the section's illustrated AI Play script instead of its text.
+ */
 export async function fetchNarrationClip(
-  recordingKey: string, writingId: string, section: number, refresh: boolean, stop: AbortSignal,
+  recordingKey: string, writingId: string, section: number, refresh: boolean, stop: AbortSignal, script = false,
 ): Promise<NarrationClip> {
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/narration`;
   for (let attempt = 0; attempt < 60 && !stop.aborted; attempt++) {
     const response = await authFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ writingId, section, poll: refresh || attempt > 0 }),
+      body: JSON.stringify({ writingId, section, poll: refresh || attempt > 0, ...(script ? { script: true } : {}) }),
       signal: AbortSignal.any([stop, AbortSignal.timeout(12_000)]),
     });
     if (response.status === 202) {

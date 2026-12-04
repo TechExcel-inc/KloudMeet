@@ -100,7 +100,7 @@ export function looseJson(text: string): unknown {
 }
 
 /** One look at a few screenshots by an OpenAI vision model, answering with JSON. */
-async function askVision(
+export async function askVision(
   system: string,
   prompt: string,
   images: ReadonlyArray<{ key: string; bytes: Uint8Array }>,
