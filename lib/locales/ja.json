@@ -1123,6 +1123,8 @@
   "replay.write.aiVoice": "OpenAI が生成した AI ナレーション",
   "replay.write.script": "振り返りの本文",
   "replay.write.preparingVoice": "OpenAI のナレーションを準備中…",
+  "replay.write.marksPreparing": "AI の描き込みを準備しています…",
+  "replay.write.marksUnavailable": "AI の描き込みは利用できません",
   "replay.write.voiceSignIn": "このセクションのナレーションを作成するにはログインしてください。",
   "replay.write.voiceGenerationFailed": "このセクションのナレーションを生成できませんでした。",
   "replay.write.voicePlaybackFailed": "保存済みのナレーションを読み込めませんでした。",

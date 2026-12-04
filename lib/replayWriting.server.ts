@@ -16,8 +16,20 @@ For every reference to a person by name, in headings, narration and metadata, us
 Use exact transcript timestamps for the start and end of each section when available, with null if unknown. Keep each section focused on one part of the meeting so the corresponding screenshots can play during narration. Use at most 40 sections, each with one concise paragraph of at most 130 English words or 250 CJK characters. Capture decisions, reasoning, examples and follow-ups where relevant. Use the requested time as a target. If the source cannot support it, write a shorter recap without padding, repeating or inventing details. No markdown.`;
 
 export function writingRevision(writing: ReplayWriting): string {
+  // `presentation` is the row's whole content, caches included (aiMarks, pdf, markdownDoc, ...):
+  // hash only what the write says, or saving a cache would change the revision it was made for.
+  const presentation = writing.presentation;
+  const said = presentation && {
+    version: presentation.version,
+    title: presentation.title,
+    language: presentation.language,
+    speakers: presentation.speakers,
+    meetingSeconds: presentation.meetingSeconds,
+    slides: presentation.slides,
+    reviewTerms: presentation.reviewTerms,
+  };
   return createHash('sha256').update(JSON.stringify([
-    writing.name, writing.description, writing.voice, writing.minutes, writing.presentation,
+    writing.name, writing.description, writing.voice, writing.minutes, said,
   ])).digest('hex');
 }
 
