@@ -1752,6 +1752,7 @@
   "replay.write.batchFailed": "部分 AI 写作未能启动。请重试剩余选项。",
   "replay.write.generateSelected": "生成",
   "replay.write.customPrompt": "自行编写提示词",
+  "replay.write.playLiveDoc": "播放 AI Write LiveDoc",
   "replay.write.share": "分享",
   "replay.resizePanel": "调整阅读面板宽度",
   "eadPilot.setup": "EAD Pilot 设置",

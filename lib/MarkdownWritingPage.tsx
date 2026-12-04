@@ -282,6 +282,18 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   // Space plays or pauses, unless it belongs to what has the focus.
   const toggleRef = useRef(toggle);
   toggleRef.current = queue.length ? toggle : () => undefined;
+
+  // Opened from the menu's Play AI Write LiveDoc: start reading once, then drop the flag from the address.
+  const autoPlayed = useRef(false);
+  useEffect(() => {
+    if (autoPlayed.current || regenerating || !queue.length) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('play') !== '1') return;
+    autoPlayed.current = true;
+    url.searchParams.delete('play');
+    window.history.replaceState(window.history.state, '', url.toString());
+    toggleRef.current();
+  }, [regenerating, queue.length]);
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;

@@ -1766,6 +1766,7 @@
   "replay.write.batchFailed": "一部の生成を開始できませんでした。残りの項目を再試行してください。",
   "replay.write.generateSelected": "生成",
   "replay.write.customPrompt": "自分でプロンプトを書く",
+  "replay.write.playLiveDoc": "AI Write LiveDoc を再生",
   "replay.write.share": "共有",
   "replay.resizePanel": "閲覧パネルの幅を変更",
   "eadPilot.setup": "EAD Pilot の設定",

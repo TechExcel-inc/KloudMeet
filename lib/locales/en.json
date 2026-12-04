@@ -1194,6 +1194,7 @@
   "replay.write.generateSelected": "Generate",
   "replay.write.customPrompt": "Write your own prompt",
   "replay.write.pdfAttachment": "PDF attachment",
+  "replay.write.playLiveDoc": "Play AI Write LiveDoc",
   "replay.write.share": "Share",
   "replay.resizePanel": "Resize reading panel",
   "eadPilot.setup": "EAD Pilot Setup",
