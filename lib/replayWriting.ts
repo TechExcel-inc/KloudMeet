@@ -53,6 +53,25 @@ export function isWritingType(value: unknown): value is WritingType {
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
 export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType };
 
+export type P1SpecState =
+  | { status: 'filed'; itemId: number; projectId: number; folderId: number; folderName: string; pdfMissing?: boolean }
+  | { status: 'notLinked' | 'noFolder' }
+  | { status: 'failed'; reason?: string };
+
+/** The P1 Spec outcome kept on a write, or undefined when there is none. */
+export function readP1Spec(value: unknown): P1SpecState | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const spec = value as Record<string, unknown>;
+  const id = (key: string) => Number.isSafeInteger(spec[key]) && (spec[key] as number) > 0 ? spec[key] as number : 0;
+  if (spec.status === 'filed' && id('itemId') && id('projectId') && id('folderId') && typeof spec.folderName === 'string') {
+    return { status: 'filed', itemId: id('itemId'), projectId: id('projectId'), folderId: id('folderId'),
+      folderName: spec.folderName, ...(spec.pdfMissing === true ? { pdfMissing: true } : {}) };
+  }
+  if (spec.status === 'notLinked' || spec.status === 'noFolder') return { status: spec.status };
+  if (spec.status === 'failed') return { status: 'failed', ...(typeof spec.reason === 'string' ? { reason: spec.reason } : {}) };
+  return undefined;
+}
+
 export interface ReplayWriting extends WritingBrief {
   id: string;
   voice: WritingVoice;
@@ -65,6 +84,8 @@ export interface ReplayWriting extends WritingBrief {
   pdf?: { name: string; attachmentId: number };
   /** The write saved in LiveDoc as a Markdown document, where it can be read and edited */
   markdownDoc?: { name: string; attachmentId: number };
+  /** A Coding or Test Spec write filed in P1 as a Spec, or why it was not */
+  p1Spec?: P1SpecState;
   status: 'GENERATING' | 'READY' | 'FAILED';
   presentation: MeetingPresentation | null;
 }

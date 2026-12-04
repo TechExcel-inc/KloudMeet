@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
+import { appOrigin } from '@/lib/googleOAuth';
+import { fileP1Spec } from '@/lib/p1Spec.server';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { Prisma } from '@prisma/client';
@@ -109,7 +111,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         product = { id: selected.id, name: selected.name };
       }
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product });
-      if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined }));
+      // A new Coding or Test Spec is filed in P1 once it is written; improved and rewritten ones are not filed again.
+      const filesP1Spec = (type === 'coding' || type === 'testing') && !existing && !source;
+      const origin = appOrigin(req);
+      if (startedAt) after(async () => {
+        await generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        if (filesP1Spec) await fileP1Spec(req, recording, writing.id, origin);
+      });
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
     } catch {
       return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });

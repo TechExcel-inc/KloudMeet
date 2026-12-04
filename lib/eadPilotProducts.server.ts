@@ -5,11 +5,8 @@ import { fetchKloudUserId } from '@/lib/kloudAuth';
 import { EAD_PILOT_WEB_ORIGIN, EAD_PILOT_WEB_URL, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
 import type { WritingProduct } from '@/lib/replayWriting';
 
-async function openEadPilotAccount(req: NextRequest) {
-  const origin = process.env.EAD_PILOT_API_URL?.trim() || EAD_PILOT_WEB_ORIGIN;
-  const base = new URL(origin);
-  if (base.protocol !== 'https:') throw new Error('The EAD Pilot API must use HTTPS');
-
+/** The signed-in person's Kloud user token: their SSO cookie when it is theirs, else one from SiMeet's Kloud subsystem. */
+export async function sessionKloudToken(req: NextRequest): Promise<string | null> {
   const member = await getSessionTeamMember(req);
   if (!member) return null;
   const sso = req.cookies.get('kloud_sso_token')?.value;
@@ -25,6 +22,15 @@ async function openEadPilotAccount(req: NextRequest) {
     const membership = await ensureKloudMembership(member);
     if (membership && member.kloudUserId === membership.kloudUserId) kloudToken = membership.token;
   }
+  return kloudToken ?? null;
+}
+
+async function openEadPilotAccount(req: NextRequest) {
+  const origin = process.env.EAD_PILOT_API_URL?.trim() || EAD_PILOT_WEB_ORIGIN;
+  const base = new URL(origin);
+  if (base.protocol !== 'https:') throw new Error('The EAD Pilot API must use HTTPS');
+
+  const kloudToken = await sessionKloudToken(req);
   if (!kloudToken) return null;
 
   const signal = AbortSignal.timeout(12_000);
@@ -68,6 +74,37 @@ async function readProducts(catalog: Response): Promise<WritingProduct[]> {
 export async function loadEadPilotProducts(req: NextRequest): Promise<WritingProduct[] | null> {
   const account = await openEadPilotAccount(req);
   return account ? readProducts(await account.get('/api/products')) : null;
+}
+
+/** Where EAD Pilot says this product's specs are filed in P1, or null when the product has no P1 project. */
+export type EadPilotP1Link = { server?: string; projectId: number; spaceId?: number };
+
+export function readP1Link(product: unknown): EadPilotP1Link | null {
+  if (!product || typeof product !== 'object') return null;
+  const { p1ServerUrl, p1ProjectId, p1SpaceId } = product as Record<string, unknown>;
+  if (!Number.isSafeInteger(p1ProjectId) || (p1ProjectId as number) <= 0) return null;
+  let server: string | undefined;
+  if (typeof p1ServerUrl === 'string' && p1ServerUrl.trim()) {
+    try {
+      const url = new URL(p1ServerUrl.trim());
+      if (url.protocol !== 'https:' || url.username || url.password) return null;
+      server = url.origin;
+    } catch {
+      return null;
+    }
+  }
+  return {
+    server, projectId: p1ProjectId as number,
+    spaceId: Number.isSafeInteger(p1SpaceId) && (p1SpaceId as number) > 0 ? p1SpaceId as number : undefined,
+  };
+}
+
+export async function loadEadPilotProductP1Link(req: NextRequest, productId: number): Promise<EadPilotP1Link | null> {
+  const account = await openEadPilotAccount(req);
+  if (!account) return null;
+  const response = await account.get(`/api/products/${encodeURIComponent(productId)}`);
+  if (!response.ok) throw new Error('EAD Pilot product unavailable');
+  return readP1Link(await response.json());
 }
 
 export async function loadEadPilotSetup(req: NextRequest): Promise<EadPilotSetupState> {

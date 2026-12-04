@@ -628,18 +628,22 @@ export function ReplayWritingPanel({
 
       {hasSavedWrite && <div className={s.writingToolbar}>
         {writings.length || legacy ? (
+          <div className={s.writingPickerField}>
+          <span id="ai-write-picker-label" className={s.writingPickerLabel}>{t('replay.write.select')}</span>
           <details ref={picker} className={s.writingPicker + ' ' + s.writingSavedPicker} onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
               event.currentTarget.open = false;
               event.currentTarget.querySelector('summary')?.focus();
             }
           }}>
-            <summary className={s.writingSavedTrigger}>
-              <span>
-                <span className={s.writingPickerLabel}>{t('replay.write.select')}</span>
+            <summary className={s.writingSavedTrigger} aria-labelledby="ai-write-picker-label ai-write-picker-value">
+              <span id="ai-write-picker-value">
                 <span className={s.writingPickerTitle}>
                   {current ? writeName(current) : t(selected === 'legacy' ? 'replay.write.meetingNotes' : 'replay.write.selectPlaceholder')}
                 </span>
+                {current?.type && <span className={s.writingPickerMeta}>
+                  {t(`replay.write.type.${current.type}`)}{current.product && ` · ${current.product.name}`}
+                </span>}
               </span>
               <ChevronDown aria-hidden="true" />
             </summary>
@@ -661,6 +665,7 @@ export function ReplayWritingPanel({
               </button>}
             </div>
           </details>
+          </div>
         ) : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
         {(canManage || current?.presentation) && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onKeyDown={event => {
@@ -962,6 +967,14 @@ export function ReplayWritingPanel({
             <h2>{writeName(current)}</h2>
             {current.type && <p className={s.muted}>{t(`replay.write.type.${current.type}`)}
               {current.product && ` · ${current.product.name}`}</p>}
+            {current.p1Spec && <p className={s.muted} role="status">
+              {current.p1Spec.status === 'filed'
+                ? t(current.p1Spec.pdfMissing ? 'replay.write.p1Spec.filedNoPdf' : 'replay.write.p1Spec.filed',
+                  { id: current.p1Spec.itemId, folder: current.p1Spec.folderName })
+                : current.p1Spec.status === 'failed' && current.p1Spec.reason
+                  ? `${t('replay.write.p1Spec.failed')} ${current.p1Spec.reason}`
+                  : t(`replay.write.p1Spec.${current.p1Spec.status}`)}
+            </p>}
           </div>
           {current.description && <p className={s.muted}>{current.description}</p>}
           <p className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</p>

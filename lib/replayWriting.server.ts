@@ -6,7 +6,7 @@ import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { meetingLanguage, readPresentation, speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { meterAiSummary, meterSafely } from '@/lib/billing/usage';
 import { SPEC_PARTS } from '@/lib/writingDocument';
-import { buildReplayWriting, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, WRITING_LENGTHS, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingSuggestion, type WritingType } from '@/lib/replayWriting';
+import { buildReplayWriting, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, WRITING_LENGTHS, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingSuggestion, type WritingType } from '@/lib/replayWriting';
 
 export const WRITING_STALE_MS = 10 * 60 * 1000;
 /** Saved suggestions from before version 3 offered coding topics as recaps too; they are made again. */
@@ -67,6 +67,8 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
     pdf: presentation ? readWritingPdf(row.content) ?? undefined : undefined,
     markdownDoc: presentation ? readWritingAttachment(row.content, 'markdownDoc') ?? undefined : undefined,
+    p1Spec: presentation && row.content && typeof row.content === 'object' && !Array.isArray(row.content)
+      ? readP1Spec(row.content.p1Spec) : undefined,
     canApplyRepair: Boolean(presentation && isWritingId(sourceId) && row.content &&
       typeof row.content === 'object' && 'sourceRevision' in row.content && typeof row.content.sourceRevision === 'string'),
     name: row.name ?? presentation?.title ?? '',

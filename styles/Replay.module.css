@@ -2082,8 +2082,26 @@
   line-height: 1.35;
 }
 
+.writingPickerField {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .writingPickerLabel {
   font-size: 11px;
+  color: var(--km-text-muted);
+}
+
+.writingPickerMeta {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  line-height: 1.35;
   color: var(--km-text-muted);
 }
 
@@ -2113,6 +2131,7 @@
 
 .writingActionPicker {
   margin-inline-start: auto;
+  align-self: flex-end;
 }
 
 .writingActionMenu {
