@@ -81,6 +81,16 @@ describe('Apply speaker repair to the original AI Write', () => {
     });
   });
 
+  it('keeps the revision when caches are saved on the write', () => {
+    const row = rows.get(originalId)!;
+    const before = writingRevision(writingState(row)!);
+    const content = row.content as Record<string, unknown>;
+    const cached = { ...row, content: { ...content, aiMarks: { status: 'generating', revision: before, at: 1 }, markdownDoc: { name: 'a.md', attachmentId: 3 } } };
+    expect(writingRevision(writingState(cached as RecordingWriting)!)).toBe(before);
+    const edited = { ...row, content: { ...content, title: 'Other title' } };
+    expect(writingRevision(writingState(edited as RecordingWriting)!)).not.toBe(before);
+  });
+
   it('updates the existing ID and backs up the original with its voice', async () => {
     const response = await apply();
     expect(response.status).toBe(200);

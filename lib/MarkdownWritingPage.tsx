@@ -75,6 +75,8 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const startFraction = useRef(0);
   const request = useRef(0);
   const refreshed = useRef(false);
+  /** Following comes back by itself a while after the last scroll by hand */
+  const resumeTimer = useRef(0);
 
   /** Position in `queue`; null before the first play */
   const [at, setAt] = useState<number | null>(null);
@@ -93,6 +95,8 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const [marks, setMarks] = useState<WritingMarks | null>(null);
   /** AI Play was pressed: the drawings are made if they are not yet */
   const [wantMarks, setWantMarks] = useState(false);
+  /** The drawings are being made, or could not be had */
+  const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
 
   const title = writing.name || presentation.title;
   const kind = documentKind(doc);
@@ -133,11 +137,22 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
           if (controller.signal.aborted) return;
           if (body?.status === 'ready') {
             setMarks(readWritingMarks(body.marks));
+            setMarksState(null);
             return;
           }
-          if (body?.status === 'generating' && ++tries < 45) timer = window.setTimeout(ask, 4000);
+          if (body?.status === 'generating' && ++tries < 45) {
+            setMarksState('generating');
+            timer = window.setTimeout(ask, 4000);
+            return;
+          }
+          // Not asked for yet: nothing to tell. Otherwise it failed, ran out of time or the route is missing.
+          if (body?.status === 'none' && !wantMarks) return;
+          console.warn('[ai-write marks]', body?.status ?? 'no answer');
+          if (wantMarks) setMarksState('unavailable');
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!controller.signal.aborted && wantMarks) setMarksState('unavailable');
+        });
     };
     ask();
     return () => {
@@ -277,7 +292,19 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cueKey, following]);
 
-  useEffect(() => () => cancelAnimationFrame(scrolling.current), []);
+  useEffect(() => () => {
+    cancelAnimationFrame(scrolling.current);
+    window.clearTimeout(resumeTimer.current);
+  }, []);
+
+  /** Reading on your own pauses following; it comes back 4 seconds after the last scroll. */
+  function readOnOwn() {
+    setFollowing(false);
+    window.clearTimeout(resumeTimer.current);
+    resumeTimer.current = window.setTimeout(() => setFollowing(true), 4000);
+  }
+  const readOnOwnRef = useRef(readOnOwn);
+  readOnOwnRef.current = readOnOwn;
 
   // Space plays or pauses, unless it belongs to what has the focus.
   const toggleRef = useRef(toggle);
@@ -298,16 +325,16 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     function onKey(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       if (event.key === 'Escape') setMenuOpen(false);
-      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) setFollowing(false);
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)
+        && !target?.closest('input, textarea, select, [contenteditable="true"]')) readOnOwnRef.current();
       if (event.key !== ' ' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       if (target?.closest('dialog, input, textarea, select, button, a, [contenteditable="true"]')) return;
       event.preventDefault();
       toggleRef.current();
     }
     function onPointer(event: PointerEvent) {
+      // A click never stops following: only scrolling by hand does, for a while.
       if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
-      // Dragging the scroll bar is reading on your own too
-      if (event.target === root.current) setFollowing(false);
     }
     window.addEventListener('keydown', onKey);
     window.addEventListener('pointerdown', onPointer);
@@ -316,6 +343,13 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       window.removeEventListener('pointerdown', onPointer);
     };
   }, []);
+
+  // Saying the drawings are unavailable once is enough; playing goes on without them.
+  useEffect(() => {
+    if (marksState !== 'unavailable') return;
+    const timer = window.setTimeout(() => setMarksState(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [marksState]);
 
   useEffect(() => {
     if (!note) return;
@@ -352,11 +386,14 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     : error === 'generation' ? 'replay.write.voiceGenerationFailed' : 'replay.write.voicePlaybackFailed';
   const noteKey = note === 'copied' ? 'replay.write.linkCopied'
     : note === 'markdownFailed' ? 'replay.write.markdownCopyFailed' : 'replay.write.copyLinkFailed';
+  const marksNote = marksState === 'generating' ? t('replay.write.marksPreparing')
+    : marksState === 'unavailable' ? t('replay.write.marksUnavailable') : '';
   const message = note ? t(noteKey) : error ? t(errorKey) : busy ? t('replay.write.preparingVoice')
-    : regenerating ? t('replay.write.regenerating') : notice ? notice.text : noSpeaker && playing ? t('replay.write.noSpeaker') : '';
+    : regenerating ? t('replay.write.regenerating') : notice ? notice.text : noSpeaker && playing ? t('replay.write.noSpeaker')
+      : marksNote;
   const alert = note ? note !== 'copied' : !!error || (!busy && !regenerating && (notice ? notice.alert : noSpeaker && playing));
 
-  return <div ref={root} className={s.sharedWritingScroll} onWheel={() => setFollowing(false)} onTouchMove={() => setFollowing(false)}>
+  return <div ref={root} className={s.sharedWritingScroll} onWheel={readOnOwn} onTouchMove={readOnOwn}>
     <div className={s.docPlayBar} role="toolbar" aria-label={t('replay.write.aiPlay')}>
       {queue.length > 0 && <>
         <button type="button" className={s.docPlayBtn} onClick={toggle} title={label} disabled={regenerating}>
@@ -395,7 +432,10 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       </div>
       {message && !menuOpen && <p className={s.docPlayMessage} role={alert ? 'alert' : 'status'}>{message}</p>}
     </div>
-    {playing && !following && <button type="button" className={s.docPlayFollow} onClick={() => setFollowing(true)}>
+    {playing && !following && <button type="button" className={s.docPlayFollow} onClick={() => {
+      window.clearTimeout(resumeTimer.current);
+      setFollowing(true);
+    }}>
       {t('replay.write.backToCurrent')}
     </button>}
     <main ref={page} className={`${s.sharedWritingPage} ${s.sharedWritingDoc} ${s.docPlayPage}`}

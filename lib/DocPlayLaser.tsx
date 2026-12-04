@@ -6,18 +6,18 @@ import s from '@/styles/Replay.module.css';
 /** How long the laser's trail lingers, in milliseconds */
 const TRAIL_MS = 520;
 const TRAIL_SEGMENTS = 28;
-/** Most lines one sentence covers that get their own sweep bar */
-const SWEEP_LINES = 12;
+/** How far below the line being read the dot sits, so it never covers the words */
+const BELOW_LINE = 4;
 
 type Fragment = { x: number; y: number; w: number; h: number };
 
 /**
  * DocPlayLaser — the presenter's laser pointer over a document being read aloud
  *
- * A glowing red dot moves along the sentence being read (`[data-reading]` in `page`) as the voice
- * goes, with a fading, narrowing trail like LiveDoc's laser, and a sweep under the words already
- * read. It follows the audio itself, frame by frame, so it moves smoothly between the audio's
- * time updates, and glides to the next sentence instead of jumping. `span` is where the sentence
+ * A small purple dot moves just below the sentence being read (`[data-reading]` in `page`) as the
+ * voice goes, with a thin, fading trail like LiveDoc's laser; it never covers the words. It follows
+ * the audio itself, frame by frame, so it moves smoothly between the audio's time updates, and
+ * glides to the next sentence instead of jumping. `span` is where the sentence
  * starts and ends, as fractions of the section's narration.
  */
 export function DocPlayLaser({
@@ -48,12 +48,6 @@ export function DocPlayLaser({
       svg.appendChild(line);
       return line;
     });
-    const bars = Array.from({ length: SWEEP_LINES }, () => {
-      const bar = document.createElement('div');
-      bar.className = s.docPlaySweep;
-      host.appendChild(bar);
-      return bar;
-    });
     let frame = 0;
     let last = performance.now();
     let pos: { x: number; y: number } | null = null;
@@ -64,7 +58,6 @@ export function DocPlayLaser({
       pos = null;
       trail = [];
       for (const segment of segments) segment.setAttribute('stroke-opacity', '0');
-      for (const bar of bars) bar.style.width = '0';
     }
 
     function tick(now: number) {
@@ -94,18 +87,12 @@ export function DocPlayLaser({
       );
       const total = lines.reduce((sum, line) => sum + line.w, 0);
       let left = read * total;
-      let target = { x: lines[0].x, y: lines[0].y + lines[0].h * 0.56 };
+      let target = { x: lines[0].x, y: lines[0].y + lines[0].h + BELOW_LINE };
       lines.forEach((line, index) => {
         const covered = Math.min(line.w, Math.max(0, left));
-        if (left > 0 || index === 0) target = { x: line.x + covered, y: line.y + line.h * 0.56 };
+        if (left > 0 || index === 0) target = { x: line.x + covered, y: line.y + line.h + BELOW_LINE };
         left -= line.w;
-        const bar = bars[index];
-        if (!bar) return;
-        bar.style.transform = `translate(${line.x}px, ${line.y}px)`;
-        bar.style.height = `${line.h}px`;
-        bar.style.width = `${covered}px`;
       });
-      for (let index = lines.length; index < bars.length; index++) bars[index].style.width = '0';
 
       if (!pos || reduced) pos = target;
       else {
@@ -132,8 +119,8 @@ export function DocPlayLaser({
         segment.setAttribute('y1', String(a.y));
         segment.setAttribute('x2', String(b.x));
         segment.setAttribute('y2', String(b.y));
-        segment.setAttribute('stroke-width', String(1.5 + 5 * life));
-        segment.setAttribute('stroke-opacity', String(0.75 * life));
+        segment.setAttribute('stroke-width', String(1 + 2 * life));
+        segment.setAttribute('stroke-opacity', String(0.5 * life));
       });
     }
 
@@ -142,7 +129,6 @@ export function DocPlayLaser({
     return () => {
       cancelAnimationFrame(frame);
       segments.forEach((segment) => segment.remove());
-      bars.forEach((bar) => bar.remove());
     };
   }, [page, audio]);
 

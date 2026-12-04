@@ -1123,6 +1123,8 @@
   "replay.write.aiVoice": "OpenAI에서 생성한 AI 내레이션",
   "replay.write.script": "요약 원고",
   "replay.write.preparingVoice": "OpenAI 내레이션을 준비하는 중…",
+  "replay.write.marksPreparing": "AI 그림을 준비하는 중…",
+  "replay.write.marksUnavailable": "AI 그림을 사용할 수 없습니다",
   "replay.write.voiceSignIn": "이 섹션의 내레이션을 준비하려면 로그인하세요.",
   "replay.write.voiceGenerationFailed": "이 섹션의 내레이션을 생성하지 못했습니다.",
   "replay.write.voicePlaybackFailed": "저장된 내레이션을 불러오지 못했습니다.",

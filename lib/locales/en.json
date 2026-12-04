@@ -1289,6 +1289,8 @@
   "replay.write.aiVoice": "AI-generated narration by OpenAI",
   "replay.write.script": "Written recap",
   "replay.write.preparingVoice": "Preparing OpenAI narration…",
+  "replay.write.marksPreparing": "Preparing AI drawings…",
+  "replay.write.marksUnavailable": "AI drawings are unavailable",
   "replay.write.voiceSignIn": "Sign in to prepare narration for this section.",
   "replay.write.voiceGenerationFailed": "Could not generate narration for this section.",
   "replay.write.voicePlaybackFailed": "Could not load the saved narration.",

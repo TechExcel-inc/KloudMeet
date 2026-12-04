@@ -1109,6 +1109,8 @@
   "replay.write.aiVoice": "由 OpenAI 生成的 AI 旁白",
   "replay.write.script": "回顾文稿",
   "replay.write.preparingVoice": "正在准备 OpenAI 旁白…",
+  "replay.write.marksPreparing": "正在准备 AI 标注…",
+  "replay.write.marksUnavailable": "AI 标注暂不可用",
   "replay.write.voiceSignIn": "登录后即可为本节生成旁白。",
   "replay.write.voiceGenerationFailed": "无法为此节生成旁白。",
   "replay.write.voicePlaybackFailed": "无法加载已保存的旁白。",
