@@ -1183,48 +1183,41 @@
     outline: none;
   }
 
-  .kloud-chat-entry.flash .kloud-chat-text,
-  .kloud-chat-entry.flash .kloud-chat-doc-card,
-  .kloud-chat-entry.flash .kloud-chat-quote {
-    outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
-    outline-offset: 2px;
-  }
-
-  .kloud-chat-quote,
-  .kloud-chat-quote-draft {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
+  .kloud-chat-quote {
     max-width: 88%;
-    padding: 6px 8px;
+    padding: 6px 10px;
     border: 0;
-    border-left: 3px solid rgba(201, 200, 255, 0.7);
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(255, 255, 255, 0.08);
     color: var(--km-stage-muted, #9aa0a6);
     font: inherit;
+    font-size: 12px;
+    line-height: 1.45;
     text-align: left;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
     cursor: pointer;
+  }
+
+  .kloud-chat-quote:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  .kloud-chat-entry.flash .kloud-chat-text,
+  .kloud-chat-entry.flash .kloud-chat-doc-card {
+    outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
+    outline-offset: 2px;
   }
 
   .kloud-chat-entry.local .kloud-chat-quote {
     align-self: flex-end;
   }
 
-  .kloud-chat-quote-name {
-    color: var(--km-on-dark-accent, #c9c8ff);
-    font-size: 12px;
-    font-weight: 700;
-  }
-
-  .kloud-chat-quote-preview {
-    font-size: 12px;
-    line-height: 1.4;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+  .kloud-chat-entry.remote .kloud-chat-quote {
+    align-self: flex-start;
   }
 
   .kloud-chat-mention {
@@ -1237,30 +1230,35 @@
   }
 
   .kloud-chat-quote-draft {
-    flex-direction: row;
+    display: flex;
     align-items: center;
-    align-self: stretch;
-    max-width: none;
-    margin: 0 16px;
-    cursor: default;
+    gap: 8px;
+    width: 100%;
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--km-stage-muted, #9aa0a6);
+    font-size: 13px;
+    line-height: 1.4;
   }
 
-  .kloud-chat-quote-draft-body {
+  .kloud-chat-quote-draft-text {
     min-width: 0;
     flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .kloud-chat-quote-cancel {
-    width: 28px;
-    height: 28px;
-    border: 0;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 50%;
     background: transparent;
-    color: var(--km-stage-text, #e8eaed);
-    font-size: 18px;
+    color: var(--km-stage-muted, #9aa0a6);
+    font-size: 12px;
     line-height: 1;
     cursor: pointer;
   }
@@ -1475,6 +1473,23 @@
     background: var(--km-control-hover, #3a3c43);
     border-color: rgba(201, 200, 255, 0.55);
     box-shadow: 0 0 0 3px rgba(139, 135, 255, 0.16);
+  }
+
+  .kloud-chat-input-quoting {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 12px 8px;
+  }
+
+  .kloud-chat-input-quoting .kloud-chat-input {
+    width: auto;
+    margin: 0 36px;
+  }
+
+  .kloud-chat-input-quoting .kloud-chat-attach,
+  .kloud-chat-input-quoting .kloud-chat-send {
+    top: 9px;
+    bottom: auto;
   }
 
   .kloud-chat-input {

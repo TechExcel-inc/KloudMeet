@@ -77,15 +77,15 @@ export function ChatPanel({
   const [caret, setCaret] = useState(0);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [mentionMenuOn, setMentionMenuOn] = useState(true);
-  const [flashId, setFlashId] = useState<string | null>(null);
   const [showUploadConsent, setShowUploadConsent] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; msg: ChatMsg } | null>(null);
-  const flashTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdOriginRef = useRef({ x: 0, y: 0 });
+  const flashTimerRef = useRef<number | null>(null);
   const menuStampRef = useRef(0);
   const { t, locale } = useI18n();
   const trigger = mentionTrigger(draft, caret);
@@ -108,8 +108,8 @@ export function ChatPanel({
   }, [triggerKey]);
 
   useEffect(() => () => {
-    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
     if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -186,6 +186,7 @@ export function ChatPanel({
   }, [caret, draft, mentions, trigger]);
 
   const jumpToQuote = useCallback((id: string) => {
+    if (!id) return;
     const node = document.getElementById(`chat-msg-${id}`);
     if (!node) return;
     node.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -335,16 +336,6 @@ export function ChatPanel({
                 </div>
               ) : null}
               {!msg.isLocal ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
-              {msg.quote ? (
-                <button
-                  type="button"
-                  className="kloud-chat-quote"
-                  onClick={() => jumpToQuote(msg.quote?.clientMessageId ?? '')}
-                >
-                  <span className="kloud-chat-quote-name">{msg.quote.senderName}</span>
-                  <span className="kloud-chat-quote-preview">{msg.quote.preview}</span>
-                </button>
-              ) : null}
               {isLivedoc ? (
                 <button
                   type="button"
@@ -392,6 +383,18 @@ export function ChatPanel({
                   )}
                 </div>
               )}
+              {msg.quote ? (
+                <button
+                  type="button"
+                  className="kloud-chat-quote"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    jumpToQuote(msg.quote?.clientMessageId ?? '');
+                  }}
+                >
+                  {msg.quote.senderName}: {msg.quote.preview}
+                </button>
+              ) : null}
               {msg.isLocal && msg.sendFailed ? (
                 <div className="kloud-chat-failed" role="status">
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
@@ -446,22 +449,6 @@ export function ChatPanel({
         ) : null}
         <div ref={messagesEndRef} />
       </div>
-      {quote ? (
-        <div className="kloud-chat-quote-draft">
-          <div className="kloud-chat-quote-draft-body">
-            <span className="kloud-chat-quote-name">{quote.senderName}</span>
-            <span className="kloud-chat-quote-preview">{quote.preview}</span>
-          </div>
-          <button
-            type="button"
-            className="kloud-chat-quote-cancel"
-            aria-label={t('chat.quoteCancel')}
-            onClick={() => setQuote(null)}
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
       {mentionItems.length > 0 ? (
         <div className="kloud-chat-mention-menu" role="listbox">
           {mentionItems.map((peer, index) => (
@@ -482,7 +469,7 @@ export function ChatPanel({
         </div>
       ) : null}
       <form className="kloud-chat-form" onSubmit={handleSend}>
-        <div className="kloud-chat-input-shell">
+        <div className={`kloud-chat-input-shell${quote ? ' kloud-chat-input-quoting' : ''}`}>
           {onAttachFile && (
             <>
               <input
@@ -526,6 +513,19 @@ export function ChatPanel({
             placeholder={t('chat.typeMessage') || 'Type a message...'}
             className="kloud-chat-input"
           />
+          {quote ? (
+            <div className="kloud-chat-quote-draft">
+              <span className="kloud-chat-quote-draft-text">{quote.senderName}: {quote.preview}</span>
+              <button
+                type="button"
+                className="kloud-chat-quote-cancel"
+                aria-label={t('chat.quoteCancel')}
+                onClick={() => setQuote(null)}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
           <button type="submit" className="kloud-chat-send" disabled={!draft.trim()}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: 16, height: 16 }}>
               <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
@@ -585,6 +585,7 @@ export function ChatPanel({
                   if (Date.now() - menuStampRef.current < 350) return;
                   setQuote(quoteFromMessage(contextMenu.msg));
                   setContextMenu(null);
+                  window.requestAnimationFrame(() => textareaRef.current?.focus());
                 }}
               >
                 {t('chat.quote')}

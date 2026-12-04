@@ -105,6 +105,8 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
   const [error, setError] = React.useState(false);
   const [currentUser, setCurrentUser] = React.useState<StoredAuthUser | null>(null);
   const [openingItemId, setOpeningItemId] = React.useState<number | null>(null);
+  const [flashId, setFlashId] = React.useState<string | null>(null);
+  const flashTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     setCurrentUser(getStoredAuthUser());
@@ -162,8 +164,21 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
     };
 
     void loadHistory();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    };
   }, [params.meetingId]);
+
+  const jumpToQuote = (id: string) => {
+    if (!id) return;
+    const node = document.getElementById(`chat-history-${id}`);
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFlashId(id);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashId(null), 1400);
+  };
 
   const openLivedocAttachment = React.useCallback(async (attachment: ChatAttachment) => {
     setOpeningItemId(attachment.itemId);
@@ -242,7 +257,8 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                 return (
                   <article
                     key={message.clientMessageId}
-                    className={`${styles.messageRow} ${isOwn ? styles.messageRowOwn : ''}`}
+                    id={`chat-history-${message.clientMessageId}`}
+                    className={`${styles.messageRow} ${isOwn ? styles.messageRowOwn : ''}${flashId === message.clientMessageId ? ` ${styles.flash}` : ''}`}
                   >
                     <div className={`${styles.avatar} ${isOwn ? styles.avatarOwn : ''}`}>
                       {getInitials(message.senderName)}
@@ -277,12 +293,6 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                         </button>
                       ) : (
                         <p>
-                          {message.quote ? (
-                            <span className={styles.quote}>
-                              <strong>{message.quote.senderName}</strong>
-                              {message.quote.preview}
-                            </span>
-                          ) : null}
                           {segments.map((segment, index) =>
                             segment.identity ? (
                               <strong
@@ -299,6 +309,15 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
                           )}
                         </p>
                       )}
+                      {message.quote ? (
+                        <button
+                          type="button"
+                          className={styles.quote}
+                          onClick={() => jumpToQuote(message.quote?.clientMessageId ?? '')}
+                        >
+                          {message.quote.senderName}: {message.quote.preview}
+                        </button>
+                      ) : null}
                     </div>
                   </article>
                 );

@@ -22,7 +22,7 @@ export interface ChatMention {
   end: number;
 }
 
-/** Snapshot of the message being quoted, so it still shows if the original scrolled out. */
+/** The message this text is replying to. Shown under the current text, not as its own history. */
 export interface ChatQuote {
   clientMessageId: string;
   senderName: string;
