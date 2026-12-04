@@ -3538,3 +3538,195 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+/* ── AI Play over the Markdown page (lib/MarkdownWritingPage.tsx) ───────────── */
+.docPlayPage {
+  padding-top: 80px;
+}
+
+.docPlayBar {
+  position: fixed;
+  top: 16px;
+  right: 28px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+  background: var(--km-surface);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+
+.docPlayBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--km-radius-sm);
+  background: var(--km-primary);
+  color: var(--km-on-primary);
+  font: 600 13px var(--km-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.docPlayBtn:hover {
+  background: var(--km-primary-hover);
+}
+
+.docPlayBtn:focus-visible,
+.docPlayFollow:focus-visible,
+.docPlayMenu button:focus-visible,
+.docPlayMenu a:focus-visible {
+  outline: none;
+  box-shadow: var(--km-focus-ring);
+}
+
+.docPlaySpin {
+  animation: spin 1s linear infinite;
+}
+
+.docPlayTime {
+  color: var(--km-text-muted);
+  font: 500 12.5px var(--km-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.docPlayMenuWrap {
+  position: relative;
+}
+
+.docPlayMenu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  display: grid;
+  min-width: 210px;
+  padding: 6px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md);
+  background: var(--km-surface);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+}
+
+.docPlayMenu button,
+.docPlayMenu a {
+  padding: 9px 10px;
+  border: 0;
+  border-radius: var(--km-radius-sm);
+  background: transparent;
+  color: var(--km-text);
+  font: 500 13px var(--km-font);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.docPlayMenu button:hover,
+.docPlayMenu a:hover {
+  background: var(--km-hover);
+}
+
+.docPlayRates {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 6px 0 0 10px;
+  border-top: 1px solid var(--km-border);
+  color: var(--km-text-muted);
+  font: 500 12.5px var(--km-font);
+}
+
+.docPlayRates > span {
+  margin-right: auto;
+}
+
+.docPlayMenu .docPlayRates button {
+  padding: 6px;
+}
+
+.docPlayMenu .docPlayRates button[aria-pressed='true'] {
+  color: var(--km-primary);
+  font-weight: 700;
+}
+
+.docPlayMessage {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: min(320px, 80vw);
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  background: var(--km-surface);
+  color: var(--km-text);
+  font: 500 12.5px/1.4 var(--km-font);
+}
+
+.docPlayFollow {
+  position: fixed;
+  right: 28px;
+  bottom: 24px;
+  z-index: 20;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--km-border);
+  border-radius: 18px;
+  background: var(--km-surface);
+  color: var(--km-primary);
+  font: 600 13px var(--km-font);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.22);
+  cursor: pointer;
+}
+
+.docPlayMark {
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--km-primary) 30%, transparent);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.docPlayShot img {
+  outline: 3px solid var(--km-primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .docPlayPage {
+    padding-top: 20px;
+    padding-bottom: 96px;
+  }
+
+  .docPlayBar {
+    top: auto;
+    right: 50%;
+    bottom: 14px;
+    transform: translateX(50%);
+  }
+
+  .docPlayMenu,
+  .docPlayMessage {
+    top: auto;
+    bottom: calc(100% + 10px);
+  }
+
+  .docPlayFollow {
+    right: 14px;
+    bottom: 78px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docPlaySpin {
+    animation: none;
+  }
+}

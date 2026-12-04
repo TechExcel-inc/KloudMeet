@@ -252,10 +252,12 @@ export function markdownText(text: string): string {
  *
  * @param image the address a reader of the file can load each screenshot from; a screenshot it
  *              returns nothing for is left out
+ * @param playUrl where the document can be played: one ordinary link under the title
  */
-export function writingMarkdown<S extends WritingShot>(doc: WritingDocument<S>, image: (shot: S) => string | undefined): string {
+export function writingMarkdown<S extends WritingShot>(doc: WritingDocument<S>, image: (shot: S) => string | undefined, playUrl?: string): string {
   const words = writingWords(doc.language);
   const out: string[] = [`# ${markdownText(doc.title)}`];
+  if (playUrl) out.push(`[▶ AI Play](${playUrl.replace(/[()\s]/g, encodeURIComponent)})`);
   const kind = documentKind(doc);
   if (kind) out.push(`_${markdownText(kind)}_`);
   if (doc.description.trim()) out.push(markdownText(doc.description.trim()));

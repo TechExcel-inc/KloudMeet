@@ -1,12 +1,13 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import type { ShareShot } from '@/lib/shareShot';
 import {
   screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
 } from '@/lib/writingDocument';
+import { blockSentences, type PlaybackCue } from '@/lib/writingPlayback';
 import s from '@/styles/Replay.module.css';
 
 /** A replay screenshot as the document places it. */
@@ -21,12 +22,15 @@ export function viewShots(shots: readonly ShareShot[] | undefined): ViewShot[] {
  *
  * The panel shows each screenshot as a thumbnail at its place in the text (a click enlarges
  * it); the shared page shows them full size. With `onSeek`, a section's heading, time and text
- * jump the replay to that part of the meeting.
+ * jump the replay to that part of the meeting. With `onPlaySection`, a section's time plays the
+ * document from there; `cue` is the sentence being read and its screenshot.
  */
-export function WritingDocumentView({ doc, images, onSeek }: {
+export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection }: {
   doc: WritingDocument<ViewShot>;
   images: 'thumbnail' | 'full';
   onSeek?: (seconds: number) => void;
+  cue?: PlaybackCue | null;
+  onPlaySection?: (index: number) => void;
 }) {
   const { t } = useI18n();
   const words = writingWords(doc.language);
@@ -36,10 +40,10 @@ export function WritingDocumentView({ doc, images, onSeek }: {
     if (enlarged && !viewer.current?.open) viewer.current?.showModal();
   }, [enlarged]);
 
-  function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number) {
+  function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number, showing: boolean) {
     const label = screenLabel(doc.language, block.seconds);
     if (images === 'full') return (
-      <figure key={key} className={s.writingDocFigure}>
+      <figure key={key} className={showing ? `${s.writingDocFigure} ${s.docPlayShot}` : s.writingDocFigure}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={block.shot.url} alt={label} />
         <figcaption>{label}</figcaption>
@@ -55,25 +59,36 @@ export function WritingDocumentView({ doc, images, onSeek }: {
     );
   }
 
+  /** A block's text, with the sentence being read marked. */
+  function readable(block: Extract<WritingBlock<ViewShot>, { kind: 'text' | 'item' }>, at: number, reading: PlaybackCue | null) {
+    if (reading?.block !== at) return block.text;
+    const lines = blockSentences(block);
+    return lines.map((line, index) => <Fragment key={index}>
+      {index > 0 && !/[　-鿿＀-￯]$/.test(lines[index - 1]) && ' '}
+      {index === reading.sentence ? <mark data-reading="" className={s.docPlayMark}>{line}</mark> : line}
+    </Fragment>);
+  }
+
   function body(section: WritingSection<ViewShot>) {
     const start = section.startSec;
     const out: React.ReactNode[] = [];
-    let items: string[] = [];
+    const reading = cue?.section === section.index ? cue : null;
+    let items: React.ReactNode[] = [];
     const flush = () => {
       if (items.length) out.push(<ul key={`list-${out.length}`} className={s.writingDocChecks}>{items.map((item, index) => <li key={index}>{item}</li>)}</ul>);
       items = [];
     };
     section.blocks.forEach((block, index) => {
       if (block.kind === 'item') {
-        items.push(block.text);
+        items.push(readable(block, index, reading));
         return;
       }
       flush();
-      if (block.kind === 'image') out.push(figure(block, index));
+      if (block.kind === 'image') out.push(figure(block, index, reading?.image === index));
       else out.push(start !== null && onSeek ? (
         <button key={index} type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
           onClick={() => onSeek(start)}>{block.text}</button>
-      ) : <p key={index} className={s.writingPlayText}>{block.text}</p>);
+      ) : <p key={index} className={s.writingPlayText}>{readable(block, index, reading)}</p>);
     });
     flush();
     return out;
@@ -95,7 +110,9 @@ export function WritingDocumentView({ doc, images, onSeek }: {
                   <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek(start)}>{section.title}</button>
                 ) : section.title}</Heading>
                 {time && (start !== null && onSeek ? <button type="button" className={s.writingPlayTime}
-                  onClick={() => onSeek(start)}>{time}</button> : <span className={s.writingPlayTime}>{time}</span>)}
+                  onClick={() => onSeek(start)}>{time}</button> : onPlaySection && section.blocks.some(block => block.kind !== 'image') ? <button type="button"
+                  className={s.writingPlayTime} title={t('replay.write.playSection')} onClick={() => onPlaySection(section.index)}>{time}</button>
+                  : <span className={s.writingPlayTime}>{time}</span>)}
               </div>
               {body(section)}
             </section>

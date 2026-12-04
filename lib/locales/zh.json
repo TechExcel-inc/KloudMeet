@@ -1822,5 +1822,11 @@
   "replay.write.pdfScreenshot": "会议截图",
   "replay.write.pdfScreenshotUnavailable": "会议截图不可用",
   "replay.write.noSuggestions": "没有找到适合此会议的建议。",
-  "replay.write.openPdfTab": "在新标签页中打开"
+  "replay.write.openPdfTab": "在新标签页中打开",
+  "replay.write.docMenu": "更多",
+  "replay.write.playSpeed": "速度",
+  "replay.write.backToCurrent": "回到当前位置",
+  "replay.write.playSection": "从这里播放",
+  "replay.write.copyLinkFailed": "无法复制链接，请重试。",
+  "replay.write.aiPlay": "AI 播放"
 }

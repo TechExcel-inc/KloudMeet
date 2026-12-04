@@ -5,7 +5,6 @@ import { createPortal } from 'react-dom';
 import { Pause, Play } from 'lucide-react';
 import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
-import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
@@ -14,11 +13,10 @@ import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpe
 import type { ShareShot } from '@/lib/shareShot';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
+import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import s from '@/styles/Replay.module.css';
 
-type Narration = { url: string; seconds: number };
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
-type NarrationError = 'signIn' | 'generation' | 'playback';
 
 export function SmartPlay({
   recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
@@ -51,11 +49,11 @@ export function SmartPlay({
   const replayVisual = useRef<HTMLVideoElement>(null);
   const activeText = useRef<HTMLElement>(null);
   const activePhrase = useRef<HTMLElement>(null);
-  const clips = useRef(new Map<number, Promise<Narration>>());
+  const clips = useRef(new Map<number, Promise<NarrationClip>>());
   const didPreload = useRef(new Set<number>());
   const wantsPlayback = useRef(autoPlay);
   const [selection, setSelection] = useState<Selection>({ index: 0, fraction: 0, revision: 0 });
-  const [clip, setClip] = useState<Narration | null>(null);
+  const [clip, setClip] = useState<NarrationClip | null>(null);
   const [seconds, setSeconds] = useState(0);
   const [rate, setRate] = useState(1);
   const [durations, setDurations] = useState<Record<number, number>>({});
@@ -101,7 +99,7 @@ export function SmartPlay({
       let offset = 0;
       return (sections.find(section => section.index === index)?.blocks ?? []).flatMap(block => {
         if (block.kind !== 'image') {
-          offset += block.text.replace(/s/g, '').length;
+          offset += block.text.replace(/\s/g, '').length;
           return [];
         }
         // Play from just inside the image's moment, so playback shows this screen.
@@ -115,32 +113,10 @@ export function SmartPlay({
   const requestClip = useCallback((index: number, refresh = false) => {
     const existing = clips.current.get(index);
     if (existing) return existing;
-    const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/narration`;
     const controller = new AbortController();
     clipRequests.current.add(controller);
-    const request = (async (): Promise<Narration> => {
-      for (let attempt = 0; attempt < 60 && !controller.signal.aborted; attempt++) {
-        const response = await authFetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ writingId, section: index, poll: refresh || attempt > 0 }),
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
-        });
-        if (response.status === 202) {
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 1500));
-          continue;
-        }
-        if (!response.ok) {
-          if (response.status === 401) throw new Error('signIn');
-          const failure = await response.json().catch(() => null);
-          throw new Error(!refresh && failure?.code === 'NARRATION_NOT_READY' ? 'generation' : 'playback');
-        }
-        const value = await response.json();
-        if (typeof value.url !== 'string' || !Number.isFinite(value.seconds) || value.seconds <= 0) throw new Error('playback');
-        return value as Narration;
-      }
-      throw new Error('playback');
-    })().finally(() => clipRequests.current.delete(controller));
+    const request = fetchNarrationClip(recordingKey, writingId, index, refresh, controller.signal)
+      .finally(() => clipRequests.current.delete(controller));
     clips.current.set(index, request);
     void request.catch(() => { if (clips.current.get(index) === request) clips.current.delete(index); });
     return request;
@@ -169,8 +145,7 @@ export function SmartPlay({
     }).catch((failure: unknown) => {
       if (!current) return;
       setBuffering(false);
-      const reason = failure instanceof Error ? failure.message : '';
-      setError(reason === 'signIn' || reason === 'generation' ? reason : 'playback');
+      setError(narrationErrorOf(failure));
     });
     return () => { current = false; };
   }, [requestClip, selection]);
@@ -378,7 +353,7 @@ export function SmartPlay({
                 const highlighted = active && position === phraseIndex;
                 // Keep trailing whitespace outside the button so phrases can wrap naturally.
                 const label = phrase.text.trimEnd();
-                covered += phrase.text.replace(/s/g, '').length;
+                covered += phrase.text.replace(/\s/g, '').length;
                 // The screenshots that belong after the text read so far; the last phrase takes any left over.
                 const from = placed;
                 while (placed < thumbnails.length && (thumbnails[placed].offset <= covered || position === script.phrases.length - 1)) placed++;

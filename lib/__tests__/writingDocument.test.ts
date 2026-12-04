@@ -112,6 +112,13 @@ describe('writingMarkdown', () => {
     expect(markdown).toContain('- LWriting');
   });
 
+  it('links to the playable page under the title, and only when asked', () => {
+    const doc = writingDocument({ name: 'Standup' }, write([slide({})]), []);
+    expect(writingMarkdown(doc, () => undefined, 'https://meet.example/recordings/k?write=w&view=md').split('\n\n').slice(0, 2))
+      .toEqual(['# Standup', '[▶ AI Play](https://meet.example/recordings/k?write=w&view=md)']);
+    expect(writingMarkdown(doc, () => undefined)).not.toContain('AI Play');
+  });
+
   it('leaves out a screenshot that has no address', () => {
     const doc = writingDocument({}, write([slide({})]), [shot('a', 5)]);
     expect(writingMarkdown(doc, () => undefined)).not.toContain('![');

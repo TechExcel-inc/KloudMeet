@@ -43,7 +43,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const shareKey = await ensureShareKey(recording);
     const origin = publicOrigin(req);
     const doc = await loadWritingDocument(recording, { ...saved, presentation });
-    const markdown = writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`);
+    const markdown = writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${recordingReplayPath(shareKey, id, 'md')}`);
     const name = (doc.title.replace(/[\x00-\x1f\\/]/g, '').slice(0, 176).trim() || 'AI Write') + '.md';
     return new Response(markdown, { headers: {
       ...headers,
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const shareKey = await ensureShareKey(recording);
     const origin = publicOrigin(req);
-    return new Response(writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`), { headers: {
+    return new Response(writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${recordingReplayPath(shareKey, id, 'md')}`), { headers: {
       ...headers, 'Content-Type': 'text/markdown; charset=utf-8',
       'X-Writing-Revision': revision, 'X-LiveDoc-Meeting': String(meeting.kloudMeetingId), 'X-Doc-Name': encodeURIComponent(name),
     } });

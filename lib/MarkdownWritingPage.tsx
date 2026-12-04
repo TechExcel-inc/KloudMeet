@@ -1,0 +1,303 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Loader2, Menu, Pause, Play } from 'lucide-react';
+import { authFetch } from '@/lib/kloudSession';
+import { useI18n } from '@/lib/i18n';
+import type { MeetingPresentation } from '@/lib/meetingPresentation';
+import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import type { ReplayWriting } from '@/lib/replayWriting';
+import type { ShareShot } from '@/lib/shareShot';
+import { clock, documentKind, writingDocument } from '@/lib/writingDocument';
+import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
+import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
+import { playbackCue, playbackSections } from '@/lib/writingPlayback';
+import s from '@/styles/Replay.module.css';
+
+const RATES = [1, 1.25, 1.5] as const;
+
+/**
+ * MarkdownWritingPage — the Markdown document as a page that can be played
+ *
+ * The same text and placement as the .md file, screenshots full size. The floating toolbar reads
+ * it aloud in document order and highlights the sentence being read. Playing lives in the page
+ * only: the file stays plain Markdown.
+ */
+export function MarkdownWritingPage({ recordingKey, writing, presentation, shots }: {
+  recordingKey: string;
+  writing: ReplayWriting;
+  presentation: MeetingPresentation;
+  shots: ShareShot[];
+}) {
+  const { t } = useI18n();
+  const writingId = writing.id;
+  const doc = useMemo(() => writingDocument(writing, presentation, viewShots(shots)), [writing, presentation, shots]);
+  const queue = useMemo(() => playbackSections(doc), [doc]);
+  const blocksOf = useMemo(() => new Map(doc.groups.flatMap(group => group.sections).map(section => [section.index, section.blocks])), [doc]);
+
+  const root = useRef<HTMLDivElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const stop = useRef<AbortController | null>(null);
+  const clips = useRef(new Map<number, Promise<NarrationClip>>());
+  const wantsPlayback = useRef(false);
+  const startFraction = useRef(0);
+  const request = useRef(0);
+  const refreshed = useRef(false);
+
+  /** Position in `queue`; null before the first play */
+  const [at, setAt] = useState<number | null>(null);
+  const [clip, setClip] = useState<NarrationClip | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const [durations, setDurations] = useState<Record<number, number>>({});
+  const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const [error, setError] = useState<NarrationError | null>(null);
+  const [rate, setRate] = useState<number>(1);
+  const [following, setFollowing] = useState(true);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [note, setNote] = useState<'copied' | 'markdownFailed' | 'linkFailed' | null>(null);
+
+  const title = writing.name || presentation.title;
+  const kind = documentKind(doc);
+  const file = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/markdown?write=${encodeURIComponent(writingId)}`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const cache = clips.current;
+    stop.current = controller;
+    return () => {
+      controller.abort();
+      cache.clear();
+    };
+  }, [recordingKey, writingId]);
+
+  function loadClip(position: number, refresh = false): Promise<NarrationClip> {
+    const section = queue[position].index;
+    const existing = clips.current.get(section);
+    if (existing) return existing;
+    const loaded = fetchNarrationClip(recordingKey, writingId, section, refresh, stop.current!.signal);
+    clips.current.set(section, loaded);
+    void loaded.then(value => setDurations(known => ({ ...known, [section]: value.seconds })))
+      .catch(() => { if (clips.current.get(section) === loaded) clips.current.delete(section); });
+    return loaded;
+  }
+
+  function startMedia() {
+    void audio.current?.play().catch(() => {
+      // A newer section took over the element: that one starts itself.
+      if (audio.current?.readyState === 0) return;
+      wantsPlayback.current = false;
+      setPlaying(false);
+      setLoading(false);
+    });
+  }
+
+  /** Nothing is requested (or generated) before someone presses Play. */
+  function playFrom(position: number, fraction = 0, refresh = false) {
+    const media = audio.current;
+    wantsPlayback.current = true;
+    setEnded(false);
+    setError(null);
+    if (!refresh && position === at && clip && media && media.readyState >= 1) {
+      media.currentTime = fraction * clip.seconds;
+      startMedia();
+      return;
+    }
+    media?.pause();
+    if (refresh) clips.current.delete(queue[position].index);
+    refreshed.current = refresh;
+    startFraction.current = fraction;
+    const current = ++request.current;
+    setAt(position);
+    setClip(null);
+    setSeconds(0);
+    setLoading(true);
+    void loadClip(position, refresh).then(loaded => {
+      if (current === request.current) setClip(loaded);
+    }).catch((failure: unknown) => {
+      if (current !== request.current || stop.current?.signal.aborted) return;
+      wantsPlayback.current = false;
+      setLoading(false);
+      setError(narrationErrorOf(failure));
+    });
+  }
+
+  const fraction = clip ? Math.min(1, seconds / clip.seconds) : startFraction.current;
+  const busy = loading && wantsPlayback.current && !playing;
+
+  function toggle() {
+    if (playing || busy) {
+      wantsPlayback.current = false;
+      audio.current?.pause();
+      setLoading(false);
+      return;
+    }
+    setFollowing(true);
+    if (at === null || ended) playFrom(0);
+    else playFrom(at, fraction, error === 'playback');
+  }
+
+  // Prepare the next section while this one plays, so reading goes on without a gap.
+  useEffect(() => {
+    if (playing && at !== null && at + 1 < queue.length) void loadClip(at + 1).catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, at, queue.length]);
+
+  const current = at === null ? undefined : queue[at];
+  const cue = current && !ended ? playbackCue(current, blocksOf.get(current.index) ?? [], fraction) : null;
+  const cueKey = cue ? `${cue.section}:${cue.block}:${cue.sentence}` : '';
+
+  useEffect(() => {
+    if (!cueKey || !following) return;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.current?.querySelector('[data-reading]')?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
+  }, [cueKey, following]);
+
+  // Space plays or pauses, unless it belongs to what has the focus.
+  const toggleRef = useRef(toggle);
+  toggleRef.current = queue.length ? toggle : () => undefined;
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (event.key === 'Escape') setMenuOpen(false);
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(event.key)) setFollowing(false);
+      if (event.key !== ' ' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (target?.closest('input, textarea, select, button, a, [contenteditable="true"]')) return;
+      event.preventDefault();
+      toggleRef.current();
+    }
+    function onPointer(event: PointerEvent) {
+      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
+      // Dragging the scroll bar is reading on your own too
+      if (event.target === root.current) setFollowing(false);
+    }
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('pointerdown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('pointerdown', onPointer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!note) return;
+    const timer = window.setTimeout(() => setNote(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [note]);
+
+  const lengths = queue.map(section => durations[section.index] ?? presentation.slides[section.index].seconds);
+  const total = lengths.reduce((sum, length) => sum + length, 0);
+  const elapsed = ended ? total : at === null ? 0
+    : lengths.slice(0, at).reduce((sum, length) => sum + length, 0) + fraction * lengths[at];
+
+  function copyMarkdown() {
+    setMenuOpen(false);
+    void authFetch(file, { cache: 'no-store' }).then(async response => {
+      if (!response.ok) throw new Error('Could not load Markdown');
+      await navigator.clipboard.writeText(await response.text());
+      setNote('copied');
+    }).catch(() => setNote('markdownFailed'));
+  }
+
+  async function copyLink() {
+    setMenuOpen(false);
+    try {
+      await navigator.clipboard.writeText(window.location.origin + recordingReplayPath(recordingKey, writingId, 'md'));
+      setNote('copied');
+    } catch {
+      setNote('linkFailed');
+    }
+  }
+
+  const label = t(playing || busy ? 'replay.pause' : 'replay.write.aiPlay');
+  const errorKey = error === 'signIn' ? 'replay.write.voiceSignIn'
+    : error === 'generation' ? 'replay.write.voiceGenerationFailed' : 'replay.write.voicePlaybackFailed';
+  const noteKey = note === 'copied' ? 'replay.write.linkCopied'
+    : note === 'markdownFailed' ? 'replay.write.markdownCopyFailed' : 'replay.write.copyLinkFailed';
+  const message = note ? t(noteKey) : error ? t(errorKey) : busy ? t('replay.write.preparingVoice') : '';
+  const alert = note ? note !== 'copied' : !!error;
+
+  return <div ref={root} className={s.sharedWritingScroll} onWheel={() => setFollowing(false)} onTouchMove={() => setFollowing(false)}>
+    <div className={s.docPlayBar} role="toolbar" aria-label={t('replay.write.aiPlay')}>
+      {queue.length > 0 && <>
+        <button type="button" className={s.docPlayBtn} onClick={toggle} title={label}>
+          {busy ? <Loader2 className={s.docPlaySpin} size={16} aria-hidden="true" />
+            : playing ? <Pause size={16} aria-hidden="true" /> : <Play size={16} aria-hidden="true" />}
+          <span>{label}</span>
+        </button>
+        <span className={s.docPlayTime}>{clock(elapsed)} / {clock(total)}</span>
+      </>}
+      <div ref={menu} className={s.docPlayMenuWrap}>
+        <button type="button" className={s.iconBtn} aria-expanded={menuOpen} aria-label={t('replay.write.docMenu')}
+          title={t('replay.write.docMenu')} onClick={() => setMenuOpen(open => !open)}>
+          <Menu size={18} aria-hidden="true" />
+        </button>
+        {menuOpen && <div className={s.docPlayMenu}>
+          <button type="button" onClick={copyMarkdown}>{t('replay.write.copyMarkdown')}</button>
+          <a href={`${file}&download=1`} onClick={() => setMenuOpen(false)}>{t('replay.write.downloadMarkdown')}</a>
+          <button type="button" onClick={() => void copyLink()}>{t('replay.write.copyLink')}</button>
+          {queue.length > 0 && <div className={s.docPlayRates} role="group" aria-label={t('replay.write.playSpeed')}>
+            <span>{t('replay.write.playSpeed')}</span>
+            {RATES.map(value => <button key={value} type="button" aria-pressed={rate === value} onClick={() => {
+              setRate(value);
+              if (audio.current) audio.current.playbackRate = value;
+            }}>{value}x</button>)}
+          </div>}
+        </div>}
+      </div>
+      {message && !menuOpen && <p className={s.docPlayMessage} role={alert ? 'alert' : 'status'}>{message}</p>}
+    </div>
+    {playing && !following && <button type="button" className={s.docPlayFollow} onClick={() => setFollowing(true)}>
+      {t('replay.write.backToCurrent')}
+    </button>}
+    <main className={`${s.sharedWritingPage} ${s.sharedWritingDoc} ${s.docPlayPage}`}>
+      <h1>{title}</h1>
+      {kind && <p className={s.muted}>{kind}</p>}
+      {doc.description && <p className={s.muted}>{doc.description}</p>}
+      <WritingDocumentView doc={doc} images="full" cue={cue} onPlaySection={index => {
+        const position = queue.findIndex(section => section.index === index);
+        if (position < 0) return;
+        setFollowing(true);
+        playFrom(position);
+      }} />
+    </main>
+    <audio ref={audio} src={clip?.url} preload="auto"
+      onLoadedMetadata={event => {
+        if (!clip) return;
+        const media = event.currentTarget;
+        media.currentTime = startFraction.current * clip.seconds;
+        media.playbackRate = rate;
+        setSeconds(media.currentTime);
+        setLoading(false);
+        if (wantsPlayback.current) startMedia();
+      }}
+      onTimeUpdate={event => { if (clip) setSeconds(event.currentTarget.currentTime); }}
+      onWaiting={() => setLoading(true)}
+      onPlaying={() => { setLoading(false); setPlaying(true); }}
+      onPause={() => setPlaying(false)}
+      onError={() => {
+        if (!clip || at === null) return;
+        // A saved address may have run out: ask for a fresh one once.
+        if (!refreshed.current) {
+          const resume = wantsPlayback.current;
+          playFrom(at, fraction, true);
+          wantsPlayback.current = resume;
+          return;
+        }
+        wantsPlayback.current = false;
+        setPlaying(false);
+        setLoading(false);
+        setError('playback');
+      }}
+      onEnded={() => {
+        setPlaying(false);
+        if (at !== null && at + 1 < queue.length) playFrom(at + 1);
+        else {
+          wantsPlayback.current = false;
+          setEnded(true);
+        }
+      }} />
+  </div>;
+}

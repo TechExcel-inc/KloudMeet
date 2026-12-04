@@ -1836,5 +1836,11 @@
   "replay.write.pdfScreenshot": "会議のスクリーンショット",
   "replay.write.pdfScreenshotUnavailable": "スクリーンショットを読み込めませんでした",
   "replay.write.noSuggestions": "この会議の提案が見つかりませんでした。",
-  "replay.write.openPdfTab": "新しいタブで開く"
+  "replay.write.openPdfTab": "新しいタブで開く",
+  "replay.write.docMenu": "その他",
+  "replay.write.playSpeed": "速度",
+  "replay.write.backToCurrent": "再生位置に戻る",
+  "replay.write.playSection": "ここから再生",
+  "replay.write.copyLinkFailed": "URL をコピーできませんでした。もう一度お試しください。",
+  "replay.write.aiPlay": "AI 再生"
 }
