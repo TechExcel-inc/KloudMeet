@@ -9,7 +9,7 @@ import { useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
-import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
+import { writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import type { ShareShot } from '@/lib/shareShot';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
@@ -17,11 +17,46 @@ import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type Narratio
 import { authFetch } from '@/lib/kloudSession';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markNumber } from '@/lib/DocShotMarks';
-import { imageLines, playbackSections } from '@/lib/writingPlayback';
-import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
+import { lineCue, playbackSections } from '@/lib/writingPlayback';
+import { marksFocus, planLineMarks } from '@/lib/writingMarks';
+import { beatsShowing, readScriptPart, type ScriptPart } from '@/lib/writingScript';
 import s from '@/styles/Replay.module.css';
 
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
+/** A section's illustrated script: made, being made, or none (its text is played) */
+type PartState = ScriptPart | 'pending' | null;
+
+/** Words of a narration grouped into phrases of about seven, for the highlight and the captions. */
+function buildScript(pieces: readonly string[], byPiece: boolean) {
+  const tokens: string[] = [];
+  const phrases: { first: number; last: number; start: number; text: string }[] = [];
+  const boundaries: number[] = [];
+  let total = 0;
+  for (const piece of pieces) {
+    const own = narrationTokens(piece);
+    let phraseStart = tokens.length;
+    let phraseStartSeconds = total;
+    own.forEach((token, at) => {
+      tokens.push(token);
+      const index = tokens.length - 1;
+      total += Math.max(0.1, speakSeconds(token));
+      boundaries.push(total);
+      const end = at === own.length - 1 || (!byPiece && (index - phraseStart >= 7 || /[.!?。！？,，;；]$/u.test(token.trimEnd())));
+      if (end) {
+        phrases.push({ first: phraseStart, last: index, start: phraseStartSeconds, text: tokens.slice(phraseStart, index + 1).join('') });
+        phraseStart = index + 1;
+        phraseStartSeconds = total;
+      }
+    });
+  }
+  return { tokens, boundaries, total, phrases };
+}
+
+/** A section's beats as pieces of one text, spaced the way `scriptText` joins them. */
+function beatPieces(beats: readonly string[], language: string): string[] {
+  const tight = /^(zh|ja|ko)/i.test(language);
+  return beats.map((beat, at) => beat.trim() + (tight || at === beats.length - 1 ? '' : ' '));
+}
 
 export function SmartPlay({
   recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
@@ -70,34 +105,16 @@ export function SmartPlay({
   const [videoFailed, setVideoFailed] = useState(false);
   const onLiveDocFailure = useCallback(() => setLiveDocFailed(true), []);
   const [error, setError] = useState<NarrationError | null>(null);
-  const [marks, setMarks] = useState<WritingMarks | null>(null);
-  /** AI Play was pressed: the drawings are made if they are not yet */
-  const [wantMarks, setWantMarks] = useState(false);
-  const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
+  /** Illustrated scripts by section */
+  const [parts, setParts] = useState<Record<number, PartState>>({});
+  const partRequests = useRef(new Map<number, { generate: boolean; request: Promise<ScriptPart | null> }>());
   const slides = presentation.slides;
   const slide = slides[selection.index];
-  const scripts = useMemo(() => slides.map(({ narration }) => {
-    const tokens = narrationTokens(narration);
-    let total = 0;
-    let phraseStart = 0;
-    let phraseStartSeconds = 0;
-    const phrases: { first: number; last: number; start: number; text: string }[] = [];
-    const boundaries = tokens.map((token, index) => {
-      total += Math.max(0.1, speakSeconds(token));
-      if (index === tokens.length - 1 || index - phraseStart >= 7 || /[.!?。！？,，;；]$/u.test(token.trimEnd())) {
-        phrases.push({
-          first: phraseStart,
-          last: index,
-          start: phraseStartSeconds,
-          text: tokens.slice(phraseStart, index + 1).join(''),
-        });
-        phraseStart = index + 1;
-        phraseStartSeconds = total;
-      }
-      return total;
-    });
-    return { tokens, boundaries, total, phrases };
-  }), [slides]);
+  const scripts = useMemo(() => slides.map(({ narration }, index) => {
+    const part = parts[index];
+    const beats = part && part !== 'pending' && part.beats.length ? part.beats : null;
+    return { ...buildScript(beats ? beatPieces(beats, presentation.language) : [narration], !!beats), beats };
+  }), [slides, parts, presentation.language]);
   // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
   // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
   const viewed = useMemo(() => viewShots(shots), [shots]);
@@ -122,63 +139,59 @@ export function SmartPlay({
   }, [doc, slides]);
   const { tokens, boundaries, total, phrases } = scripts[selection.index];
 
-  // The AI drawings: shown when already made; made once someone plays.
-  useEffect(() => {
-    if (playing) setWantMarks(true);
-  }, [playing]);
+  /**
+   * A section's illustrated script. With `generate` (someone plays) a missing one is made, which
+   * takes a little while; asked again with `generate` after a plain answer, it is made then.
+   */
+  const requestPart = useCallback((index: number, generate: boolean): Promise<ScriptPart | null> => {
+    const known = partRequests.current.get(index);
+    if (known && (known.generate || !generate)) return known.request;
+    const url = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/script?write=${encodeURIComponent(writingId)}&section=${index}${generate ? '&generate=1' : ''}`;
+    const request = (async () => {
+      for (let tries = 0; tries < 50; tries++) {
+        const body = await authFetch(url, { cache: 'no-store' })
+          .then(response => response.ok ? response.json() as Promise<{ status?: string; part?: unknown }> : null)
+          .catch(() => null);
+        if (body?.status === 'ready') return readScriptPart(body.part);
+        if (body?.status !== 'generating') return null;
+        if (tries === 0) setParts(values => values[index] && values[index] !== 'pending' ? values : { ...values, [index]: 'pending' });
+        await new Promise<void>(resolve => window.setTimeout(resolve, 3000));
+      }
+      return null;
+    })().then(part => {
+      setParts(values => ({ ...values, [index]: part }));
+      return part;
+    });
+    partRequests.current.set(index, { generate, request });
+    return request;
+  }, [recordingKey, writingId]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer = 0;
-    let tries = 0;
-    const url = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/marks?write=${encodeURIComponent(writingId)}${wantMarks ? '&generate=1' : ''}`;
-    const ask = () => {
-      void authFetch(url, { cache: 'no-store', signal: controller.signal })
-        .then(response => response.ok ? response.json() : null)
-        .then((body: { status?: string; marks?: unknown } | null) => {
-          if (controller.signal.aborted) return;
-          if (body?.status === 'ready') {
-            setMarks(readWritingMarks(body.marks));
-            setMarksState(null);
-            return;
-          }
-          if (body?.status === 'generating' && ++tries < 45) {
-            setMarksState('generating');
-            timer = window.setTimeout(ask, 4000);
-            return;
-          }
-          if (body?.status === 'none' && !wantMarks) return;
-          console.warn('[ai-write marks]', body?.status ?? 'no answer');
-          if (wantMarks) setMarksState('unavailable');
-        })
-        .catch(() => {
-          if (!controller.signal.aborted && wantMarks) setMarksState('unavailable');
-        });
-    };
-    ask();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [recordingKey, writingId, wantMarks]);
-
-  useEffect(() => {
-    if (marksState !== 'unavailable') return;
-    const timer = window.setTimeout(() => setMarksState(null), 6000);
-    return () => window.clearTimeout(timer);
-  }, [marksState]);
-
-  const requestClip = useCallback((index: number, refresh = false) => {
-    const existing = clips.current.get(index);
+  const requestClip = useCallback((index: number, refresh = false, script = false) => {
+    const cacheKey = script ? -1 - index : index;
+    const existing = clips.current.get(cacheKey);
     if (existing) return existing;
     const controller = new AbortController();
     clipRequests.current.add(controller);
-    const request = fetchNarrationClip(recordingKey, writingId, index, refresh, controller.signal)
+    const request = fetchNarrationClip(recordingKey, writingId, index, refresh, controller.signal, script)
       .finally(() => clipRequests.current.delete(controller));
-    clips.current.set(index, request);
-    void request.catch(() => { if (clips.current.get(index) === request) clips.current.delete(index); });
+    clips.current.set(cacheKey, request);
+    void request.catch(() => { if (clips.current.get(cacheKey) === request) clips.current.delete(cacheKey); });
     return request;
   }, [recordingKey, writingId]);
+
+  /** The section's voice: its illustrated script when there is one, else its text. */
+  const requestVoice = useCallback(async (index: number, refresh = false) => {
+    const part = await requestPart(index, wantsPlayback.current);
+    if (part?.beats.length) {
+      try {
+        return await requestClip(index, refresh, true);
+      } catch {
+        // The script's voice could not be had: play the text instead.
+        setParts(values => ({ ...values, [index]: null }));
+      }
+    }
+    return requestClip(index, refresh);
+  }, [requestClip, requestPart]);
 
   useEffect(() => {
     const requests = clipRequests.current;
@@ -196,7 +209,7 @@ export function SmartPlay({
     setClip(null);
     setError(null);
     setSeconds(0);
-    void requestClip(selection.index, selection.refresh).then((loaded) => {
+    void requestVoice(selection.index, selection.refresh).then((loaded) => {
       if (!current) return;
       setDurations((values) => ({ ...values, [selection.index]: loaded.seconds }));
       setClip(loaded);
@@ -206,18 +219,18 @@ export function SmartPlay({
       setError(narrationErrorOf(failure));
     });
     return () => { current = false; };
-  }, [requestClip, selection]);
+  }, [requestVoice, selection]);
 
   useEffect(() => {
     if (!playing || selection.index + 1 >= slides.length || didPreload.current.has(selection.index)) return;
     didPreload.current.add(selection.index);
     const next = selection.index + 1;
     let current = true;
-    void requestClip(next).then((loaded) => {
+    void requestVoice(next).then((loaded) => {
       if (current) setDurations((values) => ({ ...values, [next]: loaded.seconds }));
     }).catch(() => undefined);
     return () => { current = false; };
-  }, [playing, requestClip, selection.index, slides.length]);
+  }, [playing, requestVoice, selection.index, slides.length]);
 
   useEffect(() => {
     activeText.current?.scrollIntoView({ block: 'start' });
@@ -230,28 +243,33 @@ export function SmartPlay({
   const sourceSeconds = writingSourceSeconds(slide, progress);
   const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
-  // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
-  const playSection = queue.find(item => item.index === selection.index);
-  const found = playSection ? playSection.lines.findIndex(item => progress < item.end) : -1;
-  const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
-  const shows = marks?.sections[String(selection.index)];
-  const chosen = shows?.[line]?.shot;
-  const shot = (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
-  const shotKey = shot ? String(shot.id ?? shot.url) : null;
+  // What is shown. With an illustrated script: the screenshot, zoom and drawings of the beat being
+  // said. Without one: the screenshot the document puts with the sentence, so it changes only
+  // where the text moves on to it.
+  const part = parts[selection.index];
+  const illustrated = part && part !== 'pending' && part.beats.length ? part : null;
+  const beat = illustrated ? Math.max(0, Math.min(illustrated.beats.length - 1, phraseIndex)) : 0;
+  const documentShot = useMemo(() => {
+    const section = queue.find(item => item.index === selection.index);
+    const blocks = doc.groups.flatMap(group => group.sections).find(item => item.index === selection.index)?.blocks;
+    if (!section || !blocks || illustrated) return null;
+    const found = section.lines.findIndex(item => progress < item.end);
+    const { image } = lineCue(section, blocks, found < 0 ? section.lines.length - 1 : found);
+    const block = image === null ? null : blocks[image];
+    return block?.kind === 'image' ? block.shot : null;
+  }, [queue, doc, selection.index, illustrated, progress]);
+  const beatShot = illustrated?.shows[beat]?.shot ?? null;
+  const shot = illustrated ? (beatShot ? viewed.find(item => item.key === beatShot) ?? null : null) : documentShot;
+  const shotKey = shot ? shot.key : null;
   const plan = useMemo(() => {
-    const drawn = shotKey ? marks?.shots[shotKey] : undefined;
-    if (!drawn || drawn.section !== selection.index || !playSection) return null;
-    let lines = shows ? shows.flatMap((show, n) => show.shot === shotKey ? [n] : []) : [];
-    if (!lines.length) {
-      const blocks = doc.groups.flatMap(group => group.sections).find(item => item.index === selection.index)?.blocks ?? [];
-      const image = blocks.findIndex(block => block.kind === 'image' && block.shot.key === shotKey);
-      lines = image >= 0 ? imageLines(playSection, blocks, image) : [];
-    }
-    const planned = planLineMarks(drawn, lines);
+    const drawn = illustrated && shotKey ? illustrated.shots[shotKey] : undefined;
+    if (!illustrated || !drawn || !shotKey) return null;
+    const planned = planLineMarks(drawn, beatsShowing(illustrated, shotKey));
     return planned && (planned.ink.length || planned.marks.length) ? planned : null;
-  }, [marks, shotKey, selection.index, playSection, shows, doc]);
-  const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
-  const focus = (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
+  }, [illustrated, shotKey]);
+  const line = beat;
+  const lineMarks = plan ? plan.marks.filter(mark => mark.line === beat) : [];
+  const focus = illustrated?.shows[beat]?.focus ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
     starts.push(starts[index] + (durations[index] ?? part.seconds));
@@ -327,6 +345,7 @@ export function SmartPlay({
 
   function retryNarration(refresh: boolean) {
     clips.current.delete(selection.index);
+    clips.current.delete(-1 - selection.index);
     select(selection.index, progress, refresh);
   }
 
@@ -358,7 +377,11 @@ export function SmartPlay({
     }
     wantsPlayback.current = true;
     if (ended) select(0);
-    else if (audio.current) playMedia(audio.current);
+    // First play: make the section's illustrated script if it is not made yet.
+    else if (parts[selection.index] === null && !partRequests.current.get(selection.index)?.generate) {
+      clips.current.delete(selection.index);
+      select(selection.index, progress);
+    } else if (audio.current) playMedia(audio.current);
   }
 
   return (
@@ -395,16 +418,12 @@ export function SmartPlay({
           </div>
         )}
         {!playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
-        {marksState && !buffering && !error && (
-          <div className={s.smartMarksNote} role="status">
-            {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}
-          </div>
-        )}
         {(buffering || error) && (
           <div className={s.smartNotice} role={error ? 'alert' : 'status'}>
             {t(error === 'signIn' ? 'replay.write.voiceSignIn' :
               error === 'generation' ? 'replay.write.voiceGenerationFailed' :
-              error === 'playback' ? 'replay.write.voicePlaybackFailed' : 'replay.write.preparingVoice')}
+              error === 'playback' ? 'replay.write.voicePlaybackFailed' :
+              part === 'pending' ? 'replay.write.marksPreparing' : 'replay.write.preparingVoice')}
             {error && error !== 'signIn' && <button type="button" className={s.iconBtn} onClick={() => {
               wantsPlayback.current = true;
               retryNarration(error === 'playback' && (selection.refresh === true || !!clip));
@@ -433,7 +452,27 @@ export function SmartPlay({
                 onClick={() => playFrom(index)}>{part.title}</button></h3>
               <button type="button" className={s.writingPlayTime} onClick={() => playFrom(index)}>{time}</button>
             </div>
-            <p>{(() => {
+            <p>{script.beats ? script.phrases.map((phrase, position) => {
+              // The illustrated script: each beat, with its screenshot where the voice moves to it.
+              const shows = (parts[index] as ScriptPart).shows;
+              const key = shows[position]?.shot;
+              const fresh = key && key !== shows[position - 1]?.shot ? viewed.find(item => item.key === key) : undefined;
+              const highlighted = active && position === phraseIndex;
+              const label = phrase.text.trimEnd();
+              return <span key={phrase.first}>
+                {fresh && (
+                  <button type="button" className={s.writingDocThumb + ' ' + s.smartScriptThumb}
+                    aria-label={t('replay.write.screenshot')} onClick={() => playFrom(index, phrase.start / script.total)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={fresh.url} alt="" loading="lazy" />
+                  </button>
+                )}
+                <button type="button" className={s.smartPhrase}
+                  onClick={() => playFrom(index, phrase.start / script.total)}>
+                  {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
+                </button>{phrase.text.slice(label.length)}
+              </span>;
+            }) : (() => {
               let covered = 0;
               let placed = 0;
               return script.phrases.map((phrase, position) => {
