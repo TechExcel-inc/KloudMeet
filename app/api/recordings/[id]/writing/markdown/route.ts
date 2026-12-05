@@ -4,7 +4,7 @@ import { apiJson } from '@/lib/apiMsg';
 import { publicOrigin } from '@/lib/calendar/server';
 import { prisma } from '@/lib/db';
 import { authorizeRecordingView, ensureShareKey, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
-import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { recordingReplayPath, writingSharePath } from '@/lib/recordingReplayPath';
 import { isWritingId } from '@/lib/replayWriting';
 import { readWritingAttachment, writingRevision, writingState } from '@/lib/replayWriting.server';
 import { writingMarkdown } from '@/lib/writingDocument';
@@ -43,7 +43,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const shareKey = await ensureShareKey(recording);
     const origin = publicOrigin(req);
     const doc = await loadWritingDocument(recording, { ...saved, presentation });
-    const markdown = writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${recordingReplayPath(shareKey, id, 'md')}`);
+    const markdown = writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${writingSharePath(shareKey, saved, 'md')}`);
     const name = (doc.title.replace(/[\x00-\x1f\\/]/g, '').slice(0, 176).trim() || 'AI Write') + '.md';
     return new Response(markdown, { headers: {
       ...headers,
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     }
     const shareKey = await ensureShareKey(recording);
     const origin = publicOrigin(req);
-    return new Response(writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${recordingReplayPath(shareKey, id, 'md')}`), { headers: {
+    return new Response(writingMarkdown(doc, shot => `${origin}${shotPath(shareKey, shot.id)}`, `${origin}${writingSharePath(shareKey, saved, 'md')}`), { headers: {
       ...headers, 'Content-Type': 'text/markdown; charset=utf-8',
       'X-Writing-Revision': revision, 'X-LiveDoc-Meeting': String(meeting.kloudMeetingId), 'X-Doc-Name': encodeURIComponent(name),
     } });

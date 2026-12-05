@@ -5,7 +5,7 @@ import { Loader2, Menu, Pause, Pencil, Play } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
-import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { writingSharePath } from '@/lib/recordingReplayPath';
 import type { ReplayWriting } from '@/lib/replayWriting';
 import type { ShareShot } from '@/lib/shareShot';
 import { clock, documentKind, writingDocument } from '@/lib/writingDocument';
@@ -374,7 +374,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   async function copyLink() {
     setMenuOpen(false);
     try {
-      await navigator.clipboard.writeText(window.location.origin + recordingReplayPath(recordingKey, writingId, 'md'));
+      await navigator.clipboard.writeText(window.location.origin + writingSharePath(recordingKey, writing, 'md'));
       setNote('copied');
     } catch {
       setNote('linkFailed');

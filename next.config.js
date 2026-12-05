@@ -64,7 +64,7 @@ const nextConfig = {
   // Proxy SkyMeet backend /api/* to remote — see config/devApiProxy.mjs for local-only exclusions.
   rewrites: async () => {
     // People type /Download; pages are case-sensitive, rewrite sources are not
-    const afterFiles = [{ source: '/download', destination: '/download' }];
+    const afterFiles = [{ source: '/download', destination: '/download' }, { source: '/aiwriter/:code', destination: '/AIWriter/:code' }];
     if (!REMOTE_API) return { beforeFiles: [], afterFiles, fallback: [] };
     return { ...buildDevApiRewrites(REMOTE_API), afterFiles, fallback: [] };
   },

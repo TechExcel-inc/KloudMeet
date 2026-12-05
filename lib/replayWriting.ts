@@ -82,6 +82,8 @@ export function readP1Spec(value: unknown): P1SpecState | undefined {
 
 export interface ReplayWriting extends WritingBrief {
   id: string;
+  /** The code of its short address (lib/aiWriterCode.server.ts) */
+  code?: string;
   voice: WritingVoice;
   type?: WritingType;
   product?: Pick<WritingProduct, 'id' | 'name'>;

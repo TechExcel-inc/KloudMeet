@@ -11,7 +11,7 @@ import {
   type JoinFacts,
   type RecordingFacts,
 } from './meetingAccess';
-import { recordingReplayPath, replayWritingId, replayWritingView, safeReplayNext } from './recordingReplayPath';
+import { aiWriterPath, recordingReplayPath, replayWritingId, replayWritingView, safeReplayNext } from './recordingReplayPath';
 
 const nobody: JoinFacts = {
   level: 'PROTECTED',
@@ -203,6 +203,15 @@ describe('safeReplayNext', () => {
     expect(safeReplayNext(`${path}&next=/rooms/x`)).toBeNull();
     expect(safeReplayNext('/rooms/x?write=legacy-5')).toBeNull();
     expect(safeReplayNext('/recordings/abc?write=bogus')).toBeNull();
+  });
+
+  it('keeps the short address of an AI Write', () => {
+    const code = 'Ab3_-'.repeat(4) + 'xy';
+    for (const path of [aiWriterPath(code), aiWriterPath(code, 'pdf'), aiWriterPath(code, 'playback')]) expect(safeReplayNext(path)).toBe(path);
+    expect(aiWriterPath(code)).toBe(`/AIWriter/${code}`);
+    for (const raw of [`/AIWriter/${code}?view=md&next=//evil.com`, `/AIWriter/${code}/..`, '/AIWriter/short', `//AIWriter/${code}`]) {
+      expect(safeReplayNext(raw)).toBeNull();
+    }
   });
 
   it('rejects anything else', () => {

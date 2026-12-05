@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
-import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
 import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
 import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
@@ -699,7 +699,8 @@ export function ReplayWritingPanel({
           <div className={s.writingMenu + ' ' + s.writingActionMenu}>
             {current?.presentation && <button type="button" onClick={() => {
               closeActions();
-              window.open(`${recordingReplayPath(recordingShareKey, current.id, 'md')}&play=1`, '_blank', 'noopener');
+              const path = writingSharePath(recordingShareKey, current, 'md');
+              window.open(`${path}${path.includes('?') ? '&' : '?'}play=1`, '_blank', 'noopener');
             }}>
               <Play aria-hidden="true" /><span>{t('replay.write.playLiveDoc')}</span>
             </button>}
@@ -754,10 +755,10 @@ export function ReplayWritingPanel({
               // One address per row: the page a person opens. A coding tool given the Markdown
               // page's address reads the file behind it.
               ['markdown', current.markdownDoc ? markdownDocUrl(current.markdownDoc.attachmentId)
-                : recordingReplayPath(recordingShareKey, current.id, 'md')],
-              ['playback', recordingReplayPath(recordingShareKey, current.id, 'playback')],
+                : writingSharePath(recordingShareKey, current, 'md')],
+              ['playback', writingSharePath(recordingShareKey, current, 'playback')],
               ['liveDoc', current.pdf ? pdfUrl(current.pdf.attachmentId) : undefined],
-              ['pdf', current.pdf ? recordingReplayPath(recordingShareKey, current.id, 'pdf') : undefined],
+              ['pdf', current.pdf ? writingSharePath(recordingShareKey, current, 'pdf') : undefined],
             ] as const).map(([kind, path]) => {
               const url = path ? new URL(path, window.location.origin).href : undefined;
               return <div key={kind} className={s.writingShareRow}>

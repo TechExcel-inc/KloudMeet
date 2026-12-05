@@ -8,7 +8,7 @@ import { useI18n } from '@/lib/i18n';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import type { ReplayWriting, WritingTranscriptLine } from '@/lib/replayWriting';
-import type { WritingReplayView } from '@/lib/recordingReplayPath';
+import { aiWriterPath, type WritingReplayView } from '@/lib/recordingReplayPath';
 import type { ShareShot } from '@/lib/shareShot';
 import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
@@ -47,6 +47,15 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
     }
   }, []);
   const writing = latest === null ? null : shown?.writing;
+  const code = writing?.code;
+  useEffect(() => {
+    // An address shared before short ones existed: show the short one from here on.
+    if (!code || !window.location.pathname.startsWith('/recordings/')) return;
+    // Keep Play AI Write LiveDoc's flag if the page has not used it yet.
+    const play = new URLSearchParams(window.location.search).get('play') === '1';
+    const path = aiWriterPath(code, view);
+    window.history.replaceState(window.history.state, '', play ? `${path}${path.includes('?') ? '&' : '?'}play=1` : path);
+  }, [code, view]);
   const [scriptVisible, setScriptVisible] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);

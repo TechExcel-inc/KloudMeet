@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { aiWriterCode } from '@/lib/aiWriterCode.server';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { Prisma, type Recording, type RecordingWriting } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -63,6 +64,7 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     ? row.content.sourceId : undefined;
   return {
     id: row.id,
+    code: aiWriterCode(row.recordingId, row.id),
     ...writingClassification(row.content),
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
     pdf: presentation ? readWritingPdf(row.content) ?? undefined : undefined,

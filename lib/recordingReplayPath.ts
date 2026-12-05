@@ -9,6 +9,16 @@ export function recordingReplayPath(shareKey: string, writingId?: string, view?:
   return isWritingId(writingId) ? `${path}?write=${writingId}${view ? `&view=${view}` : ''}` : path;
 }
 
+/** An AI Write's short address. The Markdown document is what it opens, so that view is left out. */
+export function aiWriterPath(code: string, view: WritingReplayView = 'md'): string {
+  return `/AIWriter/${code}${view === 'md' ? '' : `?view=${view}`}`;
+}
+
+/** The address to share for a write: the short one, or the long one from a server that gives no code. */
+export function writingSharePath(recordingKey: string, writing: { id: string; code?: string }, view: WritingReplayView): string {
+  return writing.code ? aiWriterPath(writing.code, view) : recordingReplayPath(recordingKey, writing.id, view);
+}
+
 export function replayWritingId(search: string): string | undefined {
   const writingId = new URLSearchParams(search).get('write');
   return isWritingId(writingId) ? writingId : undefined;
@@ -19,8 +29,9 @@ export function replayWritingView(search: string): WritingReplayView | undefined
   return view === 'playback' || view === 'pdf' || view === 'md' ? view : undefined;
 }
 
-/** Only allow a same-origin return path: a replay, or a meeting (sign in to join). */
+/** Only allow a same-origin return path: a replay, an AI Write, or a meeting (sign in to join). */
 export function safeReplayNext(raw: string | null): string | null {
+  if (raw && /^\/AIWriter\/[A-Za-z0-9_-]{22}(?:\?view=(?:playback|pdf))?$/.test(raw)) return raw;
   if (!raw || !(raw.startsWith('/recordings/') || /^\/rooms\/[^/]+$/.test(raw))) return null;
   if (raw.includes('..') || raw.includes('\\') || raw.includes('//')) return null;
   if (raw.includes('#')) return null;

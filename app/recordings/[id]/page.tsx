@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, ChevronDown, Globe, Layers3, Settings2 } from 'lucide-react';
 import { useParams } from 'next/navigation';
@@ -10,7 +10,8 @@ import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
-import { recordingReplayPath, replayWritingId, replayWritingView, type WritingReplayView } from '@/lib/recordingReplayPath';
+import { recordingReplayPath, replayWritingId, replayWritingView, type WritingReplayView, aiWriterPath } from '@/lib/recordingReplayPath';
+import { ReplayLinkContext } from '@/lib/ReplayLinkContext';
 import { ReplayMeetingDialog } from '@/lib/ReplayMeetingDialog';
 import { RecordingTranscribePrompt } from '@/lib/RecordingTranscribePrompt';
 import { IDLE_TRANSCRIBE, isSttActive, type TranscribeState } from '@/lib/recordingTranscribeState';
@@ -854,7 +855,9 @@ function InfoPanel({
 /* ─── Main Page ──────────────────────────────────────────── */
 export default function ReplayPage() {
   const params = useParams();
-  const id = params?.id as string;
+  /** Set when opened by an AI Write's short address, which names the recording and the write */
+  const link = useContext(ReplayLinkContext);
+  const id = link?.recordingKey ?? (params?.id as string);
   const { t, locale, setLocale } = useI18n();
   useStoredTheme();
 
@@ -867,12 +870,17 @@ export default function ReplayPage() {
   const [playing, setPlaying] = useState(false);
   // null = 还没手动选过：有纪要时先看纪要，否则看转写
   const [activeTab, setActiveTab] = useState<'summary' | 'transcript' | 'info' | null>(null);
-  const [sharedWritingId, setSharedWritingId] = useState<string>();
-  const [sharedWritingView, setSharedWritingView] = useState<WritingReplayView>();
+  const [sharedWritingId, setSharedWritingId] = useState<string | undefined>(link?.writingId);
+  const [sharedWritingView, setSharedWritingView] = useState<WritingReplayView | undefined>(link?.view);
   useEffect(() => {
+    if (link) return;
     setSharedWritingId(replayWritingId(window.location.search));
     setSharedWritingView(replayWritingView(window.location.search));
-  }, [id]);
+  }, [id, link]);
+  /** This page's own address, to come back to after signing in */
+  const ownPath = useCallback(() => link ? aiWriterPath(link.code, link.view)
+    : /^\/AIWriter\//.test(window.location.pathname) ? window.location.pathname + window.location.search
+      : recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search)), [id, link]);
   const [reloadKey, setReloadKey] = useState(0);
   const [sessionOn, setSessionOn] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
@@ -952,7 +960,7 @@ export default function ReplayPage() {
           } catch {
             /* ignore */
           }
-          window.location.href = `/?next=${encodeURIComponent(recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search)))}`;
+          window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
           return;
         }
         if (res.status === 403) {
@@ -974,7 +982,7 @@ export default function ReplayPage() {
         if (!redirected) setLoading(false);
       }
     })();
-  }, [id, t, reloadKey]);
+  }, [id, t, reloadKey, ownPath]);
 
   const handleTranscribeDone = useCallback(() => {
     setRegenerateTranscript(false);
@@ -1112,7 +1120,7 @@ export default function ReplayPage() {
   if (blocked) {
     return (
       <div className={s.center}>
-        <RecordingAccessBlocked recordingKey={id} blocked={blocked} />
+        <RecordingAccessBlocked recordingKey={id} blocked={blocked} returnPath={ownPath()} />
       </div>
     );
   }
@@ -1425,7 +1433,7 @@ export default function ReplayPage() {
                     } catch {
                       /* ignore */
                     }
-                    window.location.href = `/?next=${encodeURIComponent(recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search)))}`;
+                    window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
                   }}
                 >
                   {t('nav.signOut')}
