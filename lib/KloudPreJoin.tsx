@@ -11,6 +11,7 @@ import type { LocalUserChoices } from '@livekit/components-react';
 import { ChevronDown, Mic, MicOff, TriangleAlert, Video, VideoOff, Volume2 } from 'lucide-react';
 import styles from '../styles/PreJoin.module.css';
 import { useI18n } from './i18n';
+import { isToolbarMobileUserAgent } from './useToolbarIsMobile';
 import { saveAudioOutputDeviceId, loadAudioOutputDeviceId } from './audioOutputChoice';
 import { classifyDeviceError, type DeviceIssue } from './deviceIssue';
 import { VideoBackgroundDialog, backgroundLabel } from './VideoBackgroundDialog';
@@ -311,8 +312,20 @@ export function KloudPreJoin({
     saveUsername(username);
   }, [username, saveUsername]);
 
-  const mic = useDevicePreview('audio', canUseMediaDevices && audioEnabled, audioDeviceId, onError);
-  const cam = useDevicePreview('video', canUseMediaDevices && videoEnabled, videoDeviceId, onError);
+  // 手机不在进页面时打开设备。那次申请没有点击，iOS 会拒绝，还会占着麦，点「加入」时再申请就失败。
+  const mobilePreview = React.useState(() => isToolbarMobileUserAgent())[0];
+  const mic = useDevicePreview(
+    'audio',
+    !mobilePreview && canUseMediaDevices && audioEnabled,
+    audioDeviceId,
+    onError,
+  );
+  const cam = useDevicePreview(
+    'video',
+    !mobilePreview && canUseMediaDevices && videoEnabled,
+    videoDeviceId,
+    onError,
+  );
   const videoBackground = usePreviewVideoBackground(cam.track);
   const [backgroundOpen, setBackgroundOpen] = React.useState(false);
 
@@ -433,8 +446,8 @@ export function KloudPreJoin({
               : 'off'
         ];
 
-  const micOn = mic.status !== 'off';
-  const camOn = cam.status !== 'off';
+  const micOn = mobilePreview ? audioEnabled : mic.status !== 'off';
+  const camOn = mobilePreview ? videoEnabled : cam.status !== 'off';
   const micToggleLabel = micOn
     ? tf('toolbar.muteMic', 'Turn off microphone')
     : tf('toolbar.unmuteMic', 'Turn on microphone');
@@ -489,7 +502,9 @@ export function KloudPreJoin({
                     {trimmedName ? Array.from(trimmedName)[0] : '?'}
                   </div>
                   <span className={styles.camOffText} role="status">
-                    {camTitle}
+                    {mobilePreview && videoEnabled
+                      ? tf('prejoin.devicesOnJoin', 'Microphone and camera start when you join')
+                      : camTitle}
                   </span>
                 </>
               )}

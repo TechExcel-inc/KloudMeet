@@ -1242,6 +1242,7 @@
   "livedoc.stillLoadingDetail": "ネットワークが遅いと時間がかかることがあります。このまま待つか、再読み込みしてください。",
 
   "prejoin.cameraIsOff": "カメラはオフです",
+  "prejoin.devicesOnJoin": "マイクとカメラは参加時に起動します",
 
   "prejoin.nobodyHereYet": "まだ誰も参加していません",
 

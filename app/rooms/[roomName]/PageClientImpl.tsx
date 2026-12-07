@@ -40,7 +40,7 @@ import { RemoteControlOverlay, RemoteControlRequest } from '@/lib/RemoteControlO
 import { useCaptions } from '@/lib/RtasrHelper/useCaptions';
 import { CaptionsOverlay } from '@/lib/RtasrHelper/CaptionsOverlay';
 import { useIsDesktop } from '@/lib/useIsDesktop';
-import { useToolbarIsMobile } from '@/lib/useToolbarIsMobile';
+import { isToolbarMobileUserAgent } from '@/lib/useToolbarIsMobile';
 import { ConnectionDetails } from '@/lib/types';
 import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
 import {
@@ -123,6 +123,50 @@ import {
 const CONN_DETAILS_ENDPOINT =
   process.env.NEXT_PUBLIC_CONN_DETAILS_ENDPOINT ?? '/api/connection-details';
 
+function stopStream(stream: MediaStream): void {
+  stream.getTracks().forEach((track) => track.stop());
+}
+
+/** 权限框一直不回来时，加入不能卡死。到点就继续，迟到的授权仍会关掉临时轨道。 */
+function finishWithin(work: Promise<void>, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, ms);
+    void work.then(() => {
+      window.clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
+/**
+ * 在点击「加入」的这一下向系统要设备。iOS 过了第一个 await 就不再认这次点击。
+ * 麦克风单独申请：和摄像头绑在一起时，摄像头失败会把麦克风权限一并拒绝。
+ */
+function primeMobileCapture(audio: boolean, video: boolean): Promise<void> {
+  if (!isToolbarMobileUserAgent() || (!audio && !video)) return Promise.resolve();
+  const ask = navigator.mediaDevices?.getUserMedia?.bind(navigator.mediaDevices);
+  if (!ask) return Promise.resolve();
+  const mic = audio ? ask({ audio: true }).then(stopStream).catch(() => undefined) : Promise.resolve();
+  const cam = video ? ask({ video: true }).then(stopStream).catch(() => undefined) : Promise.resolve();
+  return Promise.all([mic, cam]).then(() => undefined);
+}
+
+/** 领票失败再试一次。手机网络抖一下时，电脑那种一次成功的路径在这里会先断掉。 */
+async function fetchJoinTicket(url: string): Promise<Response> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetchWithTimeout(url, connectionDetailsFetchInit(), 30_000);
+      if (resp.status < 500 || attempt === 1) return resp;
+    } catch (err) {
+      last = err;
+      if (attempt === 1) throw err;
+    }
+    await new Promise((resolve) => window.setTimeout(resolve, 1000));
+  }
+  throw last instanceof Error ? last : new Error('Network error');
+}
+
 const SHOW_SETTINGS_MENU = process.env.NEXT_PUBLIC_SHOW_SETTINGS_MENU == 'true';
 
 export function PageClientImpl(props: {
@@ -146,6 +190,8 @@ export function PageClientImpl(props: {
   );
 
   const [prejoinReady, setPrejoinReady] = React.useState(false);
+  const [joinBusy, setJoinBusy] = React.useState(false);
+  const joinLockRef = React.useRef(false);
   const [resolveReady, setResolveReady] = React.useState(false);
   const [entryLoadError, setEntryLoadError] = React.useState<string | null>(null);
   const [resolveEpoch, setResolveEpoch] = React.useState(0);
@@ -763,7 +809,15 @@ export function PageClientImpl(props: {
 
   const handlePreJoinSubmit = React.useCallback(
     async (values: LocalUserChoices) => {
-      if (personalRoomSwitching) return;
+      if (personalRoomSwitching || joinLockRef.current) return;
+      joinLockRef.current = true;
+      setJoinBusy(true);
+      let entered = false;
+      let retryJoin = false;
+      const primed = finishWithin(
+        primeMobileCapture(values.audioEnabled, values.videoEnabled),
+        20_000,
+      );
       const audioDeviceId = normalizeCaptureDeviceId(values.audioDeviceId) ?? 'default';
       const videoDeviceId = normalizeCaptureDeviceId(values.videoDeviceId) ?? 'default';
       try {
@@ -798,10 +852,15 @@ export function PageClientImpl(props: {
 
       // Protected meeting and not on the list: ask the host first (lib/meetingAccess.ts).
       if (!isBot && !admittedRef.current && access?.decision === 'knock') {
-        if ((await startKnock(roomToJoin, values)) !== 'admitted') return;
+        if ((await startKnock(roomToJoin, values)) !== 'admitted') {
+          joinLockRef.current = false;
+          setJoinBusy(false);
+          return;
+        }
       }
 
       try {
+        await primed;
         setPreJoinChoices(values);
         const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
         url.searchParams.append('roomName', roomToJoin);
@@ -816,11 +875,7 @@ export function PageClientImpl(props: {
           url.searchParams.append('accessLevel', accessLevel);
         }
         // A host's join makes many LiveKit calls in a row; far from LiveKit that passes 15 s
-        const connectionDetailsResp = await fetchWithTimeout(
-          url.toString(),
-          connectionDetailsFetchInit(),
-          30_000,
-        );
+        const connectionDetailsResp = await fetchJoinTicket(url.toString());
         if (connectionDetailsResp.status === 401) {
           handleKloudSessionExpired();
           return;
@@ -852,7 +907,7 @@ export function PageClientImpl(props: {
             }
             const state = await loadAccess();
             if (code === 'KNOCK_REQUIRED' && state?.decision === 'knock' && !admittedRef.current) {
-              if ((await startKnock(roomToJoin, values)) === 'admitted') void submitRef.current(values);
+              if ((await startKnock(roomToJoin, values)) === 'admitted') retryJoin = true;
             }
             return;
           }
@@ -865,6 +920,7 @@ export function PageClientImpl(props: {
           );
         }
         const connectionDetailsData = await connectionDetailsResp.json();
+        entered = true;
         setConnectionDetails(connectionDetailsData);
 
         const joinedRoomName =
@@ -922,6 +978,12 @@ export function PageClientImpl(props: {
                 ? t('prejoin.connectError', { error: String(status) })
                 : t('prejoin.errorNetwork');
         alert(userMessage);
+      } finally {
+        if (!entered) {
+          joinLockRef.current = false;
+          setJoinBusy(false);
+        }
+        if (retryJoin) void submitRef.current(values);
       }
     },
     [
@@ -986,7 +1048,11 @@ export function PageClientImpl(props: {
     };
     void tick();
     const id = window.setInterval(() => void tick(), 2000);
-    const onPageHide = () => cancelKnock(knockRoom);
+    const onPageHide = () => {
+      // 手机切后台、锁屏也会 pagehide。这时人还在等主持人，不能把申请取消掉。
+      if (isToolbarMobileUserAgent()) return;
+      cancelKnock(knockRoom);
+    };
     window.addEventListener('pagehide', onPageHide);
     return () => {
       stopped = true;
@@ -1403,7 +1469,7 @@ export function PageClientImpl(props: {
                 micLabel={t('prejoin.microphone')}
                 camLabel={t('prejoin.webcam')}
                 mediaUnavailableLabel={t('prejoin.mediaRequiresSecureContext')}
-                joinButtonDisabled={personalRoomSwitching}
+                joinButtonDisabled={personalRoomSwitching || joinBusy}
                 title={preJoinTitle}
                 subtitle={preJoinSubtitle}
                 subtitleIsNotice={isHost && isActive}

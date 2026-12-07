@@ -14,6 +14,7 @@ import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { joinPathFromInput, roomIdFromJoinInput, roomPath } from '@/lib/roomUrl';
 import { recordingModeOf } from '@/lib/recordingControls';
 import { joinLevelOf } from '@/lib/meetingAccess';
 import {
@@ -558,14 +559,14 @@ export function DashboardView({
   };
 
   const copyMeetingLink = (meeting: any, finishedPath?: string) => {
-    const link = new URL(finishedPath ?? `/?code=${encodeURIComponent(meeting.roomName)}`, window.location.origin).href;
+    const link = new URL(finishedPath ?? roomPath(meeting.roomName), window.location.origin).href;
     navigator.clipboard?.writeText(link);
     toast.show(t('schedule.linkCopied'));
     setInviteMenuRoomName(null);
   };
 
   const copyMeetingInvite = (meeting: any) => {
-    const link = `${window.location.origin}/?code=${encodeURIComponent(meeting.roomName)}`;
+    const link = `${window.location.origin}${roomPath(meeting.roomName)}`;
     const hostName =
       meeting?.createdByMember?.fullName ||
       meeting?.createdByMember?.username ||
@@ -777,14 +778,10 @@ export function DashboardView({
     }
     if (isJoining) return;
     
-    let roomId = raw;
-    if (raw.includes('/rooms/')) {
-      roomId = raw.split('/rooms/')[1].split('?')[0].split('#')[0];
-    } else {
-      roomId = raw.replace(/\s/g, '');
-    }
+    const roomId = roomIdFromJoinInput(raw);
+    const target = joinPathFromInput(raw);
 
-    if (!roomId) {
+    if (!roomId || !target) {
       toast.show(t('anon.enterValidCode'));
       return;
     }
@@ -813,7 +810,7 @@ export function DashboardView({
       
       // 6. Already In Progress
       if (data.isActive) {
-        router.push(`/rooms/${roomId}`);
+        router.push(target);
         return;
       }
 
@@ -829,13 +826,13 @@ export function DashboardView({
         } else {
           // 3. Past Start Date (But Not Started)
           toast.show(t('anon.pastStartTime'));
-          router.push(`/rooms/${roomId}`);
+          router.push(target);
           return;
         }
       }
       
       // Valid routing
-      router.push(`/rooms/${roomId}`);
+      router.push(target);
     } catch(e) {
       console.error(e);
       setWarningMessage(t('anon.apiError'));

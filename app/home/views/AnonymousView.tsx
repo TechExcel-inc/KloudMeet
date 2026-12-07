@@ -6,7 +6,7 @@ import { useI18n } from '@/lib/i18n';
 import styles from '../../../styles/Home.module.css';
 import { TopToolbar } from '../components/TopToolbar';
 import { useTx } from '../components/ui';
-import { roomPath } from '@/lib/roomUrl';
+import { joinPathFromInput, roomIdFromJoinInput } from '@/lib/roomUrl';
 import { MAC_APP_AVAILABLE } from '@/lib/desktopRelease';
 
 const SLIDE_COUNT = 3;
@@ -230,19 +230,13 @@ export function AnonymousView({
     }
     if (isJoining) return;
 
-    let roomId = raw;
-    if (raw.includes('/rooms/')) {
-      roomId = raw.split('/rooms/')[1].split('?')[0].split('#')[0];
-    } else {
-      roomId = raw.replace(/\s/g, '');
-    }
+    const roomId = roomIdFromJoinInput(raw);
+    const roomPathTarget = joinPathFromInput(raw);
 
-    if (!roomId) {
+    if (!roomId || !roomPathTarget) {
       toast.show(t('anon.enterValidCode'));
       return;
     }
-
-    const roomPathTarget = roomPath(roomId);
 
     setIsJoining(true);
 

@@ -1419,6 +1419,7 @@
   "livedoc.stillLoadingDetail": "This can take longer on a slow network. Keep waiting, or reload.",
 
   "prejoin.cameraIsOff": "Camera is off",
+  "prejoin.devicesOnJoin": "Microphone and camera start when you join",
 
   "prejoin.nobodyHereYet": "No one else is here yet",
 

@@ -1228,6 +1228,7 @@
   "livedoc.stillLoadingDetail": "网络较慢时会久一些，可以继续等，也可以重新加载。",
 
   "prejoin.cameraIsOff": "摄像头已关闭",
+  "prejoin.devicesOnJoin": "加入会议时再打开麦克风和摄像头",
 
   "prejoin.nobodyHereYet": "还没有其他人进来",
 
