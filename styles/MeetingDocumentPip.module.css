@@ -639,6 +639,8 @@
   background: #1e293b;
   position: relative;
   display: block;
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow 0.28s ease;
 }
 
 .heroCell :global(.floating-grid-video) {

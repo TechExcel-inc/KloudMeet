@@ -8,6 +8,7 @@ import type { KloudTileMediaRestrictionProps } from '@/app/rooms/[roomName]/room
 import { getDesktopMiniWindow } from '@/lib/documentPipSupport';
 import { getInitials } from '@/lib/getInitials';
 import { shownRemoteParticipants } from '@/lib/participantReady';
+import { orderSmartCam } from '@/lib/smartCamOrder';
 import styles from '@/styles/MeetingDocumentPip.module.css';
 
 export interface MeetingDocumentPipLabels {
@@ -93,6 +94,8 @@ const COMPACT_MIN = 48;
 const COMPACT_COLS_MIN = 4;
 const COMPACT_COLS_MAX = 8;
 const COLLAPSED_MAX = 5;
+/** Quiet this long before a speaker leaves the spot behind the host. */
+const SPEAK_HOLD_MS = 1600;
 /** Avatar tones in the pill (.tone0–5), the same calm set as the replay page */
 const AVATAR_TONES = 6;
 const AVATAR_SIZE = 30;
@@ -327,78 +330,25 @@ function pillEntries(
   return [...shown.slice(0, max - 1), sharer];
 }
 
+/** Keeps the roster order: the first rows stay large, the rest go to the small grid. */
 function splitRoster(
   room: Room,
   entries: { id: string; name: string }[],
-  hostIdentity: string,
-  cohostIdentities: string[],
   heroCap: number,
 ): { heroes: RosterRow[]; rest: RosterRow[] } {
   const resolve = (id: string): Participant | undefined =>
     id === 'local' ? room.localParticipant : room.remoteParticipants.get(id);
 
-  const identityFor = (id: string) => (id === 'local' ? room.localParticipant.identity : id);
-
-  const hasVideo = (p: Participant) => {
-    const camPub = p.getTrackPublication(Track.Source.Camera);
-    return !!(camPub?.track && !camPub.isMuted);
-  };
-
-  const micLive = (p: Participant) => {
-    const micPub = p.getTrackPublication(Track.Source.Microphone);
-    return !!(micPub?.track && !micPub.isMuted);
-  };
-
-  const roleRank = (identity: string) => {
-    if (identity === hostIdentity) return 0;
-    if (cohostIdentities.includes(identity)) return 1;
-    return 2;
-  };
-
   const rows = entries
     .map((e) => {
       const participant = resolve(e.id);
       if (!participant) return null;
-      return {
-        id: e.id,
-        name: e.name,
-        participant,
-        identity: identityFor(e.id),
-        joinedAt: participant.joinedAt?.getTime() ?? 0,
-        hasVideo: hasVideo(participant),
-        micLive: micLive(participant),
-      };
+      return { id: e.id, name: e.name, participant };
     })
-    .filter((r): r is NonNullable<typeof r> => r !== null);
+    .filter((r): r is RosterRow => r !== null);
 
-  const byJoin = (a: (typeof rows)[0], b: (typeof rows)[0]) => a.joinedAt - b.joinedAt;
-
-  const heroTier = (r: (typeof rows)[0]): number => {
-    if (r.micLive && r.hasVideo) return 0;
-    if (r.hasVideo && !r.micLive) return 1;
-    if (r.micLive && !r.hasVideo) return 2;
-    return 3;
-  };
-
-  const sortedForHero = [...rows].sort((a, b) => {
-    const ta = heroTier(a);
-    const tb = heroTier(b);
-    if (ta !== tb) return ta - tb;
-    const poolSize = rows.filter((x) => heroTier(x) === ta).length;
-    if (poolSize > heroCap) {
-      const rr = roleRank(a.identity) - roleRank(b.identity);
-      if (rr !== 0) return rr;
-    }
-    return byJoin(a, b);
-  });
-
-  const hero = sortedForHero.slice(0, Math.max(1, heroCap));
-  const used = new Set(hero.map((r) => r.id));
-  const rest = rows.filter((r) => !used.has(r.id)).sort(byJoin);
-  return {
-    heroes: hero.map(({ id, name, participant }) => ({ id, name, participant })),
-    rest: rest.map(({ id, name, participant }) => ({ id, name, participant })),
-  };
+  const hero = rows.slice(0, Math.max(1, heroCap));
+  return { heroes: hero, rest: rows.slice(hero.length) };
 }
 
 export function MeetingDocumentPipPanel({
@@ -475,6 +425,66 @@ export function MeetingDocumentPipPanel({
       }
     };
   }, [room]);
+
+  // Move up the moment someone speaks. LiveKit's speaking flag flickers, so they stay behind
+  // the host until 1.6 seconds of silence, then go back.
+  const [forwardIds, setForwardIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const forwardRef = React.useRef(forwardIds);
+  forwardRef.current = forwardIds;
+  const quietTimers = React.useRef<Map<string, number>>(new Map());
+
+  React.useEffect(() => {
+    const liveIds = () => {
+      const ids = new Set<string>();
+      if (room.localParticipant.isSpeaking) ids.add('local');
+      for (const p of shownRemoteParticipants(room.remoteParticipants.values())) {
+        if (p.isSpeaking) ids.add(p.identity);
+      }
+      return ids;
+    };
+    const stillSpeaking = (id: string) =>
+      id === 'local' ? room.localParticipant.isSpeaking : room.remoteParticipants.get(id)?.isSpeaking === true;
+    const release = (id: string) => {
+      quietTimers.current.delete(id);
+      if (stillSpeaking(id)) return;
+      const cur = forwardRef.current;
+      if (!cur.has(id)) return;
+      const copy = new Set(cur);
+      copy.delete(id);
+      forwardRef.current = copy;
+      setForwardIds(copy);
+    };
+    const sync = () => {
+      const live = liveIds();
+      const timers = quietTimers.current;
+      const prev = forwardRef.current;
+      const next = new Set(prev);
+      for (const id of live) {
+        const timer = timers.get(id);
+        if (timer !== undefined) {
+          pipWindow.clearTimeout(timer);
+          timers.delete(id);
+        }
+        next.add(id);
+      }
+      const changed = next.size !== prev.size || [...next].some((id) => !prev.has(id));
+      if (changed) {
+        forwardRef.current = next;
+        setForwardIds(next);
+      }
+      for (const id of next) {
+        if (live.has(id) || timers.has(id)) continue;
+        timers.set(id, pipWindow.setTimeout(() => release(id), SPEAK_HOLD_MS));
+      }
+    };
+    sync();
+    room.on(RoomEvent.ActiveSpeakersChanged, sync);
+    return () => {
+      room.off(RoomEvent.ActiveSpeakersChanged, sync);
+      for (const timer of quietTimers.current.values()) pipWindow.clearTimeout(timer);
+      quietTimers.current.clear();
+    };
+  }, [room, pipWindow]);
 
   React.useEffect(() => {
     if (minimized) return;
@@ -577,14 +587,35 @@ export function MeetingDocumentPipPanel({
   };
 
   const sortedEntries = React.useMemo(() => {
-    return [
-      { id: 'local', name: room.localParticipant.name || localName || labels.you },
+    const local = room.localParticipant;
+    const seats = [
+      {
+        id: 'local',
+        name: local.name || localName || labels.you,
+        identity: local.identity,
+        joinedAt: local.joinedAt?.getTime() ?? 0,
+        speaking: forwardIds.has('local'),
+      },
       ...shownRemoteParticipants(room.remoteParticipants.values()).map((p) => ({
         id: p.identity,
         name: p.name || p.identity || labels.you,
+        identity: p.identity,
+        joinedAt: p.joinedAt?.getTime() ?? 0,
+        speaking: forwardIds.has(p.identity),
       })),
     ];
-  }, [room, localName, labels.you, rosterTick]);
+    return orderSmartCam(seats, mediaRestrictions.hostIdentity, mediaRestrictions.cohostIdentities).map(
+      ({ id, name }) => ({ id, name }),
+    );
+  }, [
+    room,
+    localName,
+    labels.you,
+    rosterTick,
+    forwardIds,
+    mediaRestrictions.hostIdentity,
+    mediaRestrictions.cohostIdentities,
+  ]);
 
   const share = React.useMemo(() => findShare(room), [room, rosterTick]);
   const alone = sortedEntries.length === 1 && !share;
@@ -623,14 +654,8 @@ export function MeetingDocumentPipPanel({
 
   const { heroes, rest } = React.useMemo(
     () =>
-      splitRoster(
-        room,
-        sortedEntries,
-        mediaRestrictions.hostIdentity,
-        mediaRestrictions.cohostIdentities,
-        heroCap,
-      ),
-    [room, sortedEntries, mediaRestrictions.hostIdentity, mediaRestrictions.cohostIdentities, heroCap],
+      splitRoster(room, sortedEntries, heroCap),
+    [room, sortedEntries, heroCap],
   );
 
   const handleMinimize = () => {
@@ -710,12 +735,16 @@ export function MeetingDocumentPipPanel({
   const previewOpen = Boolean(previewRow && previewParticipant);
   const isSharer = (id: string) => Boolean(share && share.rosterId === id);
   const collapsed = pillEntries(sortedEntries, share ? share.rosterId : null, COLLAPSED_MAX);
-  // A tone per person in join order, as on the replay page: neighbours differ, and nobody's tone
-  // changes when the sharer moves to the front
-  const avatarToneById = React.useMemo(
-    () => new Map(sortedEntries.map((e, i) => [e.id, i % AVATAR_TONES])),
-    [sortedEntries],
-  );
+  // A tone per person in join order, so a speaker moving up does not recolor anyone
+  const avatarToneById = React.useMemo(() => {
+    const byJoin = sortedEntries
+      .map((e) => {
+        const p = e.id === 'local' ? room.localParticipant : room.remoteParticipants.get(e.id);
+        return { id: e.id, joinedAt: p?.joinedAt?.getTime() ?? 0 };
+      })
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+    return new Map(byJoin.map((e, i) => [e.id, i % AVATAR_TONES]));
+  }, [room, sortedEntries]);
   const backToTab = (e?: React.SyntheticEvent) => {
     e?.stopPropagation();
     focusOpener(pipWindow);

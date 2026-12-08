@@ -4067,6 +4067,9 @@ export function VideoConferenceComponent(props: {
                 })()}
             </div>
 
+            {/* The webcam stage hides while LiveDoc or Design is up, and the toast lives inside it. */}
+            {(showLiveDocStage || shouldDisplayDesign) && <KloudConnectionStateToast />}
+
             {/* VideoConference: always visible when not in pure LiveDoc mode */}
             <div
               className={`sky-meet-video-wrapper ${hasScreenShare ? 'has-screen-share' : ''} ${isWebcamSidebarCollapsed ? 'sidebar-collapsed' : ''} ${screenShareActive ? 'presenter-sharing' : ''} ${isMirrorBlocked ? 'mirror-blocked' : ''} ${isRecorderBot ? 'recorder-bot-view' : ''} ${!hasScreenShare && activeView === 'webcam' && webcamLayoutMode === 'spotlight' ? 'webcam-spotlight' : ''}`}
