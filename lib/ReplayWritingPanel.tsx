@@ -126,6 +126,8 @@ export function ReplayWritingPanel({
   const [chooser, setChooser] = useState(false);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [summaryFormat, setSummaryFormat] = useState<'brief' | 'detail'>('brief');
+  // Topic recaps start open; coding and testing specs start folded.
+  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<WritingType>>(() => new Set<WritingType>(['coding', 'testing']));
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
   // The product picked last time, offered again so a spec is not held up by an empty field.
@@ -456,9 +458,25 @@ export function ReplayWritingPanel({
         </section>}
         {WRITING_TYPES.filter(type => type !== 'brief' && type !== 'detail').map(type => {
           const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
-          return group.length > 0 && <section key={type}>
-            <div className={s.writingSuggestHead}><h3>{t(`replay.write.type.${type}`)}</h3></div>
-            <div className={s.writingSuggestions}>
+          if (!group.length) return null;
+          const open = !foldedGroups.has(type);
+          const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
+          return <section key={type}>
+            <h3 className={s.writingSuggestHead}>
+              <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
+                onClick={() => setFoldedGroups(current => {
+                  const next = new Set(current);
+                  if (open) next.add(type);
+                  else next.delete(type);
+                  return next;
+                })}>
+                <span>{t(`replay.write.type.${type}`)}</span>
+                <svg className={open ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+            </h3>
+            {open && <div className={s.writingSuggestions}>
               {group.map(suggestion => (
                 <div key={suggestion.id} className={s.writingSuggestionCard}>
                   <label className={s.writingSuggestionChoice}>
@@ -467,7 +485,8 @@ export function ReplayWritingPanel({
                         const checked = event.currentTarget.checked;
                         setPickedIds(ids => checked ? [...ids, suggestion.id] : ids.filter(id => id !== suggestion.id));
                       }} />
-                    <strong>{suggestion.name}</strong><span>{suggestion.description}</span>
+                    <strong>{suggestion.name}</strong>
+                    <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
                     <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: suggestion.minutes })}</span>
@@ -477,7 +496,7 @@ export function ReplayWritingPanel({
                     pickedIds.includes(suggestion.id) && !productFor(suggestion.id, type))}
                 </div>
               ))}
-            </div>
+            </div>}
           </section>;
         })}
         <div className={s.writingSuggestActions}>
@@ -768,7 +787,7 @@ export function ReplayWritingPanel({
                   <p>{t(kind === 'markdown' && current.markdownDoc ? 'replay.write.shareDetail.markdownDoc' : `replay.write.shareDetail.${kind}`)}</p>
                 </div>
                 <div className={s.writingShareButtons}>
-                  <button type="button" className={s.tab} disabled={!url}
+                  <button type="button" className={s.replayBtn} disabled={!url}
                     onClick={() => { if (url) void copyShareLink(url); }}>
                     {t(url && copiedLink === url ? 'replay.write.linkCopied' : 'replay.write.copyLink')}
                   </button>
@@ -789,7 +808,7 @@ export function ReplayWritingPanel({
           </div>}
           {!current.pdf && <div className={s.writingShareFooter}>
             <p>{t('replay.write.sharePdfUnavailable')}</p>
-            {canManage && <button type="button" className={s.tab} disabled={pdfBusy} onClick={() => {
+            {canManage && <button type="button" className={s.replayBtn} disabled={pdfBusy} onClick={() => {
               shareDialog.current?.close();
               void generatePdf(current);
             }}>{t('replay.write.exportPdf')}</button>}
@@ -817,13 +836,13 @@ export function ReplayWritingPanel({
                   if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
                 } else if (current.pdf) openPdf(current.pdf);
               }}>{t(pdfExport.kind === 'markdown' ? 'replay.write.openMarkdownDoc' : 'replay.write.openPdfInLiveDoc')}</button>
-              <button type="button" className={s.tab} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
+              <button type="button" className={s.replayBtn} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </> : <>
             <p role="alert">{t(pdfExport.kind === 'markdown' ? 'replay.write.markdownDocFailed' : 'replay.write.pdfTransferFailed')}</p>
             <div className={s.writingPdfStatusActions}>
               <button type="button" className={s.primaryBtn} onClick={() => void (pdfExport.kind === 'markdown' ? saveMarkdownDoc(current) : generatePdf(current))}>{t('replay.write.retry')}</button>
-              <button type="button" className={s.tab} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
+              <button type="button" className={s.replayBtn} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </>}
         </div>}
@@ -837,7 +856,7 @@ export function ReplayWritingPanel({
         {chooser && !draft ? <div className={s.writingChooser}>
           <div className={s.writingDialogHeader}>
             <h2 id="ai-write-dialog-title">{t('replay.write.newTitle')}</h2>
-            <button type="button" className={s.tab} data-cancel aria-label={t('replay.write.close')}
+            <button type="button" className={s.replayBtn} data-cancel aria-label={t('replay.write.close')}
               disabled={submitting} onClick={() => setChooser(false)}><X aria-hidden="true" /></button>
           </div>
           {suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
@@ -848,7 +867,7 @@ export function ReplayWritingPanel({
         }}>
           <div className={s.writingDialogHeader}>
             <h2 id="ai-write-dialog-title">{t(draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'improve' ? 'replay.write.improve' : draft.mode === 'delete' ? 'replay.write.deleteTitle' : draft.mode === 'edit' ? 'replay.write.editTitle' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : 'replay.write.newTitle')}</h2>
-            <button type="button" className={s.tab} aria-label={t('replay.write.close')} disabled={submitting}
+            <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')} disabled={submitting}
               onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>
           <fieldset className={s.writingFields} disabled={submitting}>
@@ -966,7 +985,7 @@ export function ReplayWritingPanel({
             {t(draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}
           </p>}
           <div className={s.writingActions}>
-            <button type="button" className={s.tab} data-cancel disabled={submitting}
+            <button type="button" className={s.replayBtn} data-cancel disabled={submitting}
               onClick={cancelDialog}>{t('replay.write.cancel')}</button>
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               disabled={submitting || !validDraft}>
@@ -1007,13 +1026,13 @@ export function ReplayWritingPanel({
           {current.description && <p className={s.muted}>{current.description}</p>}
           <p className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</p>
           {current.pdf && <div className={s.writingPdfAttachment}>
-            <button type="button" className={s.tab + ' ' + s.writingIconLabel} onClick={() => {
+            <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel} onClick={() => {
               if (current.pdf) openPdf(current.pdf);
             }}>
               <Paperclip aria-hidden="true" /><span>{current.pdf.name}</span>
             </button>
           </div>}
-          {canManage && current.canApplyRepair && <button type="button" className={s.tab + ' ' + s.writingIconLabel}
+          {canManage && current.canApplyRepair && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
             disabled={!writings.some(item => item.id === current.sourceId && item.presentation)}
             onClick={() => openDraft(current, current, 'apply')}>
             <Check aria-hidden="true" /><span>{t('replay.write.applyRepair')}</span>

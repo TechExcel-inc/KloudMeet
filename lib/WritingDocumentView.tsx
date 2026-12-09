@@ -146,7 +146,7 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
       }}>
       <header>
         <strong>{screenLabel(doc.language, enlarged.seconds)}</strong>
-        {onSeek && <button type="button" className={s.tab} onClick={() => {
+        {onSeek && <button type="button" className={s.replayBtn} onClick={() => {
           onSeek(enlarged.seconds);
           viewer.current?.close();
         }}>{t('replay.jumpHere')}</button>}

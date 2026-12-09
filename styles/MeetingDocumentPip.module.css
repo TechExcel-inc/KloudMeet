@@ -793,6 +793,61 @@
   display: none !important;
 }
 
+/* Expanded tiles: hovering the name in the middle shows the full name. The picture clips overflow,
+   so the hint is allowed out of the tile and above the neighbouring tiles. */
+.stage :global(.floating-grid-avatar-initials),
+.stage :global(.floating-grid-avatar-fullname) {
+  position: relative;
+  pointer-events: auto;
+}
+
+.stage :global(.floating-grid-avatar-initials)::after,
+.stage :global(.floating-grid-avatar-fullname)::after {
+  content: attr(title);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 8;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 200px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(15, 16, 18, 0.94);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.heroCell:has(:global(.floating-grid-avatar-initials:hover)),
+.heroCell:has(:global(.floating-grid-avatar-fullname:hover)),
+.compactCell:has(:global(.floating-grid-avatar-initials:hover)),
+.compactCell:has(:global(.floating-grid-avatar-fullname:hover)) {
+  z-index: 8;
+}
+
+.stage :global(.floating-grid-video:has(.floating-grid-avatar-initials:hover)),
+.stage :global(.floating-grid-video:has(.floating-grid-avatar-fullname:hover)) {
+  overflow: visible;
+  z-index: 5;
+}
+
+.stage :global(.floating-grid-avatar-initials[title]:not([title='']):hover)::after,
+.stage :global(.floating-grid-avatar-fullname[title]:not([title='']):hover)::after {
+  opacity: 1;
+  visibility: visible;
+}
+
 :is(.stage, .previewWrap) :global(.webcam-floating-participant-metadata) {
   position: absolute !important;
   left: 4px !important;

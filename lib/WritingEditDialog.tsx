@@ -76,7 +76,7 @@ export function WritingEditDialog({ endpoint, writing, canRegenerate, onSaved, o
     <form onSubmit={event => event.preventDefault()}>
       <div className={s.writingDialogHeader}>
         <h2 id="writing-edit-title">{t('replay.write.editTitle')}</h2>
-        <button type="button" className={s.tab} aria-label={t('replay.write.close')} disabled={submitting} onClick={onClose}>
+        <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')} disabled={submitting} onClick={onClose}>
           <X aria-hidden="true" />
         </button>
       </div>
@@ -116,8 +116,8 @@ export function WritingEditDialog({ endpoint, writing, canRegenerate, onSaved, o
       </fieldset>
       {failed && <p className={s.writingDialogError} role="alert">{t(`replay.write.${failed}`)}</p>}
       <div className={s.writingActions}>
-        <button type="button" className={s.tab} disabled={submitting} onClick={onClose}>{t('replay.write.cancel')}</button>
-        <button type="button" className={s.tab} disabled={submitting || textChanged || voice === writing.voice}
+        <button type="button" className={s.replayBtn} disabled={submitting} onClick={onClose}>{t('replay.write.cancel')}</button>
+        <button type="button" className={s.replayBtn} disabled={submitting || textChanged || voice === writing.voice}
           onClick={() => void submit(false)}>{t('replay.write.saveVoice')}</button>
         <button type="button" className={s.primaryBtn} disabled={submitting || !canRewrite}
           onClick={() => void submit(true)}>{t(submitting ? 'replay.write.saving' : 'replay.write.regenerateAll')}</button>

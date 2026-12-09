@@ -1310,7 +1310,7 @@ export default function ReplayPage() {
 
   const pilotPlanName = pilotSetup?.status === 'connected' ? pilotSetup.plan?.name : undefined;
   const regenerateAction = canManage && recording.hasMedia !== false && (
-    <button type="button" className={s.tab} disabled={regenerateTranscript || transcriptRunning}
+    <button type="button" className={s.replayBtn} disabled={regenerateTranscript || transcriptRunning}
       onClick={() => setRegenerateTranscript(true)}>{t('replay.regenerateVoice')}</button>
   );
 
@@ -1628,10 +1628,10 @@ export default function ReplayPage() {
                 </>
               )}
               {tab === 'info' && <InfoPanel meeting={meeting} recording={recording} actions={<>
-                <button type="button" className={s.tab} onClick={() => setMeetingDialog('link')}>{t('replay.accessUrl')}</button>
+                <button type="button" className={s.replayBtn} onClick={() => setMeetingDialog('link')}>{t('replay.accessUrl')}</button>
                 {notesOnly && regenerateAction}
                 {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
-                  <a className={s.tab} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}
+                  <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}
               </>} />}
             </div>
           </aside>

@@ -72,7 +72,7 @@ export function ReplayMeetingDialog({
           </label>
           {error && <p role="alert">{t('replay.editMeetingFailed')}</p>}
           <div className={s.meetingDialogActions}>
-            <button type="button" className={s.iconBtn} onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
+            <button type="button" className={s.replayBtn} onClick={onClose} disabled={saving}>{t('common.cancel')}</button>
             <button type="submit" className={s.primaryBtn} disabled={saving}>{t('settings.saveSettings')}</button>
           </div>
         </form>
@@ -80,7 +80,7 @@ export function ReplayMeetingDialog({
         <>
           <input aria-label={t('replay.accessUrl')} value={link} readOnly onFocus={(e) => e.target.select()} />
           <div className={s.meetingDialogActions}>
-            <button type="button" className={s.iconBtn} onClick={onClose}>{t('settings.close')}</button>
+            <button type="button" className={s.replayBtn} onClick={onClose}>{t('settings.close')}</button>
             <button type="button" className={s.primaryBtn} onClick={async () => {
               try {
                 await navigator.clipboard.writeText(link);

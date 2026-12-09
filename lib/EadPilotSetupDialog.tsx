@@ -86,11 +86,11 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
             <p className={s.eadPilotDetail}>{t('eadPilot.notFound')}</p>
             <div className={s.eadPilotHosts}>
               {PILOT_HOSTS.map(host => (
-                <button key={host.id} type="button" className={s.tab} onClick={() => void openPilot(host)}>
+                <button key={host.id} type="button" className={s.replayBtn} onClick={() => void openPilot(host)}>
                   {t('eadPilot.openIn', { host: host.label })}
                 </button>
               ))}
-              <a className={s.tab} href={setup?.webUrl ?? EAD_PILOT_WEB_URL} target="_blank" rel="noopener noreferrer">
+              <a className={s.replayBtn} href={setup?.webUrl ?? EAD_PILOT_WEB_URL} target="_blank" rel="noopener noreferrer">
                 {t('eadPilot.openWeb')} <ArrowUpRight size={13} aria-hidden="true" />
               </a>
             </div>
@@ -98,7 +98,7 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
         </div>
         <div className={s.writingActions}>
           {setup?.status !== 'serverUpdate' &&
-            <button type="button" className={s.tab} disabled={!setup} onClick={onRefresh}>{t('eadPilot.refresh')}</button>}
+            <button type="button" className={s.replayBtn} disabled={!setup} onClick={onRefresh}>{t('eadPilot.refresh')}</button>}
           <button type="button" className={s.primaryBtn} disabled={opening.phase === 'looking'} onClick={() => void openPilot()}>
             {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
           </button>

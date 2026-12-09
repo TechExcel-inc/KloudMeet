@@ -321,6 +321,44 @@
   background: var(--km-hover);
 }
 
+.replayBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid color-mix(in srgb, var(--km-text) 12%, var(--km-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--km-text) 7%, var(--km-bg-subtle));
+  color: var(--km-text);
+  font: 600 13px var(--km-font);
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.replayBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--km-text) 13%, var(--km-bg-subtle));
+}
+
+.replayBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.replayBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--km-focus-ring);
+}
+
+.replayBtn:has(> svg:only-child) {
+  width: 32px;
+  padding: 0;
+}
+
 .primaryBtn {
   display: inline-flex;
   align-items: center;
@@ -2501,8 +2539,39 @@
   margin: 0 0 8px;
 }
 
-.writingContent .writingSuggestHead h3 {
+.writingContent .writingSuggestHead h3,
+.writingContent h3.writingSuggestHead {
   margin: 0;
+}
+
+.writingContent h3.writingSuggestHead {
+  margin-bottom: 8px;
+}
+
+.writingSuggestFold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.writingSuggestFold:hover {
+  background: var(--km-hover);
+}
+
+.writingSuggestFold:focus-visible {
+  outline: none;
+  box-shadow: var(--km-focus-ring);
 }
 
 .writingSuggestActions {
@@ -3231,6 +3300,14 @@
 
 .writingSuggestionChoice span {
   grid-area: 2 / 2;
+}
+
+.writingSuggestClamp {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.45;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
 }
 
 .writingProductField {
