@@ -83,7 +83,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, recordingShareKey, sharedWritingId, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
@@ -94,6 +94,8 @@ export function ReplayWritingPanel({
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
   onReturn: () => void;
   onSelectionChange: (id: string | null, presentation: MeetingPresentation | null) => void;
+  /** The meeting's title as the server has it now: a finished summary may have given an untitled meeting one. */
+  onMeetingTitle?: (title: string) => void;
   scriptHostRef: (element: HTMLDivElement | null) => void;
   playbackHostRef: (element: HTMLDivElement | null) => void;
   legacy?: ReactNode;
@@ -227,11 +229,16 @@ export function ReplayWritingPanel({
     onSelectionChange(selectedPresentation ? selected : null, selectedPresentation);
   }, [onSelectionChange, selected, selectedPresentation]);
 
+  const meetingTitleListener = useRef(onMeetingTitle);
+  meetingTitleListener.current = onMeetingTitle;
   const load = useCallback(async (signal: AbortSignal) => {
     const response = await authFetch(endpoint, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load AI Writes');
-    const { writings: saved }: { writings: ReplayWriting[] } = await response.json();
-    if (!signal.aborted) setWritings(saved);
+    const { writings: saved, meetingTitle }: { writings: ReplayWriting[]; meetingTitle?: string | null } = await response.json();
+    if (!signal.aborted) {
+      setWritings(saved);
+      if (typeof meetingTitle === 'string' && meetingTitle) meetingTitleListener.current?.(meetingTitle);
+    }
     return saved;
   }, [endpoint]);
 

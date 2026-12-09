@@ -1614,6 +1614,8 @@ export default function ReplayPage() {
                   }}
                   onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
                   notesOnly={notesOnly} shots={recording.shots ?? []} onSeek={seekTo}
+                  onMeetingTitle={title => setData(current => current?.meeting && current.meeting.title !== title
+                    ? { ...current, meeting: { ...current.meeting, title } } : current)}
                   legacy={summaryItems.length > 0 ? (
                     <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
                       meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}

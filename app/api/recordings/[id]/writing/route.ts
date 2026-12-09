@@ -37,7 +37,12 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (isRecordingResponse(access)) return access;
     if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
     try {
-      return apiJson({ writings: await loadWritings(recording.id) }, { headers });
+      // The meeting's title comes along: a finished summary can rename an untitled meeting, and the page shows it.
+      const [writings, meeting] = await Promise.all([
+        loadWritings(recording.id),
+        prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true } }),
+      ]);
+      return apiJson({ writings, meetingTitle: meeting?.title ?? null }, { headers });
     } catch {
       return apiJson({ error: 'Could not load AI writings' }, { status: 500, headers });
     }

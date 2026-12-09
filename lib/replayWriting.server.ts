@@ -292,12 +292,13 @@ export async function generateReplayWriting(
       await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
       await options.prepare(presentation);
     }
+    // Named before the write shows as finished, so the page that sees it finish also reads the new title.
+    if (isSummaryLevel(options.type)) await nameUntitledMeeting(recording, savedName).catch(() => undefined);
     const saved = await prisma.recordingWriting.updateMany({
       where: held,
       data: { ...written, status: 'READY' },
     });
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
-    if (saved.count && isSummaryLevel(options.type)) await nameUntitledMeeting(recording, savedName).catch(() => undefined);
   } catch {
     await prisma.recordingWriting.updateMany({ where: held, data: { status: options.keepOnFailure ? 'READY' : 'FAILED' } });
   }

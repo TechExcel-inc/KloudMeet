@@ -1694,6 +1694,10 @@
   .layout {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;
+    /* Each stacked row is as tall as its content and the page scrolls; without this the fixed-height page
+       squeezed the video's row (the stage may shrink to 0) and the video covered the AI Write panel. */
+    grid-auto-rows: max-content;
+    align-content: start;
     align-items: start;
     padding: 12px 12px 20px;
     overflow-y: auto;
