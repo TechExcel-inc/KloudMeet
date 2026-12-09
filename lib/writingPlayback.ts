@@ -113,8 +113,9 @@ const settle = (view: { top: number }, want: number) => {
 /**
  * Where to scroll so the reader sees what is being read: the sentence in the upper third, the
  * heading when a section starts, and the screenshot that goes with the sentence. When the sentence
- * and its screenshot fit in the view together, both are shown whole; a screenshot far above that
- * would push the sentence out is left alone. Null when the view is fine as it is, so the page does
+ * and its screenshot fit in the view together, both are shown whole. When only the screenshot below
+ * fits, it is shown whole with as much of the sentence as fits above; one taller than the view is
+ * shown from its top. A screenshot far above that would push the sentence out is left alone. Null when the view is fine as it is, so the page does
  * not twitch with every sentence.
  */
 export function followScrollTop(view: { top: number; height: number }, target: FollowTarget): number | null {
@@ -134,8 +135,17 @@ export function followScrollTop(view: { top: number; height: number }, target: F
       return settle(view, top - gap);
     }
     if (shotBelow) {
-      // Too tall to show whole: bring the screenshot up as far as possible with the sentence in sight.
-      return settle(view, target.markTop - Math.max(TOP_CLEAR, Math.min(height * 0.3, 48)));
+      const bottom = view.top + height - height * 0.02;
+      if (target.shotBottom - target.shotTop <= room) {
+        // The screenshot fits but not with the whole sentence: show it whole, as much sentence above as fits.
+        if (target.shotTop >= view.top + TOP_CLEAR * 0.75 && target.shotBottom <= bottom) return null;
+        return settle(view, target.shotBottom - (height - height * 0.02));
+      }
+      // Taller than the view: its top under the play bar, with the sentence above it when that is close.
+      if (target.shotTop - target.markTop <= height * 0.25) {
+        return settle(view, target.markTop - Math.max(TOP_CLEAR, Math.min(height * 0.3, 48)));
+      }
+      return settle(view, target.shotTop - TOP_CLEAR);
     }
   }
   const markHeight = target.markBottom - target.markTop;
@@ -147,4 +157,31 @@ export function followScrollTop(view: { top: number; height: number }, target: F
   const headingInView = target.headingTop === undefined || target.headingTop >= view.top;
   if (markInView && headingInView) return null;
   return settle(view, want);
+}
+
+/**
+ * How long each section of AI Play takes, in seconds. A section whose voice is known takes its real
+ * length; the others take their estimate, scaled by how the voices known so far compare with their
+ * own estimates. So the total is close from the first voice on and does not creep up section by
+ * section as each voice arrives.
+ */
+export function playbackLengths(
+  estimates: readonly number[],
+  known: Readonly<Record<number, number | undefined>>,
+): number[] {
+  let real = 0;
+  let guessed = 0;
+  estimates.forEach((estimate, at) => {
+    const length = known[at];
+    if (typeof length === 'number' && Number.isFinite(length) && length > 0 && estimate > 0) {
+      real += length;
+      guessed += estimate;
+    }
+  });
+  // Keep the correction within reason: a very short first voice says little about the rest.
+  const scale = guessed > 0 ? Math.min(2, Math.max(0.5, real / guessed)) : 1;
+  return estimates.map((estimate, at) => {
+    const length = known[at];
+    return typeof length === 'number' && Number.isFinite(length) && length > 0 ? length : estimate * scale;
+  });
 }

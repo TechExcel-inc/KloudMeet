@@ -60,8 +60,14 @@ export interface LineShow {
   focus?: Box;
 }
 
+/**
+ * Version of stored drawings. 3: a set with nothing in it is kept with the time it was made, so it is
+ * made again later; sets of version 2 (some stored empty after every model call failed) are rebuilt.
+ */
+export const MARKS_VERSION = 3;
+
 export interface WritingMarks {
-  version: 2;
+  version: typeof MARKS_VERSION;
   /** writingRevision() of the write they were made for */
   revision: string;
   /** ai: a model planned them; ink: only the presenter's strokes, cleaned up */
@@ -70,6 +76,23 @@ export interface WritingMarks {
   shots: Record<string, ShotMarks>;
   /** By the write's own section number: per sentence (playback line), what to show */
   sections: Record<string, LineShow[]>;
+  /** When they were made (ms since epoch) */
+  at?: number;
+}
+
+/** Nothing to show or draw: no drawing, no pen stroke and no chosen screenshot anywhere. */
+export function marksEmpty(marks: Pick<WritingMarks, 'shots' | 'sections'>): boolean {
+  return Object.values(marks.shots).every(shot => !shot.marks.length && !shot.ink.length)
+    && Object.values(marks.sections).every(lines => lines.every(line => !line.shot));
+}
+
+/**
+ * Whether stored drawings can be served as they are. An empty set counts only for `retryMs` after it
+ * was made (or not at all without a time), so pressing AI Play later makes them again.
+ */
+export function marksUsable(marks: WritingMarks, now: number, retryMs: number): boolean {
+  if (!marksEmpty(marks)) return true;
+  return typeof marks.at === 'number' && now - marks.at < retryMs;
 }
 
 const HEX_RE = /^#[0-9a-f]{6}$/i;
@@ -429,7 +452,7 @@ export function readWritingMarks(raw: unknown): WritingMarks | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
   if (
-    value.version !== 2 ||
+    value.version !== MARKS_VERSION ||
     typeof value.revision !== 'string' ||
     (value.source !== 'ai' && value.source !== 'ink')
   )
@@ -469,5 +492,6 @@ export function readWritingMarks(raw: unknown): WritingMarks | null {
       );
     }
   }
-  return { version: 2, revision: value.revision, source: value.source, shots, sections };
+  const at = typeof value.at === 'number' && Number.isFinite(value.at) ? { at: value.at } : {};
+  return { version: MARKS_VERSION, revision: value.revision, source: value.source, shots, sections, ...at };
 }

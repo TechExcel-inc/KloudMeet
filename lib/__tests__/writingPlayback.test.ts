@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WritingBlock, WritingDocument } from '@/lib/writingDocument';
-import { cueSpan, followScrollTop, imageLines, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { cueSpan, followScrollTop, imageLines, playbackCue, playbackLengths, playbackSections } from '@/lib/writingPlayback';
 
 const image: WritingBlock = { kind: 'image', shot: { key: 'a', startMs: 0, endMs: null }, seconds: 0 };
 const section = (index: number, blocks: WritingBlock[]) => ({ index, title: `S${index}`, startSec: 0, endSec: 40, blocks });
@@ -83,5 +83,44 @@ describe('followScrollTop', () => {
 
   it('ignores a screenshot far above the sentence', () => {
     expect(followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 400, shotBottom: 900 })).toBeNull();
+  });
+  it('shows a screenshot that fits whole when the sentence above it is too long to go with it', () => {
+    // Sentence 1000–1250, screenshot 1270–1900: 900 px together, the view has room for about 700.
+    const top = followScrollTop(view, { markTop: 1000, markBottom: 1250, shotTop: 1270, shotBottom: 1900 })!;
+    expect(top + 800 * 0.98).toBeGreaterThanOrEqual(1900);
+    expect(top + 76 * 0.75).toBeLessThanOrEqual(1270);
+    // Already whole in view: left alone.
+    expect(followScrollTop({ top: 1150, height: 800 }, { markTop: 1000, markBottom: 1250, shotTop: 1270, shotBottom: 1900 })).toBeNull();
+  });
+
+  it('shows a screenshot taller than the view from its top when the sentence is far above it', () => {
+    expect(followScrollTop(view, { markTop: 1000, markBottom: 1230, shotTop: 1300, shotBottom: 2300 })).toBe(1300 - 76);
+  });
+});
+
+describe('playbackLengths', () => {
+  it('uses the estimates while no voice is known', () => {
+    expect(playbackLengths([30, 20, 10], {})).toEqual([30, 20, 10]);
+  });
+
+  it('scales the sections still unknown by how the known voices compare with their estimates', () => {
+    // The first two voices run 20% longer than estimated: so will the rest, about.
+    const lengths = playbackLengths([30, 20, 10, 40], { 0: 36, 1: 24 });
+    expect(lengths).toEqual([36, 24, 12, 48]);
+    expect(lengths.reduce((sum, length) => sum + length, 0)).toBe(120);
+  });
+
+  it('keeps the total steady as the other voices arrive', () => {
+    const estimates = [30, 20, 10, 40];
+    const actual = [36, 24, 12, 48];
+    const totals = [2, 3, 4].map(known => playbackLengths(estimates,
+      Object.fromEntries(actual.slice(0, known).map((length, at) => [at, length]))).reduce((a, b) => a + b, 0));
+    expect(totals).toEqual([120, 120, 120]);
+  });
+
+  it('keeps the correction within reason and ignores broken lengths', () => {
+    expect(playbackLengths([100, 100], { 0: 1 })).toEqual([1, 50]);
+    expect(playbackLengths([10, 10], { 0: Number.NaN, 1: 0 })).toEqual([10, 10]);
+    expect(playbackLengths([10, 10], [undefined, 15])).toEqual([15, 15]);
   });
 });

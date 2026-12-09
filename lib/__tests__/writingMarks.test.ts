@@ -12,7 +12,11 @@ import {
   parseMarks,
   planLineMarks,
   planShotMarks,
+  marksEmpty,
+  marksUsable,
+  MARKS_VERSION,
   readWritingMarks,
+  type WritingMarks,
 } from '@/lib/writingMarks';
 import { playbackSections } from '@/lib/writingPlayback';
 
@@ -138,7 +142,7 @@ describe('markPath', () => {
 describe('readWritingMarks', () => {
   it('reads stored drawings back and refuses anything else', () => {
     const stored = {
-      version: 2,
+      version: MARKS_VERSION,
       revision: 'r',
       source: 'ai',
       shots: {
@@ -153,11 +157,14 @@ describe('readWritingMarks', () => {
     expect(readWritingMarks({ status: 'generating' })).toBeNull();
     // Drawings from before sentences had their own screenshot are made again.
     expect(readWritingMarks({ ...stored, version: 1 })).toBeNull();
+    // Version 2 sets were sometimes stored empty when every model call failed: made again too.
+    expect(readWritingMarks({ ...stored, version: 2 })).toBeNull();
+    expect(readWritingMarks({ ...stored, at: 123 })?.at).toBe(123);
   });
 
   it('reads what each sentence shows', () => {
     const read = readWritingMarks({
-      version: 2,
+      version: MARKS_VERSION,
       revision: 'r',
       source: 'ai',
       shots: { 7: { section: 0, ink: [], marks: [] } },
@@ -168,6 +175,37 @@ describe('readWritingMarks', () => {
       { shot: '7' },
       { shot: null },
     ]);
+  });
+});
+
+describe('marksEmpty and marksUsable', () => {
+  const empty: WritingMarks = {
+    version: MARKS_VERSION,
+    revision: 'r',
+    source: 'ink',
+    shots: { 202: { section: 0, ink: [], marks: [] }, 203: { section: 1, ink: [], marks: [] } },
+    sections: {},
+    at: 1000,
+  };
+
+  it('finds a set with nothing to show', () => {
+    expect(marksEmpty(empty)).toBe(true);
+    expect(marksEmpty({ ...empty, sections: { 0: [{ shot: null }] } })).toBe(true);
+    expect(marksEmpty({ ...empty, sections: { 0: [{ shot: '202' }] } })).toBe(false);
+    expect(marksEmpty({ ...empty, shots: { 202: { section: 0, ink: [{ c: '#fff', w: 3, p: [0, 0, 1, 1] }], marks: [] } } })).toBe(false);
+    expect(marksEmpty({
+      ...empty,
+      shots: { 202: { section: 0, ink: [], marks: [{ shape: 'rect', points: [0, 0, 0.5, 0.5], color: '#ef4444', line: 0 }] } },
+    })).toBe(false);
+  });
+
+  it('serves an empty set only for a while after it was made', () => {
+    expect(marksUsable(empty, 1000 + 59_000, 60_000)).toBe(true);
+    expect(marksUsable(empty, 1000 + 61_000, 60_000)).toBe(false);
+    // Without a time it is never taken as made.
+    expect(marksUsable({ ...empty, at: undefined }, 1000, 60_000)).toBe(false);
+    // A set with drawings is always served.
+    expect(marksUsable({ ...empty, sections: { 0: [{ shot: '202' }] } }, 1e12, 60_000)).toBe(true);
   });
 });
 

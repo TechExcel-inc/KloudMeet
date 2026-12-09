@@ -17,6 +17,7 @@ import {
   MARK_COLORS,
   MARKS_PER_SHOT,
   parseLineShows,
+  MARKS_VERSION,
   parseMarks,
   type WritingMarks,
 } from '@/lib/writingMarks';
@@ -190,8 +191,10 @@ interface SectionJob {
  *
  * Each section with screenshots (at most 12) goes to a vision model with its screenshots, all its
  * sentences and the presenter's strokes. The model picks the screenshot and zoom area for every
- * sentence and plans the drawings. Without a model, or when it fails, the presenter's strokes are kept
- * and cleaned into shapes, so their own annotations still replay.
+ * sentence and plans the drawings. Without a model, or when it fails for a section, the presenter's
+ * strokes are kept and cleaned into shapes, so their own annotations still replay. When the model was
+ * asked and failed for every section, this throws: the caller stores a failure that is tried again,
+ * not an empty set that would count as made.
  */
 export async function makeWritingMarks(
   recording: RecordingTimes,
@@ -232,6 +235,8 @@ export async function makeWritingMarks(
   const shots: WritingMarks['shots'] = {};
   const sections: WritingMarks['sections'] = {};
   let modelUsed = false;
+  let answered = 0;
+  let lastFailure: unknown = null;
   const store = useModel ? storeClient() : null;
   try {
     const run = async (job: SectionJob) => {
@@ -287,8 +292,10 @@ export async function makeWritingMarks(
           shots[shot.key] = { section: job.section, ink: drawn, marks, ...(summary ? { summary } : {}) };
         }
         sections[String(job.section)] = parseLineShows(raw, job.lineCount, keys);
+        answered++;
         if (marked) modelUsed = true;
       } catch (error) {
+        lastFailure = error;
         console.warn(
           '[ai-write marks] section',
           job.section,
@@ -302,7 +309,11 @@ export async function makeWritingMarks(
   } finally {
     store?.destroy();
   }
-  return { version: 2, revision, source: modelUsed ? 'ai' : 'ink', shots, sections };
+  if (store && jobs.length && !answered) {
+    const reason = lastFailure instanceof Error ? lastFailure.message : String(lastFailure);
+    throw new Error(`The vision model failed for every section: ${reason}`);
+  }
+  return { version: MARKS_VERSION, revision, source: modelUsed ? 'ai' : 'ink', shots, sections, at: Date.now() };
 }
 
 type Content = Prisma.JsonObject;

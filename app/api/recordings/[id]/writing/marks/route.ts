@@ -8,7 +8,7 @@ import {
 } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingRevision, writingState } from '@/lib/replayWriting.server';
-import { readWritingMarks } from '@/lib/writingMarks';
+import { marksUsable, readWritingMarks } from '@/lib/writingMarks';
 import {
   makeWritingMarks,
   MARKS_FIELD,
@@ -48,6 +48,8 @@ function progress(
  * Answers `{ status: 'ready', marks }` once they are made for the write as it is now. With
  * `generate=1` (someone pressed AI Play) a missing set is started in the background and the answer
  * is `{ status: 'generating' }` until it is ready; ask again. Open to whoever may view the recording.
+ * A set with nothing in it (no model, no pen strokes) is served for a while, then made again on the
+ * next AI Play; a model that failed everywhere is stored as failed and tried again later.
  */
 export async function GET(req: NextRequest, { params }: Params) {
   const recording = await findRecordingByKey((await params).id);
@@ -74,16 +76,18 @@ export async function GET(req: NextRequest, { params }: Params) {
     const revision = writingRevision(saved);
     const stored = content[MARKS_FIELD];
     const marks = readWritingMarks(stored);
-    if (marks?.revision === revision) return apiJson({ status: 'ready', marks }, { headers });
-
     const now = Date.now();
+    const generate = req.nextUrl.searchParams.get('generate') === '1';
+    // An empty set is served, unless someone pressed AI Play after it is due to be made again.
+    if (marks?.revision === revision && (marksUsable(marks, now, MARKS_RETRY_MS) || !generate))
+      return apiJson({ status: 'ready', marks }, { headers });
+
     const state = progress(stored, revision);
     if (state?.status === 'generating' && now - state.at < MARKS_STALE_MS)
       return apiJson({ status: 'generating' }, { status: 202, headers });
     if (state?.status === 'failed' && now - state.at < MARKS_RETRY_MS)
       return apiJson({ status: 'failed' }, { headers });
-    if (req.nextUrl.searchParams.get('generate') !== '1')
-      return apiJson({ status: 'none' }, { headers });
+    if (!generate) return apiJson({ status: 'none' }, { headers });
 
     const job = `${recording.id}:${id}:${revision}`;
     if (making.has(job)) return apiJson({ status: 'generating' }, { status: 202, headers });

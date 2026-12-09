@@ -9,6 +9,7 @@ import { speakSeconds } from '@/lib/meetingPresentation';
 import {
   parseLineShows,
   parseMarks,
+  MARKS_VERSION,
   readWritingMarks,
   type LineShow,
   type ShotMarks,
@@ -117,7 +118,7 @@ export function readScriptPart(raw: unknown): ScriptPart | null {
   const beats = value.beats as string[];
   if (!beats.length) return { beats: [], shows: [], shots: {} };
   const shots =
-    readWritingMarks({ version: 2, revision: '-', source: 'ai', shots: value.shots ?? {} })?.shots ?? {};
+    readWritingMarks({ version: MARKS_VERSION, revision: '-', source: 'ai', shots: value.shots ?? {} })?.shots ?? {};
   const stored = Array.isArray(value.shows) ? value.shows : [];
   const shows = fillShows(
     parseLineShows(

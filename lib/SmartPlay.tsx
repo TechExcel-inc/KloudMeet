@@ -17,7 +17,7 @@ import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type Narratio
 import { authFetch } from '@/lib/kloudSession';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markNumber } from '@/lib/DocShotMarks';
-import { lineCue, playbackSections } from '@/lib/writingPlayback';
+import { lineCue, playbackLengths, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks } from '@/lib/writingMarks';
 import { beatsShowing, readScriptPart, type ScriptPart } from '@/lib/writingScript';
 import s from '@/styles/Replay.module.css';
@@ -92,6 +92,13 @@ export function SmartPlay({
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
   const didPreload = useRef(new Set<number>());
   const wantsPlayback = useRef(autoPlay);
+  /** One section ended and the next is starting: still playing, nothing to announce */
+  const advancingRef = useRef(false);
+  const [advancing, setAdvancingState] = useState(false);
+  const setAdvancing = useCallback((value: boolean) => {
+    advancingRef.current = value;
+    setAdvancingState(value);
+  }, []);
   const [selection, setSelection] = useState<Selection>({ index: 0, fraction: 0, revision: 0 });
   const [clip, setClip] = useState<NarrationClip | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -205,7 +212,7 @@ export function SmartPlay({
   useEffect(() => {
     let current = true;
     setBuffering(true);
-    setPlaying(false);
+    if (!advancingRef.current) setPlaying(false);
     setClip(null);
     setError(null);
     setSeconds(0);
@@ -216,10 +223,12 @@ export function SmartPlay({
     }).catch((failure: unknown) => {
       if (!current) return;
       setBuffering(false);
+      setPlaying(false);
+      setAdvancing(false);
       setError(narrationErrorOf(failure));
     });
     return () => { current = false; };
-  }, [requestVoice, selection]);
+  }, [requestVoice, selection, setAdvancing]);
 
   useEffect(() => {
     if (!playing || selection.index + 1 >= slides.length || didPreload.current.has(selection.index)) return;
@@ -271,10 +280,11 @@ export function SmartPlay({
   const lineMarks = plan ? plan.marks.filter(mark => mark.line === beat) : [];
   const focus = illustrated?.shows[beat]?.focus ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
-  const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
-    starts.push(starts[index] + (durations[index] ?? part.seconds));
-    return starts;
-  }, [0]), [slides, durations]);
+  const timestamps = useMemo(() => playbackLengths(slides.map(part => part.seconds), durations)
+    .reduce<number[]>((starts, length, index) => {
+      starts.push(starts[index] + length);
+      return starts;
+    }, [0]), [slides, durations]);
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
     [slides, transcript, timestamps]);
@@ -319,7 +329,7 @@ export function SmartPlay({
     audio.current?.pause();
     setClip(null);
     setSeconds(0);
-    setPlaying(false);
+    if (!advancingRef.current) setPlaying(false);
     setEnded(false);
     setSeekId((id) => id + 1);
     setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
@@ -366,6 +376,7 @@ export function SmartPlay({
       wantsPlayback.current = false;
       setBuffering(false);
       setPlaying(false);
+      setAdvancing(false);
     });
   }
 
@@ -373,6 +384,9 @@ export function SmartPlay({
     if (playing) {
       wantsPlayback.current = false;
       audio.current?.pause();
+      // Also between two sections, when the element is already paused.
+      setPlaying(false);
+      setAdvancing(false);
       return;
     }
     wantsPlayback.current = true;
@@ -418,7 +432,7 @@ export function SmartPlay({
           </div>
         )}
         {!playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
-        {(buffering || error) && (
+        {((buffering && !advancing) || error) && (
           <div className={s.smartNotice} role={error ? 'alert' : 'status'}>
             {t(error === 'signIn' ? 'replay.write.voiceSignIn' :
               error === 'generation' ? 'replay.write.voiceGenerationFailed' :
@@ -516,7 +530,12 @@ export function SmartPlay({
         onSeeking={() => setBuffering(true)}
         onSeeked={(event) => { setBuffering(false); setSeconds(event.currentTarget.currentTime); }}
         onWaiting={() => setBuffering(true)} onCanPlay={() => setBuffering(false)}
-        onPlaying={() => { setBuffering(false); setPlaying(true); }} onPause={() => setPlaying(false)}
+        onPlaying={() => { setBuffering(false); setPlaying(true); setAdvancing(false); }}
+        onPause={(event) => {
+          // Reaching the end of a section is not a pause: the next one follows, still playing.
+          if (event.currentTarget.ended && selection.index + 1 < slides.length) return;
+          setPlaying(false);
+        }}
         onError={(event) => {
           if (!clip) return;
           const media = event.currentTarget;
@@ -531,9 +550,14 @@ export function SmartPlay({
           setError('playback');
         }}
         onEnded={() => {
-          setPlaying(false);
-          if (selection.index + 1 < slides.length) select(selection.index + 1);
-          else setEnded(true);
+          if (selection.index + 1 < slides.length) {
+            setAdvancing(wantsPlayback.current);
+            if (!wantsPlayback.current) setPlaying(false);
+            select(selection.index + 1);
+          } else {
+            setPlaying(false);
+            setEnded(true);
+          }
         }} />
       <ReplayTransport mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
         playing={playing} silent={false} presenting={false}

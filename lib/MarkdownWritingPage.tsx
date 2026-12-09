@@ -11,7 +11,7 @@ import type { ShareShot } from '@/lib/shareShot';
 import { clock, documentKind, writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
-import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { cueSpan, followScrollTop, playbackCue, playbackLengths, playbackSections } from '@/lib/writingPlayback';
 import { DocPlayLaser } from '@/lib/DocPlayLaser';
 import { planShotMarks, readWritingMarks, type ShotPlan, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -71,6 +71,8 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const menu = useRef<HTMLDivElement>(null);
   const stop = useRef<AbortController | null>(null);
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
+  /** The voices already had, by section, so the next section starts without a blank moment */
+  const loadedClips = useRef(new Map<number, NarrationClip>());
   const wantsPlayback = useRef(false);
   const startFraction = useRef(0);
   const request = useRef(0);
@@ -105,10 +107,12 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   useEffect(() => {
     const controller = new AbortController();
     const cache = clips.current;
+    const loaded = loadedClips.current;
     stop.current = controller;
     return () => {
       controller.abort();
       cache.clear();
+      loaded.clear();
     };
   }, [recordingKey, writingId]);
 
@@ -118,8 +122,10 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     if (existing) return existing;
     const loaded = fetchNarrationClip(recordingKey, writingId, section, refresh, stop.current!.signal);
     clips.current.set(section, loaded);
-    void loaded.then(value => setDurations(known => ({ ...known, [section]: value.seconds })))
-      .catch(() => { if (clips.current.get(section) === loaded) clips.current.delete(section); });
+    void loaded.then(value => {
+      if (clips.current.get(section) === loaded) loadedClips.current.set(section, value);
+      setDurations(known => ({ ...known, [section]: value.seconds }));
+    }).catch(() => { if (clips.current.get(section) === loaded) clips.current.delete(section); });
     return loaded;
   }
 
@@ -197,12 +203,16 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     }
     media?.pause();
     checkSpeaker();
-    if (refresh) clips.current.delete(queue[position].index);
+    if (refresh) {
+      clips.current.delete(queue[position].index);
+      loadedClips.current.delete(queue[position].index);
+    }
     refreshed.current = refresh;
     startFraction.current = fraction;
     const current = ++request.current;
     setAt(position);
-    setClip(null);
+    // A voice made ahead (the next section's) goes straight in; otherwise wait for it.
+    setClip(loadedClips.current.get(queue[position].index) ?? null);
     setSeconds(0);
     setLoading(true);
     void loadClip(position, refresh).then(loaded => {
@@ -210,6 +220,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     }).catch((failure: unknown) => {
       if (current !== request.current || stop.current?.signal.aborted) return;
       wantsPlayback.current = false;
+      setPlaying(false);
       setLoading(false);
       setError(narrationErrorOf(failure));
     });
@@ -231,6 +242,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     wantsPlayback.current = false;
     request.current++;
     audio.current?.pause();
+    setPlaying(false);
     setLoading(false);
   }, [regenerating]);
 
@@ -239,6 +251,8 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     if (playing || busy) {
       wantsPlayback.current = false;
       audio.current?.pause();
+      // Also between two sections, when the element is already paused.
+      setPlaying(false);
       setLoading(false);
       return;
     }
@@ -269,26 +283,34 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       return;
     }
     if (!cue) return;
-    const mark = scroller.querySelector('[data-reading]');
-    if (!mark) return;
-    const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
-    const box = (element: Element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: rect.top - origin, bottom: rect.bottom - origin };
-    };
-    const sentence = box(mark);
-    const shot = scroller.querySelector('[data-reading-shot]');
-    const heading = scroller.querySelector('[data-reading-section]');
     const startsSection = shownSection.current !== cue.section;
     shownSection.current = cue.section;
-    const top = followScrollTop({ top: scroller.scrollTop, height: scroller.clientHeight }, {
-      markTop: sentence.top,
-      markBottom: sentence.bottom,
-      ...(shot ? { shotTop: box(shot).top, shotBottom: box(shot).bottom } : {}),
-      ...(startsSection && heading ? { headingTop: box(heading).top } : {}),
-    });
-    if (top === null) return;
-    glide(scroller, top, window.matchMedia('(prefers-reduced-motion: reduce)').matches, scrolling);
+    const follow = () => {
+      const mark = scroller.querySelector('[data-reading]');
+      if (!mark) return;
+      const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+      const box = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return { top: rect.top - origin, bottom: rect.bottom - origin };
+      };
+      const sentence = box(mark);
+      const shot = scroller.querySelector('[data-reading-shot]');
+      const heading = scroller.querySelector('[data-reading-section]');
+      const top = followScrollTop({ top: scroller.scrollTop, height: scroller.clientHeight }, {
+        markTop: sentence.top,
+        markBottom: sentence.bottom,
+        ...(shot ? { shotTop: box(shot).top, shotBottom: box(shot).bottom } : {}),
+        ...(startsSection && heading ? { headingTop: box(heading).top } : {}),
+      });
+      if (top === null) return;
+      glide(scroller, top, window.matchMedia('(prefers-reduced-motion: reduce)').matches, scrolling);
+    };
+    follow();
+    // A screenshot still loading changes the page's height once it arrives: aim again then.
+    const pending = [...scroller.querySelectorAll<HTMLImageElement>('[data-reading-shot] img, [data-reading-shot]')]
+      .filter((image): image is HTMLImageElement => image instanceof HTMLImageElement && !image.complete);
+    pending.forEach(image => image.addEventListener('load', follow, { once: true }));
+    return () => pending.forEach(image => image.removeEventListener('load', follow));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cueKey, following]);
 
@@ -357,7 +379,10 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     return () => window.clearTimeout(timer);
   }, [note]);
 
-  const lengths = queue.map(section => durations[section.index] ?? presentation.slides[section.index].seconds);
+  const lengths = playbackLengths(
+    queue.map(section => presentation.slides[section.index].seconds),
+    queue.map(section => durations[section.index]),
+  );
   const total = lengths.reduce((sum, length) => sum + length, 0);
   const elapsed = ended ? total : at === null ? 0
     : lengths.slice(0, at).reduce((sum, length) => sum + length, 0) + fraction * lengths[at];
@@ -407,6 +432,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
         aria-label={t('replay.write.editTitle')} onClick={() => {
           audio.current?.pause();
           wantsPlayback.current = false;
+          setPlaying(false);
           setLoading(false);
           onEdit();
         }}>
@@ -465,7 +491,11 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       onTimeUpdate={event => { if (clip) setSeconds(event.currentTarget.currentTime); }}
       onWaiting={() => setLoading(true)}
       onPlaying={() => { setLoading(false); setPlaying(true); }}
-      onPause={() => setPlaying(false)}
+      onPause={event => {
+        // Reaching the end of a section is not a pause: the next one follows, still playing.
+        if (event.currentTarget.ended && at !== null && at + 1 < queue.length) return;
+        setPlaying(false);
+      }}
       onError={() => {
         if (!clip || at === null) return;
         // A saved address may have run out: ask for a fresh one once.
@@ -481,10 +511,10 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
         setError('playback');
       }}
       onEnded={() => {
-        setPlaying(false);
         if (at !== null && at + 1 < queue.length) playFrom(at + 1);
         else {
           wantsPlayback.current = false;
+          setPlaying(false);
           setEnded(true);
         }
       }} />
