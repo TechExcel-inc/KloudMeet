@@ -127,7 +127,9 @@ export function ReplayWritingPanel({
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   const [summaryFormat, setSummaryFormat] = useState<'brief' | 'detail'>('brief');
   // Topic recaps start open; coding and testing specs start folded.
-  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<WritingType>>(() => new Set<WritingType>(['coding', 'testing']));
+  const defaultFolds = (): ReadonlySet<WritingType> => new Set<WritingType>(['coding', 'testing']);
+  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<WritingType>>(defaultFolds);
+  const [chooserFolds, setChooserFolds] = useState<ReadonlySet<WritingType>>(defaultFolds);
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
   // The product picked last time, offered again so a spec is not held up by an empty field.
@@ -414,7 +416,7 @@ export function ReplayWritingPanel({
     </label> : <p className={s.muted}>{t(products === undefined ? 'replay.write.loadingProducts' : 'replay.write.productsUnavailable')}</p>;
   }
 
-  function suggestionList() {
+  function suggestionList(folded = foldedGroups, setFolded = setFoldedGroups) {
     const productMissing = pickedSuggestions.some(item =>
       (item.type === 'coding' || item.type === 'testing') && !productFor(item.id, item.type));
     return <>
@@ -459,12 +461,12 @@ export function ReplayWritingPanel({
         {WRITING_TYPES.filter(type => type !== 'brief' && type !== 'detail').map(type => {
           const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
           if (!group.length) return null;
-          const open = !foldedGroups.has(type);
+          const open = !folded.has(type);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
           return <section key={type}>
             <h3 className={s.writingSuggestHead}>
               <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
-                onClick={() => setFoldedGroups(current => {
+                onClick={() => setFolded(current => {
                   const next = new Set(current);
                   if (open) next.add(type);
                   else next.delete(type);
@@ -746,7 +748,7 @@ export function ReplayWritingPanel({
               }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
-              <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooser(true); }}>
+              <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooserFolds(defaultFolds()); setChooser(true); }}>
                 <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
               <button type="button" disabled={!current?.presentation || !canCreate}
                 onClick={() => current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
@@ -860,7 +862,7 @@ export function ReplayWritingPanel({
               disabled={submitting} onClick={() => setChooser(false)}><X aria-hidden="true" /></button>
           </div>
           {suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
-          {suggestionList()}
+          {suggestionList(chooserFolds, setChooserFolds)}
         </div> : draft && <form onSubmit={event => {
           event.preventDefault();
           if (validDraft) void save(draft);
