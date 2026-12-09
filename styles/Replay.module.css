@@ -3692,37 +3692,53 @@
   justify-items: end;
 }
 
+/* "Suggested by AI · time · Suggest again" above the suggestion groups */
+.writingSuggestedBy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 2px 0 4px;
+  color: var(--km-text-muted);
+  font-size: 12px;
+}
+
+.writingSuggestAgain {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--km-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.writingSuggestAgain:hover:not(:disabled),
+.writingSuggestAgain:focus-visible {
+  text-decoration: underline;
+}
+
+.writingSuggestAgain:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* Which kind of write a suggestion is: Brief/Standard/Detailed summary, Coding/Testing write */
+.writingSuggestionKind {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--km-primary) 16%, transparent);
+  color: var(--km-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 .writingSuggestions .writingSuggestionTime {
   color: var(--km-text-muted);
   font-size: 12px;
   white-space: nowrap;
-}
-
-.writingFormat {
-  display: inline-flex;
-  border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-sm);
-  overflow: hidden;
-}
-
-.writingFormat button {
-  padding: 4px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--km-text-muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.writingFormat button[aria-checked="true"] {
-  background: var(--km-primary);
-  color: #fff;
-}
-
-.writingFormat button:disabled {
-  cursor: default;
-  opacity: .6;
 }
 
 /* EAD Pilot Setup: what happened when opening the plugin on this computer. */

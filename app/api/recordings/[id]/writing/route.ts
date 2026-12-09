@@ -12,7 +12,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
-import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
+import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, productsKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -67,9 +67,12 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     try {
       const current = await loadWritings(recording.id);
-      if (recommending) {
-        const saved = await loadWritingSuggestions(recording.id);
-        if (saved) return apiJson({ suggestions: saved }, { headers });
+      // Suggestions are reused only when made with the current rules and this user's EAD Pilot products, unless
+      // someone asked to suggest again; otherwise they are made again (and shown in progress).
+      const products = recommending ? await loadEadPilotProducts(req).catch(() => null) : null;
+      if (recommending && body?.refresh !== true) {
+        const saved = await loadWritingSuggestions(recording.id, productsKey(products));
+        if (saved) return apiJson(saved, { headers });
       }
       const existing = current.find(item => item.id === writing?.id);
       if (regenerating && (!existing || existing.sourceId || sourceId !== undefined)) {
@@ -89,8 +92,9 @@ export async function POST(req: NextRequest, { params }: Params) {
           take: 30,
           select: { title: true, content: true },
         });
-        const briefs = await recommendWriting(lines, recording.durationSeconds, JSON.stringify(notes).slice(0, 8000), current);
-        return apiJson({ suggestions: await saveWritingSuggestions(recording.id, briefs) }, { headers });
+        // The products the EAD Pilot knows, so each coding or testing write can name its product.
+        const made = await recommendWriting(lines, recording.durationSeconds, JSON.stringify(notes).slice(0, 8000), current, products);
+        return apiJson(await saveWritingSuggestions(recording.id, made, productsKey(products)), { headers });
       }
       if (!writing) {
         return apiJson({ error: 'Invalid AI Write settings' }, { status: 400, headers });

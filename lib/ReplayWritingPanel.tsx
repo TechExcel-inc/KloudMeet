@@ -22,6 +22,14 @@ import s from '@/styles/Replay.module.css';
 const improvementOptions = ['speakers', 'terms', 'review'] as const;
 type ImprovementOption = (typeof improvementOptions)[number];
 
+/** The suggestion groups, in the order they are shown, and the write types in each. */
+const SUGGESTION_GROUPS = [
+  { key: 'summary', types: ['brief', 'standard', 'detail'] },
+  { key: 'topics', types: ['recap'] },
+  { key: 'engineering', types: ['coding', 'testing'] },
+] as const satisfies ReadonlyArray<{ key: string; types: readonly WritingType[] }>;
+type SuggestionGroup = (typeof SUGGESTION_GROUPS)[number]['key'];
+
 function WritingProgress({ title, detail, pace }: { title: string; detail: string; pace: number }) {
   const [pct, setPct] = useState(8);
   useEffect(() => {
@@ -102,6 +110,9 @@ export function ReplayWritingPanel({
   const [requestFailed, setRequestFailed] = useState(false);
   const [suggestions, setSuggestions] = useState<WritingSuggestion[]>();
   const [suggestionFailed, setSuggestionFailed] = useState(false);
+  /** When the shown suggestions were made (ISO time), and whether the next analysis should make new ones. */
+  const [suggestedAt, setSuggestedAt] = useState<string>();
+  const [suggestAgain, setSuggestAgain] = useState(false);
   const [pdfViewer, setPdfViewer] = useState<{ name: string; url: string }>();
   const [pdfViewerOpen, setPdfViewerOpen] = useState(false);
   const pdfViewerDialog = useRef<HTMLDialogElement>(null);
@@ -125,11 +136,10 @@ export function ReplayWritingPanel({
   const [draft, setDraft] = useState<Draft>();
   const [chooser, setChooser] = useState(false);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
-  const [summaryFormat, setSummaryFormat] = useState<'brief' | 'detail'>('brief');
-  // Topic recaps start open; coding and testing specs start folded.
-  const defaultFolds = (): ReadonlySet<WritingType> => new Set<WritingType>(['coding', 'testing']);
-  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<WritingType>>(defaultFolds);
-  const [chooserFolds, setChooserFolds] = useState<ReadonlySet<WritingType>>(defaultFolds);
+  // Every suggestion group starts open; a folded one stays folded until it is opened again.
+  const defaultFolds = (): ReadonlySet<SuggestionGroup> => new Set<SuggestionGroup>();
+  const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
+  const [chooserFolds, setChooserFolds] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
   // The product picked last time, offered again so a spec is not held up by an empty field.
@@ -137,11 +147,14 @@ export function ReplayWritingPanel({
   useEffect(() => {
     try { setLastProduct(Number(localStorage.getItem(LAST_PRODUCT)) || undefined); } catch { /* Nothing remembered. */ }
   }, []);
-  /** The product a spec suggestion will be written for: the one picked on its card, else the only or last-used one. */
+  /** The product a spec suggestion will be written for: the one picked on its card, else the one the AI suggested it
+      for, else the only or last-used one. */
   function productFor(id: string, type: 'coding' | 'testing'): number | undefined {
     const supported = products?.filter(product => product[type]) ?? [];
     const picked = productIds[id];
     if (picked !== undefined) return supported.some(product => product.id === picked) ? picked : undefined;
+    const suggested = suggestions?.find(item => item.id === id)?.productId;
+    if (suggested !== undefined && supported.some(product => product.id === suggested)) return suggested;
     return supported.length === 1 ? supported[0].id : supported.find(product => product.id === lastProduct)?.id;
   }
   function pickProduct(id: string, productId: number | undefined) {
@@ -251,12 +264,6 @@ export function ReplayWritingPanel({
   const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
   const availableSuggestions = availableWritingSuggestions(suggestions ?? [], writings);
   const pickedSuggestions = availableSuggestions.filter(item => pickedIds.includes(item.id));
-  // The two summary suggestions are offered as one card; the format on it says which one is meant.
-  const summaries = {
-    brief: availableSuggestions.find(item => item.type === 'brief'),
-    detail: availableSuggestions.find(item => item.type === 'detail'),
-  };
-  const summaryChoice = summaries[summaryFormat] ?? summaries.brief ?? summaries.detail;
   const needsCatalog = canCreate && (chooser || draft?.mode === 'new' ||
     availableSuggestions.some(item => item.type === 'coding' || item.type === 'testing'));
   useEffect(() => {
@@ -276,17 +283,20 @@ export function ReplayWritingPanel({
     const controller = new AbortController();
     authFetch(endpoint, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recommend: true }), signal: controller.signal,
+      body: JSON.stringify({ recommend: true, ...(suggestAgain ? { refresh: true } : {}) }), signal: controller.signal,
     }).then(response => {
       if (!response.ok) throw new Error('Could not analyze meeting');
       return response.json();
     }).then(result => {
-      if (!controller.signal.aborted) setSuggestions(result?.suggestions ?? []);
+      if (controller.signal.aborted) return;
+      setSuggestions(result?.suggestions ?? []);
+      setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
+      setSuggestAgain(false);
     }).catch(() => {
       if (!controller.signal.aborted) setSuggestionFailed(true);
     });
     return () => controller.abort();
-  }, [endpoint, shouldSuggest]);
+  }, [endpoint, shouldSuggest, suggestAgain]);
 
   useEffect(() => {
     if (!pending || submitting) return;
@@ -427,60 +437,41 @@ export function ReplayWritingPanel({
         <WritingProgress title={t('replay.write.analyzing')} detail={t('replay.write.analysisDetail')} pace={20000} />
       ) : availableSuggestions.length ? <>
         <p className={s.muted}>{t('replay.write.chooseSuggestion')}</p>
-        {/* One Meeting Summary: brief or detailed is a format picked on the card, not two suggestions. */}
-        {summaryChoice && <section>
-          <div className={s.writingSuggestHead}><h3>{t('replay.write.type.summary')}</h3></div>
-          <div className={s.writingSuggestions}>
-            <div className={s.writingSuggestionCard}>
-              <label className={s.writingSuggestionChoice}>
-                <input type="checkbox" disabled={submitting} checked={pickedIds.includes(summaryChoice.id)}
-                  onChange={event => {
-                    const checked = event.currentTarget.checked;
-                    setPickedIds(ids => checked ? [...ids, summaryChoice.id] : ids.filter(id => id !== summaryChoice.id));
-                  }} />
-                <strong>{summaryChoice.name}</strong><span>{summaryChoice.description}</span>
-              </label>
-              <div className={s.writingSuggestionSide}>
-                <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: summaryChoice.minutes })}</span>
-                {summaries.brief && summaries.detail && <div className={s.writingFormat} role="radiogroup" aria-label={t('replay.write.format')}>
-                  {(['brief', 'detail'] as const).map(format => (
-                    <button key={format} type="button" role="radio" aria-checked={summaryChoice.type === format} disabled={submitting}
-                      onClick={() => {
-                        const next = summaries[format];
-                        if (!next || next.id === summaryChoice.id) return;
-                        setSummaryFormat(format);
-                        // A ticked summary stays ticked in its new format.
-                        setPickedIds(ids => ids.includes(summaryChoice.id) ? [...ids.filter(id => id !== summaryChoice.id), next.id] : ids);
-                      }}>{t(`replay.write.format.${format}`)}</button>
-                  ))}
-                </div>}
-              </div>
-            </div>
-          </div>
-        </section>}
-        {WRITING_TYPES.filter(type => type !== 'brief' && type !== 'detail').map(type => {
-          const group = availableSuggestions.filter(suggestion => (suggestion.type ?? 'recap') === type);
+        {/* Says these are the AI's suggestions and when they were made; anyone who can write may ask for new ones. */}
+        {suggestedAt && <div className={s.writingSuggestedBy}>
+          <span>{t('replay.write.suggestedAt', { time: new Date(suggestedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</span>
+          {canCreate && <button type="button" className={s.writingSuggestAgain} disabled={submitting} onClick={() => {
+            setPickedIds([]);
+            setSuggestAgain(true);
+            setSuggestions(undefined);
+          }}>{t('replay.write.suggestAgain')}</button>}
+        </div>}
+        {/* Three groups: Meeting Summary (brief and detailed), Suggested Topics, AI Coding and Testing. */}
+        {SUGGESTION_GROUPS.map(({ key, types }) => {
+          const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
-          const open = !folded.has(type);
+          const open = !folded.has(key);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
-          return <section key={type}>
+          return <section key={key}>
             <h3 className={s.writingSuggestHead}>
               <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
                 onClick={() => setFolded(current => {
                   const next = new Set(current);
-                  if (open) next.add(type);
-                  else next.delete(type);
+                  if (open) next.add(key);
+                  else next.delete(key);
                   return next;
                 })}>
-                <span>{t(`replay.write.type.${type}`)}</span>
+                <span>{t(`replay.write.group.${key}`)}</span>
                 <svg className={open ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
               </button>
             </h3>
             {open && <div className={s.writingSuggestions}>
-              {group.map(suggestion => (
-                <div key={suggestion.id} className={s.writingSuggestionCard}>
+              {group.map(suggestion => {
+                const type = suggestion.type ?? 'recap';
+                const spec = type === 'coding' || type === 'testing' ? type : undefined;
+                return <div key={suggestion.id} className={s.writingSuggestionCard}>
                   <label className={s.writingSuggestionChoice}>
                     <input type="checkbox" disabled={submitting} checked={pickedIds.includes(suggestion.id)}
                       onChange={event => {
@@ -491,13 +482,15 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
+                    {/* Which kind of write: brief or detailed summary, Coding or Testing write. */}
+                    {type !== 'recap' && <span className={s.writingSuggestionKind}>{t(`replay.write.kind.${type}`)}</span>}
                     <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: suggestion.minutes })}</span>
                   </div>
-                  {(type === 'coding' || type === 'testing') && productField(type, productFor(suggestion.id, type),
+                  {spec && productField(spec, productFor(suggestion.id, spec),
                     id => pickProduct(suggestion.id, id),
-                    pickedIds.includes(suggestion.id) && !productFor(suggestion.id, type))}
-                </div>
-              ))}
+                    pickedIds.includes(suggestion.id) && !productFor(suggestion.id, spec))}
+                </div>;
+              })}
             </div>}
           </section>;
         })}

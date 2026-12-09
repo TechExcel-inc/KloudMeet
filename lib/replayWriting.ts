@@ -4,7 +4,7 @@ import { snapToTranscript, stripEmoji, type SummaryTranscriptLine } from '@/lib/
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { isWritingPart } from '@/lib/writingDocument';
 
-export const WRITING_LENGTHS = [3, 5, 10, 20] as const;
+export const WRITING_LENGTHS = [3, 5, 10, 20, 30, 40] as const;
 export type WritingLength = (typeof WRITING_LENGTHS)[number];
 
 export const WRITING_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] as const;
@@ -17,6 +17,8 @@ export const DEFAULT_WRITING_VOICE: WritingVoice = 'marin';
 export const NOTES_AUDIO_ID = 'notes-audio';
 export const WRITING_SUGGESTIONS_ID = 'writing-suggestions';
 export const WRITING_NAME_LIMIT = 200;
+/** Sections kept in one write: a 40-minute write is written in parts, each with up to 40 sections. */
+export const WRITING_SECTION_COUNT_LIMIT = 120;
 export const WRITING_DESCRIPTION_LIMIT = 1500;
 export const WRITING_SECTION_LIMIT = 2400;
 
@@ -45,13 +47,110 @@ export interface WritingBrief {
   minutes: WritingLength;
 }
 
-export const WRITING_TYPES = ['brief', 'detail', 'recap', 'coding', 'testing'] as const;
+export const WRITING_TYPES = ['brief', 'standard', 'detail', 'recap', 'coding', 'testing'] as const;
 export type WritingType = (typeof WRITING_TYPES)[number];
 export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
-export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType };
+export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType; productId?: number };
+/** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
+export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number };
+
+/** At most this many Suggested Topics (recaps), and coding/testing writes when no product list is known. */
+export const SUGGESTED_TOPIC_LIMIT = 5;
+export const SUGGESTED_SPEC_LIMIT = 4;
+
+/** The Meeting Summary levels, shortest first. */
+export const SUMMARY_LEVELS = ['brief', 'standard', 'detail'] as const;
+export type SummaryLevel = (typeof SUMMARY_LEVELS)[number];
+export function isSummaryLevel(type: unknown): type is SummaryLevel {
+  return SUMMARY_LEVELS.some(level => level === type);
+}
+
+/**
+ * Which summaries a meeting is offered, and how long each may be: a meeting under 30 minutes gets Brief and Detailed;
+ * 30 minutes or longer also gets Standard; the detailed summary grows with the meeting, up to 40 minutes.
+ */
+export function summaryPlan(meetingSeconds: number): Partial<Record<SummaryLevel, readonly WritingLength[]>> {
+  const minutes = meetingSeconds / 60;
+  if (minutes < 30) return { brief: [3], detail: [5, 10] };
+  if (minutes <= 60) return { brief: [3], standard: [5], detail: [10, 20] };
+  if (minutes <= 90) return { brief: [3, 5], standard: [10], detail: [20, 30] };
+  return { brief: [5], standard: [10], detail: [30, 40] };
+}
+
+/** The allowed length nearest to the one asked for (the longer one on a tie). */
+function nearestLength(minutes: number, allowed: readonly WritingLength[]): WritingLength {
+  return allowed.reduce((best, length) => Math.abs(length - minutes) <= Math.abs(best - minutes) ? length : best);
+}
+
+/**
+ * The AI's suggestions in three groups, in this order:
+ * A. Meeting Summary: the levels summaryPlan offers this meeting, always (a fallback card when the AI left one out),
+ *    each named after the meeting title the AI wrote;
+ * B. Suggested Topics: recaps of topics with no engineering work;
+ * C. AI Coding and Testing: with a product list, at most one Coding and one Testing write per product the meeting
+ *    discussed, each naming a product that supports it; without one, a few writes whose product is picked by hand.
+ */
+export function shapeWritingSuggestions(
+  raw: unknown,
+  products: readonly WritingProduct[] | null,
+  meetingSeconds: number,
+  /** Per level: the level's name (added to the meeting title) and a description, used when the AI gives none. */
+  fallback: Record<SummaryLevel, { name: string; description: string }>,
+  /** Put before a level's name when the AI gave no meeting title. */
+  untitled = 'Meeting summary',
+): { meetingTitle?: string; suggestions: SuggestedWriting[] } {
+  const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const items = Array.isArray(body.suggestions) ? body.suggestions : [];
+  const meetingTitle = typeof body.meetingTitle === 'string' ? body.meetingTitle.trim().slice(0, WRITING_NAME_LIMIT) || undefined : undefined;
+  const parsed = items.flatMap((item): SuggestedWriting[] => {
+    const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
+    const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
+    const type = item?.type;
+    if (!name || !description || !isWritingLength(item?.minutes) || !isWritingType(type)) return [];
+    const productId = Number.isSafeInteger(item?.productId) ? item.productId as number : undefined;
+    return [{ name, description, minutes: item.minutes, type, ...(productId !== undefined ? { productId } : {}) }];
+  });
+  const plan = summaryPlan(meetingSeconds);
+  const summaries = SUMMARY_LEVELS.flatMap((level): SuggestedWriting[] => {
+    const allowed = plan[level];
+    if (!allowed) return [];
+    const found = parsed.find(item => item.type === level);
+    const name = found?.name ?? `${meetingTitle ?? untitled} · ${fallback[level].name}`.slice(0, WRITING_NAME_LIMIT);
+    const description = found?.description ?? fallback[level].description;
+    const minutes = nearestLength(found?.minutes ?? allowed[allowed.length - 1], allowed);
+    return [{ name, description, minutes, type: level }];
+  });
+  const topics = parsed.filter(item => item.type === 'recap').slice(0, SUGGESTED_TOPIC_LIMIT);
+  const specs = parsed.filter(item => item.type === 'coding' || item.type === 'testing');
+  let engineering: SuggestedWriting[];
+  if (products?.length) {
+    const taken = new Set<string>();
+    engineering = specs.flatMap(item => {
+      const product = products.find(candidate => candidate.id === item.productId);
+      const key = `${item.productId}:${item.type}`;
+      if (!product || !product[item.type as 'coding' | 'testing'] || taken.has(key)) return [];
+      taken.add(key);
+      return [item];
+    });
+    // Grouped by product, in the catalog's order; a product's Coding write comes before its Testing write.
+    const rank = (item: SuggestedWriting) =>
+      products.findIndex(product => product.id === item.productId) * 2 + (item.type === 'testing' ? 1 : 0);
+    engineering.sort((a, b) => rank(a) - rank(b));
+  } else {
+    engineering = specs.slice(0, SUGGESTED_SPEC_LIMIT).map(({ productId: _unknown, ...item }) => item);
+  }
+  return { ...(meetingTitle ? { meetingTitle } : {}), suggestions: [...summaries, ...topics, ...engineering] };
+}
+
+/** The title a personal room gives its meetings ("Ann's Room"), which an AI summary may replace. */
+export function isDefaultMeetingTitle(title: string | null | undefined, owner: { fullName?: string | null; username?: string | null }) {
+  const trimmed = title?.trim();
+  if (!trimmed) return true;
+  return [owner.fullName, owner.username].some(name => name && trimmed === `${name}'s Room`);
+}
 
 export type P1SpecState =
   /** reason: why the AI put it in next month's folder rather than this month's */
@@ -152,7 +251,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     ? stripEmoji(resolveWritingNames(value, roster, language)).trim().slice(0, limit) : '';
   const offsets = lines.flatMap((line) => line.offsetSeconds === null ? [] : [line.offsetSeconds]).sort((a, b) => a - b);
   const byId = new Map(lines.flatMap(line => line.id === undefined ? [] : [[line.id, line] as const]));
-  const slides = raw.sections.slice(0, 42).flatMap((section: Record<string, unknown> | null): PresentationSlide[] => {
+  const slides = raw.sections.slice(0, WRITING_SECTION_COUNT_LIMIT).flatMap((section: Record<string, unknown> | null): PresentationSlide[] => {
     if (!section || typeof section !== 'object') return [];
     const topic = clean(section.title, 140);
     const rendered = renderWritingNames(typeof section.text === 'string' ? stripEmoji(section.text).trim() : '', roster, language);
