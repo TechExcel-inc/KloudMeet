@@ -9,129 +9,10 @@ import { useTx } from '../components/ui';
 import { joinPathFromInput, roomIdFromJoinInput } from '@/lib/roomUrl';
 import { MAC_APP_AVAILABLE } from '@/lib/desktopRelease';
 
-const SLIDE_COUNT = 3;
-const SLIDE_INTERVAL_MS = 5000;
-
 /* Mainland China requires the ICP filing number at the foot of the home page. kloud.cn is filed as
    沪ICP备2025147909号-3; other hosts (kloudmeet.com, localhost) don't show it. */
 const ICP_FILING = '沪ICP备2025147909号-3';
 const ICP_HOST = /(^|\.)kloud\.cn$/i;
-
-/* Decorative product scenes for the carousel. People are generated portraits (same as the marketing site);
-   the caption sample shows English → Japanese on purpose (overseas demos never translate into Chinese). */
-const FACE = (name: string) => `/images/people/${name}-face.jpg`;
-
-function SlideArt({ index }: { index: number }) {
-  if (index === 0) {
-    return (
-      <div className={styles.artDoc}>
-        <div className={styles.docCard}>
-          <div className={styles.docTop}>
-            <span className={styles.docDot} />
-            <span className={styles.docDot} />
-            <span className={styles.docDot} />
-            <span className={styles.docPage} />
-          </div>
-          <div className={styles.docTitle} />
-          <div className={styles.docSub} />
-          <div className={styles.docChart}>
-            <span style={{ height: '34%' }} />
-            <span style={{ height: '52%' }} />
-            <span style={{ height: '44%' }} />
-            <span className={styles.docBarHot} style={{ height: '86%' }} />
-            <span style={{ height: '66%' }} />
-          </div>
-          <svg className={styles.docInk} viewBox="0 0 180 90" aria-hidden="true">
-            <path d="M104 14c16-6 32 2 33 20 1 22-14 44-31 42-15-2-20-26-15-42 3-11 9-17 15-19" />
-            <path className={styles.docInkSoft} d="M18 84c26-3 52-3 78-1" />
-          </svg>
-          <span className={styles.docCursor}>
-            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M4 3l14 7-6 2-2 6z"
-                fill="#5E5CE6"
-                stroke="#fff"
-                strokeWidth="1.5"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className={styles.docCursorTag}>Lily</span>
-          </span>
-        </div>
-        <div className={styles.camStack}>
-          <span className={`${styles.cam} ${styles.camSpeaking}`}>
-            <img src={FACE('lily')} alt="" />
-          </span>
-          <span className={styles.cam}>
-            <img src={FACE('mark')} alt="" />
-          </span>
-          <span className={styles.cam}>
-            <img src={FACE('ana')} alt="" />
-          </span>
-        </div>
-      </div>
-    );
-  }
-  if (index === 1) {
-    return (
-      <div className={styles.artReplay}>
-        <div className={styles.replayVideo}>
-          <img src="/images/people/sarah-tile.jpg" alt="" />
-          <span className={styles.replayPlay}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="#1F1D3A" aria-hidden="true">
-              <path d="M8 5v14l11-7z" />
-            </svg>
-          </span>
-          <span className={styles.replayBar}>
-            <span className={styles.replayFill} />
-          </span>
-        </div>
-        <div className={styles.replayPanel}>
-          <div className={styles.replayRow}>
-            <img src={FACE('sarah')} alt="" />
-            <span className={styles.replayTrack}>
-              <span style={{ left: '2%', width: '26%', background: '#8B87FF' }} />
-              <span style={{ left: '46%', width: '20%', background: '#8B87FF' }} />
-              <span style={{ left: '78%', width: '18%', background: '#8B87FF' }} />
-            </span>
-          </div>
-          <div className={styles.replayRow}>
-            <img src={FACE('lucas')} alt="" />
-            <span className={styles.replayTrack}>
-              <span style={{ left: '30%', width: '14%', background: '#FFB877' }} />
-              <span style={{ left: '68%', width: '8%', background: '#FFB877' }} />
-            </span>
-          </div>
-          <div className={styles.replayAi}>
-            <span className={styles.replaySpark} aria-hidden="true">
-              ✦
-            </span>
-            <span className={styles.replayLines}>
-              <span />
-              <span />
-            </span>
-          </div>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className={styles.artCaption}>
-      <div className={styles.capTile}>
-        <img src="/images/people/lucas-tile.jpg" alt="" />
-        <span className={styles.capName}>
-          <span className={styles.capMic} />
-          Lucas
-        </span>
-      </div>
-      <div className={styles.capBubble}>
-        <span className={styles.capLang}>EN → 日本語</span>
-        <span className={styles.capSrc}>Let&apos;s review the launch plan.</span>
-        <span className={styles.capDst}>ローンチ計画を確認しましょう。</span>
-      </div>
-    </div>
-  );
-}
 
 export function AnonymousView({
   onSignIn,
@@ -153,55 +34,11 @@ export function AnonymousView({
   const [countdown, setCountdown] = useState<string>('');
   const [warningMessage, setWarningMessage] = useState<string | null>(null);
 
-  /* ── Carousel ── */
-  const [slide, setSlide] = useState(0);
-  const [autoPlay, setAutoPlay] = useState(true);
-
-  useEffect(() => {
-    if (!autoPlay) return;
-    const reduce =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) return;
-    const id = setInterval(() => setSlide((s) => (s + 1) % SLIDE_COUNT), SLIDE_INTERVAL_MS);
-    return () => clearInterval(id);
-  }, [autoPlay]);
-
   /* Set after mount: the server render doesn't know the host. */
   const [showIcp, setShowIcp] = useState(false);
   useEffect(() => {
     setShowIcp(ICP_HOST.test(window.location.hostname));
   }, []);
-
-  const goToSlide = (i: number) => {
-    setAutoPlay(false);
-    setSlide(((i % SLIDE_COUNT) + SLIDE_COUNT) % SLIDE_COUNT);
-  };
-
-  const slides = [
-    {
-      title: tx('anon.carousel.docTitle', 'Meet on the document'),
-      desc: tx(
-        'anon.carousel.docDesc',
-        'Everyone follows the same LiveDoc page — sharper than a screen share, and annotations stay with the file.',
-      ),
-    },
-    {
-      title: tx('anon.carousel.replayTitle', 'Replays with a timeline'),
-      desc: tx(
-        'anon.carousel.replayDesc',
-        'Recordings come back with a speaker timeline, transcript and AI summary.',
-      ),
-    },
-    {
-      title: tx('anon.carousel.captionsTitle', 'Captions that translate'),
-      desc: tx(
-        'anon.carousel.captionsDesc',
-        'Turn on Speech to Text and read along in your own language.',
-      ),
-    },
-  ];
 
   useEffect(() => {
     if (!scheduledModalData?.scheduledFor) return;
@@ -305,13 +142,13 @@ export function AnonymousView({
       />
 
       <div className={styles.anonContainer}>
-        {/* ── Left: headline + join ── */}
+        {/* ── Product name, tagline and join ── */}
         <section className={styles.anonHero}>
-          <h1 className={styles.anonTitle}>{tx('anon.heroTitle', 'Meet on the document.')}</h1>
+          <h1 className={styles.anonTitle}>Kloud Meet</h1>
           <p className={styles.anonSubtitle}>
             {tx(
-              'anon.heroSubtitle',
-              'The interactive meeting platform where AI agents learn and work with your teams and customers. Join from your browser — no account needed.',
+              'anon.tagline',
+              'EAD Pilots join every meeting and work with your team and customers.',
             )}
           </p>
 
@@ -374,6 +211,9 @@ export function AnonymousView({
             </button>
             </div>
           </div>
+          <p className={styles.anonJoinHint}>
+            {tx('anon.joinHint', 'Join from your browser — no account needed.')}
+          </p>
 
           {/* Join errors — inline instead of a blocking dialog */}
           {warningMessage && (
@@ -487,8 +327,7 @@ export function AnonymousView({
             </div>
           )}
 
-          <div className={styles.anonDivider} />
-          <p className={styles.anonFootText}>
+          <p className={`${styles.anonFootText} ${styles.anonFootFirst}`}>
             {t('anon.hostPrivilege')}
             <button type="button" className={styles.linkBtn} onClick={onSignIn}>
               {t('anon.signInHere')}
@@ -579,78 +418,6 @@ export function AnonymousView({
           </div>
         </section>
 
-        {/* ── Right: illustration carousel ── */}
-        <section
-          className={styles.carousel}
-          aria-roledescription="carousel"
-          aria-label={tx('anon.carousel.label', 'What you can do')}
-        >
-          <div className={styles.carouselStage}>
-            <button
-              type="button"
-              className={styles.carouselArrow}
-              onClick={() => goToSlide(slide - 1)}
-              aria-label={tx('anon.carousel.prev', 'Previous')}
-            >
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M15 18l-6-6 6-6" />
-              </svg>
-            </button>
-            <div className={styles.carouselCircle} aria-hidden="true">
-              <div key={slide} className={styles.carouselSlide}>
-                <SlideArt index={slide} />
-              </div>
-            </div>
-            <button
-              type="button"
-              className={styles.carouselArrow}
-              onClick={() => goToSlide(slide + 1)}
-              aria-label={tx('anon.carousel.next', 'Next')}
-            >
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                aria-hidden="true"
-              >
-                <path d="M9 18l6-6-6-6" />
-              </svg>
-            </button>
-          </div>
-          <div
-            className={styles.carouselCaption}
-            aria-roledescription="slide"
-            aria-live={autoPlay ? 'off' : 'polite'}
-          >
-            <h2 className={styles.carouselTitle}>{slides[slide].title}</h2>
-            <p className={styles.carouselDesc}>{slides[slide].desc}</p>
-          </div>
-          <div className={styles.carouselDots}>
-            {slides.map((s, i) => (
-              <button
-                key={i}
-                type="button"
-                className={`${styles.carouselDot}${i === slide ? ` ${styles.carouselDotActive}` : ''}`}
-                onClick={() => goToSlide(i)}
-                aria-label={s.title}
-                aria-current={i === slide ? 'true' : undefined}
-              />
-            ))}
-          </div>
-        </section>
       </div>
 
       {showIcp && (
