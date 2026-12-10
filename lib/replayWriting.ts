@@ -198,7 +198,7 @@ function isEngineeringType(type: WritingType | undefined): type is 'coding' | 't
  * AI Coding and Testing is one suggestion. A list that still has a separate coding item and testing item
  * (including a saved list from before they were combined) is folded into that one item.
  */
-export function collapseEngineeringSuggestions<T extends SuggestedWriting & { id?: string }>(
+export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; productId?: number; id?: string }>(
   items: readonly T[],
   meetingSeconds: number,
 ): T[] {
