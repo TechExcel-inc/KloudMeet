@@ -47,7 +47,7 @@ export interface WritingBrief {
   minutes: WritingLength;
 }
 
-export const WRITING_TYPES = ['brief', 'standard', 'detail', 'recap', 'coding', 'testing'] as const;
+export const WRITING_TYPES = ['brief', 'detail', 'recap', 'coding', 'testing'] as const;
 export type WritingType = (typeof WRITING_TYPES)[number];
 export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
@@ -57,27 +57,82 @@ export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType;
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
 export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number };
 
-/** At most this many Suggested Topics (recaps), and coding/testing writes when no product list is known. */
+/** At most this many Suggested Topics (recaps). */
 export const SUGGESTED_TOPIC_LIMIT = 5;
-export const SUGGESTED_SPEC_LIMIT = 4;
 
 /** The Meeting Summary levels, shortest first. */
-export const SUMMARY_LEVELS = ['brief', 'standard', 'detail'] as const;
+export const SUMMARY_LEVELS = ['brief', 'detail'] as const;
 export type SummaryLevel = (typeof SUMMARY_LEVELS)[number];
 export function isSummaryLevel(type: unknown): type is SummaryLevel {
   return SUMMARY_LEVELS.some(level => level === type);
 }
 
 /**
- * Which summaries a meeting is offered, and how long each may be: a meeting under 30 minutes gets Brief and Detailed;
- * 30 minutes or longer also gets Standard; the detailed summary grows with the meeting, up to 40 minutes.
+ * Meeting Summary is only Brief and Detailed. Each level offers a few lengths: Brief stays short,
+ * Detailed grows with the meeting. The time menu on a suggestion uses this list.
  */
 export function summaryPlan(meetingSeconds: number): Partial<Record<SummaryLevel, readonly WritingLength[]>> {
   const minutes = meetingSeconds / 60;
-  if (minutes < 30) return { brief: [3], detail: [5, 10] };
-  if (minutes <= 60) return { brief: [3], standard: [5], detail: [10, 20] };
-  if (minutes <= 90) return { brief: [3, 5], standard: [10], detail: [20, 30] };
-  return { brief: [5], standard: [10], detail: [30, 40] };
+  if (minutes < 15) return { brief: [3, 5], detail: [5, 10] };
+  if (minutes < 40) return { brief: [3, 5, 10], detail: [10, 20] };
+  if (minutes < 75) return { brief: [3, 5, 10], detail: [10, 20, 30] };
+  return { brief: [5, 10], detail: [20, 30, 40] };
+}
+
+/** Lengths the time menu offers for one suggestion. Summaries follow summaryPlan; other writes stay within 20 minutes. */
+export function suggestionLengthChoices(type: WritingType, meetingSeconds: number): readonly WritingLength[] {
+  if (type === 'brief' || type === 'detail') return summaryPlan(meetingSeconds)[type] ?? [3, 5];
+  const minutes = meetingSeconds > 0 ? meetingSeconds / 60 : 30;
+  if (minutes < 15) return [3, 5];
+  if (minutes < 40) return [3, 5, 10];
+  return [3, 5, 10, 20];
+}
+
+const SUMMARY_LEVEL_TITLES = new Set([
+  'brief', 'detail', 'detailed',
+  '简要', '详细', '简洁', '簡潔', '詳細',
+  '간단', '상세',
+]);
+
+/** A level word such as "Brief" or "详细" is not a meeting title. */
+function isSummaryLevelTitle(name: string): boolean {
+  return SUMMARY_LEVEL_TITLES.has(name.trim().toLowerCase()) || SUMMARY_LEVEL_TITLES.has(name.trim());
+}
+
+/**
+ * The meeting title taken from Meeting Summary data: the Brief title, otherwise the Detailed title.
+ * A bare level word is skipped. The summary's own meeting title is used when both cards are only level words.
+ */
+export function summaryMeetingTitle(
+  suggestions: readonly { type?: string; name?: string }[],
+  meetingTitle?: string,
+): string | undefined {
+  const named = (type: 'brief' | 'detail') => {
+    const name = suggestions.find(item => item.type === type)?.name?.trim();
+    if (!name || isSummaryLevelTitle(name)) return undefined;
+    return name.slice(0, 80);
+  };
+  const fromCard = named('brief') ?? named('detail');
+  const fallback = meetingTitle?.trim();
+  return fromCard || (fallback ? fallback.slice(0, 80) : undefined);
+}
+
+/** A Meeting Summary title: the short level word, never the whole meeting title. */
+export function summaryCardTitle(name: string | undefined, levelLabel: string): string {
+  const tail = name?.trim().split('·').pop()?.trim() ?? '';
+  if (tail && tail.length <= 12) return tail;
+  return levelLabel.slice(0, 12);
+}
+
+/** A short title: at most four words, or sixteen characters when the name is a single phrase. */
+export function conciseTitle(name: string): string {
+  const text = name.trim().replace(/\s+/g, ' ');
+  const words = text.split(' ').filter(Boolean);
+  if (words.length > 1) {
+    const short = words.slice(0, 4).join(' ');
+    return short.length <= 28 ? short : short.slice(0, 28).trim();
+  }
+  return text.slice(0, 16);
 }
 
 /** The allowed length nearest to the one asked for (the longer one on a tie). */
@@ -87,24 +142,24 @@ function nearestLength(minutes: number, allowed: readonly WritingLength[]): Writ
 
 /**
  * The AI's suggestions in three groups, in this order:
- * A. Meeting Summary: the levels summaryPlan offers this meeting, always (a fallback card when the AI left one out),
- *    each named after the meeting title the AI wrote;
+ * A. Meeting Summary: Brief and Detailed only, always (a fallback card when the AI left one out),
+ *    each with a short title (the level word, not the meeting title);
  * B. Suggested Topics: recaps of topics with no engineering work;
- * C. AI Coding and Testing: with a product list, at most one Coding and one Testing write per product the meeting
- *    discussed, each naming a product that supports it; without one, a few writes whose product is picked by hand.
+ * C. AI Coding and Testing: one write for the whole engineering discussion, coding and testing together,
+ *    named with a short summary and, when known, the one product it is mainly for.
  */
 export function shapeWritingSuggestions(
   raw: unknown,
   products: readonly WritingProduct[] | null,
   meetingSeconds: number,
-  /** Per level: the level's name (added to the meeting title) and a description, used when the AI gives none. */
+  /** Per level: the short title and a description, used when the AI gives none. */
   fallback: Record<SummaryLevel, { name: string; description: string }>,
-  /** Put before a level's name when the AI gave no meeting title. */
-  untitled = 'Meeting summary',
 ): { meetingTitle?: string; suggestions: SuggestedWriting[] } {
   const body = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
   const items = Array.isArray(body.suggestions) ? body.suggestions : [];
-  const meetingTitle = typeof body.meetingTitle === 'string' ? body.meetingTitle.trim().slice(0, WRITING_NAME_LIMIT) || undefined : undefined;
+  const meetingTitle = typeof body.meetingTitle === 'string'
+    ? body.meetingTitle.trim().replace(/\s+/g, ' ').slice(0, 80) || undefined
+    : undefined;
   const parsed = items.flatMap((item): SuggestedWriting[] => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
     const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
@@ -118,31 +173,63 @@ export function shapeWritingSuggestions(
     const allowed = plan[level];
     if (!allowed) return [];
     const found = parsed.find(item => item.type === level);
-    const name = found?.name ?? `${meetingTitle ?? untitled} · ${fallback[level].name}`.slice(0, WRITING_NAME_LIMIT);
+    const name = summaryCardTitle(found?.name, fallback[level].name);
     const description = found?.description ?? fallback[level].description;
     const minutes = nearestLength(found?.minutes ?? allowed[allowed.length - 1], allowed);
     return [{ name, description, minutes, type: level }];
   });
   const topics = parsed.filter(item => item.type === 'recap').slice(0, SUGGESTED_TOPIC_LIMIT);
   const specs = parsed.filter(item => item.type === 'coding' || item.type === 'testing');
-  let engineering: SuggestedWriting[];
-  if (products?.length) {
-    const taken = new Set<string>();
-    engineering = specs.flatMap(item => {
+  const fitting = products?.length
+    ? specs.filter(item => {
       const product = products.find(candidate => candidate.id === item.productId);
-      const key = `${item.productId}:${item.type}`;
-      if (!product || !product[item.type as 'coding' | 'testing'] || taken.has(key)) return [];
-      taken.add(key);
-      return [item];
-    });
-    // Grouped by product, in the catalog's order; a product's Coding write comes before its Testing write.
-    const rank = (item: SuggestedWriting) =>
-      products.findIndex(product => product.id === item.productId) * 2 + (item.type === 'testing' ? 1 : 0);
-    engineering.sort((a, b) => rank(a) - rank(b));
-  } else {
-    engineering = specs.slice(0, SUGGESTED_SPEC_LIMIT).map(({ productId: _unknown, ...item }) => item);
-  }
+      return Boolean(product && (item.type === 'coding' ? product.coding : product.testing));
+    })
+    : specs.map(({ productId: _dropped, ...item }) => item);
+  const engineering = collapseEngineeringSuggestions(fitting, meetingSeconds);
   return { ...(meetingTitle ? { meetingTitle } : {}), suggestions: [...summaries, ...topics, ...engineering] };
+}
+
+function isEngineeringType(type: WritingType | undefined): type is 'coding' | 'testing' {
+  return type === 'coding' || type === 'testing';
+}
+
+/**
+ * AI Coding and Testing is one suggestion. A list that still has a separate coding item and testing item
+ * (including a saved list from before they were combined) is folded into that one item.
+ */
+export function collapseEngineeringSuggestions<T extends SuggestedWriting & { id?: string }>(
+  items: readonly T[],
+  meetingSeconds: number,
+): T[] {
+  const specs = items.filter((item): item is T & { type: 'coding' | 'testing' } => isEngineeringType(item.type));
+  if (!specs.length) return [...items];
+  const coding = specs.find(item => item.type === 'coding');
+  const testing = specs.find(item => item.type === 'testing');
+  const type = coding ? 'coding' as const : 'testing' as const;
+  const lead = coding ?? testing ?? specs[0];
+  const description = [...new Set(specs.map(item => item.description))].join(' ').slice(0, WRITING_DESCRIPTION_LIMIT);
+  const merged: T = {
+    ...lead,
+    name: conciseTitle(lead.name),
+    description,
+    minutes: nearestLength(Math.max(...specs.map(item => item.minutes)), suggestionLengthChoices(type, meetingSeconds)),
+    type,
+    ...(lead.productId !== undefined ? { productId: lead.productId } : {}),
+  };
+  let placed = false;
+  const next: T[] = [];
+  for (const item of items) {
+    if (!isEngineeringType(item.type)) {
+      next.push(item);
+      continue;
+    }
+    if (!placed) {
+      next.push(merged);
+      placed = true;
+    }
+  }
+  return next;
 }
 
 /** The title a personal room gives its meetings ("Ann's Room"), which an AI summary may replace. */

@@ -3696,7 +3696,7 @@
   justify-items: end;
 }
 
-/* "Suggested by AI · time · Suggest again" above the suggestion groups */
+/* "Suggested by AI · time · Refresh" above the suggestion groups */
 .writingSuggestedBy {
   display: flex;
   flex-wrap: wrap;
@@ -3727,7 +3727,7 @@
   opacity: 0.6;
 }
 
-/* Which kind of write a suggestion is: Brief/Standard/Detailed summary, Coding/Testing write */
+/* Which kind of write a suggestion is: Brief or Detailed summary, Coding/Testing write */
 .writingSuggestionKind {
   display: inline-block;
   padding: 1px 8px;
@@ -3743,6 +3743,49 @@
   color: var(--km-text-muted);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.writingTimeSelect {
+  position: relative;
+  display: inline-block;
+}
+
+:global(html[data-theme='dark']) .writingTimeSelect select {
+  color-scheme: dark;
+}
+
+:global(html[data-theme='light']) .writingTimeSelect select {
+  color-scheme: light;
+}
+
+.writingTimeSelect select {
+  appearance: none;
+  max-width: 9.5rem;
+  padding: 1px 22px 1px 8px;
+  border: 1px solid var(--km-border);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--km-text) 4%, transparent);
+  color: var(--km-text-muted);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+
+.writingTimeSelect select:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.writingTimeSelect svg {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  transform: translateY(-50%);
+  color: var(--km-text-muted);
+  pointer-events: none;
 }
 
 /* EAD Pilot Setup: what happened when opening the plugin on this computer. */

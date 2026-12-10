@@ -9,7 +9,7 @@ import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
   DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, isWritingLength, isWritingType, isWritingVoice,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices,
   type ReplayWriting, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
@@ -24,7 +24,7 @@ type ImprovementOption = (typeof improvementOptions)[number];
 
 /** The suggestion groups, in the order they are shown, and the write types in each. */
 const SUGGESTION_GROUPS = [
-  { key: 'summary', types: ['brief', 'standard', 'detail'] },
+  { key: 'summary', types: ['brief', 'detail'] },
   { key: 'topics', types: ['recap'] },
   { key: 'engineering', types: ['coding', 'testing'] },
 ] as const satisfies ReadonlyArray<{ key: string; types: readonly WritingType[] }>;
@@ -69,6 +69,21 @@ type PdfExport = {
 };
 
 const LAST_PRODUCT = 'kloudmeet-ai-write-product';
+const LENGTH_PREF = 'kloudmeet-ai-write-length';
+
+function readLengthPrefs(): Partial<Record<WritingType, WritingLength>> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(LENGTH_PREF) ?? '');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const prefs: Partial<Record<WritingType, WritingLength>> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (isWritingType(key) && isWritingLength(value)) prefs[key] = value;
+    }
+    return prefs;
+  } catch {
+    return {};
+  }
+}
 
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
@@ -146,8 +161,12 @@ export function ReplayWritingPanel({
   const [products, setProducts] = useState<WritingProduct[] | null>();
   // The product picked last time, offered again so a spec is not held up by an empty field.
   const [lastProduct, setLastProduct] = useState<number>();
+  const [meetingSeconds, setMeetingSeconds] = useState(0);
+  const [lengthPrefs, setLengthPrefs] = useState<Partial<Record<WritingType, WritingLength>>>({});
+  const [minuteOverrides, setMinuteOverrides] = useState<Record<string, WritingLength>>({});
   useEffect(() => {
     try { setLastProduct(Number(localStorage.getItem(LAST_PRODUCT)) || undefined); } catch { /* Nothing remembered. */ }
+    setLengthPrefs(readLengthPrefs());
   }, []);
   /** The product a spec suggestion will be written for: the one picked on its card, else the one the AI suggested it
       for, else the only or last-used one. */
@@ -231,16 +250,24 @@ export function ReplayWritingPanel({
 
   const meetingTitleListener = useRef(onMeetingTitle);
   meetingTitleListener.current = onMeetingTitle;
+  /** Title just taken from Meeting Summary, so an older load cannot put the previous title back. */
+  const summaryTitle = useRef<string | undefined>(undefined);
+  const showMeetingTitle = useCallback((title: string | null | undefined, fromSummary = false) => {
+    if (typeof title !== 'string' || !title) return;
+    if (fromSummary) summaryTitle.current = title;
+    if (summaryTitle.current && summaryTitle.current !== title) return;
+    meetingTitleListener.current?.(title);
+  }, []);
   const load = useCallback(async (signal: AbortSignal) => {
     const response = await authFetch(endpoint, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load AI Writes');
     const { writings: saved, meetingTitle }: { writings: ReplayWriting[]; meetingTitle?: string | null } = await response.json();
     if (!signal.aborted) {
       setWritings(saved);
-      if (typeof meetingTitle === 'string' && meetingTitle) meetingTitleListener.current?.(meetingTitle);
+      showMeetingTitle(meetingTitle);
     }
     return saved;
-  }, [endpoint]);
+  }, [endpoint, showMeetingTitle]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -269,7 +296,10 @@ export function ReplayWritingPanel({
   }, [legacyFocus]);
 
   const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
-  const availableSuggestions = availableWritingSuggestions(suggestions ?? [], writings);
+  const availableSuggestions = useMemo(
+    () => collapseEngineeringSuggestions(availableWritingSuggestions(suggestions ?? [], writings), meetingSeconds),
+    [suggestions, writings, meetingSeconds],
+  );
   const pickedSuggestions = availableSuggestions.filter(item => pickedIds.includes(item.id));
   const needsCatalog = canCreate && (chooser || draft?.mode === 'new' ||
     availableSuggestions.some(item => item.type === 'coding' || item.type === 'testing'));
@@ -298,12 +328,15 @@ export function ReplayWritingPanel({
       if (controller.signal.aborted) return;
       setSuggestions(result?.suggestions ?? []);
       setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
+      setMeetingSeconds(typeof result?.meetingSeconds === 'number' && result.meetingSeconds >= 0 ? result.meetingSeconds : 0);
+      setMinuteOverrides({});
       setSuggestAgain(false);
+      showMeetingTitle(typeof result?.appliedTitle === 'string' ? result.appliedTitle : undefined, true);
     }).catch(() => {
       if (!controller.signal.aborted) setSuggestionFailed(true);
     });
     return () => controller.abort();
-  }, [endpoint, shouldSuggest, suggestAgain]);
+  }, [endpoint, shouldSuggest, suggestAgain, showMeetingTitle]);
 
   useEffect(() => {
     if (!pending || submitting) return;
@@ -391,6 +424,44 @@ export function ReplayWritingPanel({
     }
   }
 
+  function lengthChoices(suggestion: WritingSuggestion): WritingLength[] {
+    const base = suggestionLengthChoices(suggestion.type ?? 'recap', meetingSeconds);
+    if (base.includes(suggestion.minutes)) return [...base];
+    return [...base, suggestion.minutes].sort((a, b) => a - b);
+  }
+
+  function chosenMinutes(
+    suggestion: WritingSuggestion,
+    overrides: Record<string, WritingLength> = minuteOverrides,
+    prefs: Partial<Record<WritingType, WritingLength>> = lengthPrefs,
+  ): WritingLength {
+    const choices = lengthChoices(suggestion);
+    const picked = overrides[suggestion.id];
+    if (picked && choices.includes(picked)) return picked;
+    const remembered = prefs[suggestion.type ?? 'recap'];
+    if (remembered && choices.includes(remembered)) return remembered;
+    return choices.includes(suggestion.minutes) ? suggestion.minutes : choices[choices.length - 1];
+  }
+
+  function pickMinutes(suggestion: WritingSuggestion, minutes: WritingLength) {
+    const type = suggestion.type ?? 'recap';
+    setMinuteOverrides(prev => {
+      const next = { ...prev, [suggestion.id]: minutes };
+      for (const item of availableSuggestions) {
+        if (item.id === suggestion.id || (item.type ?? 'recap') !== type || next[item.id] !== undefined) continue;
+        next[item.id] = chosenMinutes(item, prev, lengthPrefs);
+      }
+      return next;
+    });
+    setLengthPrefs(prev => {
+      const next = type === 'coding' || type === 'testing'
+        ? { ...prev, coding: minutes, testing: minutes }
+        : { ...prev, [type]: minutes };
+      try { localStorage.setItem(LENGTH_PREF, JSON.stringify(next)); } catch { /* Ask again next time. */ }
+      return next;
+    });
+  }
+
   async function generateSelected() {
     if (submitting || !pickedSuggestions.length) return;
     setSubmitting(true);
@@ -403,7 +474,7 @@ export function ReplayWritingPanel({
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: item.id, name: item.name, description: item.description, prompt: item.description,
-            minutes: item.minutes, voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
+            minutes: chosenMinutes(item), voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
             productId: item.type === 'coding' || item.type === 'testing' ? productFor(item.id, item.type) : undefined,
           }),
         });
@@ -449,11 +520,12 @@ export function ReplayWritingPanel({
           <span>{t('replay.write.suggestedAt', { time: new Date(suggestedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</span>
           {canCreate && <button type="button" className={s.writingSuggestAgain} disabled={submitting} onClick={() => {
             setPickedIds([]);
+            setMinuteOverrides({});
             setSuggestAgain(true);
             setSuggestions(undefined);
           }}>{t('replay.write.suggestAgain')}</button>}
         </div>}
-        {/* Three groups: Meeting Summary (brief and detailed), Suggested Topics, AI Coding and Testing. */}
+        {/* Three groups: Meeting Summary (Brief and Detailed), Suggested Topics, AI Coding and Testing. */}
         {SUGGESTION_GROUPS.map(({ key, types }) => {
           const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
@@ -489,9 +561,20 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
-                    {/* Which kind of write: brief or detailed summary, Coding or Testing write. */}
+                    {/* Which kind of write: Brief or Detailed summary, Coding or Testing write. */}
                     {type !== 'recap' && <span className={s.writingSuggestionKind}>{t(`replay.write.kind.${type}`)}</span>}
-                    <span className={s.writingSuggestionTime}>{t('replay.write.estimate', { n: suggestion.minutes })}</span>
+                    <label className={s.writingTimeSelect}>
+                      <select aria-label={t('replay.write.length')} disabled={submitting} value={chosenMinutes(suggestion)}
+                        onChange={event => {
+                          const minutes = Number(event.target.value);
+                          if (isWritingLength(minutes)) pickMinutes(suggestion, minutes);
+                        }}>
+                        {lengthChoices(suggestion).map(minutes => (
+                          <option key={minutes} value={minutes}>{t('replay.write.estimate', { n: minutes })}</option>
+                        ))}
+                      </select>
+                      <ChevronDown aria-hidden="true" />
+                    </label>
                   </div>
                   {spec && productField(spec, productFor(suggestion.id, spec),
                     id => pickProduct(suggestion.id, id),
