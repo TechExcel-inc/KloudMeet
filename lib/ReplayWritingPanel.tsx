@@ -9,7 +9,7 @@ import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
   DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices, summaryCardTitle,
   type ReplayWriting, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
@@ -326,7 +326,13 @@ export function ReplayWritingPanel({
       return response.json();
     }).then(result => {
       if (controller.signal.aborted) return;
-      setSuggestions(result?.suggestions ?? []);
+      const subject = typeof result?.meetingTitle === 'string' ? result.meetingTitle : '';
+      const list: WritingSuggestion[] = Array.isArray(result?.suggestions) ? result.suggestions : [];
+      setSuggestions(list.map(item => {
+        if (item.type !== 'brief' && item.type !== 'detail') return item;
+        const name = summaryCardTitle(item.name, subject) || item.name;
+        return name === item.name ? item : { ...item, name };
+      }));
       setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
       setMeetingSeconds(typeof result?.meetingSeconds === 'number' && result.meetingSeconds >= 0 ? result.meetingSeconds : 0);
       setMinuteOverrides({});

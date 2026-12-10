@@ -4,7 +4,7 @@ import { snapToTranscript, stripEmoji, type SummaryTranscriptLine } from '@/lib/
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { isWritingPart } from '@/lib/writingDocument';
 
-export const WRITING_LENGTHS = [3, 5, 10, 20, 30, 40] as const;
+export const WRITING_LENGTHS = [1, 3, 5, 10, 20, 30, 40] as const;
 export type WritingLength = (typeof WRITING_LENGTHS)[number];
 
 export const WRITING_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] as const;
@@ -68,35 +68,46 @@ export function isSummaryLevel(type: unknown): type is SummaryLevel {
 }
 
 /**
- * Meeting Summary is only Brief and Detailed. Each level offers a few lengths: Brief stays short,
- * Detailed grows with the meeting. The time menu on a suggestion uses this list.
+ * Lengths the model should prefer for a new Meeting Summary. Brief can be a one-minute recap.
+ * Detailed stays in the longer band. The time menu offers the whole band for that kind of write.
  */
 export function summaryPlan(meetingSeconds: number): Partial<Record<SummaryLevel, readonly WritingLength[]>> {
   const minutes = meetingSeconds / 60;
-  if (minutes < 15) return { brief: [3, 5], detail: [5, 10] };
-  if (minutes < 40) return { brief: [3, 5, 10], detail: [10, 20] };
-  if (minutes < 75) return { brief: [3, 5, 10], detail: [10, 20, 30] };
-  return { brief: [5, 10], detail: [20, 30, 40] };
+  if (minutes < 15) return { brief: [1, 3, 5], detail: [10, 20] };
+  if (minutes < 40) return { brief: [1, 3, 5, 10], detail: [10, 20, 30] };
+  if (minutes < 75) return { brief: [3, 5, 10], detail: [10, 20, 30, 40] };
+  return { brief: [5, 10, 20], detail: [20, 30, 40] };
 }
 
-/** Lengths the time menu offers for one suggestion. Summaries follow summaryPlan; other writes stay within 20 minutes. */
-export function suggestionLengthChoices(type: WritingType, meetingSeconds: number): readonly WritingLength[] {
-  if (type === 'brief' || type === 'detail') return summaryPlan(meetingSeconds)[type] ?? [3, 5];
-  const minutes = meetingSeconds > 0 ? meetingSeconds / 60 : 30;
-  if (minutes < 15) return [3, 5];
-  if (minutes < 40) return [3, 5, 10];
-  return [3, 5, 10, 20];
+/** Lengths the time menu offers. Brief can be one minute. Detailed starts at three. */
+export function suggestionLengthChoices(type: WritingType, _meetingSeconds: number): readonly WritingLength[] {
+  if (type === 'brief') return [1, 3, 5, 10, 20];
+  if (type === 'detail') return [3, 5, 10, 20, 30, 40];
+  if (type === 'recap') return [1, 3, 5, 10, 20, 30];
+  return [1, 3, 5, 10, 20, 30, 40];
 }
 
 const SUMMARY_LEVEL_TITLES = new Set([
   'brief', 'detail', 'detailed',
-  '简要', '详细', '简洁', '簡潔', '詳細',
-  '간단', '상세',
+  'brief summary', 'detailed summary',
+  'meeting summary brief', 'meeting summary detail',
+  'summary', 'overview', 'abstract',
+  '简要', '详细', '简洁', '簡潔', '詳細', '摘要', '概要', '简介', '纪要', '紀要', '总结',
+  '会议纪要简报', '会议纪要详情', '会议摘要', '详细摘要', '简要摘要',
+  '간단', '상세', '요약',
+  '회의 요약 브리프', '회의 상세 요약',
+  '会議概要', '会議の詳細な要約',
 ]);
 
-/** A level word such as "Brief" or "详细" is not a meeting title. */
+/** Words that only name the summary level, never the subject of the meeting. */
+const SUMMARY_LEVEL_WORD = /brief|detailed?|summary|overview|abstract|简要|详细|简洁|簡潔|詳細|摘要|概要|简介|紀要|纪要|总结|総括|요약|간단|상세/gi;
+
+/** A level word such as "摘要" or "详细" is not a meeting title. */
 function isSummaryLevelTitle(name: string): boolean {
-  return SUMMARY_LEVEL_TITLES.has(name.trim().toLowerCase()) || SUMMARY_LEVEL_TITLES.has(name.trim());
+  const text = name.trim();
+  if (!text) return true;
+  if (SUMMARY_LEVEL_TITLES.has(text.toLowerCase()) || SUMMARY_LEVEL_TITLES.has(text)) return true;
+  return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
 }
 
 /**
@@ -117,11 +128,18 @@ export function summaryMeetingTitle(
   return fromCard || (fallback ? fallback.slice(0, 80) : undefined);
 }
 
-/** A Meeting Summary title: the short level word, never the whole meeting title. */
-export function summaryCardTitle(name: string | undefined, levelLabel: string): string {
-  const tail = name?.trim().split('·').pop()?.trim() ?? '';
-  if (tail && tail.length <= 12) return tail;
-  return levelLabel.slice(0, 12);
+/**
+ * Title on a Brief or Detailed card: a short subject.
+ * A level word such as "Brief" or "详细" is dropped (that label is shown beside the card).
+ * `subject` is the meeting title, used when the suggestion name is only a level word.
+ */
+export function summaryCardTitle(name: string | undefined, subject: string): string {
+  const fallback = subject.trim().replace(/\s+/g, ' ');
+  if (fallback && !isSummaryLevelTitle(fallback)) return fallback.slice(0, 80);
+  const parts = (name ?? '').split(/[·•]/).map(part => part.trim()).filter(part => part && !isSummaryLevelTitle(part));
+  const picked = parts.join(' ').replace(/\s+/g, ' ').trim();
+  if (picked) return conciseTitle(picked);
+  return fallback.slice(0, 16);
 }
 
 /** A short title: at most four words, or sixteen characters when the name is a single phrase. */
@@ -143,7 +161,7 @@ function nearestLength(minutes: number, allowed: readonly WritingLength[]): Writ
 /**
  * The AI's suggestions in three groups, in this order:
  * A. Meeting Summary: Brief and Detailed only, always (a fallback card when the AI left one out),
- *    each with a short title (the level word, not the meeting title);
+ *    each titled with a short subject, not the word Brief or Detailed;
  * B. Suggested Topics: recaps of topics with no engineering work;
  * C. AI Coding and Testing: one write for the whole engineering discussion, coding and testing together,
  *    named with a short summary and, when known, the one product it is mainly for.
@@ -173,7 +191,7 @@ export function shapeWritingSuggestions(
     const allowed = plan[level];
     if (!allowed) return [];
     const found = parsed.find(item => item.type === level);
-    const name = summaryCardTitle(found?.name, fallback[level].name);
+    const name = summaryCardTitle(found?.name, meetingTitle || fallback[level].name) || fallback[level].name;
     const description = found?.description ?? fallback[level].description;
     const minutes = nearestLength(found?.minutes ?? allowed[allowed.length - 1], allowed);
     return [{ name, description, minutes, type: level }];
