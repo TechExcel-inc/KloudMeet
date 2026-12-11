@@ -12,6 +12,7 @@ import {
   insertMention,
   mentionBeforeCaret,
   mentionTrigger,
+  chatLinkParts,
   messageSegments,
   quoteFromMessage,
   syncMentions,
@@ -383,7 +384,23 @@ export function ChatPanel({
                         {segment.text}
                       </span>
                     ) : (
-                      <span key={index}>{segment.text}</span>
+                      <span key={index}>
+                        {chatLinkParts(segment.text).map((part, partIndex) =>
+                          part.href ? (
+                            <a
+                              key={partIndex}
+                              href={part.href}
+                              target="_blank"
+                              rel="noopener noreferrer nofollow"
+                              className="kloud-chat-link"
+                            >
+                              {part.text}
+                            </a>
+                          ) : (
+                            part.text
+                          ),
+                        )}
+                      </span>
                     ),
                   )}
                 </div>
@@ -987,9 +1004,6 @@ export const chatAndAttendeeStyles = `
     flex-direction: column;
     gap: 4px;
     animation: kloud-chat-entry-in 0.2s ease-out both;
-  }
-  .kloud-chat-entry.continued {
-    margin-top: -12px;
   }
   .kloud-chat-failed {
     align-self: flex-end;

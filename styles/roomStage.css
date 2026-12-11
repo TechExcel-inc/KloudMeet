@@ -1113,6 +1113,31 @@
     animation: kloud-chat-entry-in 0.2s ease-out both;
   }
 
+  /* A run of messages from one person: the name shows once, the bubbles sit 4px apart */
+  .kloud-chat-entry.continued {
+    margin-top: -12px;
+  }
+
+  /* Web links in messages */
+  .kloud-chat-link {
+    color: var(--km-on-dark-accent, #c9c8ff);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+  .kloud-chat-link:hover {
+    color: #fff;
+  }
+  /* Own (indigo) bubble: the underline marks the link, the text keeps full contrast */
+  .kloud-chat-entry.local .kloud-chat-link {
+    color: inherit;
+  }
+  .kloud-chat-link:focus-visible {
+    outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
+    outline-offset: 1px;
+    border-radius: 2px;
+  }
+
   @keyframes kloud-chat-entry-in {
     from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: none; }
