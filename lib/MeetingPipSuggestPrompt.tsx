@@ -5,7 +5,8 @@ import { useI18n } from '@/lib/i18n';
 import styles from '@/styles/MeetingPipSuggestPrompt.module.css';
 
 const MARGIN = 16;
-const TOOLBAR_GAP = 88;
+/** Above the toolbar, and clear of the bottom-right tile's pin button (bottom 8px, 32px tall). */
+const TOOLBAR_GAP = 136;
 const DRAG_THRESHOLD = 4;
 
 export interface MeetingPipSuggestPromptProps {

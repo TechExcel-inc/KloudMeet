@@ -3,7 +3,8 @@
   left: auto;
   /* Stays clear of the desktop side panel (Doc AI / Chat / People) while it is open */
   right: calc(24px + var(--km-dock-w, 0px));
-  bottom: calc(var(--km-toolbar-h, 72px) + 16px);
+  /* Clear of the bottom-right tile's pin button, which sits in the tile's corner */
+  bottom: calc(var(--km-toolbar-h, 72px) + 64px);
   z-index: 11800;
   pointer-events: auto;
   user-select: none;
