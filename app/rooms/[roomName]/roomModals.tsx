@@ -26,7 +26,9 @@ export function MeetingReadyModal({ isDesktop, onClose }: MeetingReadyModalProps
       <div className="kloud-modal" onMouseDown={e => e.stopPropagation()}>
         <div className="kloud-modal-header">
           <h3>{t('meeting.readyTitle')}</h3>
-          <button className="kloud-modal-close" onClick={onClose} aria-label={t('common.close')}>✕</button>
+          <button className="kloud-modal-close" onClick={onClose} aria-label={t('common.close')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" width="18" height="18" aria-hidden><path d="M18 6L6 18M6 6l12 12" /></svg>
+          </button>
         </div>
         <div className="kloud-modal-body">
           <button className="kloud-btn-primary" onClick={() => {
@@ -35,7 +37,7 @@ export function MeetingReadyModal({ isDesktop, onClose }: MeetingReadyModalProps
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16"><path d="M16 21v-2a4 4 0 00-4-4H5c-1.2 0-2-.8-2-2v-2c0-1.2.8-2 2-2h4a4 4 0 014 4v2" /><circle cx="8.5" cy="7" r="4" /><line x1="20" y1="8" x2="20" y2="14" /><line x1="23" y1="11" x2="17" y2="11" /></svg>
             {t('meeting.readyAddOthers')}
           </button>
-          <div style={{ margin: '16px 0', fontSize: '13px', color: '#4b5563' }}>
+          <div className="kloud-modal-text" style={{ margin: '16px 0' }}>
             {t('meeting.readyShareHint')}
           </div>
           <div className="kloud-meeting-link-box">
@@ -64,19 +66,19 @@ export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsen
         <div className="kloud-modal-body">
           {/* Icon + title */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="#6d28d9" strokeWidth="1.5" width="32" height="32">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#8b87ff" strokeWidth="1.5" width="32" height="32">
               <circle cx="12" cy="12" r="10" />
               <circle cx="12" cy="12" r="3" fill="#ef4444" stroke="none" />
             </svg>
-            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#111827' }}>{t('toolbar.everyoneReady')}</h3>
+            <h3 className="kloud-modal-title">{t('toolbar.everyoneReady')}</h3>
           </div>
-          <p style={{ fontSize: '13px', color: '#4b5563', lineHeight: 1.6, margin: '0 0 16px' }}>
+          <p className="kloud-modal-text" style={{ margin: '0 0 16px' }}>
             {t('toolbar.consentNotice')}
           </p>
-          <div role="radiogroup" aria-label={t('toolbar.recordingModeLabel')} style={{ margin: '0 0 20px', colorScheme: 'light' }}>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#374151', margin: '0 0 8px' }}>{t('toolbar.recordingModeLabel')}</div>
+          <div role="radiogroup" aria-label={t('toolbar.recordingModeLabel')} style={{ margin: '0 0 20px', colorScheme: 'dark' }}>
+            <div className="kloud-modal-label" style={{ margin: '0 0 8px' }}>{t('toolbar.recordingModeLabel')}</div>
             {RECORDING_MODES.map((m) => (
-              <label key={m} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', padding: '6px 0', cursor: 'pointer', fontSize: '13px', color: '#111827' }}>
+              <label key={m} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', padding: '6px 0', cursor: 'pointer', fontSize: '13px', color: 'var(--km-stage-text, #e8eaed)' }}>
                 <input
                   type="radio"
                   name="km-recording-mode"
@@ -86,7 +88,7 @@ export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsen
                 />
                 <span>
                   {t(`toolbar.recordingMode.${m}`)}
-                  <span style={{ display: 'block', fontSize: '12px', color: '#6b7280' }}>
+                  <span style={{ display: 'block', fontSize: '12px', color: 'var(--km-stage-muted, #9aa0a6)' }}>
                     {t(m === 'ai_notes' && notesLive ? 'toolbar.recordingMode.ai_notesLiveHint' : `toolbar.recordingMode.${m}Hint`)}
                   </span>
                 </span>
