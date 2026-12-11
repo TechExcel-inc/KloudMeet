@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MediaDeviceMenu, useMaybeRoomContext } from '@livekit/components-react';
 import styles from '../styles/KloudMeetToolbar.module.css';
@@ -356,6 +356,23 @@ const IconLink = () => (
     <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
   </svg>
 );
+/** Desktop side panel widths (Doc AI needs room for its tabs and file rows) and its gutter. */
+const DOCK_WIDTH = 360;
+const DOCK_WIDTH_DOC_AI = 400;
+const DOCK_GAP = 16;
+/** Side panel header: pop the chat out into its own movable window. */
+const IconPopOut = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" {...ICON_STROKE}>
+    <path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4" />
+  </svg>
+);
+/** Popped-out chat header: put it back in the side panel. */
+const IconDockRight = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" {...ICON_STROKE}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M14 4v16" />
+  </svg>
+);
 /** Invite menu: "Copy Invite" copies the full invitation text (title, link, code). */
 const IconInviteText = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
@@ -554,6 +571,23 @@ export function KloudMeetToolbar({
     }
     return null;
   });
+  /** Desktop chat: docked in the side panel (default) or popped out as the movable window. */
+  const [chatFloating, setChatFloating] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('km-chat-floating') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setChatFloatingSaved = useCallback((next: boolean) => {
+    setChatFloating(next);
+    try {
+      localStorage.setItem('km-chat-floating', next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const [isChatBubbleInteracting, setIsChatBubbleInteracting] = useState(false);
   const chatBubbleInteractionRef = useRef<ChatBubbleInteraction | null>(null);
   const chatDragCleanupRef = useRef<(() => void) | null>(null);
@@ -925,8 +959,10 @@ export function KloudMeetToolbar({
   const openSheet = (sheet: ActionSheetType) => {
     closeInviteMenu();
     closeViewModeMenu();
-    setLiveDocMenuVisible(false);
-    if (sheet !== null) {
+    // On desktop, Doc AI / Chat / People are a side panel and stay open beside a menu (as in Meet);
+    // a popped-out chat window shares the menu's spot, so it still closes.
+    if (isMobile) setLiveDocMenuVisible(false);
+    if (sheet !== null && (isMobile || (chatOpen && chatFloating))) {
       onOpenSheet?.(); // closes Chat & Attendee in parent synchronously
     }
     if (sheet === 'recording') setRecordingMenuArmed(false);
@@ -1025,7 +1061,8 @@ export function KloudMeetToolbar({
     'speaker',
   );
 
-  type DesktopAnchorKind = 'more' | 'exit' | 'chat' | 'attendee' | 'recording';
+  // People (and Chat unless popped out) live in the desktop side panel, not in this bubble.
+  type DesktopAnchorKind = 'more' | 'exit' | 'chat' | 'recording';
   const desktopAnchorBubbleKind: DesktopAnchorKind | null = !isMobile
     ? activeSheet === 'recording'
       ? 'recording'
@@ -1033,11 +1070,9 @@ export function KloudMeetToolbar({
         ? 'more'
         : activeSheet === 'exit'
           ? 'exit'
-          : chatOpen && chatPanelSlot
+          : chatOpen && chatPanelSlot && chatFloating
             ? 'chat'
-            : attendeeOpen && attendeePanelSlot
-              ? 'attendee'
-              : null
+            : null
     : null;
 
   useEffect(() => {
@@ -1279,6 +1314,57 @@ export function KloudMeetToolbar({
 
   const canOpenLiveDocAi = canShowOperatorMenus || participantLiveDocAi;
 
+  /* Desktop side panel (Meet style): Doc AI, Chat or People sit at the right of the stage and the
+     stage (grid, LiveDoc, screen share) narrows beside it through --km-dock-w. One at a time. */
+  const dockKind: 'docai' | 'chat' | 'attendee' | null = isMobile
+    ? null
+    : liveDocMenuVisible && canOpenLiveDocAi
+      ? 'docai'
+      : chatOpen && chatPanelSlot && !chatFloating
+        ? 'chat'
+        : attendeeOpen && attendeePanelSlot
+          ? 'attendee'
+          : null;
+  const dockWidth = dockKind === 'docai' ? DOCK_WIDTH_DOC_AI : dockKind ? DOCK_WIDTH : 0;
+  const [dockRect, setDockRect] = useState<{ top: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!dockKind) {
+      if (root.style.getPropertyValue('--km-dock-w')) {
+        root.style.removeProperty('--km-dock-w');
+        window.dispatchEvent(new Event('km-dock-change'));
+      }
+      setDockRect(null);
+      return;
+    }
+    root.style.setProperty('--km-dock-w', `${dockWidth + DOCK_GAP}px`);
+    window.dispatchEvent(new Event('km-dock-change'));
+    const layout = () => {
+      // The stage runs under the toolbar, so the panel stops at the toolbar's top edge.
+      const r = document.querySelector('.main-meeting-area')?.getBoundingClientRect();
+      const bar = moreMenuBtnRef.current?.closest(`.${styles.toolbar}`)?.getBoundingClientRect();
+      const top = (r ? r.top : 0) + DOCK_GAP;
+      const stageBottom = r && r.height > 0 ? r.bottom : window.innerHeight;
+      const bottom = Math.min(stageBottom, bar && bar.height > 0 ? bar.top : window.innerHeight - 72) - DOCK_GAP;
+      setDockRect((prev) =>
+        prev && prev.top === top && prev.height === Math.max(240, bottom - top)
+          ? prev
+          : { top, height: Math.max(240, bottom - top) },
+      );
+    };
+    layout();
+    window.addEventListener('resize', layout);
+    return () => window.removeEventListener('resize', layout);
+  }, [dockKind, dockWidth]);
+
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty('--km-dock-w');
+    },
+    [],
+  );
+
   // 普通参会者被隐藏文档 AI，或失去操作者身份且会议不允许时，关掉面板
   useEffect(() => {
     if (canOpenLiveDocAi) return;
@@ -1347,7 +1433,7 @@ export function KloudMeetToolbar({
       return;
     }
 
-    const isPanel = desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee';
+    const isPanel = desktopAnchorBubbleKind === 'chat';
     const width = isPanel
       ? Math.min(400, Math.max(300, window.innerWidth - 24))
       : Math.min(300, Math.max(240, window.innerWidth - 24));
@@ -1363,7 +1449,7 @@ export function KloudMeetToolbar({
       );
       // more/exit/recording：用满按钮上方可用高度，内容够则不出现滚动条
       const preferredMaxHeight =
-        desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+        desktopAnchorBubbleKind === 'chat'
           ? 500
           : availableHeight;
       const maxHeight = Math.min(preferredMaxHeight, Math.floor(availableHeight));
@@ -1406,7 +1492,7 @@ export function KloudMeetToolbar({
             : desktopAnchorBubbleKind === 'chat'
               ? chatMenuBtnRef.current
               : attendeeMenuBtnRef.current;
-    const isPanel = desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee';
+    const isPanel = desktopAnchorBubbleKind === 'chat';
     const width = isPanel
       ? Math.min(400, Math.max(300, window.innerWidth - 24))
       : Math.min(300, Math.max(240, window.innerWidth - 24));
@@ -1420,7 +1506,7 @@ export function KloudMeetToolbar({
         below ? window.innerHeight - r.bottom - 24 : r.top - 24,
       );
       const preferredMaxHeight =
-        desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+        desktopAnchorBubbleKind === 'chat'
           ? 500
           : availableHeight;
       const maxHeight = Math.min(preferredMaxHeight, Math.floor(availableHeight));
@@ -1544,6 +1630,7 @@ export function KloudMeetToolbar({
     const nextVisible = !liveDocMenuVisible;
     setLiveDocMenuVisible(nextVisible);
     if (!nextVisible) return;
+    if (!isMobile) onOpenSheet?.();
 
     setActiveSheet(null);
     setInviteMenuOpen(false);
@@ -1576,6 +1663,7 @@ export function KloudMeetToolbar({
     onPrepareLiveDoc?.();
     setActiveSheet(null);
     setInviteMenuOpen(false);
+    if (!isMobile) onOpenSheet?.();
     setLiveDocMenuVisible(true);
     setLiveDocRequestedTab({ tab: 'transcript', nonce: Date.now() });
   };
@@ -2417,7 +2505,18 @@ export function KloudMeetToolbar({
         connected={liveDocAiBridge.connected}
         error={liveDocAiBridge.error}
         busy={liveDocAiBridge.pendingActions.size > 0}
-        bubblePos={liveDocBubblePos}
+        bubblePos={
+          dockKind === 'docai' && dockRect
+            ? {
+                top: dockRect.top,
+                left: window.innerWidth - DOCK_WIDTH_DOC_AI - DOCK_GAP,
+                width: DOCK_WIDTH_DOC_AI,
+                height: dockRect.height,
+                arrowLeft: 0,
+              }
+            : liveDocBubblePos
+        }
+        docked={dockKind === 'docai'}
         isLiveDocView={activeView === 'liveDoc'}
         onClose={closeLiveDocAiMenu}
         onClearError={liveDocAiBridge.clearError}
@@ -3078,6 +3177,47 @@ export function KloudMeetToolbar({
         />
       )}
 
+      {(dockKind === 'chat' || dockKind === 'attendee') &&
+        dockRect &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <section
+            className={styles.dockPanel}
+            style={{ top: dockRect.top, height: dockRect.height, width: dockWidth }}
+            aria-label={dockKind === 'chat' ? t('toolbar.chats') : t('toolbar.participants')}
+          >
+            <div className={styles.dockHeader}>
+              <h2 className={styles.dockTitle}>
+                {dockKind === 'chat' ? t('toolbar.chats') : t('toolbar.participants')}
+              </h2>
+              {dockKind === 'chat' && (
+                <button
+                  type="button"
+                  className={styles.toolbarBubbleClose}
+                  onClick={() => setChatFloatingSaved(true)}
+                  title={t('toolbar.popOutChat')}
+                  aria-label={t('toolbar.popOutChat')}
+                >
+                  <IconPopOut />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${styles.toolbarBubbleClose}${dockKind === 'chat' ? ` ${styles.toolbarBubbleCloseAfterTool}` : ''}`}
+                onClick={() => (dockKind === 'chat' ? onToggleChat() : onToggleAttendee())}
+                title={t('common.close')}
+                aria-label={t('common.close')}
+              >
+                ✕
+              </button>
+            </div>
+            <div className={styles.dockBody}>
+              {dockKind === 'chat' ? chatPanelSlot : attendeePanelSlot}
+            </div>
+          </section>,
+          document.body,
+        )}
+
       {desktopAnchorBubbleKind &&
         !isMobile &&
         (typeof document !== 'undefined'
@@ -3094,8 +3234,6 @@ export function KloudMeetToolbar({
                         desktopAnchorBubbleKind === 'recording'
                       ) {
                         setActiveSheet(null);
-                      } else if (desktopAnchorBubbleKind === 'attendee' && attendeeOpen) {
-                        onToggleAttendee();
                       }
                     }}
                   />
@@ -3103,7 +3241,7 @@ export function KloudMeetToolbar({
                 <div
                   ref={desktopBubbleRef}
                   className={`${styles.toolbarBubble} ${
-                    desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+                    desktopAnchorBubbleKind === 'chat'
                       ? styles.toolbarBubblePanel
                       : ''
                   } ${desktopAnchorBubbleKind === 'chat' ? styles.toolbarBubbleDraggable : ''} ${
@@ -3152,13 +3290,22 @@ export function KloudMeetToolbar({
                           ? t('toolbar.recordingControls')
                           : desktopAnchorBubbleKind === 'chat'
                             ? t('toolbar.chats')
-                            : desktopAnchorBubbleKind === 'attendee'
-                              ? t('toolbar.participants')
-                              : t('toolbar.moreOptions')}
+                            : t('toolbar.moreOptions')}
                     </span>
+                    {desktopAnchorBubbleKind === 'chat' && (
+                      <button
+                        type="button"
+                        className={`${styles.toolbarBubbleClose} ${styles.dockToggleBtn}`}
+                        onClick={() => setChatFloatingSaved(false)}
+                        title={t('toolbar.dockChat')}
+                        aria-label={t('toolbar.dockChat')}
+                      >
+                        <IconDockRight />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className={styles.toolbarBubbleClose}
+                      className={`${styles.toolbarBubbleClose}${desktopAnchorBubbleKind === 'chat' ? ` ${styles.toolbarBubbleCloseAfterTool}` : ''}`}
                       onClick={() => {
                         if (
                           desktopAnchorBubbleKind === 'more' ||
@@ -3168,8 +3315,6 @@ export function KloudMeetToolbar({
                           setActiveSheet(null);
                         } else if (desktopAnchorBubbleKind === 'chat' && chatOpen) {
                           onToggleChat();
-                        } else if (desktopAnchorBubbleKind === 'attendee' && attendeeOpen) {
-                          onToggleAttendee();
                         }
                       }}
                     >
@@ -3178,8 +3323,6 @@ export function KloudMeetToolbar({
                   </div>
                   {desktopAnchorBubbleKind === 'chat' && chatPanelSlot ? (
                     <div className={styles.toolbarBubblePanelBody}>{chatPanelSlot}</div>
-                  ) : desktopAnchorBubbleKind === 'attendee' && attendeePanelSlot ? (
-                    <div className={styles.toolbarBubblePanelBody}>{attendeePanelSlot}</div>
                   ) : (
                     <>
                     {desktopAnchorBubbleKind === 'more' && (

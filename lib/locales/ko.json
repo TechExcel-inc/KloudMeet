@@ -535,6 +535,8 @@
   "toolbar.attendees": "참석자",
   "toolbar.invite": "초대",
   "toolbar.inviteCopied": "초대 링크가 복사되었습니다!",
+  "toolbar.popOutChat": "채팅 창 분리",
+  "toolbar.dockChat": "채팅을 옆에 고정",
   "toolbar.chats": "채팅",
   "toolbar.more": "더보기",
   "toolbar.recording": "녹화 중",

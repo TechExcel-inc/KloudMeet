@@ -47,6 +47,8 @@ interface LiveDocAiPanelProps {
   error: string;
   busy: boolean;
   bubblePos: LiveDocAiBubblePos | null;
+  /** Desktop side panel: sits beside the stage, no arrow, stays open on clicks outside */
+  docked?: boolean;
   /** 当前是否已在 LiveDoc 主视图；否时切换文档需确认 */
   isLiveDocView: boolean;
   onClose: () => void;
@@ -530,6 +532,7 @@ export function LiveDocAiPanel({
   error,
   busy,
   bubblePos,
+  docked = false,
   isLiveDocView,
   onClose,
   onClearError,
@@ -853,6 +856,7 @@ export function LiveDocAiPanel({
   };
 
   if (!bubblePos) {
+    if (docked) return null;
     return createPortal(
       <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />,
       document.body,
@@ -861,11 +865,11 @@ export function LiveDocAiPanel({
 
   const panel = (
     <>
-      <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />
+      {!docked && <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />}
       <section
-        className={styles.panel}
-        role="dialog"
-        aria-modal="true"
+        className={`${styles.panel}${docked ? ` ${styles.panelDocked}` : ''}`}
+        role={docked ? 'complementary' : 'dialog'}
+        aria-modal={docked ? undefined : 'true'}
         aria-labelledby="live-doc-ai-panel-title"
         style={
           bubblePos

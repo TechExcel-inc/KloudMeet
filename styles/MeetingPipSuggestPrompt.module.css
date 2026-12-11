@@ -1,7 +1,8 @@
 .root {
   position: fixed;
   left: auto;
-  right: 24px;
+  /* Stays clear of the desktop side panel (Doc AI / Chat / People) while it is open */
+  right: calc(24px + var(--km-dock-w, 0px));
   bottom: calc(var(--km-toolbar-h, 72px) + 16px);
   z-index: 11800;
   pointer-events: auto;

@@ -54,6 +54,8 @@ export function MeetingPipSuggestPrompt({
     action: 'enable' | 'collapse' | null;
   } | null>(null);
   const stopDragRef = useRef<(() => void) | null>(null);
+  /** Once dragged, the pill stays where the person put it. */
+  const userMovedRef = useRef(false);
 
   const showFull = !collapsed;
   const badge = Math.max(1, attendeeCount);
@@ -93,6 +95,16 @@ export function MeetingPipSuggestPrompt({
     return () => window.removeEventListener('resize', fit);
   }, [pos, showFull]);
 
+  // The desktop side panel (Doc AI / Chat / People) opened or closed: an undragged pill moves back
+  // to its default corner, which CSS keeps clear of the panel (--km-dock-w).
+  useEffect(() => {
+    const onDockChange = () => {
+      if (!userMovedRef.current) setPos(null);
+    };
+    window.addEventListener('km-dock-change', onDockChange);
+    return () => window.removeEventListener('km-dock-change', onDockChange);
+  }, []);
+
   useEffect(() => () => stopDragRef.current?.(), []);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -123,6 +135,7 @@ export function MeetingPipSuggestPrompt({
       if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       if (!drag.moved) setDragging(true);
       drag.moved = true;
+      userMovedRef.current = true;
       const node = rootRef.current;
       const w = node?.offsetWidth ?? 0;
       const h = node?.offsetHeight ?? 0;

@@ -540,6 +540,8 @@
   "toolbar.attendees": "People",
   "toolbar.invite": "Invite",
   "toolbar.inviteCopied": "Invite Link Copied to Clipboard!",
+  "toolbar.popOutChat": "Pop out chat",
+  "toolbar.dockChat": "Dock chat to the side",
   "toolbar.chats": "Chat",
   "toolbar.more": "More",
   "toolbar.recording": "Recording",

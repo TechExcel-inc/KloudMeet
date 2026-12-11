@@ -25,6 +25,30 @@
   animation: liveDocAiPanelIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
+/* Desktop side panel: same surface as Chat / People docked beside the stage; menus open above it */
+.panelDocked {
+  z-index: 1500;
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  animation-name: kmDockIn;
+  animation-duration: 0.16s;
+}
+
+.panelDocked .arrow {
+  display: none;
+}
+
+@keyframes kmDockIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @keyframes liveDocAiPanelIn {
   from {
     opacity: 0;

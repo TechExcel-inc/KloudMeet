@@ -536,6 +536,8 @@
   "toolbar.attendees": "参会者",
   "toolbar.invite": "邀请",
   "toolbar.inviteCopied": "邀请链接已复制到剪贴板！",
+  "toolbar.popOutChat": "弹出聊天窗口",
+  "toolbar.dockChat": "将聊天停靠到侧边",
   "toolbar.chats": "聊天",
   "toolbar.more": "更多",
   "toolbar.recording": "录制中",
