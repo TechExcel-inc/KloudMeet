@@ -361,6 +361,22 @@ const DOCK_WIDTH = 360;
 const DOCK_WIDTH_DOC_AI = 400;
 const DOCK_GAP = 16;
 /** Side panel header: pop the chat out into its own movable window. */
+/** The close mark used by every panel and menu header (same drawing as Doc AI's). */
+const IconClose = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
 const IconPopOut = () => (
   <svg viewBox="0 0 24 24" width="18" height="18" {...ICON_STROKE}>
     <path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4" />
@@ -3060,8 +3076,9 @@ export function KloudMeetToolbar({
                 type="button"
                 className={styles.actionSheetClose}
                 onClick={() => setActiveSheet(null)}
+                aria-label={t('common.close')}
               >
-                ✕
+                <IconClose />
               </button>
             </div>
             {activeSheet === 'more' && (
@@ -3121,8 +3138,9 @@ export function KloudMeetToolbar({
               type="button"
               className={styles.desktopPopupMenuClose}
               onClick={() => setActiveSheet(null)}
+              aria-label={t('common.close')}
             >
-              ✕
+              <IconClose />
             </button>
           </div>
           <div className={styles.desktopPopupMenuList}>
@@ -3208,7 +3226,7 @@ export function KloudMeetToolbar({
                 title={t('common.close')}
                 aria-label={t('common.close')}
               >
-                ✕
+                <IconClose />
               </button>
             </div>
             <div className={styles.dockBody}>
@@ -3318,7 +3336,7 @@ export function KloudMeetToolbar({
                         }
                       }}
                     >
-                      ✕
+                      <IconClose />
                     </button>
                   </div>
                   {desktopAnchorBubbleKind === 'chat' && chatPanelSlot ? (
