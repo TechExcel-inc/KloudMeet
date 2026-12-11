@@ -2509,6 +2509,7 @@
 .inviteDropdownItem {
   display: flex;
   align-items: center;
+  gap: 14px;
   width: 100%;
   min-height: 44px;
   padding: 0 18px;
@@ -2524,6 +2525,14 @@
   transition: background 0.15s;
   white-space: nowrap;
   box-sizing: border-box;
+}
+
+.inviteDropdownItem svg {
+  /* Same icon size and weight as the More menu rows */
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.85;
 }
 
 .inviteDropdownItem:hover {

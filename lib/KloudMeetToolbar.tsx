@@ -356,6 +356,13 @@ const IconLink = () => (
     <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
   </svg>
 );
+/** Invite menu: "Copy Invite" copies the full invitation text (title, link, code). */
+const IconInviteText = () => (
+  <svg viewBox="0 0 24 24" {...ICON_STROKE}>
+    <rect x="8" y="8" width="12" height="13" rx="2" />
+    <path d="M16 8V5a2 2 0 00-2-2H6a2 2 0 00-2 2v11a2 2 0 002 2h2M11 12.5h6M11 16h4" />
+  </svg>
+);
 const IconSmartCam = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
     <rect x="3" y="5" width="18" height="14" rx="3" />
@@ -2873,6 +2880,7 @@ export function KloudMeetToolbar({
                           closeInviteMenu();
                         }}
                       >
+                        <IconLink />
                         {t('schedule.copyLink')}
                       </button>
                       <button
@@ -2887,6 +2895,7 @@ export function KloudMeetToolbar({
                           closeInviteMenu();
                         }}
                       >
+                        <IconInviteText />
                         {t('schedule.copyInvite')}
                       </button>
                     </div>
@@ -3281,6 +3290,7 @@ export function KloudMeetToolbar({
                     closeInviteMenu();
                   }}
                 >
+                  <IconLink />
                   {t('schedule.copyLink')}
                 </button>
                 <button
@@ -3296,6 +3306,7 @@ export function KloudMeetToolbar({
                     closeInviteMenu();
                   }}
                 >
+                  <IconInviteText />
                   {t('schedule.copyInvite')}
                 </button>
               </div>
