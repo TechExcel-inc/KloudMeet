@@ -103,11 +103,6 @@
   box-shadow: var(--km-focus-ring);
 }
 
-.iconBtnActive {
-  background: var(--km-tonal);
-  color: var(--km-on-tonal);
-}
-
 .pillBtn {
   display: inline-flex;
   align-items: center;
@@ -1167,10 +1162,12 @@
     0 0 0 6px var(--km-primary);
 }
 
+/* Still reads as the primary action, only dimmed, so it can't be mistaken for the
+   outlined Sign in button beside or under it. */
 .joinBtn:disabled {
-  background: var(--km-bg-subtle);
-  color: var(--km-text-muted);
-  border: 1px solid var(--km-border);
+  background: var(--km-primary);
+  color: var(--km-on-primary);
+  opacity: 0.42;
   box-shadow: none;
   cursor: not-allowed;
 }
