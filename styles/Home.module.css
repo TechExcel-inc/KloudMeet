@@ -3171,6 +3171,28 @@ a.dropdownItem:focus-visible {
     display: none;
   }
 
+  /* The plan name needs the room more than the decorative layers icon does */
+  .navEadPlanBtn > svg:first-child {
+    display: none;
+  }
+
+  /* Meeting rows: the buttons get their own line under the details, so the title and host
+     aren't cut down to a few letters */
+  .meetingCard,
+  .meetingCardLive {
+    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-areas:
+      'time title'
+      'time meta'
+      'time actions';
+    row-gap: 4px;
+  }
+
+  .meetingCardActions {
+    justify-content: flex-start;
+    margin-top: 4px;
+  }
+
   .topNavIconBtn {
     min-width: 40px;
     height: 40px;
