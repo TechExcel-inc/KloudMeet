@@ -1003,6 +1003,20 @@
   }
 }
 
+/* Tablets (~768–860px): the LiveDoc / WebCam / Screen share switcher goes icon-only like the
+   other actions (each keeps its tooltip and label for screen readers), so Leave stays on the
+   same row instead of wrapping under the bar */
+@media (max-width: 860px) {
+  .segLabel {
+    display: none;
+  }
+
+  .seg {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
 @media (max-width: 900px) {
   .desktopBar {
     padding: 8px 10px;
