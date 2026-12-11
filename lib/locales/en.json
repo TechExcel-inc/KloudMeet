@@ -1412,6 +1412,12 @@
   "chatHistory.openFailed": "Failed to open document.",
 
   "livedoc.errorTitle": "Failed to create document session",
+
+  "livedoc.errorFriendly": "Couldn't open the document. Please try again.",
+
+  "livedoc.tryAgain": "Retry",
+
+  "livedoc.errorDetails": "Details",
   "livedoc.creating": "Starting LiveDoc View…",
   "livedoc.preparing": "Starting LiveDoc View…",
   "livedoc.waitingHost": "Waiting for host to open document…",

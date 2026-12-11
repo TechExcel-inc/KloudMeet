@@ -64,8 +64,15 @@ export function useLiveDocSession({
   connectionDetailsRef,
   sendMeetingMsg,
   setAuthLivedocInstanceId,
-}: LiveDocSessionOptions): void {
+}: LiveDocSessionOptions): { retryLivedocInit: () => void } {
   const livedocHostBootstrappedRef = React.useRef(false);
+  // Host's Retry on the LiveDoc error view: allow the create-session effect to run once more.
+  const [initAttempt, setInitAttempt] = React.useState(0);
+  const retryLivedocInit = React.useCallback(() => {
+    livedocHostBootstrappedRef.current = false;
+    setLivedocInitError(null);
+    setInitAttempt((n) => n + 1);
+  }, [setLivedocInitError]);
   const livedocMemberSyncedRef = React.useRef<string | null>(null);
   const aliveRef = React.useRef(true);
   const bootRef = React.useRef({
@@ -219,7 +226,7 @@ export function useLiveDocSession({
         if (aliveRef.current) boot.setLivedocInitInProgress(false);
       }
     })();
-  }, [shouldMountLiveDoc, livekitConnected, isHost]);
+  }, [shouldMountLiveDoc, livekitConnected, isHost, initAttempt]);
 
   // 实例 id 就绪后，主持人和参会者都在这里注册一次 LessonMember。
   React.useEffect(() => {
@@ -291,4 +298,6 @@ export function useLiveDocSession({
     };
     // 回调每次渲染都是新函数，不能放进依赖，否则会拆掉 15s 定时器并立刻再请求。
   }, [livekitConnected, meetingEndedByHost, livedocInstanceId, jitsiInstanceId, isHost]);
+
+  return { retryLivedocInit };
 }

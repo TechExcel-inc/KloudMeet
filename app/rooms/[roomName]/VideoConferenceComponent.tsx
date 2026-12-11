@@ -1862,7 +1862,7 @@ export function VideoConferenceComponent(props: {
     sendMeetingMsg({ type: RECORDING_STATE_MSG, state });
   };
 
-  useLiveDocSession({
+  const { retryLivedocInit } = useLiveDocSession({
     room,
     livekitConnected,
     meetingEndedByHost,
@@ -3922,6 +3922,7 @@ export function VideoConferenceComponent(props: {
                     livedocInstanceId={livedocInstanceId}
                     hostInitError={livedocInitError}
                     hostInitInProgress={livedocInitInProgress}
+                    onRetryHostInit={retryLivedocInit}
                     isHost={isHost}
                     livedocRole={livedocEmbedRole}
                   />

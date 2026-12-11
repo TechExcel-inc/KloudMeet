@@ -1230,6 +1230,12 @@
   "chatHistory.openFailed": "문서를 열 수 없습니다.",
 
   "livedoc.errorTitle": "문서 세션을 만들 수 없습니다",
+
+  "livedoc.errorFriendly": "문서를 열지 못했습니다. 다시 시도해 주세요.",
+
+  "livedoc.tryAgain": "다시 시도",
+
+  "livedoc.errorDetails": "자세히",
   "livedoc.creating": "문서 세션을 만드는 중…",
   "livedoc.preparing": "문서 세션을 준비하는 중…",
   "livedoc.waitingHost": "호스트가 문서를 열기를 기다리는 중…",

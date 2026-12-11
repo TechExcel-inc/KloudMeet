@@ -1230,6 +1230,12 @@
   "chatHistory.openFailed": "ドキュメントを開けませんでした。",
 
   "livedoc.errorTitle": "ドキュメントセッションを作成できません",
+
+  "livedoc.errorFriendly": "ドキュメントを開けませんでした。もう一度お試しください。",
+
+  "livedoc.tryAgain": "再試行",
+
+  "livedoc.errorDetails": "詳細",
   "livedoc.creating": "ドキュメントセッションを作成中…",
   "livedoc.preparing": "ドキュメントセッションを準備中…",
   "livedoc.waitingHost": "ホストがドキュメントを開くのを待っています…",
