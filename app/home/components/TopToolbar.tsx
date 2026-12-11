@@ -64,22 +64,28 @@ export function TopToolbar({
     return `https://kloud.cn${path}`;
   };
 
+  // Until the saved theme has been read, don't write the initial 'light' placeholder to the
+  // page: doing so flashed the light-theme logo (dark ink) on a dark page while loading.
+  const [themeLoaded, setThemeLoaded] = React.useState(false);
+
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const storedTheme = window.localStorage.getItem('kloud-theme');
     const nextTheme: 'light' | 'dark' = storedTheme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', nextTheme);
     setTheme(nextTheme);
+    setThemeLoaded(true);
   }, []);
 
   React.useEffect(() => {
-    if (typeof document === 'undefined') return;
+    if (typeof document === 'undefined' || !themeLoaded) return;
     document.documentElement.setAttribute('data-theme', theme);
     try {
       window.localStorage.setItem('kloud-theme', theme);
     } catch {
       /* ignore */
     }
-  }, [theme]);
+  }, [theme, themeLoaded]);
 
   React.useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
