@@ -3788,6 +3788,10 @@
   pointer-events: none;
 }
 
+.writingDialog.eadPilotDialog {
+  width: min(540px, calc(100% - 24px));
+}
+
 /* EAD Pilot Setup: what happened when opening the plugin on this computer. */
 .eadPilotOpening {
   display: grid;
