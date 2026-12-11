@@ -435,6 +435,18 @@
   display: none !important;
 }
 
+/* Desktop spotlight stops above the toolbar like the grid does (LiveKit's own wrapper height),
+   so the bottom of the big tile and its name label aren't hidden behind the bar */
+.main-meeting-area:not(.kloud-mobile-webcam-view) .lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-focus-layout-wrapper {
+  flex: 0 0 auto !important;
+  height: calc(100% - var(--lk-control-bar-height, 69px)) !important;
+}
+
+/* Spotlight with nobody else in the meeting: no empty thumbnail strip beside the big tile */
+.lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-carousel:not(:has(.lk-participant-tile)) {
+  display: none !important;
+}
+
 
 
 
