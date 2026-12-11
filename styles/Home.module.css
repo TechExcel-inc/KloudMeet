@@ -452,6 +452,16 @@
   cursor: pointer;
 }
 
+/* Meeting-row menu: icon + label, like the meeting's own menus */
+.dropdownItemIcon {
+  justify-content: flex-start;
+}
+
+.dropdownItemIcon > svg {
+  flex: none;
+  opacity: 0.8;
+}
+
 .dropdownItem:hover {
   background: var(--km-hover);
 }
