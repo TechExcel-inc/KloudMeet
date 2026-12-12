@@ -1286,7 +1286,7 @@ export function PageClientImpl(props: {
             </p>
             <div className={prejoinStyles.stateActions}>
               <Link href="/" className={prejoinStyles.primaryBtn}>
-                {t('prejoin.returnDashboard')}
+                {currentUser ? t('prejoin.returnDashboard') : t('access.backHome')}
               </Link>
             </div>
           </section>
