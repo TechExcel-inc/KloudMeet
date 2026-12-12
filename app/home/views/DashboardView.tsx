@@ -30,7 +30,7 @@ import {
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
-import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Lock, MessageSquare, Pencil, Shield, User, Video, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Link2, Lock, MessageSquare, Pencil, Shield, Trash2, User, UserPlus, Video, X } from 'lucide-react';
 import { PersonalRoomIdDialog } from '@/lib/PersonalRoomIdDialog';
 import {
   isPersonalIdPromptVisible,
@@ -1023,41 +1023,47 @@ export function DashboardView({
           className={`${styles.dropdownMenu} ${styles.inviteMenu} ${styles.inviteMenuFloating}`}
           role="menu"
         >
-          <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingLink(m, opts.finishedPath)}>
-            {t('schedule.copyLink')}
+          <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingLink(m, opts.finishedPath)}>
+            <Link2 size={16} aria-hidden="true" />
+            <span>{t('schedule.copyLink')}</span>
           </button>
           {finishedPath ? (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyFinishedInvite(m.title || m.roomName, finishedPath)}>
-              {t('dash.inviteToViewFinished')}
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyFinishedInvite(m.title || m.roomName, finishedPath)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.inviteToViewFinished')}</span>
             </button>
           ) : opts.invite && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingInvite(m)}>
-              {t('dash.invite')}
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingInvite(m)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.invite')}</span>
             </button>
           )}
           {(opts.edit || opts.remove || opts.openFinished) && <div className={styles.dropdownSeparator} role="separator" />}
           {opts.edit && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
               setInviteMenuRoomName(null);
               setEditingMeeting(m);
             }}>
-              {t('dash.editMeeting')}
+              <Pencil size={16} aria-hidden="true" />
+              <span>{t('dash.editMeeting')}</span>
             </button>
           )}
           {opts.remove && (
-            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemDanger}`} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon} ${styles.dropdownItemDanger}`} onClick={() => {
               setInviteMenuRoomName(null);
               setDeletingMeeting(m);
             }}>
-              {t('dash.deleteMeeting')}
+              <Trash2 size={16} aria-hidden="true" />
+              <span>{t('dash.deleteMeeting')}</span>
             </button>
           )}
           {opts.openFinished && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
               setInviteMenuRoomName(null);
               opts.openFinished?.();
             }}>
-              {t('dash.open')}
+              <MessageSquare size={16} aria-hidden="true" />
+              <span>{t('dash.open')}</span>
             </button>
           )}
         </div>,

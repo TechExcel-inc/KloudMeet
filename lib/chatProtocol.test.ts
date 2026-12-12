@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chatLinkParts,
   countNewMentions,
   countNewUnread,
   decodeChatContent,
@@ -86,3 +87,42 @@ describe('meeting clock and mentions', () => {
     expect(countNewMentions([msg('c', 3)], incoming, 'me')).toBe(0);
   });
 });
+
+describe('chatLinkParts', () => {
+  it('finds http(s) links and leaves the rest as text', () => {
+    expect(chatLinkParts('see https://example.com/q3-review now')).toEqual([
+      { text: 'see ' },
+      { text: 'https://example.com/q3-review', href: 'https://example.com/q3-review' },
+      { text: ' now' },
+    ]);
+  });
+
+  it('keeps sentence punctuation outside the link', () => {
+    expect(chatLinkParts('Link: http://a.cn/x?y=1.')).toEqual([
+      { text: 'Link: ' },
+      { text: 'http://a.cn/x?y=1', href: 'http://a.cn/x?y=1' },
+      { text: '.' },
+    ]);
+    expect(chatLinkParts('(https://a.com/b)')[1]).toEqual({ text: 'https://a.com/b', href: 'https://a.com/b' });
+  });
+
+  it('keeps a closing bracket that belongs to the link', () => {
+    expect(chatLinkParts('https://en.wikipedia.org/wiki/Foo_(bar)')[0].href).toBe('https://en.wikipedia.org/wiki/Foo_(bar)');
+  });
+
+  it('never links other schemes or bare text', () => {
+    expect(chatLinkParts('javascript:alert(1) ftp://x.com example.com')).toEqual([
+      { text: 'javascript:alert(1) ftp://x.com example.com' },
+    ]);
+    expect(chatLinkParts('https://')).toEqual([{ text: 'https://' }]);
+  });
+
+  it('handles several links and plain text', () => {
+    expect(chatLinkParts('hello')).toEqual([{ text: 'hello' }]);
+    expect(chatLinkParts('https://a.com and https://b.com').filter((p) => p.href).map((p) => p.href)).toEqual([
+      'https://a.com',
+      'https://b.com',
+    ]);
+  });
+});
+

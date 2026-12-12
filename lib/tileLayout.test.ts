@@ -30,6 +30,15 @@ describe('fitGrid', () => {
     expect(fitGrid(9, 1400, 760, 12)).toMatchObject({ cols: 3, rows: 3 });
   });
 
+  it('puts two people side by side on a wide stage even when stacking is a bit bigger', () => {
+    // 1440×900 window: stacking gives 731 px tiles, side by side 704 px
+    expect(fitGrid(2, 1408, 822, 12)).toMatchObject({ cols: 2, rows: 1 });
+    // A tall stage stacks them
+    expect(fitGrid(2, 700, 900, 12)).toMatchObject({ cols: 1, rows: 2 });
+    // Much bigger tiles still win over the stage's shape (narrow stage beside a side panel)
+    expect(fitGrid(2, 1000, 822, 12).cols).toBe(1);
+  });
+
   it('returns nothing for an empty grid or box', () => {
     expect(fitGrid(0, 1400, 760, 12).tileWidth).toBe(0);
     expect(fitGrid(3, 0, 760, 12).tileWidth).toBe(0);

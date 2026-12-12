@@ -435,6 +435,18 @@
   display: none !important;
 }
 
+/* Desktop spotlight stops above the toolbar like the grid does (LiveKit's own wrapper height),
+   so the bottom of the big tile and its name label aren't hidden behind the bar */
+.main-meeting-area:not(.kloud-mobile-webcam-view) .lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-focus-layout-wrapper {
+  flex: 0 0 auto !important;
+  height: calc(100% - var(--lk-control-bar-height, 69px)) !important;
+}
+
+/* Spotlight with nobody else in the meeting: no empty thumbnail strip beside the big tile */
+.lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-carousel:not(:has(.lk-participant-tile)) {
+  display: none !important;
+}
+
 
 
 
@@ -1111,6 +1123,31 @@
     flex-direction: column;
     gap: 4px;
     animation: kloud-chat-entry-in 0.2s ease-out both;
+  }
+
+  /* A run of messages from one person: the name shows once, the bubbles sit 4px apart */
+  .kloud-chat-entry.continued {
+    margin-top: -12px;
+  }
+
+  /* Web links in messages */
+  .kloud-chat-link {
+    color: var(--km-on-dark-accent, #c9c8ff);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    overflow-wrap: anywhere;
+  }
+  .kloud-chat-link:hover {
+    color: #fff;
+  }
+  /* Own (indigo) bubble: the underline marks the link, the text keeps full contrast */
+  .kloud-chat-entry.local .kloud-chat-link {
+    color: inherit;
+  }
+  .kloud-chat-link:focus-visible {
+    outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
+    outline-offset: 1px;
+    border-radius: 2px;
   }
 
   @keyframes kloud-chat-entry-in {
@@ -3369,23 +3406,28 @@
           .kloud-modal-overlay {
             position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 10000;
           }
+          /* Meeting dialogs (meeting ready, recording consent): dark panel like Captions settings */
           .kloud-modal {
-            background: #fff; border-radius: 8px; width: 400px; max-width: 90vw; color: #111827; font-family: 'Inter', sans-serif; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+            background: var(--km-panel, #202126); border: 1px solid var(--km-stage-border, rgba(255,255,255,0.08)); border-radius: var(--km-radius-lg, 16px); width: 400px; max-width: 90vw; color: var(--km-stage-text, #e8eaed); font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif); box-shadow: 0 24px 64px rgba(0,0,0,0.55);
           }
-          .kloud-modal-center { padding: 24px; }
-          .kloud-modal-side { position: absolute; right: 24px; top: 24px; bottom: 24px; height: auto; border-radius: 12px; display: flex; flex-direction: column; width: 360px; }
-          .kloud-modal-header { padding: 16px 24px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #f3f4f6; }
-          .kloud-modal-header h3 { margin: 0; font-size: 16px; font-weight: 600; color: #111827; }
-          .kloud-modal-close { background: none; border: none; font-size: 16px; cursor: pointer; color: #6b7280; padding: 4px; border-radius: 4px; }
-          .kloud-modal-close:hover { background: #f3f4f6; color: #111827; }
+          .kloud-modal-center { padding: 8px; }
+          .kloud-modal-side { position: absolute; right: 24px; top: 24px; bottom: 24px; height: auto; border-radius: var(--km-radius-lg, 16px); display: flex; flex-direction: column; width: 360px; }
+          .kloud-modal-header { padding: 16px 16px 12px 24px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--km-stage-border, rgba(255,255,255,0.08)); }
+          .kloud-modal-header h3 { margin: 0; font-size: 16px; font-weight: 600; color: var(--km-stage-text, #e8eaed); }
+          .kloud-modal-close { background: none; border: none; font-size: 16px; cursor: pointer; color: var(--km-stage-muted, #9aa0a6); width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+          .kloud-modal-close:hover { background: rgba(255,255,255,0.08); color: var(--km-stage-text, #e8eaed); }
           .kloud-modal-body { padding: 24px; flex: 1; overflow-y: auto; }
-          .kloud-btn-primary { background: #0b57d0; color: #fff; border: none; padding: 10px 24px; border-radius: 100px; font-weight: 600; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-          .kloud-btn-primary:hover { background: #0842a0; box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
-          .kloud-meeting-link-box { background: #f3f4f6; border-radius: 4px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: #111827; }
-          .kloud-meeting-link-box button { background: none; border: none; cursor: pointer; color: #4b5563; padding: 4px; border-radius: 4px; display: flex; align-items: center; }
-          .kloud-meeting-link-box button:hover { background: #e5e7eb; color: #111827; }
-          .kloud-btn-text { background: none; border: none; font-size: 14px; font-weight: 500; color: #4b5563; cursor: pointer; padding: 8px 16px; border-radius: 4px; }
-          .kloud-btn-text:hover { background: #f3f4f6; }
+          .kloud-modal-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--km-stage-text, #e8eaed); }
+          .kloud-modal-text { font-size: 13px; line-height: 1.6; color: var(--km-stage-muted, #9aa0a6); }
+          .kloud-modal-label { font-size: 12px; font-weight: 600; color: var(--km-stage-text, #e8eaed); }
+          .kloud-btn-primary { background: #5e5ce6; color: #fff; border: none; height: 40px; padding: 0 22px; border-radius: var(--km-radius-sm, 8px); font-family: inherit; font-weight: 600; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+          .kloud-btn-primary:hover { background: #4f4dd8; }
+          .kloud-meeting-link-box { background: rgba(255,255,255,0.06); border: 1px solid var(--km-stage-border, rgba(255,255,255,0.08)); border-radius: var(--km-radius-sm, 8px); padding: 10px 8px 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--km-stage-text, #e8eaed); }
+          .kloud-meeting-link-box button { background: none; border: none; cursor: pointer; color: var(--km-stage-muted, #9aa0a6); padding: 6px; border-radius: 6px; display: flex; align-items: center; }
+          .kloud-meeting-link-box button:hover { background: rgba(255,255,255,0.08); color: var(--km-stage-text, #e8eaed); }
+          .kloud-btn-text { background: none; border: none; font-family: inherit; font-size: 14px; font-weight: 500; color: var(--km-stage-text, #e8eaed); cursor: pointer; height: 40px; padding: 0 16px; border-radius: var(--km-radius-sm, 8px); }
+          .kloud-btn-text:hover { background: rgba(255,255,255,0.08); }
+          .kloud-btn-primary:focus-visible, .kloud-btn-text:focus-visible, .kloud-modal-close:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(124,121,255,0.55); }
           /* Mobile: recording/meeting modals go centered, not side-panel */
           @media (max-width: 768px) {
             .kloud-modal-side {

@@ -346,6 +346,40 @@ export function messageSegments(message: string, mentions?: ChatMention[]): Chat
   return parts.length > 0 ? parts : [{ text: message }];
 }
 
+export interface ChatLinkPart {
+  text: string;
+  /** Set when this part is a web address; always http: or https:. */
+  href?: string;
+}
+
+const CHAT_URL = /\bhttps?:\/\/[^\s<>"]+/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?'"’”)\]}>]+$/;
+
+/**
+ * Splits plain chat text into text and web links, so links can be clicked.
+ * Only http(s) addresses count; punctuation that ends a sentence stays outside the link
+ * (a closing bracket stays in when the link opened one, as in Wikipedia addresses).
+ */
+export function chatLinkParts(text: string): ChatLinkPart[] {
+  const parts: ChatLinkPart[] = [];
+  let cursor = 0;
+  for (const match of text.matchAll(CHAT_URL)) {
+    const start = match.index ?? 0;
+    let url = match[0];
+    let trail = TRAILING_PUNCTUATION.exec(url)?.[0] ?? '';
+    while (trail.startsWith(')') && (url.match(/\(/g)?.length ?? 0) > (url.slice(0, url.length - trail.length).match(/\)/g)?.length ?? 0)) {
+      trail = trail.slice(1);
+    }
+    url = url.slice(0, url.length - trail.length);
+    if (!/^https?:\/\/[^/?#\s]+/i.test(url)) continue;
+    if (start > cursor) parts.push({ text: text.slice(cursor, start) });
+    parts.push({ text: url, href: url });
+    cursor = start + url.length;
+  }
+  if (cursor < text.length) parts.push({ text: text.slice(cursor) });
+  return parts.length > 0 ? parts : [{ text }];
+}
+
 export function quoteFromMessage(msg: Pick<ChatMsg, 'clientMessageId' | 'senderName' | 'message' | 'kind' | 'attachment'>): ChatQuote {
   const raw = msg.kind === 'livedoc' ? msg.attachment?.fileName || msg.message : msg.message;
   const preview = raw.replace(/\s+/g, ' ').trim().slice(0, 80) || msg.senderName;

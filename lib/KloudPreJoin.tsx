@@ -10,6 +10,8 @@ import {
 import type { LocalUserChoices } from '@livekit/components-react';
 import { ChevronDown, Mic, MicOff, TriangleAlert, Video, VideoOff, Volume2 } from 'lucide-react';
 import styles from '../styles/PreJoin.module.css';
+import { getInitials } from './getInitials';
+import { tileHue } from './tileLayout';
 import { useI18n } from './i18n';
 import { isToolbarMobileUserAgent } from './useToolbarIsMobile';
 import { saveAudioOutputDeviceId, loadAudioOutputDeviceId } from './audioOutputChoice';
@@ -220,12 +222,9 @@ function DeviceChipLabel({
   return <span className={styles.chipLabel}>{label || fallback}</span>;
 }
 
-/** A calm, stable background tint per name, like a blurred profile photo. */
-function tileBackground(name: string): string {
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) | 0;
-  const hue = 170 + (Math.abs(hash) % 90); // teal → blue → indigo
-  return `radial-gradient(120% 120% at 75% 15%, hsl(${hue} 28% 42%), hsl(${hue + 20} 38% 24%) 70%)`;
+/** The same soft per-person tint as this person's camera-off tile in the meeting (globals.css). */
+function tileBackground(name: string): React.CSSProperties {
+  return { ['--km-tile-hue' as string]: String(tileHue(name)) };
 }
 
 const canPickSpeaker =
@@ -464,9 +463,9 @@ export function KloudPreJoin({
       {/* ── Left: preview + devices ── */}
       <section className={styles.stage}>
         <div
-          className={styles.preview}
+          className={`${styles.preview}${cam.status === 'live' ? '' : ` ${styles.previewCamOff}`}`}
           style={
-            cam.status === 'live' ? undefined : { background: tileBackground(trimmedName || '?') }
+            cam.status === 'live' ? undefined : tileBackground(trimmedName || '?')
           }
         >
           {cam.status === 'live' ? (
@@ -499,7 +498,7 @@ export function KloudPreJoin({
                     className={`${styles.avatar}${mic.status === 'live' ? ` ${styles.avatarSpeaking}` : ''}`}
                     aria-hidden="true"
                   >
-                    {trimmedName ? Array.from(trimmedName)[0] : '?'}
+                    {getInitials(trimmedName)}
                   </div>
                   <span className={styles.camOffText} role="status">
                     {mobilePreview && videoEnabled

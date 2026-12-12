@@ -535,6 +535,8 @@
   "toolbar.attendees": "参加者",
   "toolbar.invite": "招待",
   "toolbar.inviteCopied": "招待リンクをコピーしました！",
+  "toolbar.popOutChat": "チャットを別ウィンドウで開く",
+  "toolbar.dockChat": "チャットをサイドに戻す",
   "toolbar.chats": "チャット",
   "toolbar.more": "その他",
   "toolbar.recording": "録画中",
@@ -1228,6 +1230,12 @@
   "chatHistory.openFailed": "ドキュメントを開けませんでした。",
 
   "livedoc.errorTitle": "ドキュメントセッションを作成できません",
+
+  "livedoc.errorFriendly": "ドキュメントを開けませんでした。もう一度お試しください。",
+
+  "livedoc.tryAgain": "再試行",
+
+  "livedoc.errorDetails": "詳細",
   "livedoc.creating": "ドキュメントセッションを作成中…",
   "livedoc.preparing": "ドキュメントセッションを準備中…",
   "livedoc.waitingHost": "ホストがドキュメントを開くのを待っています…",

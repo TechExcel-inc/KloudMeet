@@ -68,6 +68,11 @@
   border-radius: var(--km-radius-sm);
 }
 
+/* No back button before the logo (e.g. "Meeting Concluded"): line it up with the home header */
+.toolbarLeft > .logoLink:first-child {
+  margin-left: 16px;
+}
+
 .logoLink:focus-visible {
   outline: none;
   box-shadow: var(--km-focus-ring);
@@ -101,11 +106,6 @@
 .pillBtn:focus-visible {
   outline: none;
   box-shadow: var(--km-focus-ring);
-}
-
-.iconBtnActive {
-  background: var(--km-tonal);
-  color: var(--km-on-tonal);
 }
 
 .pillBtn {
@@ -257,6 +257,17 @@
   color: #ffffff;
 }
 
+/* Camera off: the same dark per-person tint as the meeting tile (--km-tile-hue) */
+.previewCamOff {
+  background-color: hsl(var(--km-tile-hue, 230) 12% 19%);
+  background-image: radial-gradient(
+    120% 110% at 50% 0%,
+    hsl(var(--km-tile-hue, 230) 24% 27%) 0%,
+    hsl(var(--km-tile-hue, 230) 14% 21%) 55%,
+    hsl(var(--km-tile-hue, 230) 10% 17%) 100%
+  );
+}
+
 .video {
   position: absolute;
   inset: 0;
@@ -278,21 +289,24 @@
 }
 
 .avatar {
+  /* Camera off: the name's initials, as on this person's tile in the meeting (no coloured disc).
+     The round box only shows as the speaking ring while the microphone picks up sound. */
   width: 120px;
   height: 120px;
   border-radius: 50%;
-  background: var(--km-primary);
-  color: #ffffff;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.96);
   font-size: 48px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   display: flex;
   align-items: center;
   justify-content: center;
   text-transform: uppercase;
+  white-space: nowrap;
   flex: none;
 }
 
-/* Speaking ring: --km-level (0–1) is written by useMicLevel in KloudPreJoin. */
 .avatarSpeaking {
   box-shadow: 0 0 0 calc(var(--km-level, 0) * 18px) rgba(255, 255, 255, 0.22);
   transition: box-shadow 90ms linear;
@@ -1167,10 +1181,12 @@
     0 0 0 6px var(--km-primary);
 }
 
+/* Still reads as the primary action, only dimmed, so it can't be mistaken for the
+   outlined Sign in button beside or under it. */
 .joinBtn:disabled {
-  background: var(--km-bg-subtle);
-  color: var(--km-text-muted);
-  border: 1px solid var(--km-border);
+  background: var(--km-primary);
+  color: var(--km-on-primary);
+  opacity: 0.42;
   box-shadow: none;
   cursor: not-allowed;
 }

@@ -1286,7 +1286,7 @@ export function PageClientImpl(props: {
             </p>
             <div className={prejoinStyles.stateActions}>
               <Link href="/" className={prejoinStyles.primaryBtn}>
-                {t('prejoin.returnDashboard')}
+                {currentUser ? t('prejoin.returnDashboard') : t('access.backHome')}
               </Link>
             </div>
           </section>
@@ -1368,22 +1368,6 @@ export function PageClientImpl(props: {
               </div>
 
               <div className={prejoinStyles.toolbarRight}>
-                <button
-                  type="button"
-                  className={`${prejoinStyles.iconBtn}${theme === 'dark' ? ` ${prejoinStyles.iconBtnActive}` : ''}`}
-                  title={theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')}
-                  aria-label={
-                    theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')
-                  }
-                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                >
-                  {theme === 'dark' ? (
-                    <Sun size={20} aria-hidden="true" />
-                  ) : (
-                    <Moon size={20} aria-hidden="true" />
-                  )}
-                </button>
-
                 {/* Help Button */}
                 <button
                   type="button"
@@ -1396,6 +1380,23 @@ export function PageClientImpl(props: {
                   }}
                 >
                   <CircleHelp size={20} aria-hidden="true" />
+                </button>
+
+                {/* Theme: same order and plain style as the home page top bar (Help, Theme, Language) */}
+                <button
+                  type="button"
+                  className={prejoinStyles.iconBtn}
+                  title={theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')}
+                  aria-label={
+                    theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')
+                  }
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                >
+                  {theme === 'dark' ? (
+                    <Sun size={20} aria-hidden="true" />
+                  ) : (
+                    <Moon size={20} aria-hidden="true" />
+                  )}
                 </button>
 
                 {/* Language Pill Button */}

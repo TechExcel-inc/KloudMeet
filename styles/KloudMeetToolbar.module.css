@@ -1003,6 +1003,20 @@
   }
 }
 
+/* Tablets (~768–860px): the LiveDoc / WebCam / Screen share switcher goes icon-only like the
+   other actions (each keeps its tooltip and label for screen readers), so Leave stays on the
+   same row instead of wrapping under the bar */
+@media (max-width: 860px) {
+  .segLabel {
+    display: none;
+  }
+
+  .seg {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
 @media (max-width: 900px) {
   .desktopBar {
     padding: 8px 10px;
@@ -2156,6 +2170,84 @@
 }
 
 /* ============================================
+   Desktop side panel (Chat / People; Doc AI uses the same look in its own module).
+   The stage narrows beside it via --km-dock-w on <html>.
+   ============================================ */
+.dockPanel {
+  position: fixed;
+  right: 16px;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 12px 12px 14px;
+  background: var(--km-panel, #202126);
+  color: var(--km-stage-text, #e8eaed);
+  font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
+  border: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-radius: 16px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  animation: kmDockIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes kmDockIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dockHeader {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 0 8px 4px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+}
+
+.dockTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--km-stage-text, #e8eaed);
+}
+
+.dockHeader .toolbarBubbleClose {
+  margin-left: 0;
+}
+
+.dockBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Popped-out chat: the dock button sits just before the close button */
+.toolbarBubbleClose.dockToggleBtn {
+  margin-left: auto;
+}
+
+.toolbarBubbleClose.toolbarBubbleCloseAfterTool {
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dockPanel {
+    animation: none;
+  }
+}
+
+/* ============================================
    Desktop anchored bubbles: More / Exit / Recording menus,
    Chat / Attendees panels
    ============================================ */
@@ -2509,6 +2601,7 @@
 .inviteDropdownItem {
   display: flex;
   align-items: center;
+  gap: 14px;
   width: 100%;
   min-height: 44px;
   padding: 0 18px;
@@ -2524,6 +2617,14 @@
   transition: background 0.15s;
   white-space: nowrap;
   box-sizing: border-box;
+}
+
+.inviteDropdownItem svg {
+  /* Same icon size and weight as the More menu rows */
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.85;
 }
 
 .inviteDropdownItem:hover {

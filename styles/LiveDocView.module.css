@@ -41,6 +41,22 @@
   word-break: break-word;
 }
 
+.errorDetails {
+  margin-top: 16px;
+}
+
+.errorDetails summary {
+  cursor: pointer;
+  font-size: 12px;
+  list-style-position: inside;
+}
+
+.errorDetails .messageDetail {
+  margin-top: 8px;
+  font-size: 12px;
+  text-align: left;
+}
+
 .loadingOverlay {
   position: absolute;
   inset: 0;

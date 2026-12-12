@@ -1862,7 +1862,7 @@ export function VideoConferenceComponent(props: {
     sendMeetingMsg({ type: RECORDING_STATE_MSG, state });
   };
 
-  useLiveDocSession({
+  const { retryLivedocInit } = useLiveDocSession({
     room,
     livekitConnected,
     meetingEndedByHost,
@@ -3880,7 +3880,8 @@ export function VideoConferenceComponent(props: {
               position: 'absolute',
               top: 0,
               left: 0,
-              right: 0,
+              // Desktop: narrows beside the Doc AI / Chat / People side panel (set by KloudMeetToolbar)
+              right: isToolbarMobile ? 0 : 'var(--km-dock-w, 0px)',
               bottom:
                 isToolbarMobile &&
                 ((activeView === 'webcam' && !hasScreenShare) ||
@@ -3921,6 +3922,7 @@ export function VideoConferenceComponent(props: {
                     livedocInstanceId={livedocInstanceId}
                     hostInitError={livedocInitError}
                     hostInitInProgress={livedocInitInProgress}
+                    onRetryHostInit={retryLivedocInit}
                     isHost={isHost}
                     livedocRole={livedocEmbedRole}
                   />

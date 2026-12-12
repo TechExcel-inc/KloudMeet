@@ -12,6 +12,7 @@ import {
   insertMention,
   mentionBeforeCaret,
   mentionTrigger,
+  chatLinkParts,
   messageSegments,
   quoteFromMessage,
   syncMentions,
@@ -293,12 +294,17 @@ export function ChatPanel({
           const segments = messageSegments(msg.message, msg.mentions);
           const prevTs = index > 0 ? messages[index - 1].timestamp : null;
           const showClock = shouldShowChatTime(prevTs, msg.timestamp);
+          // A run of messages from one person (no time stamp between) shows the name once and
+          // sits closer together, as in Meet / Zoom.
+          const prev = index > 0 ? messages[index - 1] : null;
+          const continued =
+            !showClock && !!prev && prev.isLocal === msg.isLocal && prev.senderIdentity === msg.senderIdentity;
           const clock = formatChatTime(msg.timestamp, Date.now(), locale);
           return (
             <div
               key={msg.clientMessageId}
               id={`chat-msg-${msg.clientMessageId}`}
-              className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}${flashId === msg.clientMessageId ? ' flash' : ''}`}
+              className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}${continued ? ' continued' : ''}${flashId === msg.clientMessageId ? ' flash' : ''}`}
               onContextMenu={(event) => {
                 event.preventDefault();
                 if (Date.now() - menuStampRef.current < 400) return;
@@ -335,7 +341,7 @@ export function ChatPanel({
                   {clock}
                 </div>
               ) : null}
-              {!msg.isLocal ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
+              {!msg.isLocal && !continued ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
               {isLivedoc ? (
                 <button
                   type="button"
@@ -378,7 +384,23 @@ export function ChatPanel({
                         {segment.text}
                       </span>
                     ) : (
-                      <span key={index}>{segment.text}</span>
+                      <span key={index}>
+                        {chatLinkParts(segment.text).map((part, partIndex) =>
+                          part.href ? (
+                            <a
+                              key={partIndex}
+                              href={part.href}
+                              target="_blank"
+                              rel="noopener noreferrer nofollow"
+                              className="kloud-chat-link"
+                            >
+                              {part.text}
+                            </a>
+                          ) : (
+                            part.text
+                          ),
+                        )}
+                      </span>
                     ),
                   )}
                 </div>
