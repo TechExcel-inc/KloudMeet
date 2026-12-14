@@ -282,6 +282,23 @@
                   border-bottom: none !important;
                   border-top: 1px solid var(--km-stage-border) !important;
                 }
+                /* The show / hide people tab sits on the top edge of the people strip
+                   (as it sits on the column's edge in landscape), arrows down / up */
+                .kloud-mobile-meeting .sky-meet-video-wrapper.has-screen-share .webcam-collapse-toggle {
+                  top: auto !important;
+                  bottom: calc(var(--kloud-mobile-toolbar-height, 80px) + var(--screenshare-aside-tile, 88px) + 16px - 14px) !important;
+                  /* left, so it never stacks on the centred show-toolbar handle */
+                  left: max(12px, env(safe-area-inset-left, 0px)) !important;
+                  transform: none !important;
+                  width: 50px !important;
+                  height: 28px !important;
+                }
+                .kloud-mobile-meeting .sky-meet-video-wrapper.has-screen-share.sidebar-collapsed .webcam-collapse-toggle {
+                  bottom: calc(var(--kloud-mobile-toolbar-height, 80px) + 8px) !important;
+                }
+                .kloud-mobile-meeting .sky-meet-video-wrapper.has-screen-share .webcam-collapse-toggle svg {
+                  transform: rotate(-90deg);
+                }
               }
               @media (orientation: landscape) {
                 .kloud-mobile-meeting .sky-meet-video-wrapper.has-screen-share .lk-focus-layout {
