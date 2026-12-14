@@ -2519,6 +2519,16 @@
   border-radius: 0;
 }
 
+/* Phone More sheet: the account row's line spans the sheet; when the list
+   below would open with its own divider (guest menu), drop that one */
+.actionSheet > .moreAccountBtn {
+  width: 100%;
+}
+.actionSheet > .moreAccount + .actionSheetList > .menuDivider:first-child,
+.actionSheet > .moreAccountBtn + .actionSheetList > .menuDivider:first-child {
+  display: none;
+}
+
 .toolbarBubble .moreAccount,
 .toolbarBubble .moreAccountBtn {
   min-height: 48px;
