@@ -222,7 +222,7 @@
 }
 
 .switch[aria-checked='true'] .track {
-  background: #7c79ff;
+  background: #8B89F2;
 }
 
 .switch[aria-checked='true'] .thumb {
@@ -260,7 +260,7 @@
 }
 
 .selectButton[aria-expanded='true'] {
-  border-color: rgba(124, 121, 255, 0.8);
+  border-color: rgba(139, 137, 242, 0.8);
 }
 
 .chevron {
@@ -322,7 +322,7 @@
 }
 
 .option[aria-selected='true'] {
-  background: rgba(124, 121, 255, 0.18);
+  background: rgba(139, 137, 242, 0.18);
   color: #ffffff;
   font-weight: 600;
 }
@@ -352,7 +352,7 @@
 .done {
   height: 44px;
   padding: 0 22px;
-  background: #5e5ce6;
+  background: #5552D9;
   border: 0;
   border-radius: var(--km-radius-sm, 8px);
   color: #ffffff;
@@ -363,7 +363,7 @@
 }
 
 .done:hover {
-  background: #4f4dd8;
+  background: #4845C9;
 }
 
 .iconButton:focus-visible,
@@ -371,7 +371,7 @@
 .selectButton:focus-visible,
 .done:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(124, 121, 255, 0.55);
+  box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.55);
 }
 
 /* Phone: a bottom sheet, languages under their labels */

@@ -987,6 +987,7 @@
   "toolbar.liveDocShareWarnCancel": "继续共享",
   "toolbar.liveDocShareWarnConfirm": "停止并切换",
   "chat.noMessages": "暂无消息。打个招呼吧！👋",
+  "chat.visibleToAll": "会议中的所有人都能看到这些消息",
   "chat.you": "你",
   "chat.typeMessage": "输入消息...",
   "chat.attachFile": "上传文件",

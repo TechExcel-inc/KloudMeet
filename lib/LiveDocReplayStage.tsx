@@ -250,7 +250,7 @@ export function LiveDocReplayStage({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={speaker.photo} alt="" style={smartCamAvatarStyle} />
           ) : (
-            <span style={{ ...smartCamAvatarStyle, background: speaker.color || '#6366f1' }}>
+            <span style={{ ...smartCamAvatarStyle, background: speaker.color || '#5552D9' }}>
               {speaker.name.slice(0, 2).toUpperCase()}
             </span>
           )}

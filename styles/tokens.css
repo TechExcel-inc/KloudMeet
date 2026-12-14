@@ -7,14 +7,18 @@
   --km-font: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 
   /* Brand */
-  --km-primary: #5e5ce6;
-  --km-primary-hover: #4f4dd8;
-  --km-primary-grad: linear-gradient(135deg, #6a5cf4, #4d6cf5);
-  --km-primary-shadow: 0 6px 18px rgba(94, 92, 230, 0.35);
+  --km-primary: #5552D9;
+  --km-primary-hover: #4845C9;
+  /* Fills (buttons, selected states) stay Kloud purple in both themes; --km-primary is also the
+     link/accent colour, which dark mode lifts to #8B89F2 so text stays readable. */
+  --km-primary-fill: #5552D9;
+  --km-primary-fill-hover: #4845C9;
+  --km-primary-grad: linear-gradient(180deg, #5e5be0, #5552D9);
+  --km-primary-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px rgba(21, 23, 43, 0.16);
   --km-on-primary: #ffffff;
   --km-tonal: #eeedff;
   --km-on-tonal: #3f3cc9;
-  --km-focus-ring: 0 0 0 3px rgba(94, 92, 230, 0.35);
+  --km-focus-ring: 0 0 0 3px rgba(85, 82, 217, 0.35);
 
   /* Neutrals (pre-meeting, light) */
   --km-bg: #ffffff;
@@ -58,14 +62,16 @@
   --km-radius-lg: 16px;
   --km-radius-xl: 28px;
   --km-radius-pill: 999px;
+  /* Buttons are rounded rectangles, not pills (Kloud Glass, 2026-12) */
+  --km-radius-btn: 10px;
 }
 
 html[data-theme='dark'] {
-  --km-primary: #7c79ff;
-  --km-primary-hover: #8b87ff;
-  --km-tonal: rgba(139, 135, 255, 0.16);
+  --km-primary: #8B89F2;
+  --km-primary-hover: #9D9BF5;
+  --km-tonal: rgba(139, 137, 242, 0.16);
   --km-on-tonal: #c9c8ff;
-  --km-focus-ring: 0 0 0 3px rgba(124, 121, 255, 0.45);
+  --km-focus-ring: 0 0 0 3px rgba(139, 137, 242, 0.45);
   --km-bg: #131418;
   --km-bg-subtle: #1c1d22;
   --km-surface: #202126;

@@ -87,7 +87,7 @@
 
 .btnPrimary {
   border-color: #5b21b6;
-  background: linear-gradient(135deg, #6d28d9, #7c3aed);
+  background: linear-gradient(135deg, #6d28d9, #5552D9);
   color: #ffffff;
 }
 
@@ -100,7 +100,7 @@
 
 .btnPrimary:focus-visible {
   box-shadow:
-    0 0 0 3px rgba(124, 58, 237, 0.35),
+    0 0 0 3px rgba(85, 82, 217, 0.35),
     0 4px 16px rgba(91, 33, 182, 0.22);
 }
 

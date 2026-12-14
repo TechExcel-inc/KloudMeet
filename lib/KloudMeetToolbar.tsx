@@ -4300,7 +4300,7 @@ function ActiveSheetContent({
                   onChange={(e) =>
                     recordingControls?.onSettings?.({ syncTranscript: e.target.checked })
                   }
-                  style={{ accentColor: '#7c79ff' }}
+                  style={{ accentColor: '#8B89F2' }}
                 />
               </label>
 
@@ -4334,7 +4334,7 @@ function ActiveSheetContent({
                   checked={rec?.hostOnly ?? true}
                   disabled={!recordingControls?.canChangePolicy}
                   onChange={(e) => recordingControls?.onSettings?.({ hostOnly: e.target.checked })}
-                  style={{ accentColor: '#7c79ff' }}
+                  style={{ accentColor: '#8B89F2' }}
                 />
               </label>
             </>

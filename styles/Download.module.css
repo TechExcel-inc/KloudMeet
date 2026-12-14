@@ -100,12 +100,12 @@
 
 .primaryBtn {
   border: 1px solid transparent;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
 .primaryBtn:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .secondaryBtn {

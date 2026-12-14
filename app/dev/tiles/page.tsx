@@ -241,7 +241,7 @@ export default function DevTilesPage() {
               setPage(1);
             }}
             aria-pressed={n === count}
-            style={{ height: 32, padding: '0 12px', borderRadius: 8, border: 0, cursor: 'pointer', background: n === count ? '#7c79ff' : '#2e3036', color: '#fff' }}
+            style={{ height: 32, padding: '0 12px', borderRadius: 8, border: 0, cursor: 'pointer', background: n === count ? '#8B89F2' : '#2e3036', color: '#fff' }}
           >
             {n} people
           </button>

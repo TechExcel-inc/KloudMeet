@@ -207,7 +207,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: 14px;
   background: #1c1d22;
 }
 
@@ -262,7 +262,7 @@
 
 .actBtnActive,
 .actBtnActive:hover {
-  background: rgba(124, 121, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -407,10 +407,12 @@
   flex-shrink: 0;
 }
 
-/* On: neutral grey, clearly lighter than the track */
+/* On: neutral grey, clearly lighter than the track. Rounded rectangles nested in the
+   14px track (Kloud Glass: controls are rounded rectangles, only avatars are round). */
 .split .roundBtn {
   width: 36px;
   height: 36px;
+  border-radius: 11px;
   background: #3c4043;
   color: #fff;
 }
@@ -516,7 +518,7 @@
 
 .roundBtnActive,
 .split .roundBtnActive {
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -594,7 +596,7 @@
   50% { opacity: 0.35; }
 }
 
-/* Exit: red pill with phone icon, separated from the other controls */
+/* Exit: red rounded rectangle with the leave icon, separated from the other controls */
 .exitPill {
   position: relative;
   display: inline-flex;
@@ -605,7 +607,7 @@
   margin-left: 6px;
   padding: 0 20px 0 16px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 12px;
   background: var(--km-danger, #dc362e);
   color: #fff;
   cursor: pointer;
@@ -674,12 +676,12 @@
 /* The mode everyone is seeing: solid, bright, unmistakable */
 .segActive,
 .seg.segActive {
-  background: #7c79ff;
+  background: #8B89F2;
   color: #fff;
 }
 
 .seg.segActive:hover {
-  background: #8b87ff;
+  background: #9D9BF5;
 }
 
 /* Attendees see the same switch; modes only the host can pick are greyed out */
@@ -808,7 +810,7 @@
 
 .segActive .segToolDot {
   background: #fff;
-  box-shadow: 0 0 0 2px #7c79ff;
+  box-shadow: 0 0 0 2px #8B89F2;
 }
 
 .viewModeMenu.shareToolsMenu {
@@ -876,7 +878,7 @@
 
 .iconBtnActive,
 .iconBtnActive:hover {
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -889,7 +891,7 @@
   padding: 0 5px;
   box-sizing: border-box;
   border-radius: 999px;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   color: #fff;
   font-size: 11px;
   font-weight: 800;
@@ -916,7 +918,7 @@
 }
 
 .annotationToggleOn {
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
 }
 
 .annotationToggleOff {
@@ -1084,7 +1086,7 @@
 }
 
 .tabBtnActive {
-  background: rgba(94, 92, 230, 0.28) !important;
+  background: rgba(85, 82, 217, 0.28) !important;
   color: var(--km-on-dark-accent, #c9c8ff) !important;
 }
 
@@ -1136,7 +1138,7 @@
 }
 
 .toolbar :global(.lk-device-menu) :global(.lk-media-device-select) [data-lk-active='true'] > :global(.lk-button) {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -1345,7 +1347,7 @@
   bottom: -3px;
   padding: 1px 3px;
   border-radius: 3px;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   color: #fff;
   font-size: 7px;
   font-weight: 700;
@@ -1383,7 +1385,7 @@
 }
 
 .liveDocMenuBadgeOn {
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
 }
 
 .liveDocMenuBadgeOff {
@@ -1424,7 +1426,7 @@
 
 .mobileBtn.active {
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
 }
 
 /* 移动端：活文档 / Webcam / 屏幕共享合并按钮 */
@@ -1451,7 +1453,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1525,7 +1527,7 @@
 
 .gallerySegmentOn,
 .gallerySegmentOn:hover {
-  background: #7c79ff;
+  background: #8B89F2;
   color: #fff;
 }
 
@@ -1578,7 +1580,7 @@
 }
 
 .switchOn {
-  background: #7c79ff;
+  background: #8B89F2;
 }
 
 .switchOn::after {
@@ -1628,7 +1630,7 @@
 }
 
 .viewModeMenuItemActive {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -1681,7 +1683,7 @@
 }
 
 .viewModeShareActiveRow {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: var(--km-on-dark-accent, #c9c8ff);
   cursor: default;
   pointer-events: auto;
@@ -1817,7 +1819,7 @@
 }
 
 .mobileTopBtnChatActive {
-  background: rgba(94, 92, 230, 0.9);
+  background: rgba(85, 82, 217, 0.9);
 }
 
 .mobileTopBtnExit {
@@ -1831,7 +1833,7 @@
 }
 
 .mobileTopBtnInviteActive {
-  background: rgba(94, 92, 230, 0.9);
+  background: rgba(85, 82, 217, 0.9);
 }
 
 /* Bottom Sheet */
@@ -1946,7 +1948,7 @@
   outline-offset: -2px;
 }
 .actionSheetItem.active {
-  background: rgba(139, 135, 255, 0.16);
+  background: rgba(139, 137, 242, 0.16);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 .actionSheetItem.active svg {
@@ -2031,8 +2033,8 @@
 }
 
 .actionSheetItem.active .langBadge {
-  background: rgba(139, 135, 255, 0.2);
-  border-color: rgba(139, 135, 255, 0.35);
+  background: rgba(139, 137, 242, 0.2);
+  border-color: rgba(139, 137, 242, 0.35);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -2094,7 +2096,7 @@
 }
 
 .langFlyoutItemActive {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -2106,8 +2108,8 @@
 }
 
 .langFlyoutItemActive .langBadge {
-  background: rgba(139, 135, 255, 0.22);
-  border-color: rgba(139, 135, 255, 0.4);
+  background: rgba(139, 137, 242, 0.22);
+  border-color: rgba(139, 137, 242, 0.4);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -2504,7 +2506,7 @@
   display: grid;
   place-items: center;
   flex: none;
-  background: rgba(139, 135, 255, 0.32);
+  background: rgba(139, 137, 242, 0.32);
   font-size: 13px;
 }
 

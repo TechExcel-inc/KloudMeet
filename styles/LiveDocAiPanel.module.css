@@ -254,7 +254,7 @@
   place-items: center;
   flex-shrink: 0;
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(124, 121, 255, 0.14);
+  background: rgba(139, 137, 242, 0.14);
   border-radius: 12px;
 }
 
@@ -303,7 +303,7 @@
 
 .readOnlyNotice {
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(124, 121, 255, 0.1);
+  background: rgba(139, 137, 242, 0.1);
 }
 
 .readOnlyNotice .glyph {
@@ -432,7 +432,7 @@
 
 .documentRowActive,
 .documentRowActive:hover {
-  background: rgba(124, 121, 255, 0.14);
+  background: rgba(139, 137, 242, 0.14);
 }
 
 /* File type: the Kloud V3 documents table's badges, in its dark palette */
@@ -808,7 +808,7 @@
 }
 
 .uploadIssueRetry:hover {
-  background: rgba(124, 121, 255, 0.14);
+  background: rgba(139, 137, 242, 0.14);
 }
 
 .footerActions {
@@ -883,7 +883,7 @@
 }
 
 .annotation input.switch:checked {
-  background: var(--km-primary, #7c79ff);
+  background: var(--km-primary, #8B89F2);
 }
 
 .annotation input.switch:checked::before {
@@ -907,7 +907,7 @@
   align-items: center;
   gap: 6px;
   color: #dcdbff;
-  background: rgba(124, 121, 255, 0.18);
+  background: rgba(139, 137, 242, 0.18);
   border: 0;
   border-radius: 8px;
   font: inherit;
@@ -919,7 +919,7 @@
 
 .addButton:hover:not(:disabled),
 .addButton[aria-expanded='true'] {
-  background: rgba(124, 121, 255, 0.28);
+  background: rgba(139, 137, 242, 0.28);
 }
 
 .addButton:disabled {
@@ -1035,7 +1035,7 @@
   flex-shrink: 0;
   padding: 1px 6px;
   color: #b9b7ff;
-  background: rgba(124, 121, 255, 0.12);
+  background: rgba(139, 137, 242, 0.12);
   border-radius: 5px;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
@@ -1230,7 +1230,7 @@
   align-items: center;
   justify-content: center;
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   border: none;
   border-radius: 50%;
 }
@@ -1344,7 +1344,7 @@
 .optionGroup .optionActive,
 .optionGroup .optionActive:hover {
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   border-color: transparent;
 }
 
@@ -1482,7 +1482,7 @@
 .pickerSelectTriggerOpen {
   background: var(--km-control-hover, #3a3c43);
   border-color: rgba(201, 200, 255, 0.55);
-  box-shadow: 0 0 0 3px rgba(139, 135, 255, 0.16);
+  box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
 }
 
 .pickerSelectValue,
@@ -1588,7 +1588,7 @@
 
 .pickerSelectOptionActive {
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
 }
 
 .pickerDialog .searchBox {
@@ -1635,7 +1635,7 @@
 
 .pickerItemSelected,
 .pickerItemSelected:hover {
-  background: rgba(139, 135, 255, 0.16);
+  background: rgba(139, 137, 242, 0.16);
 }
 
 .pickerItem input[type='checkbox'] {
@@ -1645,8 +1645,8 @@
 }
 
 .pickerItem input[type='checkbox']:checked {
-  background: var(--km-primary, #5e5ce6);
-  border-color: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
+  border-color: var(--km-primary, #5552D9);
 }
 
 .pickerItemTitle {

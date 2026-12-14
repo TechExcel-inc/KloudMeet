@@ -545,7 +545,7 @@ export function MobileVideoLayout() {
               gridColumn: cellColumn(cellCount - 1),
               borderRadius: '12px',
               border: 'none',
-              background: 'rgba(139, 135, 255, 0.18)',
+              background: 'rgba(139, 137, 242, 0.18)',
               color: 'var(--km-on-dark-accent)',
               display: 'flex',
               flexDirection: 'column',

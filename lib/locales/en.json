@@ -997,6 +997,7 @@
   "toolbar.liveDocShareWarnCancel": "Keep sharing",
   "toolbar.liveDocShareWarnConfirm": "Stop and switch",
   "chat.noMessages": "No messages yet. Say hello! 👋",
+  "chat.visibleToAll": "Messages are visible to everyone in the meeting",
   "chat.you": "You",
   "chat.typeMessage": "Type a message...",
   "chat.attachFile": "Attach file",

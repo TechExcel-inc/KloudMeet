@@ -1001,6 +1001,7 @@
   "toolbar.liveDocShareWarnCancel": "공유 유지",
   "toolbar.liveDocShareWarnConfirm": "중지하고 전환",
   "chat.noMessages": "아직 메시지가 없습니다. 인사해 보세요! 👋",
+  "chat.visibleToAll": "메시지는 회의 참가자 모두에게 표시됩니다",
   "chat.you": "나",
   "chat.typeMessage": "메시지 입력...",
   "chat.attachFile": "파일 첨부",

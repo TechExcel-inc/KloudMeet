@@ -171,7 +171,7 @@ h2 a {
 .lk-room-container .lk-participant-tile {
   --lk-border-radius: var(--km-radius-lg, 16px);
   --lk-bg2: var(--km-tile, #2e3036);
-  --lk-accent-bg: var(--km-speaking, #8b87ff);
+  --lk-accent-bg: var(--km-speaking, #9D9BF5);
   --lk-speaking-indicator-width: 2px;
 }
 
@@ -510,7 +510,7 @@ h2 a {
   transform: translateX(-50%);
   width: 700px;
   height: 350px;
-  background: radial-gradient(ellipse, rgba(124, 58, 237, 0.22) 0%, transparent 70%);
+  background: radial-gradient(ellipse, rgba(85, 82, 217, 0.22) 0%, transparent 70%);
   pointer-events: none;
 }
 
@@ -534,14 +534,14 @@ h2 a {
 }
 
 .kloud-prejoin-logo:hover {
-  color: #5E33DD;
+  color: #5552D9;
 }
 
 .kloud-prejoin-logo-icon {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: linear-gradient(135deg, #5E33DD, #5E33DD);
+  background: linear-gradient(135deg, #5552D9, #5552D9);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -575,7 +575,7 @@ h2 a {
   width: 100%;
   position: relative;
   z-index: 1;
-  border: 1px solid rgba(124, 58, 237, 0.08);
+  border: 1px solid rgba(85, 82, 217, 0.08);
 }
 
 /* ── PreJoin card (custom KloudPreJoin component) ─── */
@@ -600,7 +600,7 @@ h2 a {
   background: linear-gradient(145deg, #3b1d7a 0%, #2a1458 100%);
   border-radius: 16px;
   overflow: hidden;
-  border: 2px solid rgba(124, 58, 237, 0.25);
+  border: 2px solid rgba(85, 82, 217, 0.25);
   height: 160px;
   width: 100%;
   display: flex;
@@ -699,8 +699,8 @@ h2 a {
 }
 
 .kloud-prejoin-wrapper .lk-form-control:focus {
-  border-color: #5E33DD !important;
-  box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.1) !important;
+  border-color: #5552D9 !important;
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.1) !important;
   outline: none !important;
 }
 
@@ -745,8 +745,8 @@ h2 a {
 }
 
 .kloud-prejoin-personal-room-checkbox input[type='checkbox']:checked {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #4845C9;
+  border-color: #4845C9;
 }
 
 .kloud-prejoin-personal-room-checkbox input[type='checkbox']:checked::after {
@@ -763,7 +763,7 @@ h2 a {
 
 .kloud-prejoin-personal-room-checkbox input[type='checkbox']:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.2);
 }
 
 .kloud-prejoin-personal-room-checkbox--disabled {
@@ -812,15 +812,15 @@ h2 a {
 
 .kloud-prejoin-participant-livedoc select:focus-visible {
   outline: none;
-  border-color: #4f46e5;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+  border-color: #4845C9;
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.2);
 }
 
 /* ── Join Room button ───────────────────────── */
 .kloud-prejoin-wrapper .lk-join-button,
 .kloud-prejoin-wrapper button[type="submit"].lk-button,
 .kloud-prejoin-wrapper .lk-prejoin>button.lk-button:last-of-type {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
   color: #fff !important;
   border: none !important;
   border-radius: 12px !important;
@@ -847,7 +847,7 @@ h2 a {
 }
 
 .kloud-prejoin-wrapper .lk-button-group > .lk-button {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
   color: #fff !important;
   border: none !important;
   border-radius: 10px 0 0 10px !important;
@@ -868,16 +868,16 @@ h2 a {
 }
 
 .kloud-prejoin-wrapper .lk-button-group > .lk-button:hover {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
 }
 
 .kloud-prejoin-wrapper .lk-button-group > .lk-button[aria-pressed="true"] {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
   color: #fff !important;
 }
 
 .kloud-prejoin-wrapper .lk-button-menu {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
   border: none !important;
   border-left: 1px solid rgba(255, 255, 255, 0.2) !important;
   color: #fff !important;
@@ -890,7 +890,7 @@ h2 a {
 }
 
 .kloud-prejoin-wrapper .lk-button-menu:hover {
-  background: linear-gradient(135deg, #5E33DD, #5E33DD) !important;
+  background: linear-gradient(135deg, #5552D9, #5552D9) !important;
 }
 
 /* ── Mobile Adaptation for Prejoin ──────────────────────── */
@@ -968,7 +968,7 @@ html[data-theme='dark'] .kloud-prejoin-wrapper {
 }
 
 html[data-theme='dark'] .kloud-prejoin-wrapper::before {
-  background: radial-gradient(ellipse, rgba(79, 70, 229, 0.26) 0%, transparent 72%);
+  background: radial-gradient(ellipse, rgba(85, 82, 217, 0.26) 0%, transparent 72%);
 }
 
 html[data-theme='dark'] .kloud-prejoin-title {
@@ -1006,7 +1006,7 @@ html[data-theme='dark'] .kloud-prejoin-wrapper .lk-form-control::placeholder {
 
 html[data-theme='dark'] .kloud-prejoin-wrapper .lk-form-control:focus {
   border-color: #818cf8 !important;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.24) !important;
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.24) !important;
 }
 
 html[data-theme='dark'] .kloud-prejoin-card .kloud-prejoin-join-btn {
@@ -1019,8 +1019,8 @@ html[data-theme='dark'] .kloud-prejoin-personal-room-checkbox input[type='checkb
 }
 
 html[data-theme='dark'] .kloud-prejoin-personal-room-checkbox input[type='checkbox']:checked {
-  background: #6366f1;
-  border-color: #6366f1;
+  background: #5552D9;
+  border-color: #5552D9;
 }
 
 html[data-theme='dark'] .kloud-prejoin-participant-livedoc select {

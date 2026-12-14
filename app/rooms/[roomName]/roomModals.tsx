@@ -66,7 +66,7 @@ export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsen
         <div className="kloud-modal-body">
           {/* Icon + title */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="#8b87ff" strokeWidth="1.5" width="32" height="32">
+            <svg viewBox="0 0 24 24" fill="none" stroke="#9D9BF5" strokeWidth="1.5" width="32" height="32">
               <circle cx="12" cy="12" r="10" />
               <circle cx="12" cy="12" r="3" fill="#ef4444" stroke="none" />
             </svg>
@@ -84,7 +84,7 @@ export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsen
                   name="km-recording-mode"
                   checked={mode === m}
                   onChange={() => setMode(m)}
-                  style={{ marginTop: '2px', accentColor: '#5e5ce6' }}
+                  style={{ marginTop: '2px', accentColor: '#5552D9' }}
                 />
                 <span>
                   {t(`toolbar.recordingMode.${m}`)}

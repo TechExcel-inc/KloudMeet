@@ -281,7 +281,10 @@ export function ChatPanel({
     <div className="kloud-chat-panel">
       <div className="kloud-chat-messages">
         {messages.length === 0 && (
-          <div className="kloud-chat-empty">{t('chat.noMessages') || 'No messages yet. Say hello! 👋'}</div>
+          <div className="kloud-chat-empty">
+            {t('chat.noMessages') || 'No messages yet. Say hello! 👋'}
+            <span className="kloud-chat-empty-note">{t('chat.visibleToAll')}</span>
+          </div>
         )}
         {messages.map((msg, index) => {
           const isLivedoc = msg.kind === 'livedoc' && msg.attachment;
@@ -1044,7 +1047,7 @@ export const chatAndAttendeeStyles = `
     max-width: 92%;
     padding: 10px 12px;
     border-radius: 12px;
-    border: 1px dashed rgba(139, 135, 255, 0.35);
+    border: 1px dashed rgba(139, 137, 242, 0.35);
     color: var(--km-stage-text, #e8eaed);
     font-size: 13px;
     line-height: 1.45;
@@ -1077,7 +1080,7 @@ export const chatAndAttendeeStyles = `
     to { opacity: 1; transform: none; }
   }
   .kloud-chat-entry.local .kloud-chat-text {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     border: 1px solid transparent;
     border-radius: 16px 4px 16px 16px;
     align-self: flex-end;
@@ -1131,8 +1134,8 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-entry.local .kloud-chat-doc-card {
     align-self: flex-end;
-    background: rgba(139, 135, 255, 0.16);
-    border-color: rgba(139, 135, 255, 0.24);
+    background: rgba(139, 137, 242, 0.16);
+    border-color: rgba(139, 137, 242, 0.24);
   }
   .kloud-chat-entry.remote .kloud-chat-doc-card {
     align-self: flex-start;
@@ -1142,7 +1145,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-doc-card.clickable:hover {
     border-color: rgba(201, 200, 255, 0.5);
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
   }
   .kloud-chat-doc-card:focus-visible {
     outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
@@ -1159,7 +1162,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 10px;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     flex-shrink: 0;
   }
@@ -1241,7 +1244,7 @@ export const chatAndAttendeeStyles = `
   .kloud-chat-input-shell:focus-within {
     background: var(--km-control-hover, #3a3c43);
     border-color: rgba(201, 200, 255, 0.55);
-    box-shadow: 0 0 0 3px rgba(139, 135, 255, 0.16);
+    box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
   }
   .kloud-chat-input {
     flex: 1;
@@ -1349,12 +1352,12 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-mute-all-btn--active {
-    background: rgba(139, 135, 255, 0.2) !important;
+    background: rgba(139, 137, 242, 0.2) !important;
     border-color: transparent !important;
     color: var(--km-on-dark-accent, #c9c8ff) !important;
   }
   .kloud-mute-all-btn--active:hover {
-    background: rgba(139, 135, 255, 0.3) !important;
+    background: rgba(139, 137, 242, 0.3) !important;
   }
   .kloud-attendee-list {
     flex: 1;
@@ -1383,7 +1386,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     font-size: 14px;
     font-weight: 700;
@@ -1686,11 +1689,11 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-role-icon-btn.checked {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     color: var(--km-on-dark-accent, #c9c8ff);
   }
   .kloud-role-icon-btn.checked:hover {
-    background: rgba(139, 135, 255, 0.3);
+    background: rgba(139, 137, 242, 0.3);
   }
   .kloud-check-badge {
     position: absolute;

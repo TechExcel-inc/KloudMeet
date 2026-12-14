@@ -108,7 +108,7 @@
   overflow: hidden;
   border: 0;
   border-radius: 50%;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 600 14px var(--km-font);
   cursor: pointer;
@@ -367,7 +367,7 @@
   padding: 0 18px;
   border: 0;
   border-radius: var(--km-radius-sm);
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 600 14px var(--km-font);
   text-decoration: none;
@@ -375,7 +375,7 @@
 }
 
 .primaryBtn:hover:not(:disabled) {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .primaryBtn:disabled {
@@ -627,7 +627,7 @@
 
 .notesFill {
   height: 100%;
-  background: #7c79ff;
+  background: #8B89F2;
   pointer-events: none;
 }
 
@@ -721,7 +721,7 @@
 }
 
 .centerPlay:hover {
-  background: rgba(94, 92, 230, 0.92);
+  background: rgba(85, 82, 217, 0.92);
 }
 
 .notesStage {
@@ -767,7 +767,7 @@
 }
 
 .presentBtn:hover {
-  background: rgba(94, 92, 230, 0.85);
+  background: rgba(85, 82, 217, 0.85);
 }
 
 /* LiveDoc Full: who is in the meeting at the playhead. Dragged inside the stage. */
@@ -849,7 +849,7 @@
 }
 
 .personSpeaking {
-  background: rgba(99, 102, 241, 0.22);
+  background: rgba(85, 82, 217, 0.22);
 }
 
 .personAvatar {
@@ -857,7 +857,7 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: #6366f1;
+  background: #5552D9;
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -1530,7 +1530,7 @@
 }
 
 .pillOn {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
@@ -1574,7 +1574,7 @@
 }
 
 .chapterOn .chapterTime {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
@@ -3436,7 +3436,7 @@
 
   .replayPaneDivider:hover::after,
   .replayPaneDivider:focus-visible::after {
-    background: var(--km-primary);
+    background: var(--km-primary-fill);
   }
 }
 
@@ -3833,7 +3833,7 @@
   padding: 0 14px;
   border: 0;
   border-radius: var(--km-radius-sm);
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 600 13px var(--km-font);
   white-space: nowrap;
@@ -3841,7 +3841,7 @@
 }
 
 .docPlayBtn:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .docPlayBtn:focus-visible,

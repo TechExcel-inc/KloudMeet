@@ -283,16 +283,16 @@ export function CaptionsOverlay({
           gap: 4px;
           height: 24px;
           padding: 0 9px;
-          border: 1px solid rgba(139, 135, 255, 0.55);
+          border: 1px solid rgba(139, 137, 242, 0.55);
           border-radius: 999px;
-          background: rgba(94, 92, 230, 0.22);
+          background: rgba(85, 82, 217, 0.22);
           color: #d9d7ff;
           font: 700 11.5px/1 'Inter', -apple-system, sans-serif;
           cursor: pointer;
           white-space: nowrap;
         }
-        .kloud-caption-tag:hover { background: rgba(94, 92, 230, 0.38); }
-        .kloud-caption-tag:focus-visible { outline: 2px solid #8b87ff; outline-offset: 2px; }
+        .kloud-caption-tag:hover { background: rgba(85, 82, 217, 0.38); }
+        .kloud-caption-tag:focus-visible { outline: 2px solid #9D9BF5; outline-offset: 2px; }
         .kloud-caption-menu {
           pointer-events: auto;
           min-width: 220px;
@@ -344,7 +344,7 @@ export function CaptionsOverlay({
           max-width: 460px;
           padding: 8px 10px 8px 14px;
           border-radius: 10px;
-          background: #5e5ce6;
+          background: #5552D9;
           color: #fff;
           font: 500 13px/1.45 'Inter', -apple-system, sans-serif;
           box-shadow: 0 10px 28px rgba(0,0,0,0.35);
@@ -391,7 +391,7 @@ export function CaptionsOverlay({
           height: 12px;
           border-radius: 50%;
           border: 2px solid rgba(255,255,255,0.25);
-          border-top-color: #8b87ff;
+          border-top-color: #9D9BF5;
           animation: kloud-caption-spin 0.9s linear infinite;
         }
         @keyframes kloud-caption-spin { to { transform: rotate(360deg); } }
@@ -409,7 +409,7 @@ export function CaptionsOverlay({
           padding: 0 10px;
           border: 0;
           border-radius: 999px;
-          background: #5e5ce6;
+          background: #5552D9;
           color: #fff;
           font: 700 12px 'Inter', -apple-system, sans-serif;
           cursor: pointer;
@@ -430,7 +430,7 @@ export function CaptionsOverlay({
         }
         .kloud-caption-notice-close:hover { background: rgba(255,255,255,0.1); color: #fff; }
         .kloud-caption-notice-action:focus-visible,
-        .kloud-caption-notice-close:focus-visible { outline: 2px solid #8b87ff; outline-offset: 2px; }
+        .kloud-caption-notice-close:focus-visible { outline: 2px solid #9D9BF5; outline-offset: 2px; }
         @media (prefers-reduced-motion: reduce) {
           .kloud-caption-bar, .kloud-caption-cursor, .kloud-caption-notice { animation: none; }
           .kloud-caption-spinner { animation-duration: 2.4s; }

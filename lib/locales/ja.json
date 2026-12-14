@@ -1001,6 +1001,7 @@
   "toolbar.liveDocShareWarnCancel": "共有を続ける",
   "toolbar.liveDocShareWarnConfirm": "停止して切り替え",
   "chat.noMessages": "まだメッセージはありません。挨拶してみましょう！ 👋",
+  "chat.visibleToAll": "メッセージは会議の参加者全員に表示されます",
   "chat.you": "あなた",
   "chat.typeMessage": "メッセージを入力...",
   "chat.attachFile": "ファイルを添付",
