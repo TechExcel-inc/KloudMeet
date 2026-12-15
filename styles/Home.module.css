@@ -699,7 +699,7 @@ a.dropdownItem:focus-visible {
   color: transparent;
 }
 
-/* Soft grid and brand glow behind the join card. Sits under the content
+/* Participant network and brand glow behind the join card. Sits under the content
    (z-index -1 inside .anonWrapper's stacking context) and ignores the pointer. */
 .anonBackdrop {
   position: absolute;
@@ -709,17 +709,13 @@ a.dropdownItem:focus-visible {
   pointer-events: none;
 }
 
-.anonBackdrop::before {
-  content: '';
+/* Live participant network (lib/ParticipantNetwork) over the brand glow */
+.anonNetwork {
   position: absolute;
   inset: 0;
-  background-image:
-    linear-gradient(rgba(21, 23, 43, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(21, 23, 43, 0.045) 1px, transparent 1px);
-  background-size: 64px 64px;
-  background-position: center;
-  -webkit-mask-image: radial-gradient(ellipse 55% 50% at 50% 48%, #000 10%, transparent 72%);
-  mask-image: radial-gradient(ellipse 55% 50% at 50% 48%, #000 10%, transparent 72%);
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 .anonBackdrop::after {
@@ -735,13 +731,6 @@ a.dropdownItem:focus-visible {
   opacity: 0.1;
   filter: blur(110px);
 }
-
-:global(html[data-theme='dark']) .anonBackdrop::before {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-}
-
 :global(html[data-theme='dark']) .anonBackdrop::after {
   opacity: 0.2;
 }

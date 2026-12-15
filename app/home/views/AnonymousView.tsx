@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import styles from '../../../styles/Home.module.css';
 import { TopToolbar } from '../components/TopToolbar';
 import { useTx } from '../components/ui';
@@ -135,7 +136,9 @@ export function AnonymousView({
   return (
     <div className={styles.anonWrapper}>
       {/* Soft grid and brand glow behind the join card (decorative) */}
-      <div className={styles.anonBackdrop} aria-hidden="true" />
+      <div className={styles.anonBackdrop} aria-hidden="true">
+        <ParticipantNetwork className={styles.anonNetwork} />
+      </div>
       <TopToolbar
         onSignIn={onSignIn}
         onSignUp={onSignUp}
