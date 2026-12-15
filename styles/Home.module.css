@@ -1447,7 +1447,8 @@ a.dropdownItem:focus-visible {
 
 .actionBtnPrimary {
   border-color: transparent;
-  background: var(--km-primary-fill);
+  background: var(--km-primary-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 24px -10px rgba(85, 82, 217, 0.7);
   color: var(--km-on-primary);
 }
 
@@ -1625,20 +1626,37 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .dashPage {
-  --dash-canvas: #0f1115;
-  --dash-surface: #171a21;
+  --dash-canvas: #131418;
+  --dash-surface: #1c1d22;
   --dash-ink: #f2f4f7;
   --dash-ink-2: #d0d5dd;
   --dash-muted: #98a2b3;
   --dash-faint: #667085;
-  --dash-line: #262a33;
-  --dash-line-2: #323743;
-  --dash-band: #14171d;
-  --dash-hover: #1c2029;
+  --dash-line: #2a2b32;
+  --dash-line-2: #383a43;
+  --dash-band: #191a1f;
+  --dash-hover: #24252b;
   --dash-mint: #3ccb97;
   --dash-mint-soft: rgba(60, 203, 151, 0.12);
   --dash-mint-ink: #6ee0b5;
-  --dash-shadow: none;
+  --dash-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px -34px rgba(0, 0, 0, 0.8);
+}
+
+/* Quiet participant network and brand glow behind the greeting, gone by the meeting list */
+.dashBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  max-height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(55% 40% at 50% 0%, rgba(85, 82, 217, 0.1), transparent 75%);
+}
+
+:global(html[data-theme='dark']) .dashBackdrop {
+  background:
+    radial-gradient(55% 40% at 50% 0%, rgba(85, 82, 217, 0.22), transparent 75%),
+    radial-gradient(30% 25% at 78% 8%, rgba(62, 168, 255, 0.07), transparent 70%);
 }
 
 .dashPage .topNav {
@@ -1657,6 +1675,24 @@ a.dropdownItem:focus-visible {
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.02em;
+}
+
+.dashTitleName {
+  background: linear-gradient(90deg, #5552d9, #2480d0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:global(html[data-theme='dark']) .dashTitleName {
+  background-image: linear-gradient(90deg, #b9b7ff, #6fc8ff);
+}
+
+@media (forced-colors: active) {
+  .dashTitleName {
+    background: none;
+    color: inherit;
+  }
 }
 
 .dashSummary {
@@ -1713,8 +1749,7 @@ a.dropdownItem:focus-visible {
   gap: 14px;
   padding: 12px 12px 12px 16px;
   border: 1px solid var(--dash-line);
-  border-left: 3px solid var(--km-primary);
-  border-radius: var(--km-radius-md);
+  border-radius: 14px;
   background: var(--dash-surface);
   box-shadow: var(--dash-shadow);
 }
@@ -1835,13 +1870,9 @@ a.dropdownItem:focus-visible {
 }
 
 .scopeTabActive {
-  background: var(--dash-surface);
-  color: var(--dash-ink);
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
-}
-
-:global(html[data-theme='dark']) .scopeTabActive {
-  background: var(--dash-line-2);
 }
 
 .scopeTab:focus-visible {
@@ -2249,6 +2280,12 @@ a.dropdownItem:focus-visible {
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* Nothing scrolls under the bar here, so the backdrop shows through it */
+  .dashPage .topNav {
+    background: transparent;
+    border-bottom-color: transparent;
   }
 
   .dashPage .dashMain {

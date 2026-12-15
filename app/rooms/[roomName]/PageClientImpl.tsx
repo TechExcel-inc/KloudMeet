@@ -102,6 +102,7 @@ import { fetchPersonalRoomResolve, getResolvedLiveRoomName } from '@/lib/persona
 import { isCurrentUserMeetingCreator } from '@/lib/meetingOwner';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { RoomEntryLoading } from '@/lib/RoomEntryLoading';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import prejoinStyles from '@/styles/PreJoin.module.css';
 import {
   PREJOIN_ORIGINAL_ROOM_SESSION_KEY,
@@ -1342,6 +1343,9 @@ export function PageClientImpl(props: {
               display: isBot ? 'none' : undefined,
             }}
           >
+            <div className={prejoinStyles.backdrop} aria-hidden="true">
+              <ParticipantNetwork area="bottom" className={prejoinStyles.network} />
+            </div>
             <header className={prejoinStyles.toolbar}>
               <div className={prejoinStyles.toolbarLeft}>
                 <Link

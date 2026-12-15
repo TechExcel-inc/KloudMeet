@@ -18,11 +18,44 @@ type Node = { x: number; y: number; vx: number; vy: number; r: number; ph: numbe
 type Pulse = { a: Node; b: Node; t0: number; dur: number };
 
 const PALETTE = {
-  dark: { line: '139,137,242', dot: '200,199,255', pulse: '160,220,255', glow: '111,200,255', ring: '139,137,242', lineA: 0.22, dotA: 1 },
-  light: { line: '85,82,217', dot: '85,82,217', pulse: '62,168,255', glow: '62,168,255', ring: '85,82,217', lineA: 0.16, dotA: 0.7 },
+  dark: {
+    line: '139,137,242',
+    dot: '200,199,255',
+    pulse: '160,220,255',
+    glow: '111,200,255',
+    ring: '139,137,242',
+    lineA: 0.22,
+    dotA: 1,
+  },
+  light: {
+    line: '85,82,217',
+    dot: '85,82,217',
+    pulse: '62,168,255',
+    glow: '62,168,255',
+    ring: '85,82,217',
+    lineA: 0.16,
+    dotA: 0.7,
+  },
 };
 
-export default function ParticipantNetwork({ className }: { className?: string }) {
+/**
+ * Where the network shows. `full`: the whole page, thinned around the centre (landing, sign-in).
+ * `top` / `bottom`: a fainter band without the call ripple, for pages people work on
+ * (signed-in home, pre-join). Bands run from `full` (strongest) to `none` (gone), as page-height fractions.
+ */
+const AREAS = {
+  full: null,
+  top: { alpha: 0.75, full: 0.22, none: 0.55 },
+  bottom: { alpha: 0.6, full: 1, none: 0.8 },
+};
+
+export default function ParticipantNetwork({
+  className,
+  area = 'full',
+}: {
+  className?: string;
+  area?: keyof typeof AREAS;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -31,6 +64,8 @@ export default function ParticipantNetwork({ className }: { className?: string }
     const g = c.getContext('2d');
     if (!g) return;
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
+    const band = AREAS[area];
 
     let nodes: Node[] = [];
     let pulses: Pulse[] = [];
@@ -54,7 +89,14 @@ export default function ParticipantNetwork({ className }: { className?: string }
         const y = rnd(0, H);
         const dc = Math.hypot((x - W / 2) / W, (y - H * 0.5) / H);
         if (dc < 0.2 && Math.random() < 0.75) continue;
-        nodes.push({ x, y, vx: rnd(-0.12, 0.12), vy: rnd(-0.1, 0.1), r: rnd(1, 2.2), ph: rnd(0, 6.28) });
+        nodes.push({
+          x,
+          y,
+          vx: rnd(-0.12, 0.12),
+          vy: rnd(-0.1, 0.1),
+          r: rnd(1, 2.2),
+          ph: rnd(0, 6.28),
+        });
       }
       pulses = [];
       rings = [];
@@ -71,6 +113,7 @@ export default function ParticipantNetwork({ className }: { className?: string }
     };
 
     const draw = (now: number) => {
+      if (!W || !H) return; // hidden by CSS (e.g. on phones)
       const p = dark ? PALETTE.dark : PALETTE.light;
       g.clearRect(0, 0, W, H);
       const t = now / 1000;
@@ -78,10 +121,12 @@ export default function ParticipantNetwork({ className }: { className?: string }
       const cy = H * 0.5;
       const LINK = Math.min(150, Math.max(120, W / 8));
       const fade = (x: number, y: number) =>
-        Math.min(1, 0.25 + Math.hypot((x - cx) / (W * 0.32), (y - cy) / (H * 0.36)) * 0.75);
+        band
+          ? band.alpha * Math.max(0, Math.min(1, (band.none - y / H) / (band.none - band.full)))
+          : Math.min(1, 0.25 + Math.hypot((x - cx) / (W * 0.32), (y - cy) / (H * 0.36)) * 0.75);
 
       // Call ripple from behind the join card.
-      if (now > nextRing) {
+      if (!band && now > nextRing) {
         rings.push(now);
         nextRing = now + 4200;
       }
@@ -142,7 +187,7 @@ export default function ParticipantNetwork({ className }: { className?: string }
           g.beginPath();
           g.moveTo(mouse.x, mouse.y);
           g.lineTo(n.x, n.y);
-          g.strokeStyle = `rgba(${p.glow},${(1 - d / 200) * 0.35})`;
+          g.strokeStyle = `rgba(${p.glow},${(1 - d / 200) * 0.35 * (band ? fade(n.x, n.y) : 1)})`;
           g.stroke();
         }
       }
@@ -222,7 +267,10 @@ export default function ParticipantNetwork({ className }: { className?: string }
 
     resize();
     ro.observe(c);
-    themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    themeObs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
     window.addEventListener('pointermove', onMove, { passive: true });
     document.documentElement.addEventListener('pointerleave', onLeave);
     document.addEventListener('visibilitychange', onVis);
@@ -237,7 +285,7 @@ export default function ParticipantNetwork({ className }: { className?: string }
       document.documentElement.removeEventListener('pointerleave', onLeave);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, []);
+  }, [area]);
 
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }

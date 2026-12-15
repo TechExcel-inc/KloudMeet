@@ -42,6 +42,7 @@ import styles from '../../../styles/Home.module.css';
 import type { AuthUser, SignupStep } from '../types';
 import { KloudLogo } from '../components/KloudLogo';
 import { TopToolbar } from '../components/TopToolbar';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import { useTx } from '../components/ui';
 import { MeetingDatePicker, fromYmd, toYmd, type Ymd } from '../components/MeetingDatePicker';
 import type { ToastAction } from '../components/useToast';
@@ -955,12 +956,15 @@ export function DashboardView({
 
   /* ── Display helpers (presentation only) ── */
   const greetingHour = new Date(currentTime).getHours();
+  // The name is styled on its own; its place in the sentence depends on the language
+  const NAME_SLOT = '\u0001';
   const greeting =
     greetingHour < 12
-      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: user.displayName })
+      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: NAME_SLOT })
       : greetingHour < 18
-        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: user.displayName })
-        : tx('dash.greeting.evening', 'Good evening, {name}', { name: user.displayName });
+        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: NAME_SLOT })
+        : tx('dash.greeting.evening', 'Good evening, {name}', { name: NAME_SLOT });
+  const [greetingBefore, greetingAfter = ''] = greeting.split(NAME_SLOT);
   const todayLabel = new Date(currentTime).toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
   // Today's line under the title, from the meetings on this page of the list.
   // (A picked date keeps the line from the whole list, since live and upcoming meetings aren't in view)
@@ -1335,6 +1339,9 @@ export function DashboardView({
 
   return (
     <div className={`${styles.anonWrapper} ${styles.dashPage}`}>
+      <div className={styles.dashBackdrop} aria-hidden="true">
+        <ParticipantNetwork area="top" className={styles.anonNetwork} />
+      </div>
       <TopToolbar 
         user={user} 
         onSignOut={onSignOut} 
@@ -1350,7 +1357,11 @@ export function DashboardView({
         {/* ── Join with a code (or a personal meeting ID) first, then start a new meeting ── */}
         <section className={styles.dashHero}>
           <div className={styles.dashTitleBlock}>
-            <h1 className={styles.dashTitle}>{greeting}</h1>
+            <h1 className={styles.dashTitle}>
+              {greetingBefore}
+              <span className={styles.dashTitleName}>{user.displayName}</span>
+              {greetingAfter}
+            </h1>
             <p className={styles.dashSummary}>
               {todayLabel}
               {summaryParts.length > 0 && (

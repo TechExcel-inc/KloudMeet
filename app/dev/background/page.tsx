@@ -32,6 +32,7 @@ import {
 } from '@/lib/videoBackground';
 import { useI18n } from '@/lib/i18n';
 import { IDLE_RECORDING_STATE } from '@/lib/recordingControls';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import prejoinStyles from '@/styles/PreJoin.module.css';
 
 const noop = () => {};
@@ -299,6 +300,9 @@ export default function DevBackgroundPage() {
   if (kind === 'prejoin') {
     return (
       <div className={prejoinStyles.page}>
+        <div className={prejoinStyles.backdrop} aria-hidden="true">
+          <ParticipantNetwork area="bottom" className={prejoinStyles.network} />
+        </div>
         <KloudPreJoin
           defaults={{ username: 'Sarah Chen', videoEnabled: true, audioEnabled: false }}
           onSubmit={noop}
