@@ -144,6 +144,53 @@ h2 a {
   display: none !important;
 }
 
+/* Kloud Night pages: the light drifts. Two layers of folds slide slowly past each other while
+   their brightness breathes, at different lengths so no repeat shows. Only transform and opacity
+   move, so the browser never repaints. The meeting keeps a still light. */
+html[data-theme='dark'] .km-night-drift::before,
+html[data-theme='dark'] .km-night-drift::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: var(--km-night-drift-left);
+  width: var(--km-night-drift-width);
+  height: var(--km-night-drift-height);
+  pointer-events: none;
+  transform-origin: 50% 0;
+  -webkit-mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 38%, transparent);
+  mask-image: linear-gradient(180deg, #000, rgba(0, 0, 0, 0.5) 38%, transparent);
+}
+
+html[data-theme='dark'] .km-night-drift::before {
+  background: var(--km-night-beams-far);
+  animation: km-night-far 19s ease-in-out infinite alternate;
+}
+
+html[data-theme='dark'] .km-night-drift::after {
+  background: var(--km-night-beams-near);
+  animation: km-night-near 13s ease-in-out infinite alternate;
+}
+
+@keyframes km-night-near {
+  0% { transform: translateX(-1.6%); opacity: 0.8; }
+  50% { opacity: 1; }
+  100% { transform: translateX(1.6%) skewX(2deg); opacity: 0.86; }
+}
+
+@keyframes km-night-far {
+  0% { transform: translateX(4%) skewX(1.5deg); opacity: 0.45; }
+  45% { opacity: 1; }
+  100% { transform: translateX(-4%) skewX(-1deg); opacity: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme='dark'] .km-night-drift::before,
+  html[data-theme='dark'] .km-night-drift::after {
+    animation: none;
+  }
+}
+
 /* ═══════════════════════════════════════════════════
    In-meeting stage + participant tiles (2026-10 redesign, Meet-style)
    Always dark. Tokens come from styles/tokens.css.

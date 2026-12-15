@@ -29,7 +29,7 @@
 }
 
 :global(html[data-theme='dark']) .backdrop {
-  background: var(--km-night-light);
+  background: var(--km-night-ground);
 }
 
 .network {

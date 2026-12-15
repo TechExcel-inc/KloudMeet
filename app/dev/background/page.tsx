@@ -300,7 +300,7 @@ export default function DevBackgroundPage() {
   if (kind === 'prejoin') {
     return (
       <div className={prejoinStyles.page}>
-        <div className={prejoinStyles.backdrop} aria-hidden="true">
+        <div className={`${prejoinStyles.backdrop} km-night-drift`} aria-hidden="true">
           <ParticipantNetwork area="bottom" className={prejoinStyles.network} />
         </div>
         <KloudPreJoin

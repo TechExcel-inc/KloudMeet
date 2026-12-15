@@ -718,7 +718,7 @@ a.dropdownItem:focus-visible {
   display: block;
 }
 
-.anonBackdrop::after {
+:global(html:not([data-theme='dark'])) .anonBackdrop::after {
   content: '';
   position: absolute;
   left: 50%;
@@ -731,13 +731,9 @@ a.dropdownItem:focus-visible {
   opacity: 0.1;
   filter: blur(110px);
 }
-/* Dark: the beams light the page, so the round glow steps aside */
+/* Dark: drifting beams light the page instead (.km-night-drift in globals.css) */
 :global(html[data-theme='dark']) .anonBackdrop {
-  background: var(--km-night-light);
-}
-
-:global(html[data-theme='dark']) .anonBackdrop::after {
-  display: none;
+  background: var(--km-night-ground);
 }
 
 .anonSubtitle {
@@ -1663,7 +1659,7 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .dashBackdrop {
-  background: var(--km-night-light);
+  background: var(--km-night-ground);
 }
 
 .dashPage .topNav {

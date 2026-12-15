@@ -1339,7 +1339,7 @@ export function DashboardView({
 
   return (
     <div className={`${styles.anonWrapper} ${styles.dashPage}`}>
-      <div className={styles.dashBackdrop} aria-hidden="true">
+      <div className={`${styles.dashBackdrop} km-night-drift`} aria-hidden="true">
         <ParticipantNetwork area="top" className={styles.anonNetwork} />
       </div>
       <TopToolbar 

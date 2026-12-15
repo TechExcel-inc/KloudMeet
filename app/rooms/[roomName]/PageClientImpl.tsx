@@ -1343,7 +1343,7 @@ export function PageClientImpl(props: {
               display: isBot ? 'none' : undefined,
             }}
           >
-            <div className={prejoinStyles.backdrop} aria-hidden="true">
+            <div className={`${prejoinStyles.backdrop} km-night-drift`} aria-hidden="true">
               <ParticipantNetwork area="bottom" className={prejoinStyles.network} />
             </div>
             <header className={prejoinStyles.toolbar}>

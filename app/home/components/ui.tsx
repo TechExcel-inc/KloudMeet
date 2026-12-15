@@ -182,7 +182,7 @@ export function AuthShell({
 
   return (
     <div className={`${styles.anonWrapper} ${styles.authPage}`}>
-      <div className={styles.anonBackdrop} aria-hidden="true">
+      <div className={`${styles.anonBackdrop} km-night-drift`} aria-hidden="true">
         <ParticipantNetwork className={styles.anonNetwork} />
       </div>
       <TopToolbar onBack={onBack} onOpenHelp={onOpenHelp} hideAvatar hideLogo transparent />

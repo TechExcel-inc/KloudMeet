@@ -136,7 +136,7 @@ export function AnonymousView({
   return (
     <div className={styles.anonWrapper}>
       {/* Soft grid and brand glow behind the join card (decorative) */}
-      <div className={styles.anonBackdrop} aria-hidden="true">
+      <div className={`${styles.anonBackdrop} km-night-drift`} aria-hidden="true">
         <ParticipantNetwork className={styles.anonNetwork} />
       </div>
       <TopToolbar
