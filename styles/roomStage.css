@@ -1138,7 +1138,7 @@
     display: block;
     margin-top: 6px;
     font-size: 12px;
-    opacity: 0.8;
+    opacity: 0.9;
   }
 
   .kloud-chat-entry {
@@ -1474,9 +1474,9 @@
     align-items: flex-end;
     min-height: 48px;
     padding: 12px 48px 12px 48px;
-    background: var(--km-control, #2e3036);
-    border: 1px solid transparent;
-    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
     box-shadow: none;
     transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
   }
@@ -1489,7 +1489,7 @@
     width: 30px;
     height: 30px;
     border: none;
-    border-radius: 50%;
+    border-radius: 8px;
     background: transparent;
     color: #bdc1c6;
     cursor: pointer;
@@ -1531,9 +1531,9 @@
   }
   .kloud-chat-input-shell:focus-within {
 
-    background: var(--km-control-hover, #3a3c43);
-    border-color: rgba(201, 200, 255, 0.55);
-    box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(139, 137, 242, 0.7);
+    box-shadow: 0 0 0 4px rgba(139, 137, 242, 0.14);
   }
 
   .kloud-chat-input-quoting {
@@ -1582,12 +1582,12 @@
     position: absolute;
     right: 9px;
     bottom: 9px;
-    background: var(--km-on-dark-accent, #c9c8ff);
+    background: linear-gradient(180deg, #615ee3, #5552d9);
     border: none;
-    color: #1f1d6b;
+    color: #fff;
     width: 30px;
     height: 30px;
-    border-radius: 50%;
+    border-radius: 8px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1599,14 +1599,14 @@
 
   .kloud-chat-send:hover:not(:disabled) {
 
-    background: #dcdbff;
+    background: linear-gradient(180deg, #6d6ae8, #5f5ce0);
     transform: translateY(-1px);
   }
 
   .kloud-chat-send:disabled {
 
-    background: rgba(255,255,255,0.08);
-    color: #9aa0a6;
+    background: rgba(139, 137, 242, 0.14);
+    color: #b9b7ff;
     opacity: 1;
     cursor: not-allowed;
   }
