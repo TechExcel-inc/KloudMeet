@@ -14,7 +14,7 @@
   flex-direction: column;
   overflow: visible;
   color: var(--km-stage-text, #e8eaed);
-  background: var(--km-panel, #202126);
+  background: var(--km-panel-surface);
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 14px;
   box-shadow:
@@ -94,7 +94,7 @@
   flex-shrink: 0;
   border-radius: 14px 14px 0 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: inherit;
+  background: transparent;
 }
 
 .titleRow {
@@ -167,7 +167,7 @@
   display: grid;
   place-items: center;
   /* Round, like the close button of every other panel and menu */
-  color: #bdc1c6;
+  color: #bdc3e0;
   background: transparent;
   border: 0;
   border-radius: 50%;
@@ -363,7 +363,7 @@
   gap: 8px;
   flex-shrink: 0;
   box-sizing: border-box;
-  color: #80868b;
+  color: #8c92b8;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 10px;
@@ -373,7 +373,7 @@
 }
 
 .searchBox:focus-within {
-  color: #bdc1c6;
+  color: #bdc3e0;
   background: rgba(255, 255, 255, 0.07);
   border-color: rgba(165, 163, 255, 0.55);
 }
@@ -390,7 +390,7 @@
 }
 
 .searchBox input::placeholder {
-  color: #80868b;
+  color: #8c92b8;
 }
 
 .documentList,
@@ -483,7 +483,7 @@
 }
 
 .type_board {
-  background: #2a2d36;
+  background: #1a2050;
 }
 
 .documentName {
@@ -857,7 +857,7 @@
   flex-shrink: 0;
   appearance: none;
   -webkit-appearance: none;
-  background: #5f6368;
+  background: #4a5190;
   border: 0;
   border-radius: 9px;
   box-shadow: none;
@@ -933,7 +933,7 @@
   padding: 0 14px;
   color: var(--km-on-dark-accent, #c9c8ff);
   background: transparent;
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 999px;
   font: inherit;
   font-size: 13px;
@@ -946,7 +946,7 @@
 
 .pickerFooter > button:hover:not(:disabled) {
   background: rgba(201, 200, 255, 0.08);
-  border-color: #5f6368;
+  border-color: #4a5190;
 }
 
 .hiddenInput {
@@ -1043,7 +1043,7 @@
 
 .summaryItem p {
   margin: 0;
-  color: #bdc1c6;
+  color: #bdc3e0;
   font-size: 13.5px;
   line-height: 1.65;
 }
@@ -1166,7 +1166,7 @@
 
 .confirmDialog p {
   margin: 0 0 20px;
-  color: #bdc1c6;
+  color: #bdc3e0;
   line-height: 1.55;
 }
 
@@ -1183,7 +1183,7 @@
   padding: 0 16px;
   color: var(--km-on-dark-accent, #c9c8ff);
   background: transparent;
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 999px;
   font: inherit;
   font-weight: 700;
@@ -1267,7 +1267,7 @@
   margin: 0 0 18px;
   font-size: 13px;
   line-height: 1.55;
-  color: #bdc1c6;
+  color: #bdc3e0;
 }
 
 .switchConfirmActions {
@@ -1284,7 +1284,7 @@
   font-weight: 700;
   color: var(--km-on-dark-accent, #c9c8ff);
   background: transparent;
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 999px;
   cursor: pointer;
 }
@@ -1310,7 +1310,7 @@
 }
 
 .optionDialog label {
-  color: #bdc1c6;
+  color: #bdc3e0;
   font-size: 13px;
   font-weight: 700;
 }
@@ -1319,7 +1319,7 @@
   min-height: 40px;
   padding: 0 12px;
   color: var(--km-stage-text, #e8eaed);
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 12px;
   background: var(--km-control, #2e3036);
   font: inherit;
@@ -1388,7 +1388,7 @@
   padding: 0;
   overflow: hidden;
   color: var(--km-stage-text, #e8eaed);
-  background: var(--km-panel, #202126);
+  background: var(--km-panel-surface);
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 16px;
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5);
@@ -1421,7 +1421,7 @@
   padding: 0 16px;
   color: var(--km-on-dark-accent, #c9c8ff);
   background: transparent;
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 999px;
   font: inherit;
   font-size: 13px;
@@ -1495,12 +1495,12 @@
 }
 
 .pickerSelectPlaceholder {
-  color: #9aa0a6;
+  color: #9aa1c6;
 }
 
 .pickerSelectChevron {
   flex-shrink: 0;
-  color: #9aa0a6;
+  color: #9aa1c6;
   font-size: 12px;
 }
 
@@ -1552,7 +1552,7 @@
 
 .pickerSelectEmpty {
   padding: 16px 10px;
-  color: #9aa0a6;
+  color: #9aa1c6;
   font-size: 12px;
   text-align: center;
 }
@@ -1640,7 +1640,7 @@
 
 .pickerItem input[type='checkbox'] {
   background: transparent;
-  border-color: #9aa0a6;
+  border-color: #9aa1c6;
   color-scheme: dark;
 }
 
@@ -1691,7 +1691,7 @@
   align-items: center;
   justify-content: center;
   color: var(--km-stage-text, #e8eaed);
-  border: 1px solid #3c4043;
+  border: 1px solid #2a3064;
   border-radius: 50%;
   background: transparent;
   font-size: 16px;
@@ -1701,12 +1701,12 @@
 
 .pagination button:hover:not(:disabled) {
   color: #fff;
-  border-color: #5f6368;
+  border-color: #4a5190;
   background: rgba(255, 255, 255, 0.06);
 }
 
 .pagination button:disabled {
-  color: #5f6368;
+  color: #4a5190;
   opacity: 0.7;
   cursor: not-allowed;
 }

@@ -73,7 +73,7 @@
   align-items: center;
   gap: 6px;
   border: 1px solid var(--km-stage-border);
-  background: rgba(32, 33, 38, 0.94);
+  background: rgba(12, 15, 42, 0.94);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
 }
@@ -288,7 +288,7 @@
   padding: 5px;
   border: 1px solid var(--km-stage-border);
   border-radius: 11px;
-  background: rgba(32, 33, 38, 0.94);
+  background: rgba(12, 15, 42, 0.94);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 

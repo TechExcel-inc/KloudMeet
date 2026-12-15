@@ -151,14 +151,15 @@ h2 a {
 
 .lk-room-container {
   font-family: var(--km-font);
-  background-color: var(--km-stage, #17181c);
+  background: var(--km-night-stage);
 }
 
 .lk-room-container .main-meeting-area,
 .lk-room-container .lk-video-conference,
 .lk-room-container .lk-grid-layout-wrapper,
 .lk-room-container .lk-focus-layout-wrapper {
-  background-color: var(--km-stage, #17181c);
+  /* the light comes from .lk-room-container behind them */
+  background-color: transparent;
 }
 
 /* Webcam grid: 16px stage gutter, 8px gaps between tiles */

@@ -3891,7 +3891,7 @@ export function VideoConferenceComponent(props: {
                   : 0,
               overflow: 'hidden',
               display: 'flex',
-              background: 'var(--km-stage)',
+              background: 'var(--km-night-stage)',
             }}
           >
             {/* Standalone LiveDoc mounts only after first activation, then stays mounted to avoid iframe reloads. */}

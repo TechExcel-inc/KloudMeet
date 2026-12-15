@@ -29,9 +29,7 @@
 }
 
 :global(html[data-theme='dark']) .backdrop {
-  background:
-    radial-gradient(45% 45% at 38% 42%, rgba(85, 82, 217, 0.2), transparent 72%),
-    radial-gradient(30% 30% at 80% 30%, rgba(62, 168, 255, 0.06), transparent 70%);
+  background: var(--km-night-light);
 }
 
 .network {
@@ -292,7 +290,7 @@
 
 :global(html[data-theme='dark']) .preview {
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(150, 160, 255, 0.18),
     0 0 0 7px rgba(139, 137, 242, 0.06),
     0 40px 90px -40px rgba(0, 0, 0, 0.9);
 }
@@ -1734,4 +1732,45 @@
     right: -8px;
     width: 200px;
   }
+}
+
+/* ───────────── Kloud Night: dark fields and buttons lit from beneath ───────────── */
+:global(html[data-theme='dark']) .rowField,
+:global(html[data-theme='dark']) .chip,
+:global(html[data-theme='dark']) .signInBtn,
+:global(html[data-theme='dark']) .shareBox {
+  border: 1px solid var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.28);
+  background: var(--km-night-chip);
+}
+
+:global(html[data-theme='dark']) .rowField:hover {
+  border-color: rgba(150, 160, 255, 0.36);
+}
+
+:global(html[data-theme='dark']) .rowField:focus-within,
+:global(html[data-theme='dark']) .chip[aria-pressed='true'] {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .chip:hover:not(:disabled),
+:global(html[data-theme='dark']) .signInBtn:hover {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .joinBtn:not(:disabled) {
+  background: var(--km-night-primary);
+}
+
+:global(html[data-theme='dark']) .joinBtn:not(:disabled):not(:focus-visible) {
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .joinBtn:hover:not(:disabled) {
+  background: var(--km-night-primary-hover);
+}
+
+/* States without the network backdrop (e.g. "Meeting Concluded") stand in the same light */
+:global(html[data-theme='dark']) .page {
+  background: var(--km-night-light);
 }

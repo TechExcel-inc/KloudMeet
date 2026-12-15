@@ -32,7 +32,7 @@
 }
 
 :global(html[data-theme='dark']) .main {
-  --hm-outline: #8e918f;
+  --hm-outline: #6b73ab;
   --hm-field: var(--km-bg-subtle);
   --hm-chip-neutral-bg: rgba(255, 255, 255, 0.08);
   --hm-chip-neutral-fg: #9aa0a6;
@@ -691,9 +691,9 @@ a.dropdownItem:focus-visible {
   color: var(--km-text);
 }
 
-/* Dark: white easing to a soft grey, so the name has depth without colour */
+/* Dark: white easing into the violet of the light behind it */
 :global(html[data-theme='dark']) .anonTitle {
-  background: linear-gradient(180deg, #ffffff 30%, #b9bacb);
+  background: linear-gradient(105deg, #fff 18%, #c9ceff 58%, #8e97ff);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -731,8 +731,13 @@ a.dropdownItem:focus-visible {
   opacity: 0.1;
   filter: blur(110px);
 }
+/* Dark: the beams light the page, so the round glow steps aside */
+:global(html[data-theme='dark']) .anonBackdrop {
+  background: var(--km-night-light);
+}
+
 :global(html[data-theme='dark']) .anonBackdrop::after {
-  opacity: 0.2;
+  display: none;
 }
 
 .anonSubtitle {
@@ -766,10 +771,12 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .anonJoin {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.03));
-  border-color: rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 30px 80px -30px rgba(0, 0, 0, 0.8);
+  background:
+    radial-gradient(110% 80% at 50% 122%, rgba(70, 76, 246, 0.36), transparent 72%),
+    linear-gradient(180deg, rgba(17, 22, 56, 0.62), rgba(6, 8, 26, 0.78));
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  box-shadow: var(--km-night-panel-shadow);
 }
 
 .anonJoinGroup {
@@ -1094,10 +1101,12 @@ a.dropdownItem:focus-visible {
 /* Dark: a near-solid frosted panel over the participant network (so the field labels' cut-outs match),
    with a hairline lit along the top edge */
 :global(html[data-theme='dark']) .authCard {
-  background: rgba(28, 29, 34, 0.94);
-  border-color: rgba(255, 255, 255, 0.08);
-  border-top-color: rgba(255, 255, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 40px 90px -36px rgba(0, 0, 0, 0.85);
+  background:
+    radial-gradient(90% 46% at 50% 118%, rgba(70, 76, 246, 0.3), transparent 72%),
+    rgba(10, 13, 34, 0.94);
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  box-shadow: var(--km-night-panel-shadow);
 }
 
 /* Auth fields: softer corners and a Kloud-purple halo on focus */
@@ -1626,20 +1635,20 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .dashPage {
-  --dash-canvas: #131418;
-  --dash-surface: #1c1d22;
-  --dash-ink: #f2f4f7;
-  --dash-ink-2: #d0d5dd;
-  --dash-muted: #98a2b3;
-  --dash-faint: #667085;
-  --dash-line: #2a2b32;
-  --dash-line-2: #383a43;
-  --dash-band: #191a1f;
-  --dash-hover: #24252b;
+  --dash-canvas: #04050f;
+  --dash-surface: #0a0d24;
+  --dash-ink: #eef0fc;
+  --dash-ink-2: #d0d5ee;
+  --dash-muted: #959bc0;
+  --dash-faint: #7c82ab;
+  --dash-line: #1b2048;
+  --dash-line-2: #2a3064;
+  --dash-band: #0d1130;
+  --dash-hover: #141940;
   --dash-mint: #3ccb97;
   --dash-mint-soft: rgba(60, 203, 151, 0.12);
   --dash-mint-ink: #6ee0b5;
-  --dash-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 24px 60px -34px rgba(0, 0, 0, 0.8);
+  --dash-shadow: var(--km-night-panel-shadow);
 }
 
 /* Quiet participant network and brand glow behind the greeting, gone by the meeting list */
@@ -1654,9 +1663,7 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .dashBackdrop {
-  background:
-    radial-gradient(55% 40% at 50% 0%, rgba(85, 82, 217, 0.22), transparent 75%),
-    radial-gradient(30% 25% at 78% 8%, rgba(62, 168, 255, 0.07), transparent 70%);
+  background: var(--km-night-light);
 }
 
 .dashPage .topNav {
@@ -3496,4 +3503,108 @@ a.dropdownItem:focus-visible {
 
 .langFlyoutItemOn .langFlyoutMeta {
   color: var(--km-on-tonal);
+}
+
+/* ── Kloud Night: dark surfaces lit from beneath, with a brighter top edge ─────── */
+:global(html[data-theme='dark']) .personalIdPrompt,
+:global(html[data-theme='dark']) .meetingListSection,
+:global(html[data-theme='dark']) .joinField {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+}
+
+:global(html[data-theme='dark']) .joinField:focus-within {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .actionBtn:not(.actionBtnPrimary),
+:global(html[data-theme='dark']) .scheduleBtn,
+:global(html[data-theme='dark']) .rowAction:not(.rowActionPrimary),
+:global(html[data-theme='dark']) .meetingSearchWrapper,
+:global(html[data-theme='dark']) .personalIdPill {
+  border-color: var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.26);
+  background: var(--km-night-chip);
+}
+
+:global(html[data-theme='dark']) .meetingSearchWrapper:focus-within {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .actionBtn:not(.actionBtnPrimary):hover:not(:disabled),
+:global(html[data-theme='dark']) .scheduleBtn:hover,
+:global(html[data-theme='dark']) .rowAction:not(.rowActionPrimary):hover,
+:global(html[data-theme='dark']) .personalIdPill:hover {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .actionBtnPrimary,
+:global(html[data-theme='dark']) .rowActionPrimary,
+:global(html[data-theme='dark']) .joinTextBtnReady {
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .btnFill:hover:not(:disabled),
+:global(html[data-theme='dark']) .actionBtnPrimary:hover:not(:disabled),
+:global(html[data-theme='dark']) .rowActionPrimary:hover,
+:global(html[data-theme='dark']) .joinTextBtnReady:hover {
+  background: var(--km-night-primary-hover);
+}
+
+:global(html[data-theme='dark']) .actionBtnPrimary:focus-visible,
+:global(html[data-theme='dark']) .rowActionPrimary:focus-visible,
+:global(html[data-theme='dark']) .joinTextBtnReady:focus-visible {
+  box-shadow: var(--km-focus-ring);
+}
+
+/* Signed-out pages: the bar lets the beams through. Short or narrow windows can scroll,
+   so there it blurs what passes under it. */
+:global(html[data-theme='dark']) .anonWrapper:not(.dashPage) .topNav {
+  background: transparent;
+}
+
+@media (max-width: 640px), (max-height: 720px) {
+  /* On a layer of its own: a filter on the bar itself would trap the dialogs it opens */
+  :global(html[data-theme='dark']) .anonWrapper .topNav::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -14px;
+    z-index: -1;
+    pointer-events: none;
+    background: rgba(4, 5, 15, 0.4);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
+    mask-image: linear-gradient(180deg, #000 55%, transparent);
+  }
+
+  /* The day labels stick right under the home bar, so there it ends with the bar */
+  :global(html[data-theme='dark']) .dashPage .topNav {
+    background: transparent;
+    border-bottom-color: rgba(136, 146, 255, 0.12);
+  }
+
+  :global(html[data-theme='dark']) .dashPage .topNav::before {
+    inset: 0;
+    background: rgba(6, 8, 26, 0.72);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+:global(html[data-theme='dark']) .btnTonal {
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge), inset 0 1px 0 rgba(172, 184, 255, 0.22);
+  color: var(--km-text);
+}
+
+:global(html[data-theme='dark']) .btnTonal:hover:not(:disabled) {
+  background: var(--km-night-chip-hover);
+  filter: none;
+}
+
+:global(html[data-theme='dark']) .btnTonal:focus-visible {
+  box-shadow: var(--km-focus-ring);
 }

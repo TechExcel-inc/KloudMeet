@@ -229,7 +229,7 @@ export default function DevTilesPage() {
   }, [count, pageStart, perPage]);
 
   return (
-    <div className="lk-room-container km-dev-tiles" style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--km-stage, #17181c)' }}>
+    <div className="lk-room-container km-dev-tiles" style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--km-night-stage)' }}>
       <style>{CHIP_CSS}</style>
       <div style={{ display: 'flex', gap: 8, padding: '12px 16px 0' }}>
         {COUNTS.map((n) => (

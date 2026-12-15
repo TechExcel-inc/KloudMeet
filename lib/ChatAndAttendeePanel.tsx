@@ -1212,7 +1212,7 @@ export const chatAndAttendeeStyles = `
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1264,7 +1264,7 @@ export const chatAndAttendeeStyles = `
     scrollbar-color: rgba(255,255,255,0.22) transparent;
   }
   .kloud-chat-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-chat-send {
     position: absolute;
@@ -1290,7 +1290,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-send:disabled {
     background: rgba(255,255,255,0.08);
-    color: #9aa0a6;
+    color: #9aa1c6;
     opacity: 1;
     cursor: not-allowed;
   }
@@ -1336,7 +1336,7 @@ export const chatAndAttendeeStyles = `
     height: 36px;
     padding: 0 16px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1348,7 +1348,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-mute-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
   .kloud-mute-all-btn--active {
@@ -1462,15 +1462,15 @@ export const chatAndAttendeeStyles = `
     margin: 0 12px 12px;
     padding: 8px 8px 8px 16px;
     border-radius: 12px;
-    border: 1px solid #3c4043;
-    background: #2a2b31;
+    border: 1px solid #2a3064;
+    background: #12163a;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
   .kloud-hand-queue-title {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     font-weight: 700;
   }
@@ -1478,7 +1478,7 @@ export const chatAndAttendeeStyles = `
     height: 32px;
     padding: 0 14px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1491,7 +1491,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-lower-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
 
@@ -1534,7 +1534,7 @@ export const chatAndAttendeeStyles = `
   /* Voluntary mute — gray (not host-restricted) */
   .kloud-participant-mic-btn.muted:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1551,7 +1551,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1606,7 +1606,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-participant-cam-btn.disabled:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1630,7 +1630,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1681,7 +1681,7 @@ export const chatAndAttendeeStyles = `
     align-items: center;
     justify-content: center;
     transition: background 0.15s, color 0.15s;
-    color: #bdc1c6;
+    color: #bdc3e0;
     box-sizing: border-box;
   }
   .kloud-role-icon-btn:hover {
@@ -1771,7 +1771,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-more-dropdown-item svg {
     flex-shrink: 0;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
 
   /* Confirmation dialog */
@@ -1816,7 +1816,7 @@ export const chatAndAttendeeStyles = `
     margin: 0 0 8px;
   }
   .kloud-confirm-text {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     line-height: 1.55;
     margin: 0 0 20px;
@@ -1877,7 +1877,7 @@ export const chatAndAttendeeStyles = `
     background: var(--km-control, #2e3036);
     border: 1px solid transparent;
     border-radius: 999px;
-    color: #9aa0a6;
+    color: #9aa1c6;
     transition: border-color 0.15s;
   }
   .kloud-attendee-search:focus-within {
@@ -1894,12 +1894,12 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-attendee-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-attendee-search-clear {
     background: transparent;
     border: none;
-    color: #9aa0a6;
+    color: #9aa1c6;
     cursor: pointer;
     font-size: 12px;
     width: 24px;
@@ -1953,7 +1953,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1971,7 +1971,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1983,7 +1983,7 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-host-picker-desc {
-    color: #9aa0a6;
+    color: #9aa1c6;
     font-size: 13px;
     line-height: 1.5;
     margin: 0 0 12px;
@@ -1998,7 +1998,7 @@ export const chatAndAttendeeStyles = `
     border: 1px solid transparent;
     border-radius: 999px;
     margin-bottom: 8px;
-    color: #9aa0a6;
+    color: #9aa1c6;
   }
   .kloud-host-picker-search:focus-within {
     border-color: rgba(201, 200, 255, 0.55);
@@ -2014,7 +2014,7 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-host-picker-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-host-picker-list {
     flex: 1;

@@ -159,7 +159,7 @@ export default function DevPhonePage() {
               bottom: !share ? 'var(--kloud-mobile-toolbar-height)' : 0,
               overflow: 'hidden',
               display: 'flex',
-              background: 'var(--km-stage)',
+              background: 'var(--km-night-stage)',
             }}
           >
             <div

@@ -128,7 +128,9 @@
   row-gap: 8px;
   flex-wrap: wrap;            /* never push Exit off-screen: right zone wraps to a 2nd row */
   justify-content: center;
-  background: linear-gradient(180deg, #1a1b21, #15161a);
+  background:
+    radial-gradient(60% 120% at 50% 160%, rgba(70, 76, 246, 0.34), transparent 76%),
+    linear-gradient(180deg, #0b0e28, #05061a);
   box-shadow: 0 -1px 0 var(--km-stage-border, rgba(255, 255, 255, 0.08));
 }
 
@@ -164,7 +166,7 @@
 .zoneDivider {
   width: 1px;
   height: 18px;
-  background: #5f6368;
+  background: #4a5190;
   flex-shrink: 0;
 }
 
@@ -209,8 +211,8 @@
   gap: 4px;
   padding: 3px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px rgba(136, 146, 255, 0.15), inset 0 1px 0 rgba(172, 184, 255, 0.22);
 }
 
 .actionGroup {
@@ -259,7 +261,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 500 11px/1.2 var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
-  color: #bdc1c6;
+  color: #bdc3e0;
 }
 
 .actBtnActive,
@@ -415,7 +417,7 @@
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  background: #3c4043;
+  background: #2a3064;
   color: #fff;
 }
 
@@ -425,7 +427,7 @@
 }
 
 .split .roundBtn:hover {
-  background: #4a4e53;
+  background: #353d7c;
   color: #fff;
 }
 
@@ -545,7 +547,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #bdc1c6;
+  color: #bdc3e0;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
@@ -640,8 +642,8 @@
   gap: 2px;
   padding: 3px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.035);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px rgba(136, 146, 255, 0.15), inset 0 1px 0 rgba(172, 184, 255, 0.22);
   flex-shrink: 0;
 }
 
@@ -658,7 +660,7 @@
   border: 0;
   border-radius: 11px;
   background: transparent;
-  color: #c4c7cc;
+  color: #c2c7e2;
   font: 600 11px/1.2 var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
@@ -679,13 +681,13 @@
 /* The mode everyone is seeing: solid, bright, unmistakable */
 .segActive,
 .seg.segActive {
-  background: linear-gradient(180deg, #615ee3, #5552d9);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 8px 18px -10px rgba(85, 82, 217, 0.8);
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
   color: #fff;
 }
 
 .seg.segActive:hover {
-  background: linear-gradient(180deg, #6d6ae8, #5f5ce0);
+  background: var(--km-night-primary-hover);
 }
 
 /* Attendees see the same switch; modes only the host can pick are greyed out */
@@ -708,7 +710,7 @@
   display: inline-flex;
   align-items: center;
   border-radius: 11px;
-  color: #c4c7cc;
+  color: #c2c7e2;
 }
 
 .segSplit .segMain {
@@ -825,7 +827,7 @@
   padding: 10px 18px 8px;
   font-size: 12px;
   line-height: 1.45;
-  color: #9aa0a6;
+  color: #9aa1c6;
 }
 
 .viewModeMenuItem:disabled,
@@ -842,7 +844,7 @@
 .viewModeMenuItemHint {
   margin-left: auto;
   font-size: 12px;
-  color: #9aa0a6;
+  color: #9aa1c6;
 }
 
 .spin {
@@ -926,7 +928,7 @@
 }
 
 .annotationToggleOff {
-  background: #80868b;
+  background: #8c92b8;
 }
 
 .annotationToggle svg {
@@ -1567,7 +1569,7 @@
   width: 34px;
   height: 20px;
   border-radius: 999px;
-  background: #5f6368;
+  background: #4a5190;
   transition: background 0.15s ease;
 }
 
@@ -1797,7 +1799,7 @@
 }
 
 .mobileTopBtn {
-  background: rgba(46, 48, 54, 0.88);
+  background: rgba(26, 32, 80, 0.88);
   backdrop-filter: blur(10px);
   color: #fff;
   border: none;
@@ -1863,7 +1865,7 @@
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--km-panel, #202126);
+  background: var(--km-panel-surface);
   color: var(--km-stage-text, #e8eaed);
   font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   border-top-left-radius: 20px;
@@ -2150,7 +2152,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: #bdc1c6;
+  color: #bdc3e0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2187,7 +2189,7 @@
   flex-direction: column;
   box-sizing: border-box;
   padding: 12px 12px 14px;
-  background: linear-gradient(180deg, #202128, #191a20);
+  background: var(--km-panel-surface);
   color: var(--km-stage-text, #e8eaed);
   font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   border: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
@@ -2287,7 +2289,7 @@
 /* Chat / Attendees panels: panel surface, larger radius */
 .toolbarBubblePanel {
   max-height: min(78vh, 520px);
-  background: linear-gradient(180deg, #202128, #191a20);
+  background: var(--km-panel-surface);
   border-top-color: rgba(255, 255, 255, 0.13);
   border-radius: 16px;
   padding: 12px 12px 14px;
@@ -2389,7 +2391,7 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  color: #bdc1c6;
+  color: #bdc3e0;
   display: flex;
   align-items: center;
   justify-content: center;
