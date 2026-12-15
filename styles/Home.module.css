@@ -1082,19 +1082,40 @@ a.dropdownItem:focus-visible {
   width: 100%;
   max-width: 1040px;
   min-height: 380px;
-  border-radius: 20px;
-  background: var(--km-surface);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(21, 23, 43, 0.07);
-  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.04), 0 24px 60px -30px rgba(21, 23, 43, 0.18);
+  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.04), 0 30px 70px -32px rgba(21, 23, 43, 0.22);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   overflow: hidden;
 }
 
-/* Dark: a quiet frosted panel with a hairline, lit along the top edge */
+/* Dark: a near-solid frosted panel over the participant network (so the field labels' cut-outs match),
+   with a hairline lit along the top edge */
 :global(html[data-theme='dark']) .authCard {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.025));
-  border-color: rgba(255, 255, 255, 0.07);
-  border-top-color: rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 30px 80px -40px rgba(0, 0, 0, 0.8);
+  background: rgba(28, 29, 34, 0.94);
+  border-color: rgba(255, 255, 255, 0.08);
+  border-top-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 40px 90px -36px rgba(0, 0, 0, 0.85);
+}
+
+/* Auth fields: softer corners and a Kloud-purple halo on focus */
+.authPage .authCard .fieldInput,
+.authPage .authCard .fieldInputError,
+.authPage .authCard .verifyCodeInput {
+  border-radius: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.authPage .authCard .fieldInput:focus,
+.authPage .authCard .verifyCodeInput:focus {
+  box-shadow: 0 0 0 4px rgba(85, 82, 217, 0.14);
+}
+
+:global(html[data-theme='dark']) .authPage .authCard .fieldInput:focus,
+:global(html[data-theme='dark']) .authPage .authCard .verifyCodeInput:focus {
+  box-shadow: 0 0 0 4px rgba(139, 137, 242, 0.16);
 }
 
 .authProgress {

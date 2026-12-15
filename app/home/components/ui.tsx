@@ -5,6 +5,7 @@ import { useI18n } from '@/lib/i18n';
 import styles from '../../../styles/Home.module.css';
 import { KloudLogo } from './KloudLogo';
 import { TopToolbar } from './TopToolbar';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 
 /**
  * t() with an English fallback for keys added in the 2026-10 redesign that may
@@ -181,6 +182,9 @@ export function AuthShell({
 
   return (
     <div className={`${styles.anonWrapper} ${styles.authPage}`}>
+      <div className={styles.anonBackdrop} aria-hidden="true">
+        <ParticipantNetwork className={styles.anonNetwork} />
+      </div>
       <TopToolbar onBack={onBack} onOpenHelp={onOpenHelp} hideAvatar hideLogo transparent />
       <div className={styles.authContainer}>
         <section className={styles.authCard}>
