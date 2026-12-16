@@ -2811,6 +2811,11 @@
   object-fit: contain;
 }
 
+.smartLiveDoc {
+  position: relative;
+  overflow: hidden;
+}
+
 .smartLiveDoc,
 .smartLiveDocFrame {
   width: 100%;
@@ -4362,4 +4367,28 @@
   .docMarkPen {
     display: none;
   }
+}
+
+/* Media-clock playback controls each stroke directly, including after a seek. */
+.docMarks[data-synced] * {
+  animation: none;
+}
+.docMarks[data-synced] .docMark path,
+.docMarks[data-synced] .docInk {
+  stroke-dashoffset: calc(1 - var(--progress, 0));
+}
+.docMarks[data-synced] .docMark .docMarkHead {
+  stroke-dashoffset: calc(1 - var(--head, 0));
+}
+.docMarks[data-synced] .docMarkPen {
+  offset-distance: calc(100% * var(--progress, 0));
+  opacity: var(--tip, 0);
+}
+.docMarks[data-synced] .docMarkShade,
+.docMarks[data-synced] .docMarkLabel,
+.docMarks[data-synced] .docMarkBadge {
+  opacity: var(--progress, 0);
+}
+.docMarks[data-synced] .docMarkBadge {
+  transform: translate(-50%, -50%);
 }

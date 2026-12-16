@@ -12,7 +12,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, meetingLengthSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
-import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, productsKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
+import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -74,13 +74,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       const current = await loadWritings(recording.id);
       // Suggestions are reused only when made with the current rules and this user's EAD Pilot products, unless
       // someone asked to refresh; otherwise they are made again (and shown in progress).
-      const products = recommending ? await loadEadPilotProducts(req).catch(() => null) : null;
+      const products = recommending || body?.fromSuggestion === true ? await loadEadPilotProducts(req).catch(() => null) : null;
       const meetingClock = recommending ? await prisma.meeting.findUnique({
         where: { id: recording.meetingId },
         select: { actualDurationMinutes: true, title: true },
       }) : null;
+      const lines = await loadWritingTranscript(recording);
+      const cacheKey = recommending || body?.fromSuggestion === true ? suggestionCacheKey(products, lines) : '';
       if (recommending && body?.refresh !== true) {
-        const saved = await loadWritingSuggestions(recording.id, productsKey(products));
+        const saved = await loadWritingSuggestions(recording.id, cacheKey);
         if (saved) return apiJson(saved, { headers });
       }
       const existing = current.find(item => item.id === writing?.id);
@@ -92,7 +94,6 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const quota = await checkAiSummaryQuota(memberId);
       if (quota) return quota;
-      const lines = await loadWritingTranscript(recording);
       if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
       if (recommending) {
         const notes = await prisma.meetingSummaryItem.findMany({
@@ -103,7 +104,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         });
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
         const made = await recommendWriting(lines, meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines), JSON.stringify(notes).slice(0, 8000), current, products, meetingClock?.title ?? null);
-        const saved = await saveWritingSuggestions(recording.id, made, productsKey(products));
+        const saved = await saveWritingSuggestions(recording.id, made, cacheKey);
         // Only a fresh decision can rename the exact title evaluated by the model.
         let appliedTitle: string | undefined;
         if (meetingClock && made.replaceTitle && made.meetingTitle && made.meetingTitle !== meetingClock.title) {
@@ -126,21 +127,37 @@ export async function POST(req: NextRequest, { params }: Params) {
       const language = isWritingLanguage(requestedLanguage) ? requestedLanguage : existing?.language ?? source?.language ?? DEFAULT_WRITING_LANGUAGE;
       const requestedType: unknown = body?.type;
       const type = isWritingType(requestedType) ? requestedType : existing?.type ?? source?.type;
-      let product = existing?.product ?? source?.product;
-      if ((type === 'coding' || type === 'testing') && (body?.productId !== undefined || !product)) {
-        const catalog = await loadEadPilotProducts(req);
-        const selected = catalog?.find(item => item.id === body?.productId && item[type]);
+      const suggested = body?.fromSuggestion === true;
+      const suggestion = suggested ? (await loadWritingSuggestions(recording.id, cacheKey))?.suggestions.find(item => item.id === id) : undefined;
+      if (suggested && (!suggestion || suggestion.type !== type || !suggestion.choices.includes(minutes))) {
+        return apiJson({ error: 'Refresh AI Write suggestions' }, { status: 409, headers });
+      }
+      let evidence = lines;
+      if (suggestion) {
+        writing.name = suggestion.name;
+        writing.description = suggestion.description;
+        if (suggestion.sourceIds?.length) {
+          const ids = new Set(suggestion.sourceIds);
+          evidence = lines.filter(line => ids.has(line.id));
+          if (evidence.length !== ids.size) return apiJson({ error: 'Transcript changed. Refresh suggestions.' }, { status: 409, headers });
+        }
+      }
+      const suggestedTopic = (type === 'coding' || type === 'testing') &&
+        (suggested || existing?.suggestedTopic === true || source?.suggestedTopic === true);
+      let product = suggested ? undefined : existing?.product ?? source?.product;
+      const productId = suggestion ? suggestion.productId : body?.productId;
+      if ((type === 'coding' || type === 'testing') && (productId !== undefined || (!product && !suggestedTopic))) {
+        const catalog = suggested ? products : await loadEadPilotProducts(req);
+        const selected = catalog?.find(item => item.id === productId && item[type]);
         if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
         product = { id: selected.id, name: selected.name };
       }
-      const suggestedTopic = (type === 'coding' || type === 'testing') &&
-        (body?.suggestedTopic === true || existing?.suggestedTopic === true || source?.suggestedTopic === true);
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product, suggestedTopic });
       // A Coding or Test Spec is filed in P1 once it is written (and again when opened, until it is).
-      const filesP1Spec = type === 'coding' || type === 'testing';
+      const filesP1Spec = product && (type === 'coding' || type === 'testing');
       const origin = appOrigin(req);
       if (startedAt) after(async () => {
-        await generateReplayWriting(recording, writing, startedAt, memberId, lines, { suggestedTopic, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { suggested, suggestedTopic, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
         if (filesP1Spec) await fileP1Spec(req, recording, writing.id, origin);
       });
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });

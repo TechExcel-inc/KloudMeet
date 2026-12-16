@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { replayViewport, type ReplayViewport } from './replayAnnotations';
 import { authHeaders } from './kloudSession';
 import { useI18n } from './i18n';
 import {
@@ -60,6 +61,7 @@ export function LiveDocReplayStage({
   fill = false,
   fillClass,
   boxClass,
+  onViewport,
   children,
 }: {
   info: LiveDocReplayInfo | null;
@@ -77,6 +79,7 @@ export function LiveDocReplayStage({
   fillClass?: string;
   /** 与普通回放视频同高，下面留出章节 */
   boxClass?: string;
+  onViewport?: (view: ReplayViewport | null) => void;
   /** 叠在舞台上的回放浮层（参会人） */
   children?: React.ReactNode;
 }) {
@@ -148,19 +151,22 @@ export function LiveDocReplayStage({
       const rate = external?.rate ?? media?.playbackRate ?? 1;
       const ms = Math.round(seconds * 1000 + offsetMs);
       frame.contentWindow.postMessage(
-        { type: 'Kloud-ReplayTime', ms: Math.max(0, ms), playing: playing && ms >= 0, rate, seek },
+        { type: 'Kloud-ReplayTime', requestViewport: !!onViewport, ms: Math.max(0, ms), playing: playing && ms >= 0, rate, seek },
         new URL(src).origin,
       );
     },
-    [mediaRef, offsetMs, src],
+    [mediaRef, offsetMs, src, onViewport],
   );
 
   // The plugin reports when it has loaded the recording
   React.useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (!iframeRef.current?.contentWindow || event.source !== iframeRef.current.contentWindow) return;
+      if (!src || event.origin !== new URL(src).origin) return;
       const data = event.data as { type?: string; message?: string } | null;
-      if (data?.type === 'Kloud-ReplayReady') {
+      if (data?.type === 'Kloud-ReplayViewport' && recordingId && readyRef.current) {
+        onViewport?.(replayViewport(data, recordingId));
+      } else if (data?.type === 'Kloud-ReplayReady') {
         readyRef.current = true;
         setReady(true);
         postTime(true);
@@ -170,7 +176,12 @@ export function LiveDocReplayStage({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postTime]);
+  }, [postTime, recordingId, src, onViewport]);
+  React.useEffect(() => {
+    readyRef.current = false;
+    setReady(false);
+    return () => onViewport?.(null);
+  }, [src, onViewport]);
 
   // Clock: send the time while playing; a seek rebuilds the page
   React.useEffect(() => {
@@ -191,13 +202,14 @@ export function LiveDocReplayStage({
   }, [mediaRef, postTime]);
 
   React.useEffect(() => {
+    const clock = clockRef.current;
     if (!clock) return;
     const previous = lastClock.current;
     lastClock.current = clock;
     if (readyRef.current) postTime(
       previous?.seekId !== clock.seekId || (!clock.playing && previous?.seconds !== clock.seconds),
     );
-  }, [clock, postTime]);
+  }, [clock?.seconds, clock?.seekId, clock?.playing, clock?.rate, postTime]);
 
   const playbackMs = clock ? clock.seconds * 1000 : mediaMs;
   const onscreenMs = playbackMs + offsetMs;

@@ -8,7 +8,7 @@ import {
   screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
 } from '@/lib/writingDocument';
 import { blockSentences, type PlaybackCue } from '@/lib/writingPlayback';
-import { DocShotMarks } from '@/lib/DocShotMarks';
+import { DocShotMarks, type PenClock } from '@/lib/DocShotMarks';
 import type { ShotPlan } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
@@ -28,7 +28,7 @@ export function viewShots(shots: readonly ShareShot[] | undefined): ViewShot[] {
  * document from there; `cue` is the sentence being read and its screenshot, and `marks` the
  * drawings played over screenshots (by screenshot key).
  */
-export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, marks, paused = false }: {
+export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, marks, paused = false, drawing, penClock, onDecoded }: {
   doc: WritingDocument<ViewShot>;
   images: 'thumbnail' | 'full';
   onSeek?: (seconds: number) => void;
@@ -37,6 +37,9 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
   marks?: ReadonlyMap<string, ShotPlan>;
   /** Playback is paused: drawings in progress hold still */
   paused?: boolean;
+  drawing?: {toolbar:React.ReactNode; layer:React.ReactNode; editing:boolean};
+  penClock?: PenClock;
+  onDecoded?: (url:string)=>void;
 }) {
   const { t } = useI18n();
   const words = writingWords(doc.language);
@@ -55,8 +58,10 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
         data-reading-shot={showing ? '' : undefined}>
         <span className={s.docShotFrame}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={block.shot.url} alt={label} />
-          {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} />}
+          <img src={block.shot.url} alt={label} onLoad={()=>onDecoded?.(block.shot.url)} />
+          {showing && drawing?.toolbar}
+          {showing && drawing?.layer}
+          {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} clock={penClock} preview={drawing?.editing} />}
         </span>
         <figcaption>{label}</figcaption>
       </figure>

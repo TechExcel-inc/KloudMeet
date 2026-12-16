@@ -1,5 +1,6 @@
 import type { PresentationSlide } from '@/lib/meetingPresentation';
 import { DEFAULT_WRITING_VOICE, type WritingVoice } from '@/lib/replayWriting';
+import { speechPauses } from './speechPauses';
 import { createHash } from 'node:crypto';
 import { HeadObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -125,7 +126,7 @@ async function synthesize(narration: string, language: string, voice: WritingVoi
 export async function smartPlayNarration(
   recordingId: number, narration: string, language: string, canGenerate: boolean,
   options: { voice?: WritingVoice; poll?: boolean; background?: (wait: () => Promise<void>) => void } = {},
-): Promise<{ url: string; seconds: number } | 'sign-in' | 'busy' | 'preparing' | 'failed'> {
+): Promise<{ url: string; seconds: number; pauses?: number[] } | 'sign-in' | 'busy' | 'preparing' | 'failed'> {
   const voice = options.voice ?? DEFAULT_WRITING_VOICE;
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error('Narration storage is not configured');
@@ -155,7 +156,7 @@ export async function smartPlayNarration(
       if (generating.size >= 8) return 'busy';
       job = (async () => {
         const wav = await synthesize(narration, language, voice);
-        await storage.send(new PutObjectCommand({ ...item, Body: wav, ContentType: 'audio/wav' }));
+        await storage.send(new PutObjectCommand({ ...item, Body: wav, Metadata: { pauses: speechPauses(wav.subarray(44), SAMPLE_RATE).join(',') }, ContentType: 'audio/wav' }));
       })().finally(() => generating.delete(item.Key));
       generating.set(item.Key, job);
       if (options.background) {
@@ -175,6 +176,7 @@ export async function smartPlayNarration(
   const bytes = stored?.ContentLength ?? 0;
   if (bytes <= 44) throw new Error('Narration audio is empty');
   return {
+    ...(stored?.Metadata?.pauses ? { pauses: stored.Metadata.pauses.split(',').map(Number).filter(Number.isFinite) } : {}),
     seconds: (bytes - 44) / (SAMPLE_RATE * 2),
     url: await getSignedUrl(storage, new GetObjectCommand(item), { expiresIn: 3600 }),
   };

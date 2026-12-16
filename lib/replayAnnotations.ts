@@ -1,0 +1,140 @@
+import { MARK_SHAPES, type WritingMark } from './writingMarks';
+
+export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen'] as const;
+export type DrawingTool = (typeof drawingTools)[number];
+export type ReplayMark = {
+  id: string;
+  section: number;
+  frame: string;
+  line: number;
+  until: number;
+  shape: DrawingTool | WritingMark['shape'];
+  points: WritingMark['points'];
+  path?: number[];
+  color: string;
+  // A reviewed AI mark supersedes its generated counterpart, including after deletion.
+  ai?: string;
+  hidden?: boolean;
+};
+
+export function cleanMarks(value: unknown, sections: number): ReplayMark[] | null {
+  if (!Array.isArray(value) || value.length > 200) return null;
+  const ids = new Set<string>();
+  const result: ReplayMark[] = [];
+  const coords = (p: unknown) =>
+    Array.isArray(p) && p.every((v) => Number.isFinite(v) && v >= 0 && v <= 1);
+  for (const m of value) {
+    if (
+      !m ||
+      typeof m !== 'object' ||
+      typeof m.id !== 'string' ||
+      !/^[\w-]{1,64}$/.test(m.id) ||
+      ids.has(m.id) ||
+      !Number.isInteger(m.section) ||
+      m.section < 0 ||
+      m.section >= sections ||
+      !Number.isInteger(m.line) ||
+      !Number.isInteger(m.until) ||
+      m.line < 0 ||
+      m.until < m.line ||
+      m.until > 10000 ||
+      typeof m.frame !== 'string' ||
+      !/^(shot|video|doc):[\w.:-]{1,128}$/.test(m.frame) ||
+      (!drawingTools.includes(m.shape) && !(m.ai && MARK_SHAPES.includes(m.shape))) ||
+      !coords(m.points) ||
+      m.points.length !== 4 ||
+      typeof m.color !== 'string' ||
+      !/^#[a-f0-9]{6}$/i.test(m.color) ||
+      (m.shape === 'pen' &&
+        (!coords(m.path) || m.path.length < 4 || m.path.length > 1024 || m.path.length % 2)) ||
+      (m.ai !== undefined && (typeof m.ai !== 'string' || !/^m\d+$/.test(m.ai)))
+    )
+      return null;
+    ids.add(m.id);
+    result.push({
+      id: m.id,
+      section: m.section,
+      frame: m.frame,
+      line: m.line,
+      until: m.until,
+      shape: m.shape,
+      points: m.points,
+      color: m.color,
+      ...(m.shape === 'pen' ? { path: m.path } : {}),
+      ...(m.ai ? { ai: m.ai, hidden: m.hidden === true } : {}),
+    });
+  }
+  return result;
+}
+
+// Align estimated sentence breaks only to nearby pauses, preserving order even for short lines.
+export function alignedEnds(ends: number[], duration: number, pauses: number[] = []) {
+  return ends.map((end, i) => {
+    if (i === ends.length - 1 || !(duration > 0)) return end;
+    const tolerance = Math.min(
+      1.5 / duration,
+      0.42 * Math.min(end - (ends[i - 1] ?? 0), ends[i + 1] - end),
+    );
+    let best = end,
+      distance = tolerance;
+    for (const pause of pauses) {
+      const delta = Math.abs(pause / duration - end);
+      if (delta < distance) {
+        best = pause / duration;
+        distance = delta;
+      }
+    }
+    return best;
+  });
+}
+
+// Play the pen at natural speed unless the cue is shorter than its drawing sequence.
+export function animationTime(now: number, start: number, end: number, sequence: number) {
+  const span = Math.max(0.001, end - start);
+  return 1000 * Math.min(span, Math.max(0, now - start)) * Math.max(1, sequence / span);
+}
+
+// The embedded viewer must report the full page rectangle in viewport units after each
+// replay tick, zoom or scroll. A page may extend outside the visible iframe.
+export type ReplayViewport = {
+  frame: string;
+  ms: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+};
+export function replayViewport(value: unknown, recordingId: number): ReplayViewport | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  if (v.type !== 'Kloud-ReplayViewport' || v.recordingId !== recordingId || v.ready !== true)
+    return null;
+  const keys = [v.documentId, v.revision, v.page];
+  if (
+    !keys.every(
+      (k) => (typeof k === 'string' || Number.isSafeInteger(k)) && /^[\w-]{1,30}$/.test(String(k)),
+    )
+  )
+    return null;
+  const { ms, left, top, width, height } = v;
+  if (
+    typeof ms !== 'number' ||
+    !Number.isSafeInteger(ms) ||
+    ms < 0 ||
+    typeof left !== 'number' ||
+    typeof top !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    ![left, top, width, height].every(Number.isFinite) ||
+    width <= 0 ||
+    width > 16 ||
+    height <= 0 ||
+    height > 16 ||
+    left >= 1 ||
+    top >= 1 ||
+    left + width <= 0 ||
+    top + height <= 0
+  )
+    return null;
+  return { frame: 'doc:' + recordingId + ':' + keys.join(':'), ms, left, top, width, height };
+}

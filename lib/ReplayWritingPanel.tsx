@@ -69,7 +69,6 @@ type PdfExport = {
   stage: 'render' | 'upload' | 'link' | 'done' | 'error';
 };
 
-const LAST_PRODUCT = 'kloudmeet-ai-write-product';
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
@@ -142,30 +141,8 @@ export function ReplayWritingPanel({
   const defaultFolds = (): ReadonlySet<SuggestionGroup> => new Set<SuggestionGroup>();
   const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
   const [chooserFolds, setChooserFolds] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
-  const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
-  // The product picked last time, offered again so a spec is not held up by an empty field.
-  const [lastProduct, setLastProduct] = useState<number>();
   const [minuteOverrides, setMinuteOverrides] = useState<Record<string, WritingLength>>({});
-  useEffect(() => {
-    try { setLastProduct(Number(localStorage.getItem(LAST_PRODUCT)) || undefined); } catch { /* Nothing remembered. */ }
-  }, []);
-  /** The product a spec suggestion will be written for: the one picked on its card, else the one the AI suggested it
-      for, else the only or last-used one. */
-  function productFor(id: string, type: 'coding' | 'testing'): number | undefined {
-    const supported = products?.filter(product => product[type]) ?? [];
-    const picked = productIds[id];
-    if (picked !== undefined) return supported.some(product => product.id === picked) ? picked : undefined;
-    const suggested = suggestions?.find(item => item.id === id)?.productId;
-    if (suggested !== undefined && supported.some(product => product.id === suggested)) return suggested;
-    return supported.length === 1 ? supported[0].id : supported.find(product => product.id === lastProduct)?.id;
-  }
-  function pickProduct(id: string, productId: number | undefined) {
-    setProductIds(prior => ({ ...prior, [id]: productId ?? 0 }));
-    if (!productId) return;
-    setLastProduct(productId);
-    try { localStorage.setItem(LAST_PRODUCT, String(productId)); } catch { /* Ask again next time. */ }
-  }
   const [batchFailed, setBatchFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -427,9 +404,9 @@ export function ReplayWritingPanel({
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             id: item.id, name: item.name, description: item.description, prompt: item.description,
-            suggestedTopic: item.type === 'coding' || item.type === 'testing',
+            fromSuggestion: true,
             minutes: chosenMinutes(item), voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
-            productId: item.type === 'coding' || item.type === 'testing' ? productFor(item.id, item.type) : undefined,
+            productId: item.productId,
           }),
         });
         if (!response.ok) throw new Error('Could not generate AI Write');
@@ -459,8 +436,6 @@ export function ReplayWritingPanel({
   }
 
   function suggestionList(folded = foldedGroups, setFolded = setFoldedGroups) {
-    const productMissing = pickedSuggestions.some(item =>
-      (item.type === 'coding' || item.type === 'testing') && !productFor(item.id, item.type));
     return <>
       {suggestionFailed ? <div role="alert">
         <p>{t('replay.write.analysisFailed')}</p>
@@ -516,6 +491,7 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
+                    {suggestion.choices.length === 1 ? <span className={s.muted}>{t('replay.write.estimate', { n: suggestion.minutes })}</span> :
                     <label className={s.writingTimeSelect}>
                       <select aria-label={t(`replay.write.group.${key}`) + ' · ' + t('replay.write.length')} disabled={submitting} value={chosenMinutes(suggestion)}
                         onChange={event => {
@@ -527,25 +503,23 @@ export function ReplayWritingPanel({
                         ))}
                       </select>
                       <ChevronDown aria-hidden="true" />
-                    </label>
+                    </label>}
                   </div>
-                  {spec && productField(spec, productFor(suggestion.id, spec),
-                    id => pickProduct(suggestion.id, id),
-                    pickedIds.includes(suggestion.id) && !productFor(suggestion.id, spec))}
+                  {spec && <small className={s.muted}>{t('replay.write.relatedProduct')} · {
+                    products?.find(p => p.id === suggestion.productId && p[spec])?.name ??
+                    t(products === undefined ? 'replay.write.loadingProducts' : 'replay.write.unconfirmed')}</small>}
                 </div>;
               })}
             </div>}
           </section>;
         })}
         <div className={s.writingSuggestActions}>
-          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || productMissing}
+          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length}
             onClick={() => void generateSelected()}>
             {t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
         </div>
-        {/* Says why Generate is off: a ticked spec has no product yet. */}
-        {productMissing && !submitting && <p className={s.writingProductNeeded} role="status">{t('replay.write.productNeeded')}</p>}
         {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
       </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
       {(suggestionFailed || (suggestions !== undefined && !availableSuggestions.length)) &&

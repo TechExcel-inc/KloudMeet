@@ -1,0 +1,87 @@
+.bar,
+.notice {
+  position: absolute;
+  z-index: 12;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  width: max-content;
+  max-width: calc(100% - 20px);
+  padding: 5px;
+  border: 1px solid #ffffff32;
+  border-radius: 12px;
+  background: #141828f5;
+  color: #fff;
+  box-shadow: 0 3px 18px #0004;
+  font: 500 13px/1.3 system-ui;
+}
+.bar button,
+.bar select,
+.bar input {
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+  border-radius: 7px;
+  min-height: 32px;
+  padding: 5px 7px;
+}
+.bar select {
+  background: #303449;
+  max-width: 128px;
+}
+.bar input {
+  width: 34px;
+  padding: 3px;
+}
+.bar svg {
+  width: 17px;
+  height: 17px;
+}
+.bar button:hover,
+.bar button[aria-pressed='true'] {
+  background: #5754cb;
+}
+.bar button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.bar span {
+  max-width: 175px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 1px 1px #0005);
+}
+.canvas[data-active='yes'] {
+  touch-action: none;
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.notice {
+  top: auto;
+  bottom: 12%;
+  padding: 7px 14px;
+}
+
+.bar[data-bottom] {
+  top: auto;
+  bottom: 10px;
+}

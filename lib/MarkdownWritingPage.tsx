@@ -12,6 +12,8 @@ import { clock, documentKind, writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { cueSpan, followScrollTop, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { alignedEnds } from './replayAnnotations';
+import { useReplayDrawing, replayPlan } from './ReplayDrawing';
 import { DocPlayLaser } from '@/lib/DocPlayLaser';
 import { planShotMarks, readWritingMarks, type ShotPlan, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -93,8 +95,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const [noSpeaker, setNoSpeaker] = useState(false);
   const [note, setNote] = useState<'copied' | 'markdownFailed' | 'linkFailed' | null>(null);
   const [marks, setMarks] = useState<WritingMarks | null>(null);
-  /** AI Play was pressed: the drawings are made if they are not yet */
-  const [wantMarks, setWantMarks] = useState(false);
+  const [wantMarks, setWantMarks] = useState(0);
   /** The drawings are being made, or could not be had */
   const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
 
@@ -123,7 +124,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     return loaded;
   }
 
-  // The AI drawings on the screenshots. Shown when already made; made once someone plays.
+  // Load existing marks automatically, request new ones only from the toolbar.
   useEffect(() => {
     if (regenerating) return;
     const controller = new AbortController();
@@ -243,7 +244,6 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       return;
     }
     setFollowing(true);
-    setWantMarks(true);
     if (at === null || ended) playFrom(0);
     else playFrom(at, fraction, error === 'playback');
   }
@@ -254,11 +254,38 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, at, queue.length]);
 
-  const current = at === null ? undefined : queue[at];
+  const section = at === null ? undefined : queue[at];
+  const current = useMemo(() => {
+    if (!section || !clip?.pauses?.length) return section;
+    const ends = alignedEnds(section.lines.map(item => item.end), clip.seconds, clip.pauses);
+    return {...section, lines: section.lines.map((item,i) => ({...item, end: ends[i]}))};
+  }, [section, clip]);
   const cue = current && !ended ? playbackCue(current, blocksOf.get(current.index) ?? [], fraction) : null;
   const cueKey = cue ? `${cue.section}:${cue.block}:${cue.sentence}` : '';
 
   const span = current && cue ? cueSpan(current, fraction) : null;
+  const block = cue && cue.image !== null ? blocksOf.get(cue.section)?.[cue.image] : null;
+  const shot = block?.kind === 'image' ? block.shot : null;
+  const [decoded, setDecoded] = useState<Set<string>>(() => new Set());
+  const line = cue?.line ?? 0;
+  const plan = shot ? plans.get(shot.key) ?? null : null;
+  const drawing = useReplayDrawing({
+    recordingKey, writingId, section: cue?.section ?? 0, line,
+    last: Math.max(line, (current?.lines.length ?? 1)-1),
+    frame: shot && decoded.has(shot.url) ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : null,
+    paused: !playing && !!clip && !loading && !error && !regenerating,
+    proposals: plan?.marks.filter(mark => mark.line === line) ?? [],
+    requestAI: !marks ? () => {setMarksState('generating'); setWantMarks(n => n+1)} : undefined,
+    busy: marksState === 'generating',
+  });
+  const shown = shot ? replayPlan(plan, drawing) : null;
+  const penClock = useMemo(() => current && clip ? {
+    audio, start: (current.lines[line-1]?.end ?? 0)*clip.seconds,
+    end: (current.lines[line]?.end ?? 1)*clip.seconds,
+  } : undefined, [current, clip, line]);
+  useEffect(() => {
+    if (drawing.editing) cancelAnimationFrame(scrolling.current);
+  }, [drawing.editing]);
 
   // Keep what is being read in sight: the section's heading as it starts, the sentence in the
   // upper third, and the screenshot the sentence leads to.
@@ -444,11 +471,12 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       <h1>{title}</h1>
       {kind && <p className={s.muted}>{kind}</p>}
       {doc.description && <p className={s.muted}>{doc.description}</p>}
-      <WritingDocumentView doc={doc} images="full" cue={cue} marks={plans} paused={!playing} onPlaySection={index => {
+      <WritingDocumentView doc={doc} images="full" cue={cue} marks={shown && shot ? new Map([[shot.key,shown]]) : undefined}
+        drawing={drawing} penClock={penClock} onDecoded={url => setDecoded(prev => new Set(prev).add(url))}
+        paused={!playing || loading} onPlaySection={index => {
         const position = queue.findIndex(section => section.index === index);
         if (position < 0 || regenerating) return;
         setFollowing(true);
-        setWantMarks(true);
         playFrom(position);
       }} />
     </main>
@@ -465,7 +493,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       onTimeUpdate={event => { if (clip) setSeconds(event.currentTarget.currentTime); }}
       onWaiting={() => setLoading(true)}
       onPlaying={() => { setLoading(false); setPlaying(true); }}
-      onPause={() => setPlaying(false)}
+      onPause={event => {setPlaying(false);setSeconds(event.currentTarget.currentTime)}}
       onError={() => {
         if (!clip || at === null) return;
         // A saved address may have run out: ask for a fresh one once.
