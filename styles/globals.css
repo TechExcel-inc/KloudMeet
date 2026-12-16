@@ -223,6 +223,11 @@ html[data-theme='dark'] .km-night-drift::after {
   --lk-speaking-indicator-width: 2px;
 }
 
+/* Screen share: the space around the shared picture is the stage, not a grey tile */
+.lk-room-container .lk-participant-tile[data-lk-source="screen_share"] {
+  --km-tile: var(--km-stage);
+}
+
 .lk-room-container .lk-grid-layout > .lk-participant-tile,
 .lk-room-container .lk-focus-layout > .lk-participant-tile,
 .lk-room-container .lk-carousel > .lk-participant-tile,
