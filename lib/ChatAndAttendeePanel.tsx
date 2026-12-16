@@ -153,16 +153,24 @@ export function ChatPanel({
     if (!trigger || !mentionMenuOn) return [];
     const query = trigger.query.trim().toLowerCase();
     const allName = t('chat.mentionAll');
-    const rows: ChatPeer[] = [];
-    const allHit = !query || allName.toLowerCase().includes(query);
-    if (canMentionAll && allHit) rows.push({ identity: CHAT_ALL_IDENTITY, name: allName });
-    for (const peer of peers) {
-      if (peer.identity === localIdentity) continue;
-      if (query && !peer.name.toLowerCase().includes(query)) continue;
-      rows.push(peer);
-      if (rows.length >= 8) break;
-    }
-    return rows;
+    const others = peers.filter((peer) => peer.identity !== localIdentity);
+    const hit = (name: string) => !query || name.toLowerCase().includes(query);
+    const take = (narrow: boolean): ChatPeer[] => {
+      const rows: ChatPeer[] = [];
+      if (canMentionAll && (!narrow || hit(allName))) {
+        rows.push({ identity: CHAT_ALL_IDENTITY, name: allName });
+      }
+      for (const peer of others) {
+        if (narrow && !hit(peer.name)) continue;
+        rows.push(peer);
+        if (rows.length >= 8) break;
+      }
+      return rows;
+    };
+    const matched = take(true);
+    // 打的字对不上任何人时，仍列出在会的人，避免列表被滤空。
+    if (query && matched.length === 0) return take(false);
+    return matched;
   }, [trigger, mentionMenuOn, peers, localIdentity, canMentionAll, t]);
 
   const activeMention = mentionItems.length === 0 ? 0 : mentionIndex % mentionItems.length;
