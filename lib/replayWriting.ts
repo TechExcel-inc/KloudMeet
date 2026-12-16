@@ -57,8 +57,24 @@ export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType;
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
 export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number };
 
-/** At most this many Suggested Topics (recaps). */
+/** At most this many Suggested Topics (recaps). Shorter meetings offer fewer. */
 export const SUGGESTED_TOPIC_LIMIT = 5;
+
+/**
+ * topicCount — 按会议总时长决定推荐主题的数量。
+ * 短会 1 个，半小时 3 个，一小时起 5 个；中间各补一档，避免一次跳两级。
+ *
+ * @param meetingSeconds 会议时长（秒）
+ * @returns 1 到 SUGGESTED_TOPIC_LIMIT
+ */
+export function topicCount(meetingSeconds: number): number {
+  const minutes = meetingSeconds / 60;
+  if (minutes < 20) return 1;
+  if (minutes < 30) return 2;
+  if (minutes < 45) return 3;
+  if (minutes < 60) return 4;
+  return SUGGESTED_TOPIC_LIMIT;
+}
 
 /** The Meeting Summary levels, shortest first. */
 export const SUMMARY_LEVELS = ['brief', 'detail'] as const;
@@ -68,21 +84,38 @@ export function isSummaryLevel(type: unknown): type is SummaryLevel {
 }
 
 /**
- * Lengths the model should prefer for a new Meeting Summary. Brief can be a one-minute recap.
- * Detailed stays in the longer band. The time menu offers the whole band for that kind of write.
+ * summaryLengthChoices — 按会议总时长给出简要、详细各自的可选口播长度。
+ * 会议越长，两边的可选范围越宽：最少各 2 档，最多各 5 档。详细整体更长。
+ *
+ * @param meetingSeconds 会议时长（秒）
+ * @returns 简要与详细各自的可选分钟
  */
-export function summaryPlan(meetingSeconds: number): Partial<Record<SummaryLevel, readonly WritingLength[]>> {
+export function summaryLengthChoices(meetingSeconds: number): Record<SummaryLevel, readonly WritingLength[]> {
   const minutes = meetingSeconds / 60;
-  if (minutes < 15) return { brief: [1, 3, 5], detail: [10, 20] };
-  if (minutes < 40) return { brief: [1, 3, 5, 10], detail: [10, 20, 30] };
-  if (minutes < 75) return { brief: [3, 5, 10], detail: [10, 20, 30, 40] };
-  return { brief: [5, 10, 20], detail: [20, 30, 40] };
+  if (minutes < 20) return { brief: [1, 3], detail: [5, 10] };
+  if (minutes < 45) return { brief: [1, 3, 5], detail: [5, 10, 20] };
+  if (minutes < 90) return { brief: [1, 3, 5, 10], detail: [5, 10, 20, 30] };
+  if (minutes < 150) return { brief: [1, 3, 5, 10, 20], detail: [5, 10, 20, 30, 40] };
+  return { brief: [3, 5, 10, 20, 30], detail: [5, 10, 20, 30, 40] };
 }
 
-/** Lengths the time menu offers. Brief can be one minute. Detailed starts at three. */
-export function suggestionLengthChoices(type: WritingType, _meetingSeconds: number): readonly WritingLength[] {
-  if (type === 'brief') return [1, 3, 5, 10, 20];
-  if (type === 'detail') return [3, 5, 10, 20, 30, 40];
+/**
+ * summaryLength — 在该详细程度的可选档里取长度。
+ * 给了分钟就取最近的一档，否则取中间一档（偶数档取较长的那个）。
+ *
+ * @param meetingSeconds 会议时长（秒）
+ * @param level 简要或详细
+ * @param asked 模型或缓存里的分钟，可省略
+ */
+export function summaryLength(meetingSeconds: number, level: SummaryLevel, asked?: number): WritingLength {
+  const choices = summaryLengthChoices(meetingSeconds)[level];
+  if (asked === undefined) return choices[Math.ceil((choices.length - 1) / 2)];
+  return nearestLength(asked, choices);
+}
+
+/** Lengths the time menu offers. Meeting Summary uses the lengths for that meeting. */
+export function suggestionLengthChoices(type: WritingType, meetingSeconds: number): readonly WritingLength[] {
+  if (isSummaryLevel(type)) return summaryLengthChoices(meetingSeconds)[type];
   if (type === 'recap') return [1, 3, 5, 10, 20, 30];
   return [1, 3, 5, 10, 20, 30, 40];
 }
@@ -161,8 +194,9 @@ function nearestLength(minutes: number, allowed: readonly WritingLength[]): Writ
 /**
  * The AI's suggestions in three groups, in this order:
  * A. Meeting Summary: Brief and Detailed only, always (a fallback card when the AI left one out),
- *    each titled with a short subject, not the word Brief or Detailed;
- * B. Suggested Topics: recaps of topics with no engineering work;
+ *    each titled with a short subject, not the word Brief or Detailed.
+ *    Spoken length is snapped to that meeting's choices for the level;
+ * B. Suggested Topics: recaps of topics with no engineering work, at most topicCount for this meeting;
  * C. AI Coding and Testing: one write for the whole engineering discussion, coding and testing together,
  *    named with a short summary and, when known, the one product it is mainly for.
  */
@@ -186,17 +220,13 @@ export function shapeWritingSuggestions(
     const productId = Number.isSafeInteger(item?.productId) ? item.productId as number : undefined;
     return [{ name, description, minutes: item.minutes, type, ...(productId !== undefined ? { productId } : {}) }];
   });
-  const plan = summaryPlan(meetingSeconds);
-  const summaries = SUMMARY_LEVELS.flatMap((level): SuggestedWriting[] => {
-    const allowed = plan[level];
-    if (!allowed) return [];
+  const summaries = SUMMARY_LEVELS.map((level): SuggestedWriting => {
     const found = parsed.find(item => item.type === level);
     const name = summaryCardTitle(found?.name, meetingTitle || fallback[level].name) || fallback[level].name;
     const description = found?.description ?? fallback[level].description;
-    const minutes = nearestLength(found?.minutes ?? allowed[allowed.length - 1], allowed);
-    return [{ name, description, minutes, type: level }];
+    return { name, description, minutes: summaryLength(meetingSeconds, level, found?.minutes), type: level };
   });
-  const topics = parsed.filter(item => item.type === 'recap').slice(0, SUGGESTED_TOPIC_LIMIT);
+  const topics = parsed.filter(item => item.type === 'recap').slice(0, topicCount(meetingSeconds));
   const specs = parsed.filter(item => item.type === 'coding' || item.type === 'testing');
   const fitting = products?.length
     ? specs.filter(item => {
@@ -309,7 +339,12 @@ export function availableWritingSuggestions(suggestions: readonly WritingSuggest
   const ids = new Set(writings.map(writing => writing.id));
   const names = new Set(writings.map(writing => normalize(writing.name)));
   const prompts = new Set(writings.map(writing => normalize(writing.prompt ?? writing.description)));
-  return suggestions.filter(item => !ids.has(item.id) && !names.has(normalize(item.name)) && !prompts.has(normalize(item.description)));
+  return suggestions.filter(item => {
+    if (ids.has(item.id)) return false;
+    // Brief and Detailed share a meeting title. Generating one leaves the other available.
+    if (isSummaryLevel(item.type)) return true;
+    return !names.has(normalize(item.name)) && !prompts.has(normalize(item.description));
+  });
 }
 
 export function isWritingLength(value: unknown): value is WritingLength {

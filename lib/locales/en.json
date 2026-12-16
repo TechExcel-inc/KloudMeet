@@ -1235,6 +1235,8 @@
   "eadPilot.detail.unavailable": "KloudMeet couldn’t check your EAD Pilot account. Try refreshing.",
   "replay.write.shareTitle": "Share AI Write",
   "replay.write.group.summary": "Meeting Summary",
+  "replay.write.summaryLevel": "Detail level",
+  "replay.write.summaryByTime": "Brief and detailed are sized from the meeting. Choose a length at the top right.",
   "replay.write.group.topics": "Suggested Topics",
   "replay.write.group.engineering": "AI Coding and Testing",
   "replay.write.kind.brief": "Brief",

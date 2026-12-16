@@ -1776,6 +1776,8 @@
   "eadPilot.detail.unavailable": "KloudMeet 无法检查您的 EAD Pilot 账号。请刷新重试。",
   "replay.write.shareTitle": "分享 AI 写作",
   "replay.write.group.summary": "会议总结",
+  "replay.write.summaryLevel": "详细程度",
+  "replay.write.summaryByTime": "按会议时长准备了简要和详细，在右上角选择时长。",
   "replay.write.group.topics": "推荐主题",
   "replay.write.group.engineering": "AI 编码与测试",
   "replay.write.kind.brief": "简要",

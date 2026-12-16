@@ -9,8 +9,8 @@ import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
   DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices, summaryCardTitle,
-  type ReplayWriting, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isSummaryLevel, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices, summaryCardTitle,
+  type ReplayWriting, type SummaryLevel, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -156,6 +156,8 @@ export function ReplayWritingPanel({
   // Every suggestion group starts open; a folded one stays folded until it is opened again.
   const defaultFolds = (): ReadonlySet<SuggestionGroup> => new Set<SuggestionGroup>();
   const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
+  /** Which default Meeting Summary is showing. Meeting length already fixed each one's duration. */
+  const [summaryLevel, setSummaryLevel] = useState<SummaryLevel>('brief');
   const [chooserFolds, setChooserFolds] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
   const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
@@ -336,6 +338,7 @@ export function ReplayWritingPanel({
       setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
       setMeetingSeconds(typeof result?.meetingSeconds === 'number' && result.meetingSeconds >= 0 ? result.meetingSeconds : 0);
       setMinuteOverrides({});
+      setSummaryLevel('brief');
       setSuggestAgain(false);
       showMeetingTitle(typeof result?.appliedTitle === 'string' ? result.appliedTitle : undefined, true);
     }).catch(() => {
@@ -531,10 +534,69 @@ export function ReplayWritingPanel({
             setSuggestions(undefined);
           }}>{t('replay.write.suggestAgain')}</button>}
         </div>}
-        {/* Three groups: Meeting Summary (Brief and Detailed), Suggested Topics, AI Coding and Testing. */}
+        {/* Meeting Summary stays open: a dropdown switches Brief and Detailed. Topics and engineering still fold. */}
         {SUGGESTION_GROUPS.map(({ key, types }) => {
           const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
+          if (key === 'summary') {
+            const summaries = (['brief', 'detail'] as const).flatMap(level => {
+              const item = group.find(entry => entry.type === level);
+              return item ? [item] : [];
+            });
+            const active = summaries.find(item => item.type === summaryLevel) ?? summaries[0];
+            if (!active || !isSummaryLevel(active.type)) return null;
+            const summaryValue = `${active.type}:${chosenMinutes(active)}`;
+            return <section key={key}>
+              <h3 className={s.writingSuggestHead + ' ' + s.writingSummaryHead}>
+                <span>{t('replay.write.group.summary')}</span>
+                <label className={s.writingTimeSelect + ' ' + s.writingSummaryLevel}>
+                  <select aria-label={t('replay.write.summaryLevel')} disabled={submitting} value={summaryValue}
+                    onChange={event => {
+                      const [level, raw] = event.target.value.split(':');
+                      const minutes = Number(raw);
+                      if (!isSummaryLevel(level) || !isWritingLength(minutes)) return;
+                      const next = summaries.find(item => item.type === level);
+                      setSummaryLevel(level);
+                      if (next) pickMinutes(next, minutes);
+                      setPickedIds(ids => {
+                        const owned = new Set(summaries.map(item => item.id));
+                        const rest = ids.filter(id => !owned.has(id));
+                        return rest.length !== ids.length && next ? [...rest, next.id] : rest;
+                      });
+                    }}>
+                    {summaries.flatMap(item => {
+                      const level = item.type;
+                      if (!isSummaryLevel(level)) return [];
+                      return lengthChoices(item).map(minutes => (
+                        <option key={`${level}:${minutes}`} value={`${level}:${minutes}`}>
+                          {t(`replay.write.kind.${level}`)} · {t('replay.write.estimate', { n: minutes })}
+                        </option>
+                      ));
+                    })}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </label>
+              </h3>
+              <p className={s.muted}>{t('replay.write.summaryByTime')}</p>
+              <div className={s.writingSuggestions}>
+                <div className={s.writingSuggestionCard}>
+                  <label className={s.writingSuggestionChoice}>
+                    <input type="checkbox" disabled={submitting} checked={pickedIds.includes(active.id)}
+                      onChange={event => {
+                        const checked = event.currentTarget.checked;
+                        const owned = new Set(summaries.map(item => item.id));
+                        setPickedIds(ids => {
+                          const rest = ids.filter(id => !owned.has(id));
+                          return checked ? [...rest, active.id] : rest;
+                        });
+                      }} />
+                    <strong>{active.name}</strong>
+                    <span className={s.writingSuggestClamp} title={active.description}>{active.description}</span>
+                  </label>
+                </div>
+              </div>
+            </section>;
+          }
           const open = !folded.has(key);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
           return <section key={key}>
@@ -567,7 +629,7 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
-                    {/* Which kind of write: Brief or Detailed summary, Coding or Testing write. */}
+                    {/* Kind and length for an engineering write. Topics stay untitled. */}
                     {type !== 'recap' && <span className={s.writingSuggestionKind}>{t(`replay.write.kind.${type}`)}</span>}
                     <label className={s.writingTimeSelect}>
                       <select aria-label={t('replay.write.length')} disabled={submitting} value={chosenMinutes(suggestion)}

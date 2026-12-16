@@ -3788,6 +3788,24 @@
   pointer-events: none;
 }
 
+.writingSummaryHead {
+  flex-wrap: wrap;
+}
+
+.writingSummaryHead > span:first-child {
+  min-width: 0;
+}
+
+.writingSummaryLevel {
+  flex: none;
+}
+
+.writingSummaryLevel select {
+  max-width: 18rem;
+  color: var(--km-text);
+  font-weight: 600;
+}
+
 .writingDialog.eadPilotDialog {
   width: min(540px, calc(100% - 24px));
 }
