@@ -4411,3 +4411,7 @@
   .header:has(.annotationHost:not(:empty)) .recordingType {display:none}
   .annotationHost {max-width: none;}
 }
+
+.header:has([data-ink-row]) { margin-bottom:46px; }
+.docDrawingBar [data-ink-row] {top:42px;}
+.docDrawingBar:has([data-ink-row]) {margin-bottom:90px;}

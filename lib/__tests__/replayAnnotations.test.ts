@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
 import {
+  resizeElement,
+  resizeHandles,
   defaultTiming,
   annotationFrames,
   activeAnnotationFrame,
@@ -166,4 +168,30 @@ it('keeps a frame active between strokes and across screenshots, but isolates do
   expect(onReplaySurface(marks[0], 'doc:10')).toBe(false);
   expect(onReplaySurface({ ...marks[0], frame: 'doc:8' }, 'doc:10')).toBe(false);
   expect(onReplaySurface({ ...marks[0], frame: 'doc:8' }, 'doc:8')).toBe(true);
+});
+
+it('resizes endpoints, corners and pen strokes without changing timing', () => {
+  const timing = defaultTiming(6550);
+  const [a, box, pen] = cleanMarks(
+    [
+      { ...arrow, timing },
+      { ...arrow, id: 'box', shape: 'rect', timing },
+      { ...arrow, id: 'p', shape: 'pen', path: [0, 0.1, 0.2, 0.4, 0.4, 1], timing },
+    ],
+    1,
+  )!;
+  expect(resizeElement(a, 1, 0.6, 0.7).points).toEqual([0, 0.1, 0.6, 0.7]);
+  expect(resizeHandles(box)).toHaveLength(4);
+  const resized = resizeElement(box, 2, 0.7, 0.85);
+  resized.points.forEach((v,i)=>expect(v).toBeCloseTo([0,0.1,0.7,0.85][i]));
+  expect(resized.timing).toEqual(timing);
+  const stroke = resizeElement(pen, 2, 0.8, 1);
+  stroke.path!.forEach((v,i)=>expect(v).toBeCloseTo([0,0.1,0.4,0.4,0.8,1][i]));
+  expect(pen.path![2]).toBe(0.2);
+});
+it('round trips Unicode labels and rejects blank or oversized text', () => {
+  const label = { ...arrow, shape: 'text', text: '刷新 Refresh', timing: defaultTiming(6550) };
+  expect(cleanMarks([label], 1)).toEqual([label]);
+  for (const text of [undefined, '  ', {}, 'a'.repeat(241)])
+    expect(cleanMarks([{ ...label, text }], 1)).toBeNull();
 });

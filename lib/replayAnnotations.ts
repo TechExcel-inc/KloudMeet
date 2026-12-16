@@ -1,6 +1,6 @@
 import { MARK_SHAPES, type PlannedMark, type WritingMark } from './writingMarks';
 
-export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen'] as const;
+export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'text'] as const;
 export type DrawingTool = (typeof drawingTools)[number];
 export type ReplayMark = {
   id: string;
@@ -14,6 +14,7 @@ export type ReplayMark = {
   shape: DrawingTool | WritingMark['shape'];
   points: WritingMark['points'];
   path?: number[];
+  text?: string;
   color: string;
   // A reviewed AI mark supersedes its generated counterpart, including after deletion.
   ai?: string;
@@ -87,6 +88,11 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       m.points.length !== 4 ||
       typeof m.color !== 'string' ||
       !/^#[a-f0-9]{6}$/i.test(m.color) ||
+      (m.shape === 'text' &&
+        (typeof m.text !== 'string' ||
+          !m.text.trim() ||
+          m.text.length > 240 ||
+          m.ai !== undefined)) ||
       (m.shape === 'pen' &&
         (!coords(m.path) || m.path.length < 4 || m.path.length > 1024 || m.path.length % 2)) ||
       (m.ai !== undefined && (typeof m.ai !== 'string' || !/^m\d+$/.test(m.ai)))
@@ -112,6 +118,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       shape: m.shape,
       points: m.points,
       color: m.color,
+      ...(m.shape === 'text' ? { text: m.text } : {}),
       ...(m.shape === 'pen' ? { path: m.path } : {}),
       ...(m.ai ? { ai: m.ai, hidden: m.hidden === true } : {}),
     });
@@ -249,4 +256,50 @@ export function activeAnnotationFrame(
       return f;
   }
   return undefined;
+}
+export function resizeHandles(mark: ReplayMark) {
+  const [x, y, u, v] = mark.points;
+  if (mark.shape === 'line' || mark.shape === 'arrow')
+    return [
+      [x, y],
+      [u, v],
+    ];
+  const values = mark.path ?? mark.points;
+  const xs = values.filter((_, i) => !(i % 2)),
+    ys = values.filter((_, i) => i % 2);
+  const left = Math.min(...xs),
+    right = Math.max(...xs),
+    top = Math.min(...ys),
+    bottom = Math.max(...ys);
+  return [
+    [left, top],
+    [right, top],
+    [right, bottom],
+    [left, bottom],
+  ];
+}
+
+export function resizeElement(mark: ReplayMark, handle: number, x: number, y: number): ReplayMark {
+  const handles = resizeHandles(mark);
+  if (handles.length === 2) {
+    const [a, b, c, d] = mark.points;
+    return { ...mark, points: handle === 0 ? [x, y, c, d] : [a, b, x, y] };
+  }
+  const fixed = handles[(handle + 2) % 4],
+    from = handles[handle];
+  const scale = (n: number, i: number) => {
+    const axis = i % 2,
+      origin = fixed[axis],
+      span = from[axis] - origin;
+    if (!span) return n;
+    const delta = (axis ? y : x) - origin;
+    const extent =
+      Math.sign(span) * Math.max(Math.min(0.008, Math.abs(span)), Math.sign(span) * delta);
+    return Math.min(1, Math.max(0, origin + ((n - origin) * extent) / span));
+  };
+  return {
+    ...mark,
+    points: mark.points.map(scale) as ReplayMark['points'],
+    ...(mark.path ? { path: mark.path.map(scale) } : {}),
+  };
 }
