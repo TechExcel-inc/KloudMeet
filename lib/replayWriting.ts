@@ -76,6 +76,30 @@ export function topicCount(meetingSeconds: number): number {
   return SUGGESTED_TOPIC_LIMIT;
 }
 
+/**
+ * meetingLengthSeconds — 建议用的会议时长。
+ * 会议时长、录制时长、逐字稿结束时间里，取最短的一个正数。
+ * 录制文件常比会议本身长，不能拿它把一场短会算成一小时。
+ *
+ * @param actualMinutes 会议时长（分钟），页面上的「会议时长」
+ * @param durationSeconds 录制文件时长（秒）
+ * @param lines 逐字稿，用最后一条的时间
+ */
+export function meetingLengthSeconds(
+  actualMinutes: number | null | undefined,
+  durationSeconds: number | null | undefined,
+  lines?: readonly { offsetSeconds?: number | null }[],
+): number {
+  const fromMeeting = actualMinutes != null && actualMinutes > 0 ? actualMinutes * 60 : 0;
+  const fromFile = durationSeconds != null && durationSeconds > 0 ? durationSeconds : 0;
+  const fromLines = lines?.reduce((end, line) => (
+    line.offsetSeconds != null && line.offsetSeconds > end ? line.offsetSeconds : end
+  ), 0) ?? 0;
+  const clocks = [fromMeeting, fromFile, fromLines].filter(value => value > 0);
+  if (!clocks.length) return 0;
+  return Math.min(...clocks);
+}
+
 /** The Meeting Summary levels, shortest first. */
 export const SUMMARY_LEVELS = ['brief', 'detail'] as const;
 export type SummaryLevel = (typeof SUMMARY_LEVELS)[number];

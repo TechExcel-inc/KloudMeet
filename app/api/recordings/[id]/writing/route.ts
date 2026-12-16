@@ -12,7 +12,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
-import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, summaryMeetingTitle, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, meetingLengthSeconds, summaryMeetingTitle, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 import { applySuggestedMeetingTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, productsKey, recommendWriting, saveWritingSuggestions, storedSuggestionTitle, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
@@ -86,8 +86,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       // someone asked to refresh; otherwise they are made again (and shown in progress).
       const products = recommending ? await loadEadPilotProducts(req).catch(() => null) : null;
       const previousTitle = recommending ? await storedSuggestionTitle(recording.id) : undefined;
+      const meetingClock = recommending ? await prisma.meeting.findUnique({
+        where: { id: recording.meetingId },
+        select: { actualDurationMinutes: true },
+      }) : null;
+      const clock = meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds);
       if (recommending && body?.refresh !== true) {
-        const saved = await loadWritingSuggestions(recording.id, productsKey(products));
+        const saved = await loadWritingSuggestions(recording.id, productsKey(products), clock);
         if (saved) {
           const appliedTitle = await applySuggestedMeetingTitle(
             recording.meetingId,
@@ -117,7 +122,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           select: { title: true, content: true },
         });
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
-        const made = await recommendWriting(lines, recording.durationSeconds, JSON.stringify(notes).slice(0, 8000), current, products);
+        const made = await recommendWriting(lines, meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines), JSON.stringify(notes).slice(0, 8000), current, products);
         const saved = await saveWritingSuggestions(recording.id, made, productsKey(products));
         const appliedTitle = await applySuggestedMeetingTitle(
           recording.meetingId,

@@ -4,10 +4,10 @@ import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { Prisma, type Recording, type RecordingWriting } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
-import { meetingLanguage, readPresentation, speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
+import { meetingLanguage, readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { meterAiSummary, meterSafely } from '@/lib/billing/usage';
 import { SPEC_PARTS } from '@/lib/writingDocument';
-import { buildReplayWriting, collapseEngineeringSuggestions, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, WRITING_LENGTHS, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingLength, type WritingSuggestion, type WritingType, shapeWritingSuggestions, topicCount, summaryCardTitle, summaryMeetingTitle, type SuggestedWriting, type WritingProduct, isSummaryLevel, isDefaultMeetingTitle, summaryLength, summaryLengthChoices, type SummaryLevel } from '@/lib/replayWriting';
+import { buildReplayWriting, collapseEngineeringSuggestions, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, WRITING_LENGTHS, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingLength, type WritingSuggestion, type WritingType, shapeWritingSuggestions, topicCount, meetingLengthSeconds, summaryCardTitle, summaryMeetingTitle, type SuggestedWriting, type WritingProduct, isSummaryLevel, isDefaultMeetingTitle, summaryLength, summaryLengthChoices, type SummaryLevel } from '@/lib/replayWriting';
 
 export const WRITING_STALE_MS = 10 * 60 * 1000;
 /** Saved suggestions from before version 9 named Brief and Detailed with a level word such as "摘要". Raise this
@@ -358,7 +358,7 @@ export async function recommendWriting(
   existing: readonly Pick<ReplayWriting, 'name' | 'description'>[],
   products: readonly WritingProduct[] | null,
 ): Promise<{ meetingTitle?: string; suggestions: SuggestedWriting[]; meetingSeconds: number }> {
-  const sourceSeconds = duration ?? lines.reduce((seconds, line) => seconds + speakSeconds(line.content), 0);
+  const sourceSeconds = duration != null && duration > 0 ? duration : meetingLengthSeconds(null, null, lines);
   const choices = summaryLengthChoices(sourceSeconds);
   const topics = topicCount(sourceSeconds);
   const summaryRules = `one brief summary of the whole meeting (type brief, minutes ${choices.brief.join(' or ')}) and one detailed summary of the whole meeting (type detail, minutes ${choices.detail.join(' or ')})`;
@@ -385,7 +385,7 @@ export async function recommendWriting(
 }
 
 /** Saved suggestions, when they were made with the current rules and this product list; else null (make them again). */
-export async function loadWritingSuggestions(recordingId: number, products: string): Promise<SavedSuggestions | null> {
+export async function loadWritingSuggestions(recordingId: number, products: string, clockSeconds = 0): Promise<SavedSuggestions | null> {
   const row = await prisma.recordingWriting.findUnique({
     where: { recordingId_id: { recordingId, id: WRITING_SUGGESTIONS_ID } },
     select: { content: true },
@@ -395,7 +395,7 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
     cached.productsKey !== products || typeof cached.suggestedAt !== 'string' || !Array.isArray(cached.suggestions) ||
     typeof cached.meetingSeconds !== 'number' || cached.meetingSeconds < 0) return null;
   const subject = typeof cached.meetingTitle === 'string' ? cached.meetingTitle : '';
-  const meetingSeconds = cached.meetingSeconds;
+  const meetingSeconds = clockSeconds > 0 && cached.meetingSeconds > clockSeconds ? clockSeconds : cached.meetingSeconds;
   const topicLimit = topicCount(meetingSeconds);
   let keptTopics = 0;
   const suggestions = collapseEngineeringSuggestions(cached.suggestions.flatMap(item => {

@@ -9,7 +9,7 @@ import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
   DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isSummaryLevel, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices, summaryCardTitle,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isSummaryLevel, isWritingLength, isWritingType, isWritingVoice, suggestionLengthChoices, summaryCardTitle, topicCount,
   type ReplayWriting, type SummaryLevel, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
@@ -534,9 +534,10 @@ export function ReplayWritingPanel({
             setSuggestions(undefined);
           }}>{t('replay.write.suggestAgain')}</button>}
         </div>}
-        {/* Meeting Summary and AI Coding and Testing stay open. Suggested Topics still fold. */}
+        {/* Suggested Topics fold only when there is more than one. Summary and engineering stay open. */}
         {SUGGESTION_GROUPS.map(({ key, types }) => {
-          const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
+          const matched = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
+          const group = key === 'topics' ? matched.slice(0, topicCount(meetingSeconds)) : matched;
           if (!group.length) return null;
           if (key === 'summary') {
             const summaries = (['brief', 'detail'] as const).flatMap(level => {
@@ -597,11 +598,12 @@ export function ReplayWritingPanel({
               </div>
             </section>;
           }
-          const open = key === 'engineering' || !folded.has(key);
+          const canFold = key === 'topics' && group.length > 1;
+          const open = !canFold || !folded.has(key);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
           return <section key={key}>
             <h3 className={s.writingSuggestHead}>
-              {key === 'engineering' ? <span>{t('replay.write.group.engineering')}</span> : <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
+              {canFold ? <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
                 onClick={() => setFolded(current => {
                   const next = new Set(current);
                   if (open) next.add(key);
@@ -612,7 +614,7 @@ export function ReplayWritingPanel({
                 <svg className={open ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
-              </button>}
+              </button> : <span>{t(`replay.write.group.${key}`)}</span>}
             </h3>
             {open && <div className={s.writingSuggestions}>
               {group.map(suggestion => {
