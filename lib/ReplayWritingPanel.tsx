@@ -534,7 +534,7 @@ export function ReplayWritingPanel({
             setSuggestions(undefined);
           }}>{t('replay.write.suggestAgain')}</button>}
         </div>}
-        {/* Meeting Summary stays open: a dropdown switches Brief and Detailed. Topics and engineering still fold. */}
+        {/* Meeting Summary and AI Coding and Testing stay open. Suggested Topics still fold. */}
         {SUGGESTION_GROUPS.map(({ key, types }) => {
           const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
@@ -597,11 +597,11 @@ export function ReplayWritingPanel({
               </div>
             </section>;
           }
-          const open = !folded.has(key);
+          const open = key === 'engineering' || !folded.has(key);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
           return <section key={key}>
             <h3 className={s.writingSuggestHead}>
-              <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
+              {key === 'engineering' ? <span>{t('replay.write.group.engineering')}</span> : <button type="button" className={s.writingSuggestFold} aria-expanded={open} title={foldLabel}
                 onClick={() => setFolded(current => {
                   const next = new Set(current);
                   if (open) next.add(key);
@@ -612,7 +612,7 @@ export function ReplayWritingPanel({
                 <svg className={open ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
-              </button>
+              </button>}
             </h3>
             {open && <div className={s.writingSuggestions}>
               {group.map(suggestion => {

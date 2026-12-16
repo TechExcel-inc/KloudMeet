@@ -395,7 +395,8 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
     cached.productsKey !== products || typeof cached.suggestedAt !== 'string' || !Array.isArray(cached.suggestions) ||
     typeof cached.meetingSeconds !== 'number' || cached.meetingSeconds < 0) return null;
   const subject = typeof cached.meetingTitle === 'string' ? cached.meetingTitle : '';
-  const topicLimit = topicCount(cached.meetingSeconds);
+  const meetingSeconds = cached.meetingSeconds;
+  const topicLimit = topicCount(meetingSeconds);
   let keptTopics = 0;
   const suggestions = collapseEngineeringSuggestions(cached.suggestions.flatMap(item => {
     if (!item || typeof item !== 'object' || Array.isArray(item) || !isWritingId(item.id)
@@ -409,11 +410,11 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
     const name = item.type === 'brief' || item.type === 'detail'
       ? summaryCardTitle(item.name, subject) || item.name
       : item.name;
-    const minutes = isSummaryLevel(item.type) ? summaryLength(cached.meetingSeconds, item.type, item.minutes) : item.minutes;
+    const minutes = isSummaryLevel(item.type) ? summaryLength(meetingSeconds, item.type, item.minutes) : item.minutes;
     return [{ id: item.id, name, description: item.description, minutes, type: item.type,
       ...(productId !== undefined ? { productId } : {}) }];
-  }), cached.meetingSeconds);
-  return { suggestions, suggestedAt: cached.suggestedAt, meetingSeconds: cached.meetingSeconds,
+  }), meetingSeconds);
+  return { suggestions, suggestedAt: cached.suggestedAt, meetingSeconds,
     ...(typeof cached.meetingTitle === 'string' ? { meetingTitle: cached.meetingTitle } : {}) };
 }
 
