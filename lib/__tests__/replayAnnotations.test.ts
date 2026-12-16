@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest';
-import { replayViewport, cleanMarks, alignedEnds, animationTime } from '../replayAnnotations';
+import {
+  defaultTiming,
+  narrationTiming,
+  strokeProgress,
+  replayViewport,
+  cleanMarks,
+  alignedEnds,
+  animationTime,
+} from '../replayAnnotations';
 import { speechPauses } from '../speechPauses';
 
 const arrow = {
@@ -69,4 +77,45 @@ it('anchors the same LiveDoc page across zoom and scroll and rejects invalid fra
   for (const patch of [{ ready: false }, { revision: null }, { top: 2 }, { width: NaN }]) {
     expect(replayViewport({ ...page, ...patch }, 9)).toBeNull();
   }
+});
+
+it('groups independent timings at one point and replays by media time', () => {
+  const first = defaultTiming(9000);
+  const next = { ...first, delayMs: 2000, durationMs: 5000, drawMs: 1000 };
+  expect(strokeProgress(first, 8999)).toBeNull();
+  expect(strokeProgress(first, 9250)).toBe(0.5);
+  expect(strokeProgress(first, 18999)).toBe(1);
+  expect(strokeProgress(first, 19000)).toBeNull();
+  expect(strokeProgress(next, 10999)).toBeNull();
+  expect(strokeProgress(next, 11500)).toBe(0.5);
+  expect(strokeProgress(next, 16000)).toBeNull();
+  expect(strokeProgress(next, 11500)).toBe(0.5);
+  expect(strokeProgress({ ...first, drawMs: 0 }, 9000)).toBe(1);
+  expect(
+    cleanMarks(
+      [
+        { ...arrow, timing: first },
+        { ...arrow, id: 'two', timing: next },
+      ],
+      1,
+    )?.map((m) => m.timing),
+  ).toEqual([first, next]);
+});
+it('rejects invalid and unbounded element timings', () => {
+  for (const bad of [
+    { pointMs: -1 },
+    { delayMs: 0.01 },
+    { durationMs: 0 },
+    { drawMs: 10001 },
+    { pointMs: Infinity },
+    { delayMs: '400' },
+  ]) {
+    expect(cleanMarks([{ ...arrow, timing: { ...defaultTiming(0), ...bad } }], 1)).toBeNull();
+  }
+});
+
+it('retains narration compression when an AI suggestion becomes editable', () => {
+  const t = narrationTiming(2, 3, 2, { delay: 0.5, draw: 1 });
+  expect(t).toEqual({ pointMs: 2000, delayMs: 250, durationMs: 10000, drawMs: 500 });
+  expect(strokeProgress(t, 2500)).toEqual(0.5);
 });

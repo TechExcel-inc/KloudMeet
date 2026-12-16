@@ -7,7 +7,7 @@ const mock = vi.hoisted(() => ({
   rows: new Map<string, { content: { version: string } }>(),
 }));
 vi.mock('@/lib/recordingShare', () => ({
-  findRecordingByKey: async () => ({ id: 3 }),
+  findRecordingByKey: async () => ({ id: 3, meetingId: 4 }),
   authorizeRecordingView: async () => ({ memberId: mock.member }),
   isRecordingResponse: () => false,
 }));
@@ -18,6 +18,12 @@ vi.mock('@/lib/replayWriting.server', () => ({
 }));
 vi.mock('@/lib/db', () => ({
   prisma: {
+    meeting: {
+      findUnique: async () => ({
+        createdByMemberId: 1,
+        meetingRoles: { host: 'km_3_x', cohosts: ['km_4_x'], presenters: ['km_2_x'] },
+      }),
+    },
     recordingWriting: {
       findUnique: vi.fn(({ where }) =>
         where.recordingId_id.id === 'legacy-3' ? {} : mock.rows.get(where.recordingId_id.id),
@@ -38,7 +44,7 @@ const put = (body: object) =>
   PUT(
     new NextRequest(url, {
       method: 'PUT',
-      body: JSON.stringify({ revision: 'revision', marks: [], ...body }),
+      body: JSON.stringify({ revision: 'revision', scope: 'meeting', marks: [], ...body }),
     }),
     ctx,
   );
@@ -46,22 +52,24 @@ beforeEach(() => {
   mock.member = 1;
   mock.rows.clear();
 });
-it('isolates drafts, restricts publishing and gives guests read-only published marks', async () => {
-  mock.member = 2;
-  expect((await put({ publish: true })).status).toBe(403);
-  const draft = await (await put({})).json();
-  expect((await get()).draft.version).toBe(draft.version);
-  mock.member = 1;
-  expect((await get()).draft).toBeNull();
-  const shared = await (await put({ publish: true })).json();
-  mock.member = null;
-  expect(await get()).toMatchObject({
-    draft: null,
-    shared: { version: shared.version },
-    editable: false,
-    manage: false,
-  });
-  expect((await put({})).status).toBe(401);
+it('only the owner, host and co-host edit one layer, never promoting old drafts', async () => {
+  expect((await put({ publish: false })).status).toBe(400);
+  const shared = await (await put({})).json();
+  let version = shared.version;
+  for (const member of [3, 4]) {
+    mock.member = member;
+    expect((await get()).editable).toBe(true);
+    const response = await put({ version });
+    expect(response.status).toBe(200);
+    version = (await response.json()).version;
+  }
+  for (const member of [2, 5, null]) {
+    mock.member = member;
+    const data = await get();
+    expect(data).toMatchObject({ editable: false, shared: { version } });
+    expect(data).not.toHaveProperty('draft');
+    expect((await put({ version })).status).toBe(member === null ? 401 : 403);
+  }
 });
 it('rejects invalid geometry, stale writes and concurrent updates', async () => {
   expect((await put({ marks: [{}] })).status).toBe(400);

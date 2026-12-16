@@ -1,4 +1,4 @@
-import { MARK_SHAPES, type WritingMark } from './writingMarks';
+import { MARK_SHAPES, type PlannedMark, type WritingMark } from './writingMarks';
 
 export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen'] as const;
 export type DrawingTool = (typeof drawingTools)[number];
@@ -8,6 +8,9 @@ export type ReplayMark = {
   frame: string;
   line: number;
   until: number;
+  // Elements at the same section and playback offset share one annotation point.
+  // Untimed legacy drawings keep their original sentence range.
+  timing?: { pointMs: number; delayMs: number; durationMs: number; drawMs: number };
   shape: DrawingTool | WritingMark['shape'];
   points: WritingMark['points'];
   path?: number[];
@@ -16,6 +19,44 @@ export type ReplayMark = {
   ai?: string;
   hidden?: boolean;
 };
+
+export function defaultTiming(pointMs: number) {
+  return { pointMs, delayMs: 0, durationMs: 10000, drawMs: 500 };
+}
+
+// Convert the narration pen's compressed sequence back to playback milliseconds.
+export function narrationTiming(
+  start: number,
+  end: number,
+  sequence: number,
+  proposal: Pick<PlannedMark, 'delay' | 'draw'>,
+) {
+  const span = Math.max(0.001, end - start);
+  const scale = 1000 / Math.max(1, sequence / span);
+  return {
+    ...defaultTiming(Math.ceil(start * 1000)),
+    delayMs: Math.round(proposal.delay * scale),
+    drawMs: Math.round(proposal.draw * scale),
+  };
+}
+
+function validTiming(t: NonNullable<ReplayMark['timing']>) {
+  return (
+    t &&
+    [t.pointMs, t.delayMs, t.durationMs, t.drawMs].every(
+      (n) => Number.isSafeInteger(n) && n >= 0 && n <= 86400000,
+    ) &&
+    t.durationMs > 0 &&
+    t.drawMs <= t.durationMs
+  );
+}
+
+// Use the narration clock, so seeking, pausing and changing speed need no timers.
+export function strokeProgress(t: NonNullable<ReplayMark['timing']>, elapsedMs: number) {
+  const age = elapsedMs - t.pointMs - t.delayMs;
+  if (age < 0 || age >= t.durationMs) return null;
+  return t.drawMs ? Math.min(1, age / t.drawMs) : 1;
+}
 
 export function cleanMarks(value: unknown, sections: number): ReplayMark[] | null {
   if (!Array.isArray(value) || value.length > 200) return null;
@@ -30,6 +71,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       typeof m.id !== 'string' ||
       !/^[\w-]{1,64}$/.test(m.id) ||
       ids.has(m.id) ||
+      (m.timing !== undefined && !validTiming(m.timing)) ||
       !Number.isInteger(m.section) ||
       m.section < 0 ||
       m.section >= sections ||
@@ -53,6 +95,16 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
     ids.add(m.id);
     result.push({
       id: m.id,
+      ...(m.timing
+        ? {
+            timing: {
+              pointMs: m.timing.pointMs,
+              delayMs: m.timing.delayMs,
+              durationMs: m.timing.durationMs,
+              drawMs: m.timing.drawMs,
+            },
+          }
+        : {}),
       section: m.section,
       frame: m.frame,
       line: m.line,

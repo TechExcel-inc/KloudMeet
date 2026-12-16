@@ -74,6 +74,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const stop = useRef<AbortController | null>(null);
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
   const wantsPlayback = useRef(false);
+  const pausedPoint = useRef<number | undefined>(undefined);
   const startFraction = useRef(0);
   const request = useRef(0);
   const refreshed = useRef(false);
@@ -186,14 +187,16 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   }
 
   /** Nothing is requested (or generated) before someone presses Play. */
-  function playFrom(position: number, fraction = 0, refresh = false) {
+  function playFrom(position: number, fraction = 0, refresh = false, point?:number) {
     const media = audio.current;
-    wantsPlayback.current = true;
+    pausedPoint.current=point;
+    wantsPlayback.current = point===undefined;
     setEnded(false);
     setError(null);
     if (!refresh && position === at && clip && media && media.readyState >= 1) {
-      media.currentTime = fraction * clip.seconds;
-      startMedia();
+      media.currentTime = point ?? fraction * clip.seconds;
+      if(point===undefined) startMedia();
+      else {media.pause();setSeconds(media.currentTime)}
       return;
     }
     media?.pause();
@@ -269,9 +272,22 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const [decoded, setDecoded] = useState<Set<string>>(() => new Set());
   const line = cue?.line ?? 0;
   const plan = shot ? plans.get(shot.key) ?? null : null;
+  const lengths = queue.map(section => durations[section.index] ?? presentation.slides[section.index].seconds);
+  const starts:number[]=[];
+  let running=0;
+  queue.forEach((part,i)=>{starts[part.index]=running;running+=lengths[i]});
   const drawing = useReplayDrawing({
+    starts, audio, seconds, inkSeconds: plan?.inkSeconds ?? 0,
+    lineStart: (current?.lines[line - 1]?.end ?? 0) * (clip?.seconds ?? 0),
+    lineEnd: (current?.lines[line]?.end ?? 1) * (clip?.seconds ?? 0),
+    pause:()=>{wantsPlayback.current=false;audio.current?.pause()},
+    jump:(index,time)=>{
+      const position=queue.findIndex(part=>part.index===index);
+      if(position<0)return;
+      setFollowing(true);
+      playFrom(position,0,false,time);
+    },
     recordingKey, writingId, section: cue?.section ?? 0, line,
-    last: Math.max(line, (current?.lines.length ?? 1)-1),
     frame: shot && decoded.has(shot.url) ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : null,
     paused: !playing && !!clip && !loading && !error && !regenerating,
     proposals: plan?.marks.filter(mark => mark.line === line) ?? [],
@@ -384,7 +400,6 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     return () => window.clearTimeout(timer);
   }, [note]);
 
-  const lengths = queue.map(section => durations[section.index] ?? presentation.slides[section.index].seconds);
   const total = lengths.reduce((sum, length) => sum + length, 0);
   const elapsed = ended ? total : at === null ? 0
     : lengths.slice(0, at).reduce((sum, length) => sum + length, 0) + fraction * lengths[at];
@@ -421,6 +436,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   const alert = note ? note !== 'copied' : !!error || (!busy && !regenerating && (notice ? notice.alert : noSpeaker && playing));
 
   return <div ref={root} className={s.sharedWritingScroll} onWheel={readOnOwn} onTouchMove={readOnOwn}>
+    <div className={s.docDrawingBar}>{drawing.toolbar}{drawing.timeline(total)}</div>
     <div className={s.docPlayBar} role="toolbar" aria-label={t('replay.write.aiPlay')}>
       {queue.length > 0 && <>
         <button type="button" className={s.docPlayBtn} onClick={toggle} title={label} disabled={regenerating}>
@@ -484,7 +500,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
       onLoadedMetadata={event => {
         if (!clip) return;
         const media = event.currentTarget;
-        media.currentTime = startFraction.current * clip.seconds;
+        media.currentTime = pausedPoint.current ?? startFraction.current * clip.seconds;
         media.playbackRate = rate;
         setSeconds(media.currentTime);
         setLoading(false);

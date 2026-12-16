@@ -4392,3 +4392,16 @@
 .docMarks[data-synced] .docMarkBadge {
   transform: translate(-50%, -50%);
 }
+
+.docDrawingBar {
+  position: sticky;
+  top: 0;
+  z-index: 19;
+  margin-right: min(50%, 380px);
+}
+@media (max-width: 800px) {
+  .docDrawingBar {
+    top: 76px;
+    margin-right: 0;
+  }
+}

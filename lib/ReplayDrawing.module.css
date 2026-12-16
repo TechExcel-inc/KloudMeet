@@ -1,17 +1,14 @@
 .bar,
 .notice {
-  position: absolute;
+  position: relative;
   z-index: 12;
-  top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   flex-wrap: wrap;
-  width: max-content;
-  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  width: 100%;
   padding: 5px;
   border: 1px solid #ffffff32;
   border-radius: 12px;
@@ -75,13 +72,63 @@
   pointer-events: auto;
   cursor: crosshair;
 }
+
+.points,
+.timing {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.points {
+  overflow-x: auto;
+  max-width: 100%;
+  color: #c8c6ff;
+}
+.points svg {
+  flex-shrink: 0;
+}
+.timing {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.timing input {
+  background: #303449;
+  width: 65px;
+  margin-left: 4px;
+  cursor: text;
+}
 .notice {
-  top: auto;
-  bottom: 12%;
-  padding: 7px 14px;
+  cursor: pointer;
 }
 
-.bar[data-bottom] {
-  top: auto;
-  bottom: 10px;
+.timeline {
+  position: relative;
+  height: 14px;
+  margin: 0 8px;
+  background: linear-gradient(#a9a4ff80, #a9a4ff80) center / 100% 2px no-repeat;
+}
+.timeline button {
+  position: absolute;
+  transform: translateX(-50%);
+  width: 16px;
+  height: 14px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.timeline button::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: auto;
+  border: 1px solid #211f3c;
+  background: #ffc47a;
+  transform: rotate(45deg);
+}
+.timeline button:is(:hover, :focus-visible, [aria-pressed='true'])::before {
+  background: #fff;
+  box-shadow: 0 0 0 2px #706aea;
 }

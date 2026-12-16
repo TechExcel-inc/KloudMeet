@@ -37,7 +37,7 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
   marks?: ReadonlyMap<string, ShotPlan>;
   /** Playback is paused: drawings in progress hold still */
   paused?: boolean;
-  drawing?: {toolbar:React.ReactNode; layer:React.ReactNode; editing:boolean};
+  drawing?: {layer:React.ReactNode; editing:boolean};
   penClock?: PenClock;
   onDecoded?: (url:string)=>void;
 }) {
@@ -59,7 +59,6 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
         <span className={s.docShotFrame}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={block.shot.url} alt={label} onLoad={()=>onDecoded?.(block.shot.url)} />
-          {showing && drawing?.toolbar}
           {showing && drawing?.layer}
           {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} clock={penClock} preview={drawing?.editing} />}
         </span>

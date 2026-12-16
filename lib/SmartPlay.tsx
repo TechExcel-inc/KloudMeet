@@ -24,7 +24,7 @@ import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
-type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
+type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
   recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
@@ -265,8 +265,23 @@ export function SmartPlay({
     Math.abs(viewport.ms - docMs) <= (playing ? 350 : 1) &&
     !availableLiveDoc.screens.some(sc => docMs >= sc.startMs && (sc.endMs === null || docMs < sc.endMs))
     ? viewport : null;
+  const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
+    starts.push(starts[index] + (durations[index] ?? part.seconds));
+    return starts;
+  }, [0]), [slides, durations]);
   const drawing = useReplayDrawing({
-    recordingKey, writingId, section: selection.index, line, last: Math.max(line, ends.length-1),
+    audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
+    lineStart: (ends[line - 1] ?? 0) * (clip?.seconds ?? 0),
+    lineEnd: (ends[line] ?? 1) * (clip?.seconds ?? 0),
+    pause:()=>{wantsPlayback.current=false; audio.current?.pause()},
+    jump:(index,time)=>{
+      wantsPlayback.current=false;
+      const media=audio.current;
+      media?.pause();
+      if(index===selection.index && clip && media && media.readyState>=1) seekSection(media,time);
+      else select(index,0,false,time);
+    },
+    recordingKey, writingId, section: selection.index, line,
     frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? null,
     paused: !playing && !buffering && !!clip && !error,
     proposals: rawPlan?.marks.filter(mark => mark.line === line) ?? [],
@@ -280,10 +295,6 @@ export function SmartPlay({
   const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
   const focus = drawing.editing || drawing.active.length || !drawing.visible ? null : (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
-  const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
-    starts.push(starts[index] + (durations[index] ?? part.seconds));
-    return starts;
-  }, [0]), [slides, durations]);
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
     [slides, transcript, timestamps]);
@@ -324,14 +335,14 @@ export function SmartPlay({
 
   useEffect(syncReplayVisual, [syncReplayVisual]);
 
-  function select(index: number, fraction = 0, refresh = false) {
+  function select(index: number, fraction = 0, refresh = false, point?: number) {
     audio.current?.pause();
     setClip(null);
     setSeconds(0);
     setPlaying(false);
     setEnded(false);
     setSeekId((id) => id + 1);
-    setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
+    setSelection((prior) => ({ index, fraction, point, revision: prior.revision + 1, refresh }));
   }
 
   function playFrom(index: number, fraction = 0) {
@@ -390,6 +401,7 @@ export function SmartPlay({
 
   return (
     <>
+      {drawing.toolbar}
       <div className={s.smartVisual}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={sourceSeconds === null || !!shot}>
@@ -415,7 +427,6 @@ export function SmartPlay({
         ) : (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
-        {drawing.toolbar}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (
           <div className={s.smartCue}>
             {cueName && <span className={s.cueWho}>{cueName}</span>}
@@ -498,7 +509,7 @@ export function SmartPlay({
         onLoadedMetadata={(event) => {
           if (!clip) return;
           const media = event.currentTarget;
-          media.currentTime = selection.fraction * clip.seconds;
+          media.currentTime = selection.point ?? selection.fraction * clip.seconds;
           setSeconds(media.currentTime);
           setBuffering(false);
           if (wantsPlayback.current) playMedia(media);
@@ -527,7 +538,7 @@ export function SmartPlay({
           if (selection.index + 1 < slides.length) select(selection.index + 1);
           else setEnded(true);
         }} />
-      <ReplayTransport mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
+      <ReplayTransport markers={drawing.timeline(totalSeconds)} mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
         playing={playing} silent={false} presenting={false}
         playback={{ duration: totalSeconds, onToggle: toggle, onSeek: seek, playDisabled: !clip || !!error }}>
         {children}
