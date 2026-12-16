@@ -33,7 +33,13 @@ export async function loadWritingDocument(
   recording: Pick<Recording, 'id' | 'createdAt' | 'livedocStartedAt' | 'mediaStartedAt'>,
   writing: ReplayWriting & { presentation: NonNullable<ReplayWriting['presentation']> },
 ) {
-  return writingDocument(writing, writing.presentation, await loadWritingShots(recording));
+  const ids = writing.presentation.slides.flatMap(slide => slide.specShotId ? [slide.specShotId] : []);
+  if (!ids.length) return writingDocument(writing, writing.presentation, await loadWritingShots(recording));
+  const rows = await prisma.recordingSection.findMany({
+    where: {recordingId: recording.id, kind:'spec-shot', status:'READY', id:{in:ids}},
+    select: {id:true,storageKey:true,startMs:true,endMs:true},
+  });
+  return writingDocument(writing, writing.presentation, rows.map(row => ({...row,key:String(row.id),startMs:row.startMs??0})));
 }
 
 /** The address of one screenshot for readers of a shared document. It works as long as the reader may view the recording. */

@@ -1,0 +1,105 @@
+.review,
+.review fieldset,
+.review label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.review {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.review header {
+  display: flex;
+  gap: 6px;
+}
+.review header span {
+  flex: 1;
+  text-align: center;
+  font-size: 12px;
+  padding: 6px 0;
+  border-bottom: 2px solid #8886;
+}
+.review header [aria-current] {
+  border-color: #8775ff;
+  font-weight: 700;
+}
+.review small,
+.review p {
+  opacity: 0.83;
+  margin: 0;
+}
+.review b,
+.review a {
+  color: #897dff;
+}
+.review details {
+  max-height: 150px;
+  overflow: auto;
+}
+.review summary {
+  cursor: pointer;
+}
+.review label {
+  gap: 4px;
+}
+.review :is(input, select, textarea, button) {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: inherit;
+  background: #8881;
+  border: 1px solid #8886;
+  min-width: 0;
+}
+.review option {
+  background: Canvas;
+  color: CanvasText;
+}
+.review button {
+  cursor: pointer;
+  font-weight: 600;
+}
+.review button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.review button.primary {
+  background: #5851c9;
+  color: white;
+}
+.review [role='alert'] {
+  color: #ea675f;
+}
+.review img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  margin: 8px 0;
+}
+.review article {
+  border-top: 1px solid #8886;
+  padding-top: 12px;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+.review article label {
+  margin: 12px 0;
+}
+.review textarea {
+  resize: vertical;
+}
+.review article button {
+  margin: 4px 4px 4px 0;
+  font-size: 13px;
+}
+.review header {
+  scroll-margin-top: 12px;
+}

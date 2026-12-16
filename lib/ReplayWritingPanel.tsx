@@ -1,5 +1,7 @@
 'use client';
 
+import { SpecReview } from './SpecReviewPanel';
+import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { writingSharePath } from '@/lib/recordingReplayPath';
@@ -103,7 +105,12 @@ export function ReplayWritingPanel({
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const [pilotEnabled, setPilotEnabled] = useState(false);
+  const [review, setReview] = useState<WritingSuggestion>();
+  useEffect(() => {
+    setPilotEnabled(new URLSearchParams(location.search).get('pilotSpec') === '1');
+  }, []);
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
   const [writings, setWritings] = useState<ReplayWriting[]>([]);
   const [loading, setLoading] = useState(true);
@@ -184,6 +191,8 @@ export function ReplayWritingPanel({
     current.p1Spec?.status !== 'filed' && current.p1Spec?.status !== 'filing';
   const p1WriteId = canManage && p1Pending ? current.id : undefined;
   useEffect(() => {
+    // An opt-in walkthrough must not file the source spec just because it was opened.
+    if (new URLSearchParams(location.search).get('pilotSpec') === '1') return;
     if (!p1WriteId || p1Asked.current.has(p1WriteId)) return;
     p1Asked.current.add(p1WriteId);
     const query = new URLSearchParams({ write: p1WriteId });
@@ -200,8 +209,8 @@ export function ReplayWritingPanel({
   const selectedPresentation = current?.presentation ?? null;
   // The write as its document: text with each screenshot at the sentence it belongs to.
   const currentDocument = useMemo(
-    () => current?.presentation ? writingDocument(current, current.presentation, viewShots(notesOnly ? shots : undefined)) : null,
-    [current, shots, notesOnly],
+    () => current?.presentation ? writingDocument(current, current.presentation, viewShots(reviewShots(current.presentation, recordingKey, notesOnly ? shots : undefined))) : null,
+    [current, shots, notesOnly, recordingKey],
   );
   useEffect(() => {
     onSelectionChange(selectedPresentation ? selected : null, selectedPresentation);
@@ -254,7 +263,7 @@ export function ReplayWritingPanel({
     }
   }, [legacyFocus]);
 
-  const shouldSuggest = canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
+  const shouldSuggest = !review && canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
   const availableSuggestions = useMemo(
     () => collapseEngineeringSuggestions(availableWritingSuggestions(suggestions ?? [], writings)),
     [suggestions, writings],
@@ -353,6 +362,7 @@ export function ReplayWritingPanel({
   }
 
   function cancelDialog() {
+    setReview(undefined);
     if (draft && chooser) {
       setDraft(undefined);
       setRequestFailed(false);
@@ -436,6 +446,21 @@ export function ReplayWritingPanel({
   }
 
   function suggestionList(folded = foldedGroups, setFolded = setFoldedGroups) {
+    const engineering = pilotEnabled && pickedSuggestions.find(item => item.type==='coding'||item.type==='testing');
+    const waitingForProduct = engineering && engineering.productId !== undefined &&
+      !products?.some(p=>p.id===engineering.productId);
+    const pilotTopic = pilotEnabled && pickedSuggestions.find(item =>
+      (item.type === 'coding' || item.type === 'testing') &&
+      products?.some(p => p.id === item.productId && /^si\s*meet$/i.test(p.name.trim())));
+    if (review) return <SpecReview key={review.id} endpoint={endpoint} id={review.id}
+      minutes={chosenMinutes(review)} recordingKey={recordingKey} revise={writings.some(w=>w.id===review.id)} onCancel={() => {setReview(undefined);if(writings.some(w=>w.id===review.id))setChooser(false);}}
+      onSave={(items,outputId) => {
+        setWritings(items);
+        setPickedIds(ids => ids.filter(id => id !== review.id));
+        setReview(undefined);
+        selectWrite(outputId);
+      }}/>;
+
     return <>
       {suggestionFailed ? <div role="alert">
         <p>{t('replay.write.analysisFailed')}</p>
@@ -513,10 +538,12 @@ export function ReplayWritingPanel({
             </div>}
           </section>;
         })}
+        {waitingForProduct && <p role="status">{t(products === undefined ? 'replay.write.loadingProducts' : 'replay.write.productsUnavailable')}</p>}
+        {pilotTopic && pickedSuggestions.length > 1 && <p role="status">{locale==='zh'?'请单独审阅编程与测试主题。':'Select the coding and testing topic on its own to review it.'}</p>}
         <div className={s.writingSuggestActions}>
-          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length}
-            onClick={() => void generateSelected()}>
-            {t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
+          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || !!waitingForProduct || (!!pilotTopic && pickedSuggestions.length > 1)}
+            onClick={() => pilotTopic ? setReview(pilotTopic) : void generateSelected()}>
+            {pilotTopic ? (locale === 'zh' ? '在产品中审阅' : 'Review in Product') : t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
         </div>
@@ -769,6 +796,13 @@ export function ReplayWritingPanel({
           </div>
         </details>}
       </div>}
+      {pilotEnabled && canCreate && current?.presentation && (current.type==='coding'||current.type==='testing') &&
+        current.product && /^si\s*meet$/i.test(current.product.name.trim()) && !chooser &&
+        <button type="button" className={s.writingSuggestGo} onClick={()=>{
+          setMinuteOverrides(prev=>({...prev,[current.id]:current.minutes}));
+          setReview({...current,choices:[current.minutes],productId:current.product?.id});
+          setChooser(true);
+        }}>{locale==='zh'?'在产品中审阅':'Review in Product'}</button>}
       {sharedWriteMissing && <p className={s.writingNotice} role="status">{t('replay.write.sharedUnavailable')}</p>}
       {shareOpen && current?.presentation && <dialog ref={shareDialog} className={s.writingDialog}
         aria-labelledby="writing-share-title" onClose={() => {
@@ -867,11 +901,11 @@ export function ReplayWritingPanel({
         }}>
         {chooser && !draft ? <div className={s.writingChooser}>
           <div className={s.writingDialogHeader}>
-            <h2 id="ai-write-dialog-title">{t('replay.write.newTitle')}</h2>
+            <h2 id="ai-write-dialog-title">{review ? (locale==='zh'?'在产品中审阅':'Review in Product') : t('replay.write.newTitle')}</h2>
             <button type="button" className={s.replayBtn} data-cancel aria-label={t('replay.write.close')}
-              disabled={submitting} onClick={() => setChooser(false)}><X aria-hidden="true" /></button>
+              disabled={submitting} onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>
-          {suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
+          {!review && suggestions !== undefined && <h3>{t('replay.write.suggestions')}</h3>}
           {suggestionList(chooserFolds, setChooserFolds)}
         </div> : draft && <form onSubmit={event => {
           event.preventDefault();

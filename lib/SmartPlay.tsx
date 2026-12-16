@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewShots } from './specReview';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play } from 'lucide-react';
@@ -27,7 +28,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
@@ -74,6 +75,7 @@ export function SmartPlay({
   const [videoFailed, setVideoFailed] = useState(false);
   const onLiveDocFailure = useCallback(() => setLiveDocFailed(true), []);
   const [error, setError] = useState<NarrationError | null>(null);
+  const shots = useMemo(() => [...(reviewShots(presentation, recordingKey, meetingShots) ?? [])], [presentation, recordingKey, meetingShots]);
   const [marks, setMarks] = useState<WritingMarks | null>(null);
   /** AI Play was pressed: the drawings are made if they are not yet */
   const [wantMarks, setWantMarks] = useState(0);
@@ -237,7 +239,7 @@ export function SmartPlay({
   const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
   const shows = marks?.sections[String(selection.index)];
   const chosen = shows?.[line]?.shot;
-  const shot = (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
+  const shot = slide.specShotId ? viewed.find(item => item.id === slide.specShotId) : (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
   const upcomingSmartShotUrls = useMemo(
     () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3).map((item) => item.url),

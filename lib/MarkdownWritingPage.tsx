@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewShots } from './specReview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Menu, Pause, Pencil, Play } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
@@ -61,7 +62,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
 }) {
   const { t } = useI18n();
   const writingId = writing.id;
-  const doc = useMemo(() => writingDocument(writing, presentation, viewShots(shots)), [writing, presentation, shots]);
+  const doc = useMemo(() => writingDocument(writing, presentation, viewShots(reviewShots(presentation, recordingKey, shots))), [writing, presentation, recordingKey, shots]);
   const queue = useMemo(() => playbackSections(doc), [doc]);
   const blocksOf = useMemo(() => new Map(doc.groups.flatMap(group => group.sections).map(section => [section.index, section.blocks])), [doc]);
 
