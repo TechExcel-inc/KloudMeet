@@ -117,9 +117,11 @@ export function useMeetingChat({
     sync();
     room.on(RoomEvent.ParticipantConnected, sync);
     room.on(RoomEvent.ParticipantDisconnected, sync);
+    room.on(RoomEvent.ParticipantNameChanged, sync);
     return () => {
       room.off(RoomEvent.ParticipantConnected, sync);
       room.off(RoomEvent.ParticipantDisconnected, sync);
+      room.off(RoomEvent.ParticipantNameChanged, sync);
     };
   }, [room]);
   const livedocInstanceIdRef = React.useRef(livedocInstanceId);

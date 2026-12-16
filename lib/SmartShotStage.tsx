@@ -85,6 +85,8 @@ export function SmartShotStage({
           ref={image}
           src={src}
           alt={alt}
+          loading="eager"
+          decoding="sync"
           onLoad={(event) =>
             setPicture({
               width: event.currentTarget.naturalWidth,

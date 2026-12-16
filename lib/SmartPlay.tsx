@@ -10,7 +10,8 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
-import type { ShareShot } from '@/lib/shareShot';
+import { upcomingShots, type ShareShot } from '@/lib/shareShot';
+import { useShotCache } from '@/lib/useShotCache';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
@@ -238,6 +239,11 @@ export function SmartPlay({
   const chosen = shows?.[line]?.shot;
   const shot = (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
+  const upcomingSmartShotUrls = useMemo(
+    () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3).map((item) => item.url),
+    [shots, sourceSeconds],
+  );
+  const readyShotUrl = useShotCache(shot?.url ?? null, upcomingSmartShotUrls);
   const plan = useMemo(() => {
     const drawn = shotKey ? marks?.shots[shotKey] : undefined;
     if (!drawn || drawn.section !== selection.index || !playSection) return null;
@@ -379,8 +385,8 @@ export function SmartPlay({
           <video ref={replayVisual} src={visualVideoUrl} muted playsInline hidden={!showReplayVisual}
             onLoadedMetadata={syncReplayVisual} onError={() => setVideoFailed(true)} />
         )}
-        {shot ? (
-          <SmartShotStage key={`${selection.index}:${shotKey}`} src={shot.url} alt={t('replay.write.screenshot')}
+        {shot && readyShotUrl ? (
+          <SmartShotStage key={`${selection.index}:${shotKey}`} src={readyShotUrl} alt={t('replay.write.screenshot')}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>

@@ -53,7 +53,7 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
 
   const status = setup?.status ?? 'checking';
   return (
-    <dialog ref={dialog} className={s.writingDialog} aria-labelledby="ead-pilot-setup-title" onClose={onClose}>
+    <dialog ref={dialog} className={`${s.writingDialog} ${s.eadPilotDialog}`} aria-labelledby="ead-pilot-setup-title" onClose={onClose}>
       <div className={s.writingChooser}>
         <header className={s.writingDialogHeader}>
           <h2 id="ead-pilot-setup-title">{t('eadPilot.setup')}</h2>
@@ -91,7 +91,7 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
                 </button>
               ))}
               <a className={s.replayBtn} href={setup?.webUrl ?? EAD_PILOT_WEB_URL} target="_blank" rel="noopener noreferrer">
-                {t('eadPilot.openWeb')} <ArrowUpRight size={13} aria-hidden="true" />
+                <span>{t('eadPilot.openWeb')}</span> <ArrowUpRight size={13} aria-hidden="true" />
               </a>
             </div>
           </>}

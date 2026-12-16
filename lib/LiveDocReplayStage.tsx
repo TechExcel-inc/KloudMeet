@@ -9,7 +9,8 @@ import {
   syncLivedocLessonMember,
   type LiveDocRuntimeSettings,
 } from './livedoc/client';
-import { shotAt, type ShareShot } from './shareShot';
+import { shotAt, upcomingShots, type ShareShot } from './shareShot';
+import { useShotCache } from './useShotCache';
 
 /** What the replay API returns for a LiveDoc Full recording. */
 export interface LiveDocReplayInfo {
@@ -208,6 +209,11 @@ export function LiveDocReplayStage({
       ? null
       : (info?.screens.find((sc) => onscreenMs >= sc.startMs && (sc.endMs === null || onscreenMs < sc.endMs)) ?? null);
   const shownShot = screen ? null : shot;
+  const preloadUrls = React.useMemo(
+    () => upcomingShots(shots, playbackMs, 3).map((item) => item.url),
+    [shots, playbackMs],
+  );
+  const displayShotUrl = useShotCache(shownShot?.url ?? null, preloadUrls);
   React.useEffect(() => {
     const video = screenRef.current;
     const media = mediaRef?.current;
@@ -235,9 +241,15 @@ export function LiveDocReplayStage({
       {screen && (
         <video key={screen.url} ref={screenRef} src={screen.url} muted playsInline style={{ ...fillStyle, objectFit: 'contain', background: '#000' }} />
       )}
-      {shownShot && (
+      {displayShotUrl && (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={shownShot.url} alt="" style={{ ...fillStyle, objectFit: 'contain', background: '#000', zIndex: 2 }} />
+        <img
+          src={displayShotUrl}
+          alt=""
+          loading="eager"
+          decoding="sync"
+          style={{ ...fillStyle, objectFit: 'contain', background: '#000', zIndex: 2 }}
+        />
       )}
       {!screen && !shownShot && (!showDocument || !ready || error) && (
         <div style={{ ...fillStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#cbd5e1', fontSize: 14 }}>

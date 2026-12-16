@@ -11,9 +11,8 @@ import { prisma } from '@/lib/db';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
-import { canManageRecording } from '@/lib/apiAuth';
-import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, summaryMeetingTitle, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
-import { applySuggestedMeetingTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, productsKey, recommendWriting, saveWritingSuggestions, storedSuggestionTitle, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
+import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, meetingLengthSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, productsKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,20 +37,11 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (isRecordingResponse(access)) return access;
     if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
     try {
-      // The meeting's title comes along: a finished summary can rename an untitled meeting, and the page shows it.
       const [writings, meeting] = await Promise.all([
         loadWritings(recording.id),
         prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true } }),
       ]);
-      let meetingTitle = meeting?.title ?? null;
-      if (typeof access.memberId === 'number' && await canManageRecording(access.memberId, recording)) {
-        const stored = await storedSuggestionTitle(recording.id);
-        const next = summaryMeetingTitle(writings, stored ?? undefined);
-        const applied = next
-          ? await applySuggestedMeetingTitle(recording.meetingId, next, undefined, true).catch(() => undefined)
-          : undefined;
-        if (applied || next) meetingTitle = applied ?? next ?? meetingTitle;
-      }
+      const meetingTitle = meeting?.title ?? null;
       return apiJson({ writings, meetingTitle }, { headers });
     } catch {
       return apiJson({ error: 'Could not load AI writings' }, { status: 500, headers });
@@ -85,18 +75,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       // Suggestions are reused only when made with the current rules and this user's EAD Pilot products, unless
       // someone asked to refresh; otherwise they are made again (and shown in progress).
       const products = recommending ? await loadEadPilotProducts(req).catch(() => null) : null;
-      const previousTitle = recommending ? await storedSuggestionTitle(recording.id) : undefined;
+      const meetingClock = recommending ? await prisma.meeting.findUnique({
+        where: { id: recording.meetingId },
+        select: { actualDurationMinutes: true, title: true },
+      }) : null;
       if (recommending && body?.refresh !== true) {
         const saved = await loadWritingSuggestions(recording.id, productsKey(products));
-        if (saved) {
-          const appliedTitle = await applySuggestedMeetingTitle(
-            recording.meetingId,
-            summaryMeetingTitle(saved.suggestions, saved.meetingTitle),
-            previousTitle,
-            true,
-          ).catch(() => undefined);
-          return apiJson({ ...saved, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
-        }
+        if (saved) return apiJson(saved, { headers });
       }
       const existing = current.find(item => item.id === writing?.id);
       if (regenerating && (!existing || existing.sourceId || sourceId !== undefined)) {
@@ -117,14 +102,17 @@ export async function POST(req: NextRequest, { params }: Params) {
           select: { title: true, content: true },
         });
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
-        const made = await recommendWriting(lines, recording.durationSeconds, JSON.stringify(notes).slice(0, 8000), current, products);
+        const made = await recommendWriting(lines, meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines), JSON.stringify(notes).slice(0, 8000), current, products, meetingClock?.title ?? null);
         const saved = await saveWritingSuggestions(recording.id, made, productsKey(products));
-        const appliedTitle = await applySuggestedMeetingTitle(
-          recording.meetingId,
-          summaryMeetingTitle(saved.suggestions, saved.meetingTitle),
-          previousTitle,
-          true,
-        ).catch(() => undefined);
+        // Only a fresh decision can rename the exact title evaluated by the model.
+        let appliedTitle: string | undefined;
+        if (meetingClock && made.replaceTitle && made.meetingTitle && made.meetingTitle !== meetingClock.title) {
+          const updated = await prisma.meeting.updateMany({
+            where: { id: recording.meetingId, title: meetingClock.title },
+            data: { title: made.meetingTitle },
+          }).catch(() => null);
+          if (updated?.count) appliedTitle = made.meetingTitle;
+        }
         return apiJson({ ...saved, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
       }
       if (!writing) {
@@ -145,12 +133,14 @@ export async function POST(req: NextRequest, { params }: Params) {
         if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
         product = { id: selected.id, name: selected.name };
       }
-      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product });
+      const suggestedTopic = (type === 'coding' || type === 'testing') &&
+        (body?.suggestedTopic === true || existing?.suggestedTopic === true || source?.suggestedTopic === true);
+      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product, suggestedTopic });
       // A Coding or Test Spec is filed in P1 once it is written (and again when opened, until it is).
       const filesP1Spec = type === 'coding' || type === 'testing';
       const origin = appOrigin(req);
       if (startedAt) after(async () => {
-        await generateReplayWriting(recording, writing, startedAt, memberId, lines, { auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, lines, { suggestedTopic, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
         if (filesP1Spec) await fileP1Spec(req, recording, writing.id, origin);
       });
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
@@ -174,6 +164,7 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   if (writing.prompt) content.originalPrompt = writing.prompt;
   else delete content.originalPrompt;
   return { ...content,
+    ...(writing.suggestedTopic ? { suggestedTopic: true } : {}),
     ...(writing.type ? { writingType: writing.type } : {}),
     ...(writing.product ? { writingProduct: writing.product } : {}),
   };
@@ -257,7 +248,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, true, requestedLanguage);
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          auto: false, fromPrompt: false, keepOnFailure: true, language: requestedLanguage, type: existing.type, product: existing.product,
+          auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: true, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: existing.sourceId,
             sourceRevision: typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));

@@ -3728,17 +3728,6 @@
 }
 
 /* Which kind of write a suggestion is: Brief or Detailed summary, Coding/Testing write */
-.writingSuggestionKind {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--km-primary) 16%, transparent);
-  color: var(--km-primary);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: nowrap;
-}
-
 .writingSuggestions .writingSuggestionTime {
   color: var(--km-text-muted);
   font-size: 12px;
@@ -3786,6 +3775,10 @@
   transform: translateY(-50%);
   color: var(--km-text-muted);
   pointer-events: none;
+}
+
+.writingDialog.eadPilotDialog {
+  width: min(540px, calc(100% - 24px));
 }
 
 /* EAD Pilot Setup: what happened when opening the plugin on this computer. */

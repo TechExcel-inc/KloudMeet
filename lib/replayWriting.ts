@@ -53,12 +53,25 @@ export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
-export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType; productId?: number };
+export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType; productId?: number; choices: WritingLength[] };
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
-export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number };
+export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number; choices: WritingLength[] };
 
-/** At most this many Suggested Topics (recaps). */
 export const SUGGESTED_TOPIC_LIMIT = 5;
+
+/** A transcript offset marks the start of a line. Use it only when both clocks are missing. */
+export function meetingLengthSeconds(
+  actualMinutes: number | null | undefined,
+  durationSeconds: number | null | undefined,
+  lines?: readonly { offsetSeconds?: number | null; content: string }[],
+): number {
+  const fromMeeting = actualMinutes != null && actualMinutes > 0 ? actualMinutes * 60 : 0;
+  const fromFile = durationSeconds != null && durationSeconds > 0 ? durationSeconds : 0;
+  if (fromMeeting && fromFile) return Math.min(fromMeeting, fromFile);
+  if (fromMeeting || fromFile) return fromMeeting || fromFile;
+  if (!lines?.some(line => (line.offsetSeconds ?? 0) > 0)) return 0;
+  return lines.reduce((end, line) => Math.max(end, (line.offsetSeconds ?? 0) + speakSeconds(line.content)), 0);
+}
 
 /** The Meeting Summary levels, shortest first. */
 export const SUMMARY_LEVELS = ['brief', 'detail'] as const;
@@ -67,24 +80,9 @@ export function isSummaryLevel(type: unknown): type is SummaryLevel {
   return SUMMARY_LEVELS.some(level => level === type);
 }
 
-/**
- * Lengths the model should prefer for a new Meeting Summary. Brief can be a one-minute recap.
- * Detailed stays in the longer band. The time menu offers the whole band for that kind of write.
- */
-export function summaryPlan(meetingSeconds: number): Partial<Record<SummaryLevel, readonly WritingLength[]>> {
-  const minutes = meetingSeconds / 60;
-  if (minutes < 15) return { brief: [1, 3, 5], detail: [10, 20] };
-  if (minutes < 40) return { brief: [1, 3, 5, 10], detail: [10, 20, 30] };
-  if (minutes < 75) return { brief: [3, 5, 10], detail: [10, 20, 30, 40] };
-  return { brief: [5, 10, 20], detail: [20, 30, 40] };
-}
-
-/** Lengths the time menu offers. Brief can be one minute. Detailed starts at three. */
-export function suggestionLengthChoices(type: WritingType, _meetingSeconds: number): readonly WritingLength[] {
-  if (type === 'brief') return [1, 3, 5, 10, 20];
-  if (type === 'detail') return [3, 5, 10, 20, 30, 40];
-  if (type === 'recap') return [1, 3, 5, 10, 20, 30];
-  return [1, 3, 5, 10, 20, 30, 40];
+/** Keep the model's preferred time in its menu, even when it omitted it from choices. */
+export function writingChoices(raw: unknown, minutes: WritingLength): WritingLength[] {
+  return WRITING_LENGTHS.filter(n => n === minutes || (Array.isArray(raw) && raw.includes(n)));
 }
 
 const SUMMARY_LEVEL_TITLES = new Set([
@@ -108,24 +106,6 @@ function isSummaryLevelTitle(name: string): boolean {
   if (!text) return true;
   if (SUMMARY_LEVEL_TITLES.has(text.toLowerCase()) || SUMMARY_LEVEL_TITLES.has(text)) return true;
   return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
-}
-
-/**
- * The meeting title taken from Meeting Summary data: the Brief title, otherwise the Detailed title.
- * A bare level word is skipped. The summary's own meeting title is used when both cards are only level words.
- */
-export function summaryMeetingTitle(
-  suggestions: readonly { type?: string; name?: string }[],
-  meetingTitle?: string,
-): string | undefined {
-  const named = (type: 'brief' | 'detail') => {
-    const name = suggestions.find(item => item.type === type)?.name?.trim();
-    if (!name || isSummaryLevelTitle(name)) return undefined;
-    return name.slice(0, 80);
-  };
-  const fromCard = named('brief') ?? named('detail');
-  const fallback = meetingTitle?.trim();
-  return fromCard || (fallback ? fallback.slice(0, 80) : undefined);
 }
 
 /**
@@ -153,23 +133,39 @@ export function conciseTitle(name: string): string {
   return text.slice(0, 16);
 }
 
-/** The allowed length nearest to the one asked for (the longer one on a tie). */
-function nearestLength(minutes: number, allowed: readonly WritingLength[]): WritingLength {
-  return allowed.reduce((best, length) => Math.abs(length - minutes) <= Math.abs(best - minutes) ? length : best);
+/** Count speech in the cited passages once, excluding gaps and unrelated lines between passages. */
+function passageSeconds(ranges: unknown, seconds: readonly number[]): number {
+  if (!Array.isArray(ranges)) return 0;
+  const cited = new Set<number>();
+  for (const range of ranges) {
+    if (!Array.isArray(range) || range.length !== 2) continue;
+    const [first, last] = range;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > seconds.length) continue;
+    for (let id = first; id <= last; id++) cited.add(id);
+  }
+  let total = 0;
+  for (const id of cited) total += seconds[id - 1];
+  return total;
 }
 
-/**
- * The AI's suggestions in three groups, in this order:
- * A. Meeting Summary: Brief and Detailed only, always (a fallback card when the AI left one out),
- *    each titled with a short subject, not the word Brief or Detailed;
- * B. Suggested Topics: recaps of topics with no engineering work;
- * C. AI Coding and Testing: one write for the whole engineering discussion, coding and testing together,
- *    named with a short summary and, when known, the one product it is mainly for.
- */
+/** Preserve the AI menu and default wherever the source supports them. */
+function boundedMenu(item: SuggestedWriting | undefined, allowed: readonly WritingLength[]) {
+  const preferred = item?.minutes ?? allowed[0];
+  const choices = item?.choices.filter(n => allowed.includes(n)) ?? [];
+  if (!choices.length) {
+    const minutes = preferred > allowed[allowed.length - 1] ? allowed[allowed.length - 1] : allowed[0];
+    return { minutes, choices: [minutes] };
+  }
+  const minutes = choices.reduce((best, n) =>
+    Math.abs(n - preferred) < Math.abs(best - preferred) ? n : best);
+  return { minutes, choices };
+}
+
 export function shapeWritingSuggestions(
   raw: unknown,
   products: readonly WritingProduct[] | null,
   meetingSeconds: number,
+  lines: readonly { content: string }[],
   /** Per level: the short title and a description, used when the AI gives none. */
   fallback: Record<SummaryLevel, { name: string; description: string }>,
 ): { meetingTitle?: string; suggestions: SuggestedWriting[] } {
@@ -178,33 +174,48 @@ export function shapeWritingSuggestions(
   const meetingTitle = typeof body.meetingTitle === 'string'
     ? body.meetingTitle.trim().replace(/\s+/g, ' ').slice(0, 80) || undefined
     : undefined;
+  const seconds = lines.map(line => speakSeconds(line.content));
+  const speech = seconds.reduce((sum, n) => sum + n, 0);
+  // Round spoken estimates up to a minute, but never round up the actual meeting limit.
+  const limit = meetingSeconds > 0 ? Math.floor(meetingSeconds / 60) : Infinity;
+  const lengths = WRITING_LENGTHS.filter(n => n <= limit && n <= Math.max(1, Math.ceil(speech / 60)));
+  if (!lengths.length) return { meetingTitle, suggestions: [] };
   const parsed = items.flatMap((item): SuggestedWriting[] => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
     const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
     const type = item?.type;
     if (!name || !description || !isWritingLength(item?.minutes) || !isWritingType(type)) return [];
     const productId = Number.isSafeInteger(item?.productId) ? item.productId as number : undefined;
-    return [{ name, description, minutes: item.minutes, type, ...(productId !== undefined ? { productId } : {}) }];
+    const suggestion = { name, description, minutes: item.minutes, choices: writingChoices(item.choices, item.minutes), type,
+      ...(productId !== undefined ? { productId } : {}) };
+    if (isSummaryLevel(type)) return [suggestion];
+    // Missing or invalid evidence supports only the shortest option.
+    const relevant = passageSeconds(item.lineRanges, seconds);
+    const allowed = lengths.filter(n => n <= Math.max(1, Math.ceil(relevant / 60)));
+    return [{ ...suggestion, ...boundedMenu(suggestion, allowed) }];
   });
-  const plan = summaryPlan(meetingSeconds);
+  const brief = parsed.find(item => item.type === 'brief');
+  const detail = parsed.find(item => item.type === 'detail');
+  // Reserve a longer option for Detailed. When only one length fits, offer Brief alone.
+  const short = boundedMenu(brief, lengths.length > 1 ? lengths.slice(0, -1) : lengths);
+  const longer = lengths.filter(n => n > short.minutes);
+  const long = longer.length ? boundedMenu(detail, longer) : undefined;
+  if (long) short.choices = short.choices.filter(n => n < long.choices[0]);
   const summaries = SUMMARY_LEVELS.flatMap((level): SuggestedWriting[] => {
-    const allowed = plan[level];
-    if (!allowed) return [];
-    const found = parsed.find(item => item.type === level);
+    const found = level === 'brief' ? brief : detail;
+    const menu = level === 'brief' ? short : long;
+    if (!menu) return [];
     const name = summaryCardTitle(found?.name, meetingTitle || fallback[level].name) || fallback[level].name;
-    const description = found?.description ?? fallback[level].description;
-    const minutes = nearestLength(found?.minutes ?? allowed[allowed.length - 1], allowed);
-    return [{ name, description, minutes, type: level }];
+    return [{ name, description: found?.description ?? fallback[level].description, ...menu, type: level }];
   });
   const topics = parsed.filter(item => item.type === 'recap').slice(0, SUGGESTED_TOPIC_LIMIT);
-  const specs = parsed.filter(item => item.type === 'coding' || item.type === 'testing');
-  const fitting = products?.length
-    ? specs.filter(item => {
-      const product = products.find(candidate => candidate.id === item.productId);
-      return Boolean(product && (item.type === 'coding' ? product.coding : product.testing));
-    })
-    : specs.map(({ productId: _dropped, ...item }) => item);
-  const engineering = collapseEngineeringSuggestions(fitting, meetingSeconds);
+  const fitting = parsed.flatMap(item => {
+    const type = item.type;
+    if (!isEngineeringType(type)) return [];
+    const eligible = products?.some(product => product.id === item.productId && product[type]);
+    return [eligible ? item : { ...item, productId: undefined }];
+  });
+  const engineering = collapseEngineeringSuggestions(fitting);
   return { ...(meetingTitle ? { meetingTitle } : {}), suggestions: [...summaries, ...topics, ...engineering] };
 }
 
@@ -216,9 +227,8 @@ function isEngineeringType(type: WritingType | undefined): type is 'coding' | 't
  * AI Coding and Testing is one suggestion. A list that still has a separate coding item and testing item
  * (including a saved list from before they were combined) is folded into that one item.
  */
-export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; productId?: number; id?: string }>(
+export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; choices: WritingLength[]; productId?: number; id?: string }>(
   items: readonly T[],
-  meetingSeconds: number,
 ): T[] {
   const specs = items.filter((item): item is T & { type: 'coding' | 'testing' } => isEngineeringType(item.type));
   if (!specs.length) return [...items];
@@ -231,7 +241,7 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
     ...lead,
     name: conciseTitle(lead.name),
     description,
-    minutes: nearestLength(Math.max(...specs.map(item => item.minutes)), suggestionLengthChoices(type, meetingSeconds)),
+    choices: writingChoices(specs.flatMap(item => item.choices), lead.minutes),
     type,
     ...(lead.productId !== undefined ? { productId: lead.productId } : {}),
   };
@@ -248,13 +258,6 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
     }
   }
   return next;
-}
-
-/** The title a personal room gives its meetings ("Ann's Room"), which an AI summary may replace. */
-export function isDefaultMeetingTitle(title: string | null | undefined, owner: { fullName?: string | null; username?: string | null }) {
-  const trimmed = title?.trim();
-  if (!trimmed) return true;
-  return [owner.fullName, owner.username].some(name => name && trimmed === `${name}'s Room`);
 }
 
 export type P1SpecState =
@@ -290,6 +293,7 @@ export interface ReplayWriting extends WritingBrief {
   code?: string;
   voice: WritingVoice;
   type?: WritingType;
+  suggestedTopic?: boolean;
   product?: Pick<WritingProduct, 'id' | 'name'>;
   language?: WritingLanguage;
   prompt?: string;
@@ -309,7 +313,12 @@ export function availableWritingSuggestions(suggestions: readonly WritingSuggest
   const ids = new Set(writings.map(writing => writing.id));
   const names = new Set(writings.map(writing => normalize(writing.name)));
   const prompts = new Set(writings.map(writing => normalize(writing.prompt ?? writing.description)));
-  return suggestions.filter(item => !ids.has(item.id) && !names.has(normalize(item.name)) && !prompts.has(normalize(item.description)));
+  return suggestions.filter(item => {
+    if (ids.has(item.id)) return false;
+    // Brief and Detailed share a meeting title. Generating one leaves the other available.
+    if (isSummaryLevel(item.type)) return true;
+    return !names.has(normalize(item.name)) && !prompts.has(normalize(item.description));
+  });
 }
 
 export function isWritingLength(value: unknown): value is WritingLength {

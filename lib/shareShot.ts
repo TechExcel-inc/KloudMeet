@@ -94,6 +94,27 @@ export function shotAt(shots: readonly ShareShot[], ms: number): ShareShot | nul
   return found;
 }
 
+/**
+ * upcomingShots — 当前播放时间之后即将显示的最多 count 张截图，用于提前加载和解码
+ *
+ * @param shots 按 startMs 升序
+ * @param ms    当前播放时间（毫秒）
+ * @param count 预缓存张数，默认 3
+ */
+export function upcomingShots(shots: readonly ShareShot[], ms: number, count = 3): ShareShot[] {
+  if (count <= 0) return [];
+  const result: ShareShot[] = [];
+  const seen = new Set<string>();
+  for (const shot of shots) {
+    if (shot.startMs <= ms) continue;
+    if (seen.has(shot.url)) continue;
+    seen.add(shot.url);
+    result.push(shot);
+    if (result.length >= count) break;
+  }
+  return result;
+}
+
 /** 截图起点在同一次录制中保持固定。旧录制可能在创建记录之前就启动了活文档。 */
 export function shotAnchor(recording: { livedocStartedAt: Date | null; createdAt: Date }): Date {
   const { livedocStartedAt, createdAt } = recording;
