@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import {
   defaultTiming,
+  annotationFrames,
+  activeAnnotationFrame,
+  onReplaySurface,
   narrationTiming,
   strokeProgress,
   replayViewport,
@@ -118,4 +121,49 @@ it('retains narration compression when an AI suggestion becomes editable', () =>
   const t = narrationTiming(2, 3, 2, { delay: 0.5, draw: 1 });
   expect(t).toEqual({ pointMs: 2000, delayMs: 250, durationMs: 10000, drawMs: 500 });
   expect(strokeProgress(t, 2500)).toEqual(0.5);
+});
+
+it('groups and sorts frames by narration start and uses the final element end', () => {
+  const marks = cleanMarks(
+    [
+      { ...arrow, id: 'later', section: 1, timing: defaultTiming(1000) },
+      { ...arrow, timing: defaultTiming(9000) },
+      {
+        ...arrow,
+        id: 'circle',
+        timing: { ...defaultTiming(9000), delayMs: 2000, durationMs: 5000 },
+      },
+      {
+        ...arrow,
+        id: 'last',
+        timing: { ...defaultTiming(9000), delayMs: 4000, durationMs: 12000 },
+      },
+      { ...arrow, id: 'removed', ai: 'm1', hidden: true, timing: defaultTiming(1000) },
+    ],
+    2,
+  )!;
+  const frames = annotationFrames(marks, [0, 20]);
+  expect(frames.map((f) => [f.time, f.duration, f.elements.length])).toEqual([
+    [9000, 16000, 3],
+    [21000, 10000, 1],
+  ]);
+  expect(activeAnnotationFrame(frames, 8999, 'shot:8')).toBeUndefined();
+  expect(activeAnnotationFrame(frames, 9000, 'shot:8')).toBe(frames[0]);
+  expect(activeAnnotationFrame(frames, 20500, 'shot:9')).toBe(frames[0]);
+  expect(activeAnnotationFrame(frames, 21000, 'shot:9')).toBe(frames[1]);
+  expect(activeAnnotationFrame(frames, 31000, 'shot:9')).toBeUndefined();
+  expect(
+    annotationFrames(
+      marks.filter((m) => m.id !== 'last'),
+      [0, 20],
+    )[0].duration,
+  ).toBe(10000);
+});
+it('keeps a frame active between strokes and across screenshots, but isolates document pages', () => {
+  const marks = cleanMarks([{ ...arrow, timing: { ...defaultTiming(6550), delayMs: 9500 } }], 1)!;
+  const frames = annotationFrames(marks, [0]);
+  expect(activeAnnotationFrame(frames, 15667, 'shot:10')).toBe(frames[0]);
+  expect(onReplaySurface(marks[0], 'doc:10')).toBe(false);
+  expect(onReplaySurface({ ...marks[0], frame: 'doc:8' }, 'doc:10')).toBe(false);
+  expect(onReplaySurface({ ...marks[0], frame: 'doc:8' }, 'doc:8')).toBe(true);
 });

@@ -3,7 +3,12 @@
 import { useEffect, useState, useRef, type PointerEvent, type ReactNode } from 'react';
 import {
   ArrowUpRight,
-  MapPin,
+  Eye,
+  EyeOff,
+  List,
+  Plus,
+  Timer,
+  CalendarX,
   Minus,
   Circle,
   Square,
@@ -11,8 +16,6 @@ import {
   Undo2,
   Redo2,
   Trash2,
-  Eye,
-  EyeOff,
   Check,
   X,
   MousePointer2,
@@ -22,6 +25,10 @@ import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
 import {
   defaultTiming,
+  annotationFrames,
+  activeAnnotationFrame,
+  onReplaySurface,
+  type AnnotationFrame,
   narrationTiming,
   strokeProgress,
   drawingTools,
@@ -61,7 +68,6 @@ export function useReplayDrawing({
   starts,
   audio,
   jump,
-  pause,
   lineStart,
   lineEnd,
   inkSeconds,
@@ -79,7 +85,6 @@ export function useReplayDrawing({
   starts: number[];
   audio: React.RefObject<HTMLAudioElement | null>;
   jump: (section: number, seconds: number) => void;
-  pause: () => void;
   lineStart: number;
   lineEnd: number;
   inkSeconds: number;
@@ -99,43 +104,60 @@ export function useReplayDrawing({
   const [marks, setMarks] = useState<ReplayMark[]>([]);
   const [undo, setUndo] = useState<ReplayMark[][]>([]);
   const [redo, setRedo] = useState<ReplayMark[][]>([]);
-  const [tool, setTool] = useState<Tool>('arrow');
+  const [tool, setTool] = useState<Tool>('move');
   const [color, setColor] = useState('#ff5449');
   const [selected, select] = useState('');
-  const [opened, open] = useState(false);
+  // Done suppresses auto-edit only for the current pause. Add can start
+  // a new frame midway through a longer one without changing its elements.
+  const [mode, setMode] = useState<{ at: string; action: 'add' | 'closed' } | null>(null);
+  const [popup, setPopup] = useState<'list' | 'timing' | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const [reload, refresh] = useState(0);
+
   const [visible, show] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [review, setReview] = useState(0);
   const editable = state?.url === url && state.editable;
-  const editing = editable && opened && paused && !!frame;
+
   const pointMs = Math.round(seconds * 1000);
   const clockMs = Math.round((starts[section] ?? 0) * 1000) + pointMs;
   const offset = (m: ReplayMark) => Math.round(starts[m.section] * 1000);
-  const atPoint = (m: ReplayMark) => m.section === section && m.timing?.pointMs === pointMs;
-  const points = Array.from(
-    new Map(
-      marks.flatMap((m) =>
-        m.timing && !m.hidden && Number.isFinite(offset(m))
-          ? [
-              [
-                m.section + ':' + m.timing.pointMs,
-                { section: m.section, ms: m.timing.pointMs, time: offset(m) + m.timing.pointMs },
-              ] as const,
-            ]
-          : [],
-      ),
-    ).values(),
-  ).sort((a, b) => a.time - b.time);
+  const position = section + ':' + pointMs;
+  const frames = annotationFrames(marks, starts);
+  const activeFrame = activeAnnotationFrame(frames, clockMs, frame);
+  const action = mode?.at === position ? mode.action : undefined;
+  const target = action === 'add' && activeFrame?.time !== clockMs ? undefined : activeFrame;
+  const editing = !!(
+    editable &&
+    visible &&
+    paused &&
+    frame &&
+    action !== 'closed' &&
+    (target || action === 'add')
+  );
+  const inFrame = (m: ReplayMark) => !!target?.elements.includes(m);
+  function close() {
+    setPopup(null);
+    select('');
+    setMode({ at: position, action: 'closed' });
+  }
+  useEffect(() => {
+    if (!popup) return;
+    const dismiss = (e: globalThis.PointerEvent) => {
+      if (!bar.current?.contains(e.target as Node)) setPopup(null);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [popup]);
   const current = marks.filter((m) => m.section === section && m.frame === frame);
   const active = marks.filter(
     (m) =>
       !m.hidden &&
-      m.frame === frame &&
+      onReplaySurface(m, frame) &&
       (m.timing
-        ? (editing && atPoint(m)) || strokeProgress(m.timing, clockMs - offset(m)) !== null
+        ? (editing && inFrame(m)) || strokeProgress(m.timing, clockMs - offset(m)) !== null
         : m.section === section && m.line <= line && m.until >= line),
   );
   const picked = active.find((m) => m.id === selected);
@@ -146,7 +168,7 @@ export function useReplayDrawing({
     setState(null);
     setMarks([]);
     setNotice('');
-    open(false);
+    setMode(null);
     setDirty(false);
     setSaving(false);
     const c = new AbortController();
@@ -167,12 +189,17 @@ export function useReplayDrawing({
     return () => c.abort();
   }, [url, reload]);
   useEffect(() => {
-    if (audio.current && !audio.current.paused) {
-      open(false);
+    if (!paused || (mode && mode.at !== position)) {
+      setMode(null);
       select('');
+      setPopup(null);
+      setTool('move');
     }
     setReview(0);
-  }, [paused, frame, section, line, audio, pointMs]);
+  }, [paused, position, mode]);
+  useEffect(() => {
+    if (!picked) setPopup((p) => (p === 'timing' ? null : p));
+  }, [picked]);
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -187,6 +214,13 @@ export function useReplayDrawing({
       setNotice('limit');
       return;
     }
+    if (
+      editing &&
+      target &&
+      !next.some((m) => !m.hidden && target.elements.some((old) => old.id === m.id))
+    ) {
+      setMode({ at: position, action: 'add' });
+    }
     setUndo((u) => [...u.slice(-29), marks]);
     setRedo([]);
     setMarks(next);
@@ -196,7 +230,19 @@ export function useReplayDrawing({
     change(
       marks.some((a) => a.id === m.id)
         ? marks.map((a) => (a.id === m.id ? m : a))
-        : [...marks, { ...m, timing: m.timing ?? defaultTiming(pointMs) }],
+        : [
+            ...marks,
+            m.timing
+              ? m
+              : {
+                  ...m,
+                  section: target?.section ?? section,
+                  timing: {
+                    ...defaultTiming(target?.ms ?? pointMs),
+                    delayMs: target ? clockMs - target.time : 0,
+                  },
+                },
+          ],
     );
     select(m.id);
   }
@@ -220,6 +266,7 @@ export function useReplayDrawing({
     });
     if (!hidden) {
       setTool('move');
+      setMode(null);
       if (timing.pointMs !== pointMs) jump(section, timing.pointMs / 1000);
     }
   }
@@ -317,24 +364,25 @@ export function useReplayDrawing({
       </button>
     );
   }
-  function visit(p: { section: number; ms: number }) {
+  function visit(p: AnnotationFrame) {
     show(true);
+    setPopup(null);
+    setMode(null);
     setTool('move');
-    open(!!editable);
     select('');
     jump(p.section, p.ms / 1000);
   }
   function timeline(total: number) {
-    if (!points.length || !(total > 0)) return null;
+    if (!frames.length || !(total > 0)) return null;
     return (
-      <div className={s.timeline} role="group" aria-label={label('points')}>
-        {points.map((p) => (
+      <div className={s.timeline} role="group" aria-label={label('frames')}>
+        {frames.map((p) => (
           <button
             type="button"
             key={p.section + ':' + p.ms}
             title={stamp(p.time)}
-            aria-label={label('points') + ' ' + stamp(p.time)}
-            aria-pressed={section === p.section && pointMs === p.ms}
+            aria-label={label('frames') + ' ' + stamp(p.time)}
+            aria-pressed={p === activeFrame}
             style={{ left: Math.min(100, p.time / (total * 10)) + '%' }}
             onClick={() => visit(p)}
           />
@@ -344,60 +392,23 @@ export function useReplayDrawing({
   }
   const toolbar = (
     <>
-      {(editable || points.length > 0) && (
+      {paused && (editable || frames.length > 0) && (
         <div
+          ref={bar}
           className={s.bar}
           role="toolbar"
           aria-label={t('annotation.toolbar')}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') open(false);
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              if (popup) setPopup(null);
+              else close();
+            }
           }}
         >
-          {points.length > 0 && (
-            <div className={s.points} aria-label={label('points')}>
-              <MapPin />
-              {points.map((p) => (
-                <button
-                  type="button"
-                  key={p.section + ':' + p.ms}
-                  aria-pressed={section === p.section && pointMs === p.ms}
-                  onClick={() => visit(p)}
-                >
-                  {stamp(p.time)}
-                </button>
-              ))}
-            </div>
-          )}
-          {editable &&
-            frame &&
-            (!editing ? (
-              <>
-                {btn(
-                  'annotate',
-                  <>
-                    <Pencil />
-                    {label('annotate')}
-                    {dirty ? ' •' : ''}
-                  </>,
-                  () => {
-                    pause();
-                    show(true);
-                    open(true);
-                  },
-                )}
-                {requestAI &&
-                  btn(
-                    'suggest',
-                    <>
-                      <Sparkles />
-                      {label('suggest')}
-                    </>,
-                    requestAI,
-                    busy,
-                  )}
-              </>
-            ) : (
-              <>
+          {editing && (
+            <>
+              <div className={s.tools}>
                 {buttons.map((k) => {
                   const Icon = icons[k];
                   return btn(
@@ -443,19 +454,13 @@ export function useReplayDrawing({
                   !redo.length,
                 )}
                 {btn('delete', <Trash2 />, () => remove((m) => m === picked), !picked)}
+                {btn('deleteFrame', <CalendarX />, () => remove(inFrame), !target)}
                 {btn(
-                  'deletePoint',
-                  label('deletePoint'),
-                  () => remove(atPoint),
-                  !marks.some((m) => atPoint(m) && !m.hidden),
-                )}
-                <span>{stamp(clockMs)}</span>
-                {picked?.timing && (
-                  <div className={s.timing} key={picked.id}>
-                    {timingField('delayMs')}
-                    {timingField('drawMs')}
-                    {timingField('durationMs')}
-                  </div>
+                  'timing',
+                  <Timer />,
+                  () => setPopup(popup === 'timing' ? null : 'timing'),
+                  !picked?.timing,
+                  popup === 'timing',
                 )}
                 {proposal && (
                   <>
@@ -468,12 +473,94 @@ export function useReplayDrawing({
                     {candidates.length > 1 && btn('next', '›', () => setReview(review + 1))}
                   </>
                 )}
-                {btn('done', label('done'), () => open(false))}
-              </>
-            ))}
-          {saving && <span role="status">{label('saving')}</span>}
+              </div>
+              {btn('done', label('done'), close)}
+            </>
+          )}
           {!editing &&
-            btn('visibility', visible ? <Eye /> : <EyeOff />, () => show(!visible), false, visible)}
+            editable &&
+            requestAI &&
+            frame &&
+            btn('suggest', <Sparkles />, requestAI, busy)}
+          {editable &&
+            btn(
+              'addFrame',
+              <Plus />,
+              () => {
+                show(true);
+                setMode({ at: position, action: 'add' });
+                setPopup(null);
+                select('');
+                setTool('arrow');
+              },
+              !frame || (editing && target?.time === clockMs),
+            )}
+          <button
+            type="button"
+            title={label('frames')}
+            aria-label={label('frames')}
+            aria-expanded={popup === 'list'}
+            onClick={() => setPopup(popup === 'list' ? null : 'list')}
+          >
+            <List />
+          </button>
+          {saving && (
+            <span className={s.saving} role="status">
+              {label('saving')}
+            </span>
+          )}
+          {popup === 'list' && (
+            <div className={s.popup} role="group" aria-label={label('frames')}>
+              <strong>{label('frames')}</strong>
+              {btn(
+                'visibility',
+                <>
+                  {label('visibility')}
+                  {visible ? <Eye /> : <EyeOff />}
+                </>,
+                () => {
+                  show(!visible);
+                  if (visible) close();
+                },
+                false,
+                visible,
+              )}
+              {!frames.length && <span>{label('empty')}</span>}
+              {frames.map((p) => (
+                <button
+                  type="button"
+                  key={p.section + ':' + p.ms}
+                  aria-pressed={p === activeFrame}
+                  onClick={() => visit(p)}
+                >
+                  <span>
+                    {stamp(p.time)} – {stamp(p.time + p.duration)}
+                  </span>
+                  <span>{p.duration / 1000} s</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {popup === 'timing' && editing && picked?.timing && (
+            <div className={s.popup} key={picked.id} role="group" aria-label={label('timing')}>
+              <strong>{label('timing')}</strong>
+              <span>
+                {label('start')} {stamp(offset(picked) + picked.timing.pointMs)}
+              </span>
+              {timingField('delayMs')}
+              {timingField('drawMs')}
+              {timingField('durationMs')}
+              <span>
+                {label('end')}{' '}
+                {stamp(
+                  offset(picked) +
+                    picked.timing.pointMs +
+                    picked.timing.delayMs +
+                    picked.timing.durationMs,
+                )}
+              </span>
+            </div>
+          )}
         </div>
       )}
       {notice && (
@@ -504,7 +591,9 @@ export function useReplayDrawing({
             ? active
             : marks.filter(
                 (m) =>
-                  m.frame === frame && !m.hidden && (m.timing || (!m.ai && active.includes(m))),
+                  onReplaySurface(m, frame) &&
+                  !m.hidden &&
+                  (m.timing || (!m.ai && active.includes(m))),
               )
         }
         editing={editing}

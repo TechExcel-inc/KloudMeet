@@ -280,7 +280,6 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     starts, audio, seconds, inkSeconds: plan?.inkSeconds ?? 0,
     lineStart: (current?.lines[line - 1]?.end ?? 0) * (clip?.seconds ?? 0),
     lineEnd: (current?.lines[line]?.end ?? 1) * (clip?.seconds ?? 0),
-    pause:()=>{wantsPlayback.current=false;audio.current?.pause()},
     jump:(index,time)=>{
       const position=queue.findIndex(part=>part.index===index);
       if(position<0)return;
@@ -289,7 +288,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     },
     recordingKey, writingId, section: cue?.section ?? 0, line,
     frame: shot && decoded.has(shot.url) ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : null,
-    paused: !playing && !!clip && !loading && !error && !regenerating,
+    paused: !playing && !loading && !error && !regenerating,
     proposals: plan?.marks.filter(mark => mark.line === line) ?? [],
     requestAI: !marks ? () => {setMarksState('generating'); setWantMarks(n => n+1)} : undefined,
     busy: marksState === 'generating',

@@ -4393,15 +4393,21 @@
   transform: translate(-50%, -50%);
 }
 
+.annotationHost {
+  min-width: 0;
+  max-width: calc(100% - 300px);
+}
+.annotationHost:empty {display:none}
+.header:has(.annotationHost:not(:empty)) .titleBlock {overflow:hidden}
 .docDrawingBar {
   position: sticky;
-  top: 0;
   z-index: 19;
-  margin-right: min(50%, 380px);
+  height: 0;
+  margin: 0 min(50%, 380px) 0 16px;
+  top: 20px;
 }
 @media (max-width: 800px) {
-  .docDrawingBar {
-    top: 76px;
-    margin-right: 0;
-  }
+  .docDrawingBar {top: 56px; margin-right: 16px}
+  .header:has(.annotationHost:not(:empty)) .recordingType {display:none}
+  .annotationHost {max-width: none;}
 }

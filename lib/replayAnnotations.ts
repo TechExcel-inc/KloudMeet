@@ -190,3 +190,63 @@ export function replayViewport(value: unknown, recordingId: number): ReplayViewp
     return null;
   return { frame: 'doc:' + recordingId + ':' + keys.join(':'), ms, left, top, width, height };
 }
+
+// The stored frame field identifies the underlying visual. Annotation Frames
+// group elements by their narration section and start offset within that section.
+export type AnnotationFrame = {
+  section: number;
+  ms: number;
+  time: number;
+  duration: number;
+  elements: ReplayMark[];
+};
+
+export function annotationFrames(marks: ReplayMark[], starts: number[]) {
+  const groups = new Map<string, AnnotationFrame>();
+  for (const mark of marks) {
+    const t = mark.timing;
+    if (!t || mark.hidden || !Number.isFinite(starts[mark.section])) continue;
+    const key = mark.section + ':' + t.pointMs;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        section: mark.section,
+        ms: t.pointMs,
+        time: Math.round(starts[mark.section] * 1000) + t.pointMs,
+        duration: 0,
+        elements: [],
+      };
+      groups.set(key, group);
+    }
+    group.elements.push(mark);
+    group.duration = Math.max(group.duration, t.delayMs + t.durationMs);
+  }
+  return [...groups.values()].sort((a, b) => a.time - b.time);
+}
+
+export function onReplaySurface(mark: ReplayMark, surface: string | null) {
+  // Screenshot sequences share a normalized screen. LiveDoc page coordinates
+  // belong only to the page where they were drawn.
+  return (
+    mark.frame === surface ||
+    !!(mark.timing && mark.frame.startsWith('shot:') && surface?.startsWith('shot:'))
+  );
+}
+
+export function activeAnnotationFrame(
+  frames: AnnotationFrame[],
+  clockMs: number,
+  surface: string | null,
+) {
+  // For overlapping frames, edit the latest start. Earlier strokes still play.
+  for (let i = frames.length - 1; i >= 0; i--) {
+    const f = frames[i];
+    if (
+      f.time <= clockMs &&
+      clockMs < f.time + f.duration &&
+      f.elements.some((m) => onReplaySurface(m, surface))
+    )
+      return f;
+  }
+  return undefined;
+}

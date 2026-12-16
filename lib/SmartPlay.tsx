@@ -27,7 +27,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
@@ -43,6 +43,7 @@ export function SmartPlay({
   autoPlay: boolean;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
+  annotationHost: HTMLElement | null;
   renderSpeakerChart: (
     lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
     duration: number,
@@ -273,7 +274,6 @@ export function SmartPlay({
     audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
     lineStart: (ends[line - 1] ?? 0) * (clip?.seconds ?? 0),
     lineEnd: (ends[line] ?? 1) * (clip?.seconds ?? 0),
-    pause:()=>{wantsPlayback.current=false; audio.current?.pause()},
     jump:(index,time)=>{
       wantsPlayback.current=false;
       const media=audio.current;
@@ -401,7 +401,7 @@ export function SmartPlay({
 
   return (
     <>
-      {drawing.toolbar}
+      {annotationHost && createPortal(drawing.toolbar, annotationHost)}
       <div className={s.smartVisual}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={sourceSeconds === null || !!shot}>
