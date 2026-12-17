@@ -9,7 +9,7 @@ import type { Locale } from '@/lib/i18n';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { HelpModal } from '@/lib/HelpModal';
-import { authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
+import { authHeaders, getKloudSessionBearer, KLOUD_AUTH_CHANGED } from '@/lib/kloudSession';
 import { recordingReplayPath, replayWritingId, replayWritingView, type WritingReplayView, aiWriterPath } from '@/lib/recordingReplayPath';
 import { ReplayLinkContext } from '@/lib/ReplayLinkContext';
 import { ReplayMeetingDialog } from '@/lib/ReplayMeetingDialog';
@@ -133,6 +133,7 @@ interface ReplayData {
     createdAt: string;
     recordedBy: { fullName: string | null; username: string } | null;
     canManage: boolean;
+    signedIn?: boolean;
     shareKey: string;
     /** 已登录且能观看时为 true，用于弹出解析字幕 */
     canTranscribe?: boolean;
@@ -881,6 +882,7 @@ export default function ReplayPage() {
   const ownPath = useCallback(() => link ? aiWriterPath(link.code, link.view)
     : /^\/AIWriter\//.test(window.location.pathname) ? window.location.pathname + window.location.search
       : recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search)), [id, link]);
+  const signIn = () => { window.location.href = `/?next=${encodeURIComponent(ownPath())}`; };
   const [reloadKey, setReloadKey] = useState(0);
   const [sessionOn, setSessionOn] = useState(false);
   const [panelVisible, setPanelVisible] = useState(true);
@@ -918,9 +920,15 @@ export default function ReplayPage() {
   const avatarMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setSessionOn(Boolean(getKloudSessionBearer()));
+    const initialSession = getKloudSessionBearer();
+    // Refresh recording permissions when another tab signs in, signs out or changes accounts.
+    function syncAccount() {
+      if (getKloudSessionBearer() !== initialSession) window.location.reload();
+    }
+    window.addEventListener('storage', syncAccount);
+    window.addEventListener(KLOUD_AUTH_CHANGED, syncAccount);
     try {
-      const stored = localStorage.getItem('kloudUser');
+      const stored = localStorage.getItem('kloudUser') || sessionStorage.getItem('kloudUser');
       if (stored) {
         const u = JSON.parse(stored);
         if (u?.displayName || u?.username) {
@@ -930,6 +938,10 @@ export default function ReplayPage() {
     } catch {
       /* ignore */
     }
+    return () => {
+      window.removeEventListener('storage', syncAccount);
+      window.removeEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+    };
   }, []);
 
   useEffect(() => {
@@ -976,6 +988,9 @@ export default function ReplayPage() {
           return;
         }
         const d: ReplayData = await res.json();
+        const authenticated = d.recording.signedIn ?? Boolean(getKloudSessionBearer());
+        setSessionOn(authenticated);
+        if (!authenticated) setUserInfo(null);
         setData(d);
       } catch (e: any) {
         setError(e.message || '网络错误');
@@ -1360,11 +1375,12 @@ export default function ReplayPage() {
             <ChevronDown size={12} aria-hidden="true" />
           </button>}
 
+          {!sessionOn && <button type="button" className={s.primaryBtn} onClick={signIn}>{t('nav.signIn')}</button>}
           {/* Avatar menu */}
           <div className={s.menuAnchor} ref={avatarMenuRef}>
             <button
               type="button"
-              className={s.avatarBtn}
+              className={sessionOn ? s.avatarBtn : s.iconBtn}
               onClick={() => {
                 setLangMenuOpen(false);
                 setAvatarMenuOpen(!avatarMenuOpen);
@@ -1374,10 +1390,10 @@ export default function ReplayPage() {
               aria-label={t('nav.userMenu')}
               title={t('nav.userMenu')}
             >
-              {userInfo?.avatarUrl ? (
+              {!sessionOn ? <Globe size={16} aria-hidden="true" /> : userInfo?.avatarUrl ? (
                 <img src={userInfo.avatarUrl} alt="" />
               ) : (
-                <span>{userInfo?.displayName?.charAt(0).toUpperCase() || '?'}</span>
+                <span>{userInfo?.displayName?.charAt(0).toUpperCase() || <Settings2 size={16} />}</span>
               )}
             </button>
             {avatarMenuOpen && (
@@ -1423,7 +1439,9 @@ export default function ReplayPage() {
                     <span>{option.label}</span><span className={s.menuHint}>{option.shortCode}</span>
                   </button>)}
                 </div>}
-                <button
+                {!sessionOn ? <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
+                  {t('nav.signIn')}
+                </button> : <button
                   type="button"
                   role="menuitem"
                   className={s.menuItemDanger}
@@ -1439,7 +1457,7 @@ export default function ReplayPage() {
                   }}
                 >
                   {t('nav.signOut')}
-                </button>
+                </button>}
               </div>
             )}
           </div>
@@ -1608,7 +1626,7 @@ export default function ReplayPage() {
               {tab === 'summary' && (
                 <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
                   recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-                  canManage={canManage} signedIn={sessionOn} hasTranscript={hasTranscripts}
+                  canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
                   activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
                   onSmartPlay={(writingId, recap) => {
                     pauseClock();

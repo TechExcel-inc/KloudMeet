@@ -84,13 +84,14 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
   sharedWritingId?: string;
   canManage: boolean;
   signedIn: boolean;
+  onSignIn: () => void;
   hasTranscript: boolean;
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
@@ -786,7 +787,7 @@ export function ReplayWritingPanel({
               <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
             </button>}
             {!canManage && !signedIn && <button type="button" className={s.writingSignIn}
-              onClick={() => { window.location.href = '/?next=' + encodeURIComponent(location.pathname + location.search); }}>
+              onClick={onSignIn}>
               {t('replay.write.signIn')}
             </button>}
             {!canManage && signedIn && <p className={s.muted}>{t('replay.write.readOnly')}</p>}

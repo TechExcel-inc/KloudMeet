@@ -206,6 +206,7 @@ export async function GET(
         shareKey,
         visibility: recording.visibility,
         canManage,
+        signedIn: access.memberId !== null,
         // No audio was kept, so there is nothing to transcribe afterwards.
         canTranscribe: canTranscribe && !noMedia,
         // False for AI Taking Notes: streamUrl is then a silent clock, not a recording.
