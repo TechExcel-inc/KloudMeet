@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReplayWriting, writingLanguageOf, writingShot, writingSourceSeconds, writingSpeakers, writingSpeakerLanes, writingNarrationSpeakerLanes, writingTranscript } from '@/lib/replayWriting';
+import { availableWritingSuggestions, DEFAULT_WRITING_VOICE, buildReplayWriting, writingLanguageOf, writingShot, writingSourceSeconds, writingSpeakers, writingSpeakerLanes, writingNarrationSpeakerLanes, writingTranscript } from '@/lib/replayWriting';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { presentationPlan } from '@/lib/meetingPresentation';
 
@@ -143,4 +143,15 @@ describe('AI Write presentations', () => {
     }, transcript, 'Meeting');
     expect(ungrounded?.slides[0]).toMatchObject({ startSec: null, endSec: null });
   });
+});
+
+it('only counts successful or pending requests as covered and restores deleted suggestions', () => {
+  const topic = { id: 'a', name: 'Refresh', description: 'Remember intervals', minutes: 1, choices: [1] } as const;
+  const suggestions = [{ ...topic, choices: [...topic.choices] }];
+  const write = { ...topic, voice: DEFAULT_WRITING_VOICE, presentation: null };
+  for (const status of ['READY', 'GENERATING'] as const) {
+    expect(availableWritingSuggestions(suggestions, [{ ...write, status }])).toEqual([]);
+  }
+  expect(availableWritingSuggestions(suggestions, [{ ...write, status: 'FAILED' }])).toEqual(suggestions);
+  expect(availableWritingSuggestions(suggestions, [])).toEqual(suggestions);
 });

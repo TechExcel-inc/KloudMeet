@@ -315,6 +315,8 @@ export interface ReplayWriting extends WritingBrief {
 
 export function availableWritingSuggestions(suggestions: readonly WritingSuggestion[], writings: readonly ReplayWriting[]) {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  // Failed requests can be retried and should not count as covered topics.
+  writings = writings.filter(item => item.status !== 'FAILED');
   const ids = new Set(writings.map(writing => writing.id));
   const names = new Set(writings.map(writing => normalize(writing.name)));
   const prompts = new Set(writings.map(writing => normalize(writing.prompt ?? writing.description)));

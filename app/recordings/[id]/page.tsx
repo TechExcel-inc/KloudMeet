@@ -1608,7 +1608,7 @@ export default function ReplayPage() {
               {tab === 'summary' && (
                 <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
                   recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-                  canManage={canManage} hasTranscript={hasTranscripts}
+                  canManage={canManage} signedIn={sessionOn} hasTranscript={hasTranscripts}
                   activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
                   onSmartPlay={(writingId, recap) => {
                     pauseClock();

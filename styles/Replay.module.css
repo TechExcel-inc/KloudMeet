@@ -2188,6 +2188,16 @@
   white-space: nowrap;
 }
 
+.writingActionMenu p,
+.writingActionMenu button.writingSignIn {
+  max-width: min(260px, 75vw);
+  white-space: normal;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.writingActionMenu button.writingSignIn { color: var(--accent); }
+
 .writingActionMenu button:disabled {
   opacity: .45;
   cursor: default;

@@ -84,12 +84,13 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, recordingShareKey, sharedWritingId, canManage, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
   sharedWritingId?: string;
   canManage: boolean;
+  signedIn: boolean;
   hasTranscript: boolean;
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
@@ -446,6 +447,12 @@ export function ReplayWritingPanel({
   }
 
   function suggestionList(folded = foldedGroups, setFolded = setFoldedGroups) {
+    const refreshSuggestions = <button type="button" className={s.writingSuggestAgain} disabled={submitting} onClick={() => {
+            setPickedIds([]);
+            setMinuteOverrides({});
+            setSuggestAgain(true);
+            setSuggestions(undefined);
+          }}>{t('replay.write.suggestAgain')}</button>;
     const engineering = pilotEnabled && pickedSuggestions.find(item => item.type==='coding'||item.type==='testing');
     const waitingForProduct = engineering && engineering.productId !== undefined &&
       !products?.some(p=>p.id===engineering.productId);
@@ -472,12 +479,7 @@ export function ReplayWritingPanel({
         {/* Says these are the AI's suggestions and when they were made; anyone who can write may ask for new ones. */}
         {suggestedAt && <div className={s.writingSuggestedBy}>
           <span>{t('replay.write.suggestedAt', { time: new Date(suggestedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) })}</span>
-          {canCreate && <button type="button" className={s.writingSuggestAgain} disabled={submitting} onClick={() => {
-            setPickedIds([]);
-            setMinuteOverrides({});
-            setSuggestAgain(true);
-            setSuggestions(undefined);
-          }}>{t('replay.write.suggestAgain')}</button>}
+          {refreshSuggestions}
         </div>}
         {/* Suggested Topics fold only when there is more than one. Summary and engineering stay open. */}
         {SUGGESTION_GROUPS.map(({ key, types }) => {
@@ -548,8 +550,11 @@ export function ReplayWritingPanel({
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
         </div>
         {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
-      </> : <p className={s.muted}>{t('replay.write.noSuggestions')}</p>}
-      {(suggestionFailed || (suggestions !== undefined && !availableSuggestions.length)) &&
+      </> : <div className={s.writingSuggestedBy}>
+        <p role="status">{t(suggestions.length ? 'replay.write.covered' : 'replay.write.noSuggestions')}</p>
+        {refreshSuggestions}
+      </div>}
+      {(!availableSuggestions.length || suggestionFailed) &&
         <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>}
     </>;
   }
@@ -671,6 +676,16 @@ export function ReplayWritingPanel({
 
   const writeName = (item: ReplayWriting) => item.name || t(item.id.startsWith('legacy-') ? 'replay.write.legacyName' : 'replay.write.newTitle', { n: item.minutes });
 
+  const canReviewProduct = canCreate && current?.presentation && (current.type === 'coding' || current.type === 'testing') &&
+    current.product && /^si\s*meet$/i.test(current.product.name.trim());
+  function reviewCurrent() {
+    if (!current || !canReviewProduct) return;
+    setDraft(undefined);
+    setMinuteOverrides(prev => ({ ...prev, [current.id]: current.minutes }));
+    setReview({ ...current, choices: [current.minutes], productId: current.product?.id });
+    setChooser(true);
+  }
+
   const repairOriginal = draft?.mode === 'apply' ? writings.find(item => item.id === current?.sourceId) : undefined;
   const repairSpeakers = draft?.mode === 'apply'
     ? [...new Map(current?.presentation?.slides.flatMap(slide =>
@@ -703,7 +718,7 @@ export function ReplayWritingPanel({
         )}
       </dialog>}
 
-      {hasSavedWrite && <div className={s.writingToolbar}>
+      {!loading && <div className={s.writingToolbar}>
         {writings.length || legacy ? (
           <div className={s.writingPickerField}>
           <span id="ai-write-picker-label" className={s.writingPickerLabel}>{t('replay.write.select')}</span>
@@ -744,7 +759,7 @@ export function ReplayWritingPanel({
           </details>
           </div>
         ) : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
-        {(canManage || current?.presentation) && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
+        <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
               event.currentTarget.open = false;
@@ -770,6 +785,19 @@ export function ReplayWritingPanel({
             }}>
               <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
             </button>}
+            {!canManage && !signedIn && <button type="button" className={s.writingSignIn}
+              onClick={() => { window.location.href = '/?next=' + encodeURIComponent(location.pathname + location.search); }}>
+              {t('replay.write.signIn')}
+            </button>}
+            {!canManage && signedIn && <p className={s.muted}>{t('replay.write.readOnly')}</p>}
+            {canManage && !hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
+            <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooserFolds(defaultFolds()); setChooser(true); }}>
+              <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
+            <button type="button" disabled={!current?.presentation || !canCreate}
+              onClick={() => current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
+            <button type="button" disabled={!canManage || !current || current.status === 'GENERATING'}
+              className={s.writingDanger} onClick={() => current && openDraft({ ...current, name: writeName(current) }, current, 'delete')}>
+              <Trash2 aria-hidden="true" /><span>{t('replay.write.deleteAction')}</span></button>
             {canManage && <>
               <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
                 if (!current) return;
@@ -785,24 +813,12 @@ export function ReplayWritingPanel({
               }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
-              <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooserFolds(defaultFolds()); setChooser(true); }}>
-                <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
-              <button type="button" disabled={!current?.presentation || !canCreate}
-                onClick={() => current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
-              <button type="button" disabled={!current || current.status === 'GENERATING'}
-                className={s.writingDanger} onClick={() => current && openDraft({ ...current, name: writeName(current) }, current, 'delete')}>
-                <Trash2 aria-hidden="true" /><span>{t('replay.write.delete')}</span></button>
             </>}
           </div>
-        </details>}
+        </details>
       </div>}
-      {pilotEnabled && canCreate && current?.presentation && (current.type==='coding'||current.type==='testing') &&
-        current.product && /^si\s*meet$/i.test(current.product.name.trim()) && !chooser &&
-        <button type="button" className={s.writingSuggestGo} onClick={()=>{
-          setMinuteOverrides(prev=>({...prev,[current.id]:current.minutes}));
-          setReview({...current,choices:[current.minutes],productId:current.product?.id});
-          setChooser(true);
-        }}>{locale==='zh'?'在产品中审阅':'Review in Product'}</button>}
+      {pilotEnabled && canReviewProduct && !chooser &&
+        <button type="button" className={s.writingSuggestGo} onClick={reviewCurrent}>{t('replay.write.reviewProduct')}</button>}
       {sharedWriteMissing && <p className={s.writingNotice} role="status">{t('replay.write.sharedUnavailable')}</p>}
       {shareOpen && current?.presentation && <dialog ref={shareDialog} className={s.writingDialog}
         aria-labelledby="writing-share-title" onClose={() => {
@@ -947,6 +963,8 @@ export function ReplayWritingPanel({
             </> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
               {t('replay.write.deleteConfirm', { name: draft.name })}
             </p> : draft.mode === 'improve' ? <>
+              {canReviewProduct && !draft.description.trim() && <button type="button" className={s.writingSwitch}
+                disabled={submitting} onClick={reviewCurrent}>{t('replay.write.reviewProduct')}</button>}
               <p className={s.muted}>{t('replay.write.improveCopy')}</p>
               <div className={s.writingChecks}>
                 {improvementOptions.map(option => (
@@ -1111,7 +1129,7 @@ export function ReplayWritingPanel({
           {canCreate && !hasSavedWrite ? (
             <>
               {suggestions !== undefined && <h2>{t('replay.write.suggestions')}</h2>}
-              {suggestionList()}
+              {!chooser && !draft && suggestionList()}
               {legacy && !loading && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
                 {t('replay.write.meetingNotes')}
               </button>}
