@@ -1,4 +1,6 @@
 // Local only. The meeting server never receives browser credentials or starts Codex.
+import { fingerprint, sameScreen } from './evidence.mjs';
+import { narrate } from './voice.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { astra, pilotRequire } from './astra.mjs';
@@ -26,26 +28,40 @@ async function snapshot(j) {
     throw Error('Return to the selected product and sign in.');
   if (await p.locator('input[type=password]:visible').count())
     throw Error('Finish sign-in before capturing.');
-  const buttons = await p.getByRole('button', { name: safe }).all();
+  const buttons = await p
+    .getByRole('button', { name: safe })
+    .or(p.getByRole('tab', { name: safe, selected: false }))
+    .all();
   const options = [];
   for (const b of buttons.slice(0, 40)) {
     const text = ((await b.getAttribute('aria-label')) || (await b.innerText())).trim();
-    if (safe.test(text)) options.push(text);
+    if (
+      safe.test(text) &&
+      (await b.isEnabled()) &&
+      (await b.getAttribute('aria-selected')) !== 'true'
+    )
+      options.push(text);
   }
   const image = await p.screenshot({
     type: 'jpeg',
     quality: 72,
     animations: 'disabled',
     timeout: 8000,
+    maskColor: '#252937',
     mask: [
       p.locator(
-        'input,textarea,[contenteditable=true],iframe,[data-private],[autocomplete],a[href^="mailto:"]',
+        'input:visible,textarea:visible,[contenteditable=true]:visible,iframe:visible,[data-private]:visible,[autocomplete]:visible,a[href^="mailto:"]:visible',
       ),
     ],
   });
   if (new URL(p.url()).origin !== j.target || image.length > 480000)
     throw Error('Check the current page before capturing again.');
-  return { image: image.toString('base64'), options, url: p.url() };
+  return {
+    image: image.toString('base64'),
+    signature: await fingerprint(image),
+    options,
+    url: p.url(),
+  };
 }
 async function act(j, b) {
   const signal = AbortSignal.any([j.abort.signal, AbortSignal.timeout(240000)]);
@@ -91,6 +107,10 @@ async function act(j, b) {
     if (j.shots.size >= 6) throw Error('Remove a capture first.');
     const shot = await snapshot(j),
       id = key();
+    if ([...j.shots.values()].some((previous) => sameScreen(previous.signature, shot.signature))) {
+      if (b.automatic) return {};
+      throw Error('This screen is already captured. Open another view first.');
+    }
     j.shots.set(id, shot);
     return { id, image: shot.image };
   }
@@ -127,23 +147,32 @@ async function act(j, b) {
     };
     await p.route('**/*', guard);
     try {
-      await p.getByRole('button', { name: button, exact: true }).click({ timeout: 4000 });
+      await p
+        .getByRole('button', { name: button, exact: true })
+        .or(p.getByRole('tab', { name: button, exact: true, selected: false }))
+        .click({ timeout: 4000 });
       j.visited.add(button);
       await p.waitForLoadState('networkidle', { timeout: 2200 }).catch(() => {});
-      return { ...(await act(j, { action: 'capture' })), finding: next.finding, button };
+      return {
+        ...(await act(j, { action: 'capture', automatic: true })),
+        finding: next.finding,
+        button,
+      };
     } finally {
       await p.unroute('**/*', guard);
     }
   }
+  if (b.action === 'preview' && j.drafted) return narrate(b.language, b.parts, signal);
   if (b.action === 'write') {
     if (b.confirmed !== true || !b.scope?.trim() || !j.shots.size || b.source !== j.brief.source)
       throw Error('Confirm the walkthrough first.');
     const images = [...j.shots.values()].map((s) => s.image);
     const draft = await ask(
-      `Produce a concise human-readable coding AND testing spec for the confirmed scope. Use the meeting language. Speak naturally, one scene per check. Respect the requested narration time where possible. Identify what is already working, what is reproduced, what is unverified. Never invent a screen, decision or test result. Separate observation, user impact, desired change and observable pass condition. Cite supplied transcript IDs. Use one approved screenshot per scene (zero based, reuse only when relevant). For each callout choose a sentence index 0 observation, 1 desired behavior, 2 test. Normalized [x1,y1,x2,y2] corners or arrow endpoints, omit uncertain targets. Return JSON only {"language":"en|zh|ja|ko","scenes":[{"title":"...","sourceId":123,"shot":0,"observation":"...","change":"...","test":"...","marks":[{"shape":"rect|arrow|ellipse","line":0,"points":[0.1,0.2,0.3,0.4],"label":"..."}]}]}. 1 to 10 scenes, up to 3 marks each. ` +
+      `Produce a concise human-readable coding AND testing spec for the confirmed scope. Use the meeting language. Speak naturally. For one minute use at most 3 scenes and 200 Chinese characters or 115 English words total in observation, change and test combined. Merge related checks. Separate actual product UI from meeting notes and from nested screenshots. Never place callouts on a mask or use notes as evidence of working functionality. Respect the requested narration time. Identify what is already working, what is reproduced, what is unverified. Never invent a screen, decision or test result. Separate observation, user impact, desired change and observable pass condition. Cite supplied transcript IDs. Use one approved screenshot per scene (zero based, reuse only when relevant). For each callout choose a sentence index 0 observation, 1 desired behavior, 2 test. Normalized [x1,y1,x2,y2] corners or arrow endpoints, omit uncertain targets. Return JSON only {"language":"en|zh|ja|ko","scenes":[{"title":"...","sourceId":123,"shot":0,"observation":"...","change":"...","test":"...","marks":[{"shape":"rect|arrow|ellipse","line":0,"points":[0.1,0.2,0.3,0.4],"label":"..."}]}]}. 1 to 10 scenes, up to 3 marks each. ` +
         JSON.stringify({ meeting: j.brief, confirmedScope: b.scope, environment: j.target }),
       images,
     );
+    j.drafted = true;
     return { draft };
   }
   throw Error('Unknown request.');

@@ -334,6 +334,9 @@ export function SpecReview({
                     · {stamp(brief.lines.find((l) => l.id === scene.sourceId)!.sec)}
                     <ReviewScene
                       scene={scene}
+                      loadVoice={async (parts) =>
+                        (await local('preview', { language: draft.language, parts })).clips
+                      }
                       image={shots[scene.shot].image}
                       language={draft.language}
                       zh={locale === 'zh'}
