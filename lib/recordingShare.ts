@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Recording } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { shortRecordingKey } from './recordingShortKey';
 import {
   canManageRecording,
   forbidden,
@@ -32,6 +33,16 @@ export function readVisibility(body: unknown): RecordingVisibility | null {
 }
 
 export async function findRecordingByKey(key: string): Promise<Recording | null> {
+  if (shortRecordingKey.test(key)) {
+    // MySQL LIKE treats _ as a wildcard. Also verify case independently of collation.
+    const matches = await prisma.recording.findMany({
+      where: { shareKey: { startsWith: key.replace(/_/g, '\\_') } },
+      take: 2,
+    });
+    const candidate = matches[0];
+    if (matches.length !== 1 || !candidate?.shareKey?.startsWith(key)) return null;
+    return candidate;
+  }
   if (NUMERIC_KEY.test(key)) {
     const id = Number(key);
     if (!Number.isSafeInteger(id) || id <= 0) return null;

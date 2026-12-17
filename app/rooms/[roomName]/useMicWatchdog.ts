@@ -1,5 +1,5 @@
 import React from 'react';
-import { ConnectionState, LocalAudioTrack, Track, type Room } from 'livekit-client';
+import { ConnectionState, RoomEvent, LocalAudioTrack, Track, type Room } from 'livekit-client';
 import { isToolbarMobileUserAgent } from '@/lib/useToolbarIsMobile';
 import {
   MIC_REPUBLISH_MAX_COOLDOWN_TICKS,
@@ -17,6 +17,7 @@ interface MicWatchdogOptions {
   localMicRestrictedRef: React.MutableRefObject<boolean>;
   /** 应用层重连进行中时为 true，此时不巡检 */
   reconnectInFlightRef: React.MutableRefObject<boolean>;
+  intentionalDisconnectRef: React.MutableRefObject<boolean>;
   setMicEnabled: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
@@ -32,6 +33,7 @@ export function useMicWatchdog({
   desiredMicRef,
   localMicRestrictedRef,
   reconnectInFlightRef,
+  intentionalDisconnectRef,
   setMicEnabled,
 }: MicWatchdogOptions): void {
   // ── 麦克风保活：用户想开麦时，保证轨道已发布且真的在上行发包 ──
@@ -42,6 +44,14 @@ export function useMicWatchdog({
     let failures = 0;
     let cooldown = 0;
     let busy = false;
+    let disposed = false;
+    const allowed = () =>
+      !disposed &&
+      !intentionalDisconnectRef.current &&
+      room.state === ConnectionState.Connected &&
+      desiredMicRef.current &&
+      !localMicRestrictedRef.current &&
+      !reconnectInFlightRef.current;
 
     const reset = () => {
       stalls = 0;
@@ -49,7 +59,8 @@ export function useMicWatchdog({
     };
 
     const republish = async (): Promise<void> => {
-      const ok = await publishMic(room);
+      const ok = await publishMic(room, allowed);
+      if (!allowed()) return;
       setMicEnabled(ok);
       failures = ok ? 0 : failures + 1;
       cooldown = Math.min(failures, MIC_REPUBLISH_MAX_COOLDOWN_TICKS);
@@ -62,12 +73,7 @@ export function useMicWatchdog({
         cooldown -= 1;
         return;
       }
-      if (
-        room.state !== ConnectionState.Connected ||
-        reconnectInFlightRef.current ||
-        !desiredMicRef.current ||
-        localMicRestrictedRef.current
-      ) {
+      if (!allowed()) {
         reset();
         return;
       }
@@ -82,7 +88,7 @@ export function useMicWatchdog({
           return;
         }
         if (pub.isMuted) {
-          reset();
+          await republish();
           return;
         }
         const media = track.mediaStreamTrack;
@@ -93,11 +99,12 @@ export function useMicWatchdog({
           return;
         }
         // 手机 DTX：不说话时上行字节不涨，不能当发送卡死
-        if (isToolbarMobileUserAgent()) {
+        if (isToolbarMobileUserAgent() && !media.muted && lp.audioLevel < 0.02) {
           reset();
           return;
         }
         const stats = await track.getSenderStats();
+        if (!allowed() || pub.track !== track || pub.isMuted) return;
         const bytes = stats?.bytesSent ?? -1;
         const frozen = bytes >= 0 && lastBytes >= 0 && bytes <= lastBytes;
         lastBytes = bytes;
@@ -105,7 +112,7 @@ export function useMicWatchdog({
         if (stalls === MIC_STALL_RESTART_TICKS) {
           console.warn('[KloudMeet] Mic uplink stalled — restarting track');
           await track.restartTrack();
-          lastBytes = -1;
+          lastBytes = bytes;
           return;
         }
         if (stalls >= MIC_STALL_REPUBLISH_TICKS) {
@@ -114,16 +121,33 @@ export function useMicWatchdog({
           await republish();
         }
       } catch (err: unknown) {
-        console.warn(
-          '[KloudMeet] Mic watchdog failed:',
-          err instanceof Error ? err.message : err,
-        );
+        console.warn('[KloudMeet] Mic watchdog failed:', err instanceof Error ? err.message : err);
       } finally {
         busy = false;
       }
     };
 
     const id = window.setInterval(() => void tick(), MIC_WATCHDOG_MS);
-    return () => window.clearInterval(id);
-  }, [room, setMicEnabled, desiredMicRef, localMicRestrictedRef, reconnectInFlightRef]);
+    const wake = () => {
+      cooldown = 0;
+      void tick();
+    };
+    room.on(RoomEvent.Reconnected, wake);
+    window.addEventListener('pageshow', wake);
+    navigator.mediaDevices?.addEventListener?.('devicechange', wake);
+    return () => {
+      disposed = true;
+      room.off(RoomEvent.Reconnected, wake);
+      window.removeEventListener('pageshow', wake);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', wake);
+      window.clearInterval(id);
+    };
+  }, [
+    room,
+    setMicEnabled,
+    desiredMicRef,
+    localMicRestrictedRef,
+    reconnectInFlightRef,
+    intentionalDisconnectRef,
+  ]);
 }

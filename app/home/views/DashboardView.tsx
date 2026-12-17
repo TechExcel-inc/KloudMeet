@@ -14,6 +14,7 @@ import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { recordingListKey } from '@/lib/recordingShortKey';
 import { joinPathFromInput, roomIdFromJoinInput, roomPath } from '@/lib/roomUrl';
 import { recordingModeOf } from '@/lib/recordingControls';
 import { joinLevelOf } from '@/lib/meetingAccess';
@@ -1173,7 +1174,7 @@ export function DashboardView({
     const finishedPath = finished
       ? replay
         ? replay.shareKey
-          ? recordingReplayPath(replay.shareKey)
+          ? recordingReplayPath(recordingListKey(replay.shareKey))
           : `/recordings/${encodeURIComponent(replay.id)}`
         : `/meeting/${m.id}/chat`
       : undefined;

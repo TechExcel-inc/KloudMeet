@@ -95,6 +95,8 @@ import {
   VideoCaptureOptions,
   Track,
   DefaultReconnectPolicy,
+  type LocalVideoTrack,
+  VideoQuality,
 } from 'livekit-client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSetupE2EE } from '@/lib/useSetupE2EE';
@@ -164,6 +166,7 @@ import {
 } from './roomOverlays';
 import { useInlineVideoElements } from './useInlineVideoElements';
 import { useMeetingAudioKeepAlive } from './useMeetingAudioKeepAlive';
+import { qualityStreak, fallbackDevice } from './roomMedia';
 import { useMicWatchdog } from './useMicWatchdog';
 import { useTileIndicators, useTileNameSync } from './useTileIndicators';
 import { useMeetingConnection } from './useMeetingConnection';
@@ -735,7 +738,7 @@ export function VideoConferenceComponent(props: {
     setSurfaceDetected(false);
     setActiveView((prev) => {
       // Only skip end while disconnected / reconnecting AND a restore will run afterwards
-      // (restoreScreenShareAfterReconnect ends the session itself if restore fails).
+      // checkShare will close a lost sharing session once connected.
       if (
         localShareViewSessionRef.current &&
         screenShareRestorePendingRef.current &&
@@ -795,6 +798,8 @@ export function VideoConferenceComponent(props: {
   }, []);
 
   const {
+    shareInterrupted,
+    dismissShareInterrupted,
     connectError,
     setConnectError,
     meetingEndedByHost,
@@ -830,7 +835,6 @@ export function VideoConferenceComponent(props: {
     desiredCamRef,
     localMicRestrictedRef,
     localCamRestrictedRef,
-    beginLocalScreenShareView,
     endLocalScreenShareView,
     setActiveView,
     setScreenShareActive,
@@ -874,11 +878,104 @@ export function VideoConferenceComponent(props: {
     };
   }, [e2eeEnabled, room, e2eePassphrase, keyProvider]);
 
+  React.useEffect(() => {
+    if (isRecorderBot) return;
+    const lp = room.localParticipant;
+    let disposed = false;
+    const active = () => !disposed && !intentionalDisconnectRef.current && room.state === ConnectionState.Connected;
+    let lowTrack: LocalVideoTrack | undefined;
+    let streak = 0,
+      badCamera = 0;
+    let nextCameraTry = 0,
+      cameraBusy = false;
+    const check = () => {
+      if (!active()) return;
+      const camera = lp.getTrackPublication(Track.Source.Camera)?.videoTrack;
+      streak = qualityStreak(streak, lp.connectionQuality);
+      if (lowTrack && (lowTrack !== camera || streak >= 5)) {
+        if (lowTrack === camera) lowTrack.setPublishingQuality(VideoQuality.HIGH);
+        lowTrack = undefined;
+      }
+      if (streak <= -2 && camera && !lowTrack) {
+        camera.setPublishingQuality(VideoQuality.LOW);
+        lowTrack = camera;
+      }
+
+      const wanted = () => active() && desiredCamRef.current && !localCamRestrictedRef.current;
+      if (
+        !wanted() ||
+        document.hidden ||
+        (camera &&
+          !camera.isMuted &&
+          camera.mediaStreamTrack.readyState === 'live' &&
+          !camera.mediaStreamTrack.muted)
+      ) {
+        badCamera = 0;
+        return;
+      }
+      if (++badCamera < 3) return;
+      if (cameraBusy || Date.now() < nextCameraTry) return;
+      cameraBusy = true;
+      nextCameraTry = Date.now() + 30000;
+      const repair = camera && !camera.isMuted ? camera.restartTrack() : lp.setCameraEnabled(true);
+      void repair
+        .then(async () => {
+          if (active() && !wanted()) await lp.setCameraEnabled(false);
+        })
+        .catch(console.warn)
+        .finally(() => {
+          cameraBusy = false;
+        });
+    };
+
+    let debounce = 0;
+    const wake = () => {
+      clearTimeout(debounce);
+      debounce = window.setTimeout(async () => {
+        if (!active() || document.hidden) return;
+        void room.startAudio().catch(console.warn);
+        check();
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          for (const kind of ['audioinput', 'audiooutput', 'videoinput'] as const) {
+            if (!active()) return;
+            const fallback = fallbackDevice(devices, kind, room.getActiveDevice(kind));
+            if (fallback) await room.switchActiveDevice(kind, fallback, false).catch(console.warn);
+          }
+        } catch (e) {
+          console.warn('Media devices unavailable', e);
+        }
+      }, 800);
+    };
+    let last = Date.now();
+    const timer = window.setInterval(() => {
+      if (Date.now() - last > 8000) wake();
+      last = Date.now();
+      check();
+    }, 2000);
+    room.on(RoomEvent.Reconnected, wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    document.addEventListener('visibilitychange', wake);
+    navigator.mediaDevices?.addEventListener?.('devicechange', wake);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      clearTimeout(debounce);
+      room.off(RoomEvent.Reconnected, wake);
+      window.removeEventListener('pageshow', wake);
+      window.removeEventListener('focus', wake);
+      document.removeEventListener('visibilitychange', wake);
+      navigator.mediaDevices?.removeEventListener?.('devicechange', wake);
+    };
+  }, [room, isRecorderBot, intentionalDisconnectRef]);
+
   useMicWatchdog({
     room,
     desiredMicRef,
     localMicRestrictedRef,
     reconnectInFlightRef,
+    intentionalDisconnectRef,
     setMicEnabled,
   });
 
@@ -914,6 +1011,8 @@ export function VideoConferenceComponent(props: {
       return;
     }
     const next = !micEnabled;
+    // An explicit choice supersedes the snapshot taken before host mute-all.
+    preMuteAllMicRef.current = null;
     // 被主持人静音后本人仍可自行开麦：开麦的同时解除自己的禁麦标记，
     // 否则红色禁麦角标会与实际发声状态不符，且会被 enforceHostMute 立刻重新静音。
     if (next && localMicRestrictedRef.current) {
@@ -924,9 +1023,14 @@ export function VideoConferenceComponent(props: {
     void room.localParticipant
       .setMicrophoneEnabled(next)
       .then(() => {
+        if (desiredMicRef.current !== next) {
+          if (next) void room.localParticipant.setMicrophoneEnabled(false).catch(handleError);
+          return;
+        }
         patchStoredUserMediaChoices({ audioEnabled: next });
       })
       .catch((error: Error) => {
+        if (desiredMicRef.current !== next || localMicRestrictedRef.current) return;
         setMicEnabled(!next);
         desiredMicRef.current = !next;
         handleError(error);
@@ -949,9 +1053,14 @@ export function VideoConferenceComponent(props: {
     void room.localParticipant
       .setCameraEnabled(next)
       .then(() => {
+        if (desiredCamRef.current !== next) {
+          if (next) void room.localParticipant.setCameraEnabled(false).catch(handleError);
+          return;
+        }
         patchStoredUserMediaChoices({ videoEnabled: next });
       })
       .catch((error: Error) => {
+        if (desiredCamRef.current !== next || localCamRestrictedRef.current) return;
         setCamEnabled(!next);
         desiredCamRef.current = !next;
         handleError(error);
@@ -1033,6 +1142,7 @@ export function VideoConferenceComponent(props: {
   /** documentPip 在本回调之后才创建，用 ref 转接 */
   const documentPipOpenRef = React.useRef<MeetingDocumentPipApi['open'] | null>(null);
 
+  const shareBusy = React.useRef(false);
   const handleShareScreen = React.useCallback(() => {
     // Mobile browsers can't do screen share — show a warning toast
     if (isToolbarMobile) {
@@ -1051,6 +1161,8 @@ export function VideoConferenceComponent(props: {
       return;
     }
 
+    if (shareBusy.current || intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
+    shareBusy.current = true;
     const next = !screenShareActive;
     setScreenShareActive(next);
     if (!next) {
@@ -1063,6 +1175,12 @@ export function VideoConferenceComponent(props: {
 
     room.localParticipant
       .setScreenShareEnabled(next, next ? screenShareCaptureOptions() : undefined)
+      .then(async () => {
+        if (next && (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected)) {
+          await room.localParticipant.setScreenShareEnabled(false);
+        }
+      })
+      .finally(() => { shareBusy.current = false; })
       .catch((e: unknown) => {
         setScreenShareActive(false);
         screenShareRestorePendingRef.current = false;
@@ -1459,10 +1577,10 @@ export function VideoConferenceComponent(props: {
 
     const enforceHostMute = () => {
       if (!localMicRestrictedRef.current) return;
+      desiredMicRef.current = false;
       const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
       const micIsLive = !!micPub?.track && !micPub.isMuted;
       if (micEnabled || micIsLive) {
-        desiredMicRef.current = false;
         setMicEnabled(false);
         room.localParticipant.setMicrophoneEnabled(false).catch(handleError);
       }
@@ -1484,6 +1602,7 @@ export function VideoConferenceComponent(props: {
 
     const enforceHostCameraDisable = () => {
       if (!localCamRestrictedRef.current) return;
+      desiredCamRef.current = false;
       const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
       const camIsLive = !!camPub?.track && !camPub.isMuted;
       if (camEnabled || camIsLive) {
@@ -2121,10 +2240,18 @@ export function VideoConferenceComponent(props: {
 
     const startLocalShare = () => {
       takeoverTimerRef.current = null;
+      if (shareBusy.current || intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
+      shareBusy.current = true;
       setScreenShareActive(true);
       beginLocalScreenShareView();
       room.localParticipant
         .setScreenShareEnabled(true, screenShareCaptureOptions())
+        .then(async () => {
+          if (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) {
+            await room.localParticipant.setScreenShareEnabled(false);
+          }
+        })
+        .finally(() => { shareBusy.current = false; })
         .catch((e: unknown) => {
           setScreenShareActive(false);
           void window.electronAPI?.clearShareTarget?.();
@@ -2143,6 +2270,7 @@ export function VideoConferenceComponent(props: {
 
     const deadline = Date.now() + 4000;
     const poll = () => {
+      if (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
       if (!remoteStillSharing() || Date.now() >= deadline) {
         startLocalShare();
         return;
@@ -2575,6 +2703,7 @@ export function VideoConferenceComponent(props: {
               : Date.now() + HOST_MIC_LOCK_MS;
           // If this is the targeted participant, mute their mic
           if (msg.targetIdentity === room.localParticipant.identity) {
+            preMuteAllMicRef.current = null;
             desiredMicRef.current = false;
             room.localParticipant.setMicrophoneEnabled(false).catch(console.error);
             setMicEnabled(false);
@@ -2611,6 +2740,7 @@ export function VideoConferenceComponent(props: {
               ? msg.lockUntil
               : Date.now() + HOST_MIC_LOCK_MS;
           if (msg.targetIdentity === room.localParticipant.identity) {
+            desiredCamRef.current = false;
             room.localParticipant.setCameraEnabled(false).catch(console.error);
             setCamEnabled(false);
           }
@@ -3796,7 +3926,15 @@ export function VideoConferenceComponent(props: {
           {isRecorderBot && recordingState.paused && <RecorderPausedSlate />}
           {/* The recorder bot goes silent while recording is paused, so the pause isn't in the file */}
           {!isToolbarMobile && <RoomAudioRenderer muted={isRecorderBot && recordingState.paused} />}
-          <KeyboardShortcuts />
+          <KeyboardShortcuts onMic={handleToggleMic} onCamera={handleToggleCam} />
+          {!isRecorderBot && shareInterrupted && !intentionalDisconnectRef.current && (
+            <div role="status" style={{ position: 'fixed', top: 56, left: '50%', transform: 'translateX(-50%)', zIndex: 3000 }}>
+              <button onClick={() => { dismissShareInterrupted(); handleShareScreen(); }}>
+                {locale === 'zh' ? '重新共享屏幕' : 'Share screen again'}
+              </button>
+              <button onClick={dismissShareInterrupted}>{locale === 'zh' ? '取消' : 'Dismiss'}</button>
+            </div>
+          )}
 
           {/* ── Host ended meeting (remote end or END_MEETING) ── */}
           {meetingEndedByHost && (

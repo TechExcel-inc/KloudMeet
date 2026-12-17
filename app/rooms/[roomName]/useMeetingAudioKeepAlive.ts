@@ -53,9 +53,8 @@ export function useMeetingAudioKeepAlive(
     };
   }, [room, setCanPlaybackAudio]);
 
-  // ── 桌面端：远端音频订阅失败时补订，避免「只有他没声」卡死 ──
+  // 两端均对失败的音频订阅做有限重试。
   React.useEffect(() => {
-    if (isToolbarMobileUserAgent()) return;
 
     const tries = new Map<string, number>();
     const timers = new Map<string, number>();
@@ -83,6 +82,8 @@ export function useMeetingAudioKeepAlive(
 
     const handleSubscribed = (_track: RemoteTrack, publication: RemoteTrackPublication) => {
       tries.delete(publication.trackSid);
+      window.clearTimeout(timers.get(publication.trackSid));
+      timers.delete(publication.trackSid);
     };
 
     room.on(RoomEvent.TrackSubscriptionFailed, handleSubscriptionFailed);

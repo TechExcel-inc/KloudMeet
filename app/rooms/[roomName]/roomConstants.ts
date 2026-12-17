@@ -81,7 +81,7 @@ export const MIC_PUBLISH_RETRY_MS = 800;
 export const AUDIO_RESUBSCRIBE_DELAY_MS = 1500;
 export const AUDIO_RESUBSCRIBE_MAX_TRIES = 2;
 /** 重连退避上限；不设次数上限，直到连上或进入终止状态 */
-export const RECONNECT_MAX_DELAY_MS = 10_000;
+export const RECONNECT_MAX_DELAY_MS = 5_000;
 /** 连续失败到第几轮起每次都换新票（旧票可能已被服务端拒绝） */
 export const RECONNECT_FRESH_TOKEN_ATTEMPT = 3;
 /** 第几轮失败时输出一次严重日志，之后每隔该轮数再输出一次 */
@@ -104,11 +104,11 @@ export const TOKEN_REFRESH_RETRY_MS = 60_000;
 /**
  * SDK 内部重连（resume → 失败自动升级 full reconnect，保留 Room 与已发布轨道）的间隔。
  * SDK 默认间隔封顶 7s、约 50s 放弃；这里封顶 2s（网络恢复后最多 ~3s 就发起下一次），
- * 约 2 分钟后再交给应用层重建。
+ * 累计等待约 13 秒后再交给应用层重建。
  */
 export const LIVEKIT_RECONNECT_DELAYS_MS: number[] = [
   0,
   300,
   1_000,
-  ...Array.from({ length: 55 }, () => 2_000),
+  ...Array.from({ length: 6 }, () => 2_000),
 ];
