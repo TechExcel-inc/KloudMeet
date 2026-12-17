@@ -113,7 +113,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     lines,
   };
   if (action === 'review') {
-    if (!prior?.presentation) return reply(brief);
+    const pilotAccount = createHash('sha256')
+      .update('pilot:' + memberId)
+      .digest('hex');
+    if (!prior?.presentation) return reply({ ...brief, pilotAccount });
     brief.existingSpec = prior.presentation.slides
       .map((s) => s.title + ' ' + s.narration)
       .join('\n')
@@ -141,7 +144,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         .then(Boolean)
         .catch(() => null),
     ]);
-    return reply({ ...brief, prompt, linked, language: prior.language ?? 'auto' });
+    return reply({ ...brief, pilotAccount, prompt, linked, language: prior.language ?? 'auto' });
   }
   if (body.source !== source) return fail('Meeting or topic changed. Review again.', 409);
   const { scope, route, target, digests } = body;

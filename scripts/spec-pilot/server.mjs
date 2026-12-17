@@ -4,6 +4,8 @@ import { narrate } from './voice.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { astra, pilotRequire } from './astra.mjs';
+import { pairing, approvalPage } from './pairing.mjs';
+const connections = pairing();
 const host = '127.0.0.1:5197';
 const production = 'https://meet.kloud.cn';
 const origins = new Set([production, 'http://localhost:3201', 'http://127.0.0.1:3201']);
@@ -221,6 +223,7 @@ createServer(async (req, res) => {
         pair,
     );
   }
+  if (await approvalPage(req, res, connections, host)) return;
   const origin = req.headers.origin;
   if (!origins.has(origin)) return res.writeHead(403).end();
   res.setHeader('Access-Control-Allow-Origin', origin);
@@ -241,8 +244,17 @@ createServer(async (req, res) => {
     }
     const b = JSON.parse(raw),
       token = req.headers.authorization?.replace(/^Bearer /, '');
-    if (b.action === 'open' && token === pair && jobs.size < 3) {
-      pair = key();
+    if (b.action === 'status')
+      return res.end(JSON.stringify({ connected: connections.valid(origin, token) }));
+    if (b.action === 'connect') return res.end(JSON.stringify(connections.request(origin)));
+    if (b.action === 'poll') return res.end(JSON.stringify(connections.poll(origin, b.id, token)));
+    if (b.action === 'disconnect') {
+      connections.revoke(origin, token);
+      return res.end('{}');
+    }
+    if (b.action === 'open' && (token === pair || connections.valid(origin, token))) {
+      if (jobs.size >= 3) throw Error('Close another Pilot review before starting.');
+      if (token === pair) pair = key();
       j = { id: key(), origin, abort: new AbortController(), shots: new Map(), visited: new Set() };
       jobs.set(j.id, j);
     } else {

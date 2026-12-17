@@ -46,7 +46,83 @@ export function SpecReview({
   const [linked, setLinked] = useState<boolean | null>(null);
   const [scope, setScope] = useState('');
   const [code, setCode] = useState('');
-  const pairing = useRef<HTMLInputElement>(null);
+  const account = useRef('');
+  const grant = useRef('');
+  const [connection, setConnection] = useState<'checking' | 'ready' | 'offline' | 'paired'>(
+    'checking',
+  );
+  const [approval, setApproval] = useState('');
+  function remember(token: string) {
+    grant.current = token;
+    setConnection(token ? 'paired' : 'ready');
+    try {
+      if (token) localStorage.setItem(account.current, token);
+      else localStorage.removeItem(account.current);
+    } catch {
+      /* Private browsing can limit storage to this dialog. */
+    }
+  }
+  async function detect(pilotAccount: string) {
+    account.current = 'simeet.pilot.' + pilotAccount;
+    let token = '';
+    try {
+      token = localStorage.getItem(account.current) || '';
+    } catch {}
+    try {
+      const status = await fetch(pilot, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ action: 'status' }),
+        signal: AbortSignal.timeout(4000),
+      }).then(read);
+      remember(status.connected ? token : '');
+    } catch {
+      setConnection('offline');
+    }
+  }
+  async function authorize() {
+    const signal = abort.current!.signal;
+    if (code) {
+      if (!/^[a-f0-9]{48}$/.test(code))
+        throw Error(
+          tr(
+            'Check the single-use code or clear it to connect automatically.',
+            '请检查一次性配对码，或清空后自动连接。',
+          ),
+        );
+      return code;
+    }
+    const popup = grant.current ? null : window.open('about:blank', '_blank');
+    if (popup) popup.opener = null;
+    try {
+      if (grant.current) {
+        if ((await local('status', {}, grant.current)).connected) return grant.current;
+        remember('');
+      }
+      setBusy('pair');
+      const { id, secret } = await local('connect');
+      const href = pilot + '/authorize/' + id;
+      setApproval(href);
+      if (popup && !popup.closed) popup.location.replace(href);
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        signal.throwIfAborted();
+        const result = await local('poll', { id }, secret);
+        if (result.state === 'waiting') continue;
+        if (result.state === 'denied')
+          throw Error(tr('Pilot access declined. No review started.', '已拒绝连接，未启动审阅。'));
+        if (result.state !== 'connected')
+          throw Error(tr('Pilot approval expired. Please try again.', '授权已过期，请重试。'));
+        remember(result.token);
+        return result.token as string;
+      }
+    } finally {
+      setApproval('');
+      try {
+        if (popup && !popup.closed && popup.location.href === 'about:blank') popup.close();
+      } catch {}
+    }
+  }
   const [route, setRoute] = useState('pilot');
   const [target, setTarget] = useState('https://meet.kloud.cn');
   const [busy, setBusy] = useState('');
@@ -103,7 +179,10 @@ export function SpecReview({
   }
   useEffect(() => {
     void run('review', async () => {
-      const { prompt, language, linked, ...evidence } = await request('review');
+      const { prompt, language, linked, pilotAccount, ...evidence } = await request('review');
+      if (!abort.current || abort.current.signal.aborted) return;
+      setBusy('detect');
+      await detect(pilotAccount);
       if (!abort.current || abort.current.signal.aborted) return;
       setBrief(evidence);
       if (revise) {
@@ -229,26 +308,57 @@ export function SpecReview({
                     </select>
                   </label>
                 </div>
-                <label>
-                  {tr(
-                    'Pair with local Pilot to start. Paste a single-use code below.',
-                    '请粘贴一次性配对码以连接本地 Pilot。',
-                  )}
-                  <a href={pilot} target="_blank" rel="noreferrer">
-                    {tr(
-                      'Get a single-use code from the local Pilot ↗',
-                      '从本地 Pilot 获取一次性验证码 ↗',
-                    )}
-                  </a>
-                  <input
-                    ref={pairing}
-                    type="password"
-                    autoComplete="off"
-                    placeholder={tr('Paste pairing code', '粘贴配对码')}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.trim())}
-                  />
-                </label>
+                {connection === 'paired' ? (
+                  <div className={s.options}>
+                    <strong>{tr('Pilot connected', 'Pilot 已连接')}</strong>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void run('disconnect', async () => {
+                          await local('disconnect', {}, grant.current);
+                          remember('');
+                        })
+                      }
+                    >
+                      {tr('Disconnect', '断开连接')}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <small>
+                      {connection === 'checking'
+                        ? tr('Checking local Pilot…', '正在检查本地 Pilot…')
+                        : connection === 'offline'
+                          ? tr(
+                              'Pilot unavailable. Start the updated local Pilot and allow local network access, then try again.',
+                              '请启动最新版本地 Pilot 并允许访问本地网络，然后重试。',
+                            )
+                          : tr(
+                              'On first use, choose Allow and continue in the Pilot tab. This browser can reconnect for up to 7 days or until Pilot restarts.',
+                              '首次使用时，请在 Pilot 标签页选择允许并继续。连接最多保留七天，重启 Pilot 后需重新授权。',
+                            )}
+                    </small>
+                    <details
+                      onToggle={(e) => {
+                        if (!e.currentTarget.open) setCode('');
+                      }}
+                    >
+                      <summary>{tr('Use a pairing code instead', '改用配对码')}</summary>
+                      <label>
+                        <a href={pilot} target="_blank" rel="noreferrer">
+                          {tr('Get a single-use code ↗', '获取一次性配对码 ↗')}
+                        </a>
+                        <input
+                          type="password"
+                          autoComplete="off"
+                          placeholder={tr('Paste pairing code', '粘贴配对码')}
+                          value={code}
+                          onChange={(e) => setCode(e.target.value.trim())}
+                        />
+                      </label>
+                    </details>
+                  </>
+                )}
                 <p>
                   {revise
                     ? tr(
@@ -274,16 +384,9 @@ export function SpecReview({
                       void run('open', async () => {
                         if (revise && !prompt.trim())
                           throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
-                        if (!/^[a-f0-9]{48}$/.test(code)) {
-                          pairing.current?.focus();
-                          if (!code) window.open(pilot, '_blank', 'noopener,noreferrer');
-                          throw Error(
-                            tr(
-                              'Copy the code from the local Pilot tab, paste it above, then try again. If no tab opened, use the pairing link.',
-                              '请复制本地 Pilot 标签页中的配对码，粘贴后重试。如果未打开标签页，请点击配对链接。',
-                            ),
-                          );
-                        }
+                        const authorization = await authorize();
+                        abort.current!.signal.throwIfAborted();
+                        setBusy('open');
                         const data = await local(
                           'open',
                           {
@@ -298,7 +401,7 @@ export function SpecReview({
                                 }
                               : brief,
                           },
-                          code,
+                          authorization,
                         );
                         if (revise && !data.autoExplore) {
                           await local('cancel', {}, data.id).catch(() => {});
@@ -559,6 +662,11 @@ export function SpecReview({
           </fieldset>
         </>
       )}
+      {approval && (
+        <a href={approval} target="_blank" rel="noreferrer">
+          {tr('Open Pilot authorization ↗', '打开 Pilot 授权页 ↗')}
+        </a>
+      )}
       {busy && (
         <p role="status">
           {(
@@ -569,6 +677,11 @@ export function SpecReview({
                     '正在根据会议和现有规格生成提示词…',
                   )
                 : tr('Loading meeting evidence…', '正在加载会议依据…'),
+              detect: tr('Checking local Pilot…', '正在检查本地 Pilot…'),
+              pair: tr(
+                'Waiting for approval in Pilot. Your review will start automatically.',
+                '正在等待 Pilot 授权。批准后审阅将自动开始。',
+              ),
               open: tr('Opening Chrome and reviewing evidence…', '正在打开 Chrome 并审阅依据…'),
               write: tr('Writing scenes and timing annotations…', '正在撰写场景和标注…'),
               save: tr('Saving approved spec…', '正在保存…'),
