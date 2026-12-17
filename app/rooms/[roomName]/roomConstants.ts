@@ -103,12 +103,9 @@ export const MEETING_CLOSED_ERROR = 'MeetingClosedError';
 export const TOKEN_REFRESH_RETRY_MS = 60_000;
 /**
  * SDK 内部重连（resume → 失败自动升级 full reconnect，保留 Room 与已发布轨道）的间隔。
- * SDK 默认间隔封顶 7s、约 50s 放弃；这里封顶 2s（网络恢复后最多 ~3s 就发起下一次），
- * 累计等待约 13 秒后再交给应用层重建。
+ * 先快速恢复短时中断，持续断网时放慢重试，给 SDK 足够机会保留原来的媒体会话。
+ * 网络恢复时 SDK 会立即尝试重连。只有 SDK 转为 Disconnected 后才由应用重建。
  */
 export const LIVEKIT_RECONNECT_DELAYS_MS: number[] = [
-  0,
-  300,
-  1_000,
-  ...Array.from({ length: 6 }, () => 2_000),
+  0, 300, 1_000, 2_000, 2_000, 3_000, 4_000, 4_000, 5_000, 5_000, 5_000,
 ];

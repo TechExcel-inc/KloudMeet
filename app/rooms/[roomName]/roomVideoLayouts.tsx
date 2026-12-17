@@ -3,8 +3,6 @@
 import React from 'react';
 import {
   Participant,
-  RemoteParticipant,
-  RemoteTrackPublication,
   Room,
   RoomEvent,
   Track,
@@ -23,7 +21,6 @@ import { getInitials } from '@/lib/getInitials';
 import { phoneGridColumns, tileHue } from '@/lib/tileLayout';
 import { useI18n } from '@/lib/i18n';
 import { parseKloudMemberIdFromMetadata } from '@/lib/meetingOwner';
-import { unlockMobileRoomAudio } from '@/lib/mobileAudioUnlock';
 import { KloudConnectionStateToast } from '@/lib/KloudConnectionStateToast';
 import { isRecorderParticipant } from '@/lib/recorderParticipant';
 import { isParticipantReady } from '@/lib/participantReady';
@@ -205,108 +202,13 @@ export function calcGridCols(count: number): number {
 
 export const MAX_VISIBLE = 16;
 
-const MOBILE_AUDIO_SOURCES = new Set<Track.Source>([
-  Track.Source.Microphone,
-  Track.Source.ScreenShareAudio,
-  Track.Source.Unknown,
-]);
-
-function collectMobileRemoteAudioTracks(room: Room) {
-  const refs: Array<{
-    participant: RemoteParticipant;
-    publication: RemoteTrackPublication;
-    source: Track.Source;
-  }> = [];
-
-  room.remoteParticipants.forEach((participant) => {
-    participant.audioTrackPublications.forEach((publication) => {
-      if (!MOBILE_AUDIO_SOURCES.has(publication.source)) return;
-      if (!publication.isSubscribed || !publication.track) return;
-      refs.push({
-        participant,
-        publication,
-        source: publication.source,
-      });
-    });
-  });
-
-  return refs;
-}
-
-/** Mobile-only: force-subscribe every remote mic and render one AudioTrack per participant. */
+/** Use the same subscribed sources as LiveKit's RoomAudioRenderer, with mobile-safe CSS. */
 export function KloudMobileRoomAudioRenderer() {
-  const room = useRoomContext();
-  const [syncToken, setSyncToken] = React.useState(0);
-
-  React.useEffect(() => {
-    const ensureRemoteAudio = () => {
-      let requestedSubscription = false;
-      room.remoteParticipants.forEach((participant) => {
-        participant.audioTrackPublications.forEach((publication) => {
-          if (!MOBILE_AUDIO_SOURCES.has(publication.source)) return;
-          if (!publication.isSubscribed) {
-            publication.setSubscribed(true);
-            requestedSubscription = true;
-          }
-        });
-      });
-
-      void unlockMobileRoomAudio(room);
-      if (requestedSubscription) {
-        setSyncToken((v) => v + 1);
-      }
-    };
-
-    const syncRemoteAudio = () => {
-      ensureRemoteAudio();
-      setSyncToken((v) => v + 1);
-    };
-
-    syncRemoteAudio();
-
-    const events = [
-      RoomEvent.ParticipantConnected,
-      RoomEvent.ParticipantDisconnected,
-      RoomEvent.TrackPublished,
-      RoomEvent.TrackUnpublished,
-      RoomEvent.TrackSubscribed,
-      RoomEvent.TrackUnsubscribed,
-      RoomEvent.TrackSubscriptionStatusChanged,
-      RoomEvent.TrackMuted,
-      RoomEvent.TrackUnmuted,
-      RoomEvent.Reconnected,
-      RoomEvent.ConnectionStateChanged,
-    ] as const;
-
-    events.forEach((event) => room.on(event, syncRemoteAudio));
-
-    const intervalId = window.setInterval(ensureRemoteAudio, 4000);
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncRemoteAudio();
-      }
-    };
-    // 切后台 / 浮窗 / 返回时 visibilitychange 不一定可靠
-    const handlePageShow = () => {
-      syncRemoteAudio();
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pageshow', handlePageShow);
-    window.addEventListener('focus', handlePageShow);
-
-    return () => {
-      events.forEach((event) => room.off(event, syncRemoteAudio));
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pageshow', handlePageShow);
-      window.removeEventListener('focus', handlePageShow);
-    };
-  }, [room]);
-
-  const audioTracks = React.useMemo(
-    () => collectMobileRemoteAudioTracks(room),
-    [room, syncToken],
+  const audioTracks = useTracks(
+    [Track.Source.Microphone, Track.Source.ScreenShareAudio, Track.Source.Unknown],
+    { onlySubscribed: true, updateOnlyOn: [] },
+  ).filter(({ participant, publication }) =>
+    !participant.isLocal && publication.kind === Track.Kind.Audio,
   );
 
   // 不用 display:none：部分移动端 WebView 会拒绝播放被 display:none 的 <audio>
@@ -325,10 +227,10 @@ export function KloudMobileRoomAudioRenderer() {
         zIndex: -1,
       }}
     >
-      {audioTracks.map(({ participant, publication, source }) => (
+      {audioTracks.map((ref) => (
         <AudioTrack
-          key={`${participant.identity}-${publication.trackSid}`}
-          trackRef={{ participant, publication, source }}
+          key={`${ref.participant.identity}-${ref.publication.trackSid}`}
+          trackRef={ref}
         />
       ))}
     </div>

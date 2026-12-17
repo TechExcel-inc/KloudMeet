@@ -1,5 +1,12 @@
 import React from 'react';
-import { ConnectionState, RoomEvent, LocalAudioTrack, Track, type Room } from 'livekit-client';
+import {
+  ConnectionQuality,
+  ConnectionState,
+  RoomEvent,
+  LocalAudioTrack,
+  Track,
+  type Room,
+} from 'livekit-client';
 import { isToolbarMobileUserAgent } from '@/lib/useToolbarIsMobile';
 import {
   MIC_REPUBLISH_MAX_COOLDOWN_TICKS,
@@ -40,27 +47,41 @@ export function useMicWatchdog({
   // 覆盖：发布失败无人补发、设备被系统/其他应用占用（track muted / ended）、发送端卡死。
   React.useEffect(() => {
     let stalls = 0;
+    let lastTrack: LocalAudioTrack | undefined;
+    let lastMedia: MediaStreamTrack | undefined;
+    let lastStream: string | undefined;
+    let epoch = 0;
     let lastBytes = -1;
+    let lastPackets = -1;
+    let lastTimestamp = -1;
+    let missing = 0;
     let failures = 0;
+    let nextRestart = 0;
+    let nextRepublish = 0;
     let cooldown = 0;
     let busy = false;
     let disposed = false;
-    const allowed = () =>
+    const current = () =>
       !disposed &&
       !intentionalDisconnectRef.current &&
       room.state === ConnectionState.Connected &&
-      desiredMicRef.current &&
-      !localMicRestrictedRef.current &&
       !reconnectInFlightRef.current;
+    const wantsMic = () => desiredMicRef.current && !localMicRestrictedRef.current;
+    const allowed = () => current() && wantsMic();
 
     const reset = () => {
       stalls = 0;
-      lastBytes = -1;
+      lastTrack = undefined;
+      lastMedia = undefined;
+      lastStream = undefined;
+      lastBytes = lastPackets = lastTimestamp = -1;
+      missing = 0;
     };
 
     const republish = async (): Promise<void> => {
-      const ok = await publishMic(room, allowed);
-      if (!allowed()) return;
+      const id = epoch;
+      const ok = await publishMic(room, () => id === epoch && current(), wantsMic);
+      if (id !== epoch || !allowed()) return;
       setMicEnabled(ok);
       failures = ok ? 0 : failures + 1;
       cooldown = Math.min(failures, MIC_REPUBLISH_MAX_COOLDOWN_TICKS);
@@ -69,58 +90,113 @@ export function useMicWatchdog({
 
     const tick = async (): Promise<void> => {
       if (busy) return;
-      if (cooldown > 0) {
-        cooldown -= 1;
-        return;
-      }
       if (!allowed()) {
         reset();
         return;
       }
+      if (cooldown > 0) {
+        cooldown -= 1;
+        return;
+      }
       busy = true;
+      const id = epoch;
       try {
         const lp = room.localParticipant;
         const pub = lp.getTrackPublication(Track.Source.Microphone);
         const track = pub?.track;
-        if (!pub || !(track instanceof LocalAudioTrack)) {
-          console.warn('[KloudMeet] Mic expected but not published — republishing');
-          await republish();
+        // Let the SDK finish republishing after reconnect. Never undo an explicit mute.
+        if (pub?.isMuted || track?.isUpstreamPaused || lp.permissions?.canPublish === false) {
+          reset();
           return;
         }
-        if (pub.isMuted) {
-          await republish();
+        if (!pub || !(track instanceof LocalAudioTrack)) {
+          if (lp.connectionQuality === ConnectionQuality.Lost) {
+            missing = 0;
+            return;
+          }
+          if (++missing >= 2) await republish();
           return;
         }
         const media = track.mediaStreamTrack;
-        if (media.readyState === 'ended') {
-          console.warn('[KloudMeet] Mic track ended — restarting');
-          await track.restartTrack();
+        if (lastTrack !== track || lastMedia !== media || missing) reset();
+        lastTrack = track;
+        lastMedia = media;
+        const captureLost = media.readyState === 'ended' || media.muted;
+        if (
+          !captureLost &&
+          (!room.remoteParticipants.size ||
+            lp.connectionQuality === ConnectionQuality.Lost ||
+            lp.connectionQuality === ConnectionQuality.Poor ||
+            (isToolbarMobileUserAgent() && lp.audioLevel < 0.02))
+        ) {
           reset();
           return;
         }
-        // 手机 DTX：不说话时上行字节不涨，不能当发送卡死
-        if (isToolbarMobileUserAgent() && !media.muted && lp.audioLevel < 0.02) {
-          reset();
-          return;
+
+        // A lost capture device and a stalled sender need different evidence.
+        // Never restart on old stats, an SSRC counter reset, or silence with DTX.
+        if (!captureLost) {
+          const stats = await track.getSenderStats();
+          if (
+            id !== epoch ||
+            !allowed() ||
+            pub.track !== track ||
+            pub.isMuted ||
+            track.isUpstreamPaused ||
+            track.mediaStreamTrack !== media ||
+            lp.getTrackPublication(Track.Source.Microphone) !== pub
+          )
+            return;
+          if (
+            !stats ||
+            stats.timestamp <= lastTimestamp ||
+            stats.bytesSent == null ||
+            stats.packetsSent == null
+          ) {
+            reset();
+            return;
+          }
+          const frozen =
+            stats.streamId === lastStream &&
+            stats.timestamp - lastTimestamp <= MIC_WATCHDOG_MS * 2 &&
+            stats.bytesSent === lastBytes &&
+            stats.packetsSent === lastPackets;
+          lastStream = stats.streamId;
+          lastBytes = stats.bytesSent;
+          lastPackets = stats.packetsSent;
+          lastTimestamp = stats.timestamp;
+          stalls = frozen ? stalls + 1 : 0;
+          if (!frozen) failures = 0;
+        } else {
+          // LiveKit already attempts to replace a disconnected device on TrackEnded.
+          stalls++;
         }
-        const stats = await track.getSenderStats();
-        if (!allowed() || pub.track !== track || pub.isMuted) return;
-        const bytes = stats?.bytesSent ?? -1;
-        const frozen = bytes >= 0 && lastBytes >= 0 && bytes <= lastBytes;
-        lastBytes = bytes;
-        stalls = media.muted || frozen ? stalls + 1 : 0;
-        if (stalls === MIC_STALL_RESTART_TICKS) {
-          console.warn('[KloudMeet] Mic uplink stalled — restarting track');
+        if (stalls >= MIC_STALL_RESTART_TICKS && Date.now() >= nextRestart) {
+          // Device churn can reset the stats baseline; it must not reset the cooldown.
+          nextRestart = Date.now() + 30000;
           await track.restartTrack();
-          lastBytes = bytes;
-          return;
-        }
-        if (stalls >= MIC_STALL_REPUBLISH_TICKS) {
-          console.warn('[KloudMeet] Mic uplink still stalled — republishing');
+          // restartTrack replaces the underlying capture, not the sender. Keep the
+          // stalled sender baseline so a failed recovery can escalate once.
+          if (id === epoch && allowed() && pub.track === track && !pub.isMuted) {
+            lastMedia = track.mediaStreamTrack;
+          }
+        } else if (
+          stalls >= MIC_STALL_REPUBLISH_TICKS &&
+          Date.now() >= nextRepublish &&
+          !document.hidden &&
+          (lp.connectionQuality === ConnectionQuality.Good ||
+            lp.connectionQuality === ConnectionQuality.Excellent)
+        ) {
+          // Unpublishing forces SDP negotiation. Do not churn the transport during
+          // loss, background suspension or repeated failures of the same device.
+          nextRepublish = Date.now() + 60000;
           await lp.unpublishTrack(track);
-          await republish();
+          if (id === epoch && allowed() && !lp.getTrackPublication(Track.Source.Microphone))
+            await republish();
         }
       } catch (err: unknown) {
+        if (id !== epoch || !allowed()) return;
+        cooldown = Math.min(++failures, MIC_REPUBLISH_MAX_COOLDOWN_TICKS);
         console.warn('[KloudMeet] Mic watchdog failed:', err instanceof Error ? err.message : err);
       } finally {
         busy = false;
@@ -129,15 +205,16 @@ export function useMicWatchdog({
 
     const id = window.setInterval(() => void tick(), MIC_WATCHDOG_MS);
     const wake = () => {
+      epoch++;
       cooldown = 0;
-      void tick();
+      reset();
     };
-    room.on(RoomEvent.Reconnected, wake);
+    room.on(RoomEvent.ConnectionStateChanged, wake);
     window.addEventListener('pageshow', wake);
     navigator.mediaDevices?.addEventListener?.('devicechange', wake);
     return () => {
       disposed = true;
-      room.off(RoomEvent.Reconnected, wake);
+      room.off(RoomEvent.ConnectionStateChanged, wake);
       window.removeEventListener('pageshow', wake);
       navigator.mediaDevices?.removeEventListener?.('devicechange', wake);
       window.clearInterval(id);

@@ -1,9 +1,14 @@
 import { ConnectionQuality, Track, type Room } from 'livekit-client';
 import { MIC_PUBLISH_RETRY_MS } from './roomConstants';
 
-/** 发布麦克风，失败重试一次，返回是否真的在发声，供调用方校正 UI。 */
-export async function publishMic(room: Room, allowed: () => boolean): Promise<boolean> {
+/** Recover only while the original connection is current and the latest intent permits it. */
+export async function publishMic(
+  room: Room,
+  current: () => boolean,
+  wantsMic: () => boolean,
+): Promise<boolean> {
   const lp = room.localParticipant;
+  const allowed = () => current() && wantsMic() && lp.permissions?.canPublish !== false;
   if (!allowed()) return false;
   try {
     await lp.setMicrophoneEnabled(true);
@@ -16,11 +21,12 @@ export async function publishMic(room: Room, allowed: () => boolean): Promise<bo
     });
   }
   if (!allowed()) {
-    await lp.setMicrophoneEnabled(false).catch(console.warn);
+    // A stale request must not mute a newer session. A real mute still takes precedence.
+    if (!wantsMic()) await lp.setMicrophoneEnabled(false).catch(console.warn);
     return false;
   }
   const pub = lp.getTrackPublication(Track.Source.Microphone);
-  return Boolean(pub?.track && !pub.isMuted);
+  return Boolean(pub?.track && !pub.isMuted && pub.track.mediaStreamTrack.readyState === 'live');
 }
 
 // Require sustained low quality and a longer recovery window to avoid oscillation.

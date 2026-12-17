@@ -66,7 +66,6 @@ import {
   useIsLandscape,
   useToolbarIsMobile,
 } from '@/lib/useToolbarIsMobile';
-import { unlockMobileRoomAudio } from '@/lib/mobileAudioUnlock';
 import { ConnectionDetails } from '@/lib/types';
 import { parseMeetingRoomView } from '@/lib/meetingRoomViewShared';
 import { persistMeetingRoomView } from '@/lib/meetingRoomViewClient';
@@ -88,6 +87,7 @@ import {
   DeviceUnsupportedError,
   RoomConnectOptions,
   RoomEvent,
+  ConnectionQuality,
   ConnectionState,
   RemoteParticipant,
   Participant,
@@ -166,6 +166,7 @@ import {
 } from './roomOverlays';
 import { useInlineVideoElements } from './useInlineVideoElements';
 import { useMeetingAudioKeepAlive } from './useMeetingAudioKeepAlive';
+import { protectRemoteSpeech } from './remoteSpeech';
 import { qualityStreak, fallbackDevice } from './roomMedia';
 import { useMicWatchdog } from './useMicWatchdog';
 import { useTileIndicators, useTileNameSync } from './useTileIndicators';
@@ -540,7 +541,15 @@ export function VideoConferenceComponent(props: {
       // 单 PC 模式在断网后 full reconnect 重新发布麦克风时易出现对方听不到，沿用双 PC
       singlePeerConnection: false,
     };
-  }, [props.userChoices, props.options.hq, props.options.codec, e2eeEnabled, keyProvider, worker]);
+  }, [
+    props.userChoices.audioDeviceId,
+    props.userChoices.videoDeviceId,
+    props.options.hq,
+    props.options.codec,
+    e2eeEnabled,
+    keyProvider,
+    worker,
+  ]);
 
   const room = React.useMemo(() => new Room(roomOptions), [roomOptions]);
 
@@ -839,11 +848,16 @@ export function VideoConferenceComponent(props: {
     setActiveView,
     setScreenShareActive,
     setMicEnabled,
-    setCanPlaybackAudio,
     setShowMeetingReadyModal,
   });
   const takeoverTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lowPowerMode = useLowCPUOptimizer(room);
+  const cpuLimited = React.useRef(lowPowerMode);
+  cpuLimited.current = lowPowerMode;
+  React.useEffect(() => {
+    if (isRecorderBot) return;
+    return protectRemoteSpeech(room, () => cpuLimited.current);
+  }, [room, isRecorderBot]);
 
   React.useEffect(() => {
     if (!e2eeEnabled) {
@@ -884,19 +898,40 @@ export function VideoConferenceComponent(props: {
     let disposed = false;
     const active = () => !disposed && !intentionalDisconnectRef.current && room.state === ConnectionState.Connected;
     let lowTrack: LocalVideoTrack | undefined;
+    let recoveryPending = false;
+    let recoverUntil = 0;
+    let joined = room.state === ConnectionState.Connected;
+    const onConnection = (state: ConnectionState) => {
+      streak = badCamera = 0;
+      if (state === ConnectionState.Connected) {
+        joined = true;
+        if (recoveryPending) {
+          recoverUntil = Date.now() + 10000;
+          recoveryPending = false;
+        }
+      } else if (joined && (state === ConnectionState.Reconnecting || state === ConnectionState.Disconnected)) {
+        recoveryPending = true;
+        // A full reconnect can replace the sender while retaining the LocalVideoTrack.
+        lowTrack = undefined;
+      }
+    };
     let streak = 0,
       badCamera = 0;
     let nextCameraTry = 0,
       cameraBusy = false;
     const check = () => {
-      if (!active()) return;
+      if (!active()) {
+        streak = badCamera = 0;
+        return;
+      }
       const camera = lp.getTrackPublication(Track.Source.Camera)?.videoTrack;
       streak = qualityStreak(streak, lp.connectionQuality);
-      if (lowTrack && (lowTrack !== camera || streak >= 5)) {
+      if (lowTrack && (lowTrack !== camera || (streak >= 8 && !cpuLimited.current))) {
         if (lowTrack === camera) lowTrack.setPublishingQuality(VideoQuality.HIGH);
         lowTrack = undefined;
       }
-      if (streak <= -2 && camera && !lowTrack) {
+      const recovering = Date.now() < recoverUntil;
+      if ((recovering || streak <= -3) && camera && !lowTrack && !camera.isMuted) {
         camera.setPublishingQuality(VideoQuality.LOW);
         lowTrack = camera;
       }
@@ -904,6 +939,8 @@ export function VideoConferenceComponent(props: {
       const wanted = () => active() && desiredCamRef.current && !localCamRestrictedRef.current;
       if (
         !wanted() ||
+        recovering ||
+        lp.connectionQuality === ConnectionQuality.Lost ||
         document.hidden ||
         (camera &&
           !camera.isMuted &&
@@ -928,45 +965,50 @@ export function VideoConferenceComponent(props: {
         });
     };
 
+    // Let the SDK handle output routing and hot-plug first. Never switch a live input
+    // because a transient device list or a focus event omitted its ID.
     let debounce = 0;
-    const wake = () => {
+    let checkingDevices = false;
+    const afterDeviceChange = () => {
       clearTimeout(debounce);
       debounce = window.setTimeout(async () => {
-        if (!active() || document.hidden) return;
-        void room.startAudio().catch(console.warn);
-        check();
+        if (!active() || checkingDevices || document.hidden) return;
+        checkingDevices = true;
         try {
           const devices = await navigator.mediaDevices.enumerateDevices();
-          for (const kind of ['audioinput', 'audiooutput', 'videoinput'] as const) {
+          for (const kind of ['audioinput', 'videoinput'] as const) {
             if (!active()) return;
+            const audio = kind === 'audioinput';
+            const wanted = audio
+              ? desiredMicRef.current && !localMicRestrictedRef.current
+              : desiredCamRef.current && !localCamRestrictedRef.current;
+            if (!wanted) continue;
+            const pub = lp.getTrackPublication(audio ? Track.Source.Microphone : Track.Source.Camera);
+            const media = pub?.track?.mediaStreamTrack;
+            if (pub?.isMuted || (media?.readyState === 'live' && !media.muted)) continue;
             const fallback = fallbackDevice(devices, kind, room.getActiveDevice(kind));
-            if (fallback) await room.switchActiveDevice(kind, fallback, false).catch(console.warn);
+            if (fallback) await room.switchActiveDevice(kind, fallback, false);
           }
         } catch (e) {
           console.warn('Media devices unavailable', e);
+        } finally {
+          checkingDevices = false;
         }
-      }, 800);
+      }, 1500);
     };
-    let last = Date.now();
-    const timer = window.setInterval(() => {
-      if (Date.now() - last > 8000) wake();
-      last = Date.now();
-      check();
-    }, 2000);
-    room.on(RoomEvent.Reconnected, wake);
-    window.addEventListener('pageshow', wake);
-    window.addEventListener('focus', wake);
-    document.addEventListener('visibilitychange', wake);
-    navigator.mediaDevices?.addEventListener?.('devicechange', wake);
+    const timer = window.setInterval(check, 2000);
+    room.on(RoomEvent.ConnectionStateChanged, onConnection);
+    room.on(RoomEvent.MediaDevicesChanged, afterDeviceChange);
+    room.on(RoomEvent.Reconnected, afterDeviceChange);
+    window.addEventListener('pageshow', afterDeviceChange);
     return () => {
       disposed = true;
       clearInterval(timer);
       clearTimeout(debounce);
-      room.off(RoomEvent.Reconnected, wake);
-      window.removeEventListener('pageshow', wake);
-      window.removeEventListener('focus', wake);
-      document.removeEventListener('visibilitychange', wake);
-      navigator.mediaDevices?.removeEventListener?.('devicechange', wake);
+      room.off(RoomEvent.ConnectionStateChanged, onConnection);
+      room.off(RoomEvent.MediaDevicesChanged, afterDeviceChange);
+      room.off(RoomEvent.Reconnected, afterDeviceChange);
+      window.removeEventListener('pageshow', afterDeviceChange);
     };
   }, [room, isRecorderBot, intentionalDisconnectRef]);
 
@@ -985,7 +1027,7 @@ export function VideoConferenceComponent(props: {
     }
   }, [lowPowerMode]);
 
-  useMeetingAudioKeepAlive(room, setCanPlaybackAudio);
+  const resumeAudio = useMeetingAudioKeepAlive(room, setCanPlaybackAudio, isRecorderBot);
 
   useInlineVideoElements();
 
@@ -4290,7 +4332,7 @@ export function VideoConferenceComponent(props: {
                       document.querySelectorAll('video').forEach((v) => {
                         v.play().catch(() => null);
                       });
-                      void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
+                      resumeAudio();
                       setNeedsPlayTap(false);
                     }}
                     style={{
@@ -4537,7 +4579,7 @@ export function VideoConferenceComponent(props: {
               <button
                 type="button"
                 onClick={() => {
-                  void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
+                  resumeAudio();
                 }}
                 style={{
                   display: 'flex',

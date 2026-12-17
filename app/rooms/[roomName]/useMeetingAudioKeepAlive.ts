@@ -9,59 +9,153 @@ import {
   type RemoteTrackPublication,
   type Room,
 } from 'livekit-client';
-import { unlockMobileRoomAudio, unlockMobileRoomAudioOnGesture } from '@/lib/mobileAudioUnlock';
+import { resumeRoomAudio } from '@/lib/mobileAudioUnlock';
 import { isToolbarMobileUserAgent } from '@/lib/useToolbarIsMobile';
 import { AUDIO_RESUBSCRIBE_DELAY_MS, AUDIO_RESUBSCRIBE_MAX_TRIES } from './roomConstants';
 
-/**
- * useMeetingAudioKeepAlive — 会中远端音频与音频会话保活
- *
- * 移动端：息屏 / 切后台恢复、他人入会后重新 startAudio、手势内解锁、静音音频保活；
- * 桌面端：远端音频订阅失败补订、自动播放被拦截时在下一次手势内 startAudio；
- * 两端：Wake Lock 防止息屏。
- *
- * @param room                 当前会议 Room
- * @param setCanPlaybackAudio  同步浏览器是否允许播放远端音频
- */
+/** Keep a single playback recovery path for both the desktop and mobile renderers. */
 export function useMeetingAudioKeepAlive(
   room: Room,
   setCanPlaybackAudio: React.Dispatch<React.SetStateAction<boolean>>,
-): void {
-  // ── 手机息屏恢复音频 ──
-  // iOS/Android 浏览器在息屏或切后台时会 suspend AudioContext，
-  // 当页面重新可见时，调用 room.startAudio() 恢复音频播放。
+  isRecorderBot: boolean,
+): () => void {
+  const resumeRef = React.useRef<() => void>(() => {});
   React.useEffect(() => {
-    if (!isToolbarMobileUserAgent()) return;
-
-    const resumeAudio = () => {
-      void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
+    // The recorder may have intentionally muted every media element.
+    if (isRecorderBot) return;
+    let disposed = false;
+    let blocked = !room.canPlaybackAudio;
+    let checking = false;
+    let attempt = 0;
+    let deadline: number | undefined;
+    let timer: number | undefined;
+    const status = (allowed: boolean) => {
+      blocked = !allowed;
+      setCanPlaybackAudio(allowed);
     };
+    status(room.canPlaybackAudio);
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        resumeAudio();
+    const invalidate = () => {
+      ++attempt;
+      checking = false;
+      window.clearTimeout(deadline);
+    };
+    const resume = () => {
+      if (disposed || checking || document.hidden || room.state !== ConnectionState.Connected)
+        return;
+      checking = true;
+      const id = ++attempt;
+      // play() can remain pending across a background/foreground transition.
+      // Let a later user gesture retry without accepting stale results.
+      deadline = window.setTimeout(() => {
+        if (id !== attempt) return;
+        invalidate();
+        blocked = true;
+      }, 3000);
+      void resumeRoomAudio(room)
+        .then((ok) => {
+          if (id === attempt && room.state === ConnectionState.Connected) status(ok);
+        })
+        .catch(console.warn)
+        .finally(() => {
+          if (id === attempt) invalidate();
+        });
+    };
+    resumeRef.current = resume;
+    const onGesture = () => {
+      if (blocked || !room.canPlaybackAudio) resume();
+    };
+    const schedule = () => {
+      // A page restore can fire focus, pageshow and visibilitychange together.
+      if (timer !== undefined) return;
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        resume();
+      }, 400);
+    };
+    const onAudio = (track: RemoteTrack) => {
+      if (track.kind === Track.Kind.Audio) schedule();
+    };
+    const onUnmute = (pub: TrackPublication) => {
+      if (!pub.isLocal && pub.kind === Track.Kind.Audio) schedule();
+    };
+    const onConnection = (state: ConnectionState) => {
+      invalidate();
+      window.clearTimeout(timer);
+      timer = undefined;
+      if (state === ConnectionState.Connected) schedule();
+    };
+    const onDevice = (kind: MediaDeviceKind) => {
+      if (kind === 'audiooutput') schedule();
+    };
+    // A single element can pause without changing Room.canPlaybackAudio. Ignore
+    // detached elements, explicit mutes and unrelated audio elsewhere on the page.
+    let lastPauseCheck = -Infinity;
+    const onPause = (event: Event) => {
+      const el = event.target;
+      if (
+        !(el instanceof HTMLAudioElement) ||
+        !el.srcObject ||
+        el.muted ||
+        !el.paused ||
+        document.hidden ||
+        room.state !== ConnectionState.Connected ||
+        performance.now() - lastPauseCheck < 3000
+      )
+        return;
+      for (const participant of room.remoteParticipants.values()) {
+        for (const pub of participant.audioTrackPublications.values()) {
+          if (!pub.isSubscribed || pub.isMuted || !pub.track?.attachedElements.includes(el))
+            continue;
+          lastPauseCheck = performance.now();
+          schedule();
+          return;
+        }
       }
     };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pageshow', resumeAudio);
-    window.addEventListener('focus', resumeAudio);
+    room.on(RoomEvent.ConnectionStateChanged, onConnection);
+    room.on(RoomEvent.TrackUnmuted, onUnmute);
+    room.on(RoomEvent.ActiveDeviceChanged, onDevice);
+    room.on(RoomEvent.TrackSubscribed, onAudio);
+    room.on(RoomEvent.AudioPlaybackStatusChanged, status);
+    document.addEventListener('pause', onPause, true);
+    document.addEventListener('visibilitychange', schedule);
+    window.addEventListener('pageshow', schedule);
+    window.addEventListener('focus', schedule);
+    const gestures = ['pointerdown', 'keydown', 'click'] as const;
+    gestures.forEach((event) => document.addEventListener(event, onGesture, true));
+    if (room.state === ConnectionState.Connected) schedule();
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pageshow', resumeAudio);
-      window.removeEventListener('focus', resumeAudio);
+      disposed = true;
+      invalidate();
+      resumeRef.current = () => {};
+      window.clearTimeout(timer);
+      room.off(RoomEvent.ConnectionStateChanged, onConnection);
+      room.off(RoomEvent.TrackUnmuted, onUnmute);
+      room.off(RoomEvent.ActiveDeviceChanged, onDevice);
+      room.off(RoomEvent.TrackSubscribed, onAudio);
+      room.off(RoomEvent.AudioPlaybackStatusChanged, status);
+      document.removeEventListener('pause', onPause, true);
+      document.removeEventListener('visibilitychange', schedule);
+      window.removeEventListener('pageshow', schedule);
+      window.removeEventListener('focus', schedule);
+      gestures.forEach((event) => document.removeEventListener(event, onGesture, true));
     };
-  }, [room, setCanPlaybackAudio]);
+  }, [room, setCanPlaybackAudio, isRecorderBot]);
 
   // 两端均对失败的音频订阅做有限重试。
   React.useEffect(() => {
-
     const tries = new Map<string, number>();
     const timers = new Map<string, number>();
 
     const handleSubscriptionFailed = (trackSid: string, participant: RemoteParticipant) => {
       const pub = participant.audioTrackPublications.get(trackSid);
-      if (!pub || pub.permissionStatus === TrackPublication.PermissionStatus.NotAllowed) return;
+      if (
+        !pub?.isDesired ||
+        pub.isSubscribed ||
+        pub.permissionStatus === TrackPublication.PermissionStatus.NotAllowed
+      )
+        return;
       if (timers.has(trackSid)) return;
       const tried = tries.get(trackSid) ?? 0;
       if (tried >= AUDIO_RESUBSCRIBE_MAX_TRIES) return;
@@ -73,7 +167,14 @@ export function useMeetingAudioKeepAlive(
           timers.delete(trackSid);
           if (room.state !== ConnectionState.Connected) return;
           const target = participant.audioTrackPublications.get(trackSid);
-          if (!target || target.isSubscribed) return;
+          if (
+            target !== pub ||
+            !target.isDesired ||
+            target.isSubscribed ||
+            target.permissionStatus === TrackPublication.PermissionStatus.NotAllowed ||
+            room.remoteParticipants.get(participant.identity) !== participant
+          )
+            return;
           console.warn('[KloudMeet] Re-subscribing failed remote audio:', participant.identity);
           target.setSubscribed(true);
         }, AUDIO_RESUBSCRIBE_DELAY_MS),
@@ -94,122 +195,6 @@ export function useMeetingAudioKeepAlive(
       timers.forEach((id) => window.clearTimeout(id));
       timers.clear();
       tries.clear();
-    };
-  }, [room]);
-
-  // ── 移动端远程音频：与 Web 端 RoomAudioRenderer 对齐，但单独挂载并主动 startAudio ──
-  // iOS/微信等在他人入会或轨道订阅后常需再次 startAudio，否则听不到对方声音。
-  React.useEffect(() => {
-    if (!isToolbarMobileUserAgent()) return;
-
-    setCanPlaybackAudio(room.canPlaybackAudio);
-
-    const recoverRemoteAudio = () => {
-      void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
-    };
-
-    const handleTrackSubscribed = (
-      _track: RemoteTrack,
-      publication: RemoteTrackPublication,
-      participant: RemoteParticipant,
-    ) => {
-      if (publication.kind === Track.Kind.Audio && participant.identity !== room.localParticipant.identity) {
-        recoverRemoteAudio();
-      }
-    };
-
-    const handleParticipantConnected = () => {
-      room.remoteParticipants.forEach((participant) => {
-        participant.audioTrackPublications.forEach((publication) => {
-          if (
-            publication.source === Track.Source.Microphone ||
-            publication.source === Track.Source.ScreenShareAudio ||
-            publication.source === Track.Source.Unknown
-          ) {
-            if (!publication.isSubscribed) {
-              publication.setSubscribed(true);
-            }
-          }
-        });
-      });
-      recoverRemoteAudio();
-    };
-
-    const handleAudioPlaybackStatusChanged = (allowed: boolean) => {
-      setCanPlaybackAudio(allowed);
-    };
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        recoverRemoteAudio();
-      }
-    };
-
-    recoverRemoteAudio();
-    room.on(RoomEvent.ParticipantConnected, handleParticipantConnected);
-    room.on(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-    room.on(RoomEvent.Reconnected, recoverRemoteAudio);
-    room.on(RoomEvent.AudioPlaybackStatusChanged, handleAudioPlaybackStatusChanged);
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('pageshow', recoverRemoteAudio);
-
-    return () => {
-      room.off(RoomEvent.ParticipantConnected, handleParticipantConnected);
-      room.off(RoomEvent.TrackSubscribed, handleTrackSubscribed);
-      room.off(RoomEvent.Reconnected, recoverRemoteAudio);
-      room.off(RoomEvent.AudioPlaybackStatusChanged, handleAudioPlaybackStatusChanged);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('pageshow', recoverRemoteAudio);
-    };
-  }, [room, setCanPlaybackAudio]);
-
-  // ── 移动端：任意点击、触摸时在用户手势内重新解锁远程音频 ──
-  // 他人入会后的 programmatic startAudio 常被移动浏览器拦截；手势内再 unlock 最稳。
-  React.useEffect(() => {
-    if (!isToolbarMobileUserAgent()) return;
-
-    const onGesture = () => {
-      if (room.state !== ConnectionState.Connected) return;
-      unlockMobileRoomAudioOnGesture(room, (ok) => setCanPlaybackAudio(ok));
-    };
-
-    const opts: AddEventListenerOptions = { capture: true, passive: true };
-    document.addEventListener('touchstart', onGesture, opts);
-    document.addEventListener('pointerdown', onGesture, opts);
-    document.addEventListener('click', onGesture, opts);
-    return () => {
-      document.removeEventListener('touchstart', onGesture, opts);
-      document.removeEventListener('pointerdown', onGesture, opts);
-      document.removeEventListener('click', onGesture, opts);
-    };
-  }, [room, setCanPlaybackAudio]);
-
-  // ── 桌面端：浏览器拦截自动播放时（如刷新后跳过准备页直接入会，没有用户手势），
-  // 在下一次任意点击/按键时静默 startAudio，否则本端听不到任何人 ──
-  React.useEffect(() => {
-    if (isToolbarMobileUserAgent()) return;
-
-    const onGesture = () => {
-      if (room.canPlaybackAudio) return;
-      room.startAudio().catch((err: unknown) => {
-        console.warn(
-          '[KloudMeet] startAudio on gesture failed:',
-          err instanceof Error ? err.message : err,
-        );
-      });
-    };
-    const handlePlaybackStatus = (allowed: boolean) => {
-      if (!allowed) console.warn('[KloudMeet] Audio playback blocked — waiting for user gesture');
-    };
-
-    const opts: AddEventListenerOptions = { capture: true, passive: true };
-    document.addEventListener('pointerdown', onGesture, opts);
-    document.addEventListener('keydown', onGesture, opts);
-    room.on(RoomEvent.AudioPlaybackStatusChanged, handlePlaybackStatus);
-    return () => {
-      document.removeEventListener('pointerdown', onGesture, opts);
-      document.removeEventListener('keydown', onGesture, opts);
-      room.off(RoomEvent.AudioPlaybackStatusChanged, handlePlaybackStatus);
     };
   }, [room]);
 
@@ -248,7 +233,7 @@ export function useMeetingAudioKeepAlive(
       cancelled = true;
       document.removeEventListener('visibilitychange', handleVisibilityForWakeLock);
       if (wakeLock) {
-        wakeLock.release().catch(() => { });
+        wakeLock.release().catch(() => {});
       }
     };
   }, []);
@@ -285,7 +270,7 @@ export function useMeetingAudioKeepAlive(
       writeString(8, 'WAVE');
       writeString(12, 'fmt ');
       view.setUint32(16, 16, true); // chunk size
-      view.setUint16(20, 1, true);  // PCM
+      view.setUint16(20, 1, true); // PCM
       view.setUint16(22, numChannels, true);
       view.setUint32(24, sampleRate, true);
       view.setUint32(28, byteRate, true);
@@ -308,63 +293,34 @@ export function useMeetingAudioKeepAlive(
       return 'data:audio/wav;base64,' + btoa(binary);
     };
 
-    let audio: HTMLAudioElement | null = null;
-    let started = false;
-
+    // Reuse one element even when several gestures arrive before play() settles.
+    const audio = new Audio(createSilentWav());
+    audio.loop = true;
+    audio.volume = 0.01;
+    audio.setAttribute('playsinline', 'true');
+    audio.setAttribute('webkit-playsinline', 'true');
     const startKeepAlive = () => {
-      if (started) return;
-      try {
-        audio = new Audio(createSilentWav());
-        audio.loop = true;
-        audio.volume = 0.01; // 几乎静音，但非零以保持音频会话
-        // Safari / 移动端 WebView 需要 playsinline
-        audio.setAttribute('playsinline', 'true');
-        audio.setAttribute('webkit-playsinline', 'true');
-        void audio.play().then(() => {
-          started = true;
-        }).catch(() => {
-          started = false;
-        });
-      } catch {
-        started = false;
-      }
+      if (audio.paused && !document.hidden) void audio.play().catch(() => null);
     };
 
     // 进入会议后立即尝试播放（此时已有用户交互，一般不会被阻止）
     startKeepAlive();
 
     // 移动端可能多次拦截：每次用户交互都重试，直到成功
-    const retryOnInteraction = () => {
-      if (!started) {
-        startKeepAlive();
-      } else if (audio?.paused) {
-        void audio.play().catch(() => null);
-      }
-    };
-    document.addEventListener('click', retryOnInteraction, { capture: true, passive: true });
-    document.addEventListener('touchstart', retryOnInteraction, { capture: true, passive: true });
-
-    // 页面恢复可见时确保还在播放
-    const handleVisibilityForKeepAlive = () => {
-      if (document.visibilityState === 'visible' && audio) {
-        if (audio.paused) {
-          void audio.play().catch(() => null);
-        }
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityForKeepAlive);
-    window.addEventListener('pageshow', handleVisibilityForKeepAlive);
+    document.addEventListener('click', startKeepAlive, true);
+    document.addEventListener('touchstart', startKeepAlive, true);
+    document.addEventListener('visibilitychange', startKeepAlive);
+    window.addEventListener('pageshow', startKeepAlive);
 
     return () => {
-      document.removeEventListener('click', retryOnInteraction, true);
-      document.removeEventListener('touchstart', retryOnInteraction, true);
-      document.removeEventListener('visibilitychange', handleVisibilityForKeepAlive);
-      window.removeEventListener('pageshow', handleVisibilityForKeepAlive);
-      if (audio) {
-        audio.pause();
-        audio.src = '';
-        audio = null;
-      }
+      document.removeEventListener('click', startKeepAlive, true);
+      document.removeEventListener('touchstart', startKeepAlive, true);
+      document.removeEventListener('visibilitychange', startKeepAlive);
+      window.removeEventListener('pageshow', startKeepAlive);
+      audio.pause();
+      audio.removeAttribute('src');
     };
   }, []);
+
+  return React.useCallback(() => resumeRef.current(), []);
 }
