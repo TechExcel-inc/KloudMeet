@@ -572,7 +572,7 @@ export function AnnotationLayer({
             gap: 8,
             maxWidth: 'calc(100% - 24px)',
             boxSizing: 'border-box',
-            background: 'rgba(30, 31, 36, 0.95)',
+            background: 'rgba(12, 15, 42, 0.95)',
             backdropFilter: 'blur(12px)',
             WebkitBackdropFilter: 'blur(12px)',
             padding: '8px 12px',

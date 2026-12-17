@@ -295,7 +295,7 @@
 .fill {
   height: 8px;
   border-radius: 4px;
-  background: linear-gradient(90deg, #6a5cf4, #4d6cf5);
+  background: linear-gradient(90deg, #5552D9, #5552D9);
 }
 
 .fillWarn {

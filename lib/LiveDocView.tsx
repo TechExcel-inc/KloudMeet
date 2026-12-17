@@ -58,6 +58,8 @@ interface LiveDocViewProps {
   participantName?: string;
   livedocInstanceId: string | null;
   hostInitError: string | null;
+  /** Host only: start creating the document session again after it failed */
+  onRetryHostInit?: () => void;
   hostInitInProgress: boolean;
   isHost: boolean;
   /** SkyMeet 实时身份：host / colhost / presenter / participant */
@@ -69,6 +71,7 @@ export function LiveDocView({
   participantName,
   livedocInstanceId,
   hostInitError,
+  onRetryHostInit,
   hostInitInProgress,
   isHost,
   livedocRole,
@@ -230,8 +233,22 @@ export function LiveDocView({
     return (
       <div className={styles.container} style={darkStageStyle}>
         <div className={styles.message} role="alert">
-          <p className={styles.messageTitle} style={darkTitleStyle}>{t('livedoc.errorTitle')}</p>
-          <p className={styles.messageDetail} style={darkDetailStyle}>{hostInitError}</p>
+          <p className={styles.messageTitle} style={darkTitleStyle}>{t('livedoc.errorFriendly')}</p>
+          {onRetryHostInit && (
+            <button
+              type="button"
+              className={styles.retryButton}
+              style={retryButtonStyle}
+              onClick={onRetryHostInit}
+            >
+              {t('livedoc.tryAgain')}
+            </button>
+          )}
+          {/* Raw server reply stays available for support, folded away */}
+          <details className={styles.errorDetails}>
+            <summary style={darkDetailStyle}>{t('livedoc.errorDetails')}</summary>
+            <p className={styles.messageDetail} style={darkDetailStyle}>{hostInitError}</p>
+          </details>
         </div>
       </div>
     );

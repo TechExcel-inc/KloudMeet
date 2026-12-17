@@ -102,6 +102,7 @@ import { fetchPersonalRoomResolve, getResolvedLiveRoomName } from '@/lib/persona
 import { isCurrentUserMeetingCreator } from '@/lib/meetingOwner';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { RoomEntryLoading } from '@/lib/RoomEntryLoading';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import prejoinStyles from '@/styles/PreJoin.module.css';
 import {
   PREJOIN_ORIGINAL_ROOM_SESSION_KEY,
@@ -1286,7 +1287,7 @@ export function PageClientImpl(props: {
             </p>
             <div className={prejoinStyles.stateActions}>
               <Link href="/" className={prejoinStyles.primaryBtn}>
-                {t('prejoin.returnDashboard')}
+                {currentUser ? t('prejoin.returnDashboard') : t('access.backHome')}
               </Link>
             </div>
           </section>
@@ -1342,6 +1343,9 @@ export function PageClientImpl(props: {
               display: isBot ? 'none' : undefined,
             }}
           >
+            <div className={`${prejoinStyles.backdrop} km-night-drift`} aria-hidden="true">
+              <ParticipantNetwork area="bottom" className={prejoinStyles.network} />
+            </div>
             <header className={prejoinStyles.toolbar}>
               <div className={prejoinStyles.toolbarLeft}>
                 <Link
@@ -1368,22 +1372,6 @@ export function PageClientImpl(props: {
               </div>
 
               <div className={prejoinStyles.toolbarRight}>
-                <button
-                  type="button"
-                  className={`${prejoinStyles.iconBtn}${theme === 'dark' ? ` ${prejoinStyles.iconBtnActive}` : ''}`}
-                  title={theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')}
-                  aria-label={
-                    theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')
-                  }
-                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-                >
-                  {theme === 'dark' ? (
-                    <Sun size={20} aria-hidden="true" />
-                  ) : (
-                    <Moon size={20} aria-hidden="true" />
-                  )}
-                </button>
-
                 {/* Help Button */}
                 <button
                   type="button"
@@ -1396,6 +1384,23 @@ export function PageClientImpl(props: {
                   }}
                 >
                   <CircleHelp size={20} aria-hidden="true" />
+                </button>
+
+                {/* Theme: same order and plain style as the home page top bar (Help, Theme, Language) */}
+                <button
+                  type="button"
+                  className={prejoinStyles.iconBtn}
+                  title={theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')}
+                  aria-label={
+                    theme === 'dark' ? t('nav.switchLightTheme') : t('nav.switchDarkTheme')
+                  }
+                  onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+                >
+                  {theme === 'dark' ? (
+                    <Sun size={20} aria-hidden="true" />
+                  ) : (
+                    <Moon size={20} aria-hidden="true" />
+                  )}
                 </button>
 
                 {/* Language Pill Button */}

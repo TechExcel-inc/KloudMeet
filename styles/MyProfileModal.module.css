@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, #5552D9, #4845C9);
   color: white;
   border: none;
   padding: 9px 22px;
@@ -74,11 +74,11 @@
   font-size: 0.9rem;
   cursor: pointer;
   transition: all 0.2s;
-  box-shadow: 0 1px 3px rgba(79, 70, 229, 0.3);
+  box-shadow: 0 1px 3px rgba(85, 82, 217, 0.3);
 }
 .btnSave:hover:not(:disabled) {
-  background: linear-gradient(135deg, #4f46e5, #4338ca);
-  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.35);
+  background: linear-gradient(135deg, #4845C9, #4338ca);
+  box-shadow: 0 4px 12px rgba(85, 82, 217, 0.35);
   transform: translateY(-1px);
 }
 .btnSave:active:not(:disabled) {
@@ -168,7 +168,7 @@
 }
 .avatarWrapper:hover {
   border-color: #818cf8;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
+  box-shadow: 0 0 0 4px rgba(85, 82, 217, 0.12);
 }
 .avatarWrapper:hover .avatarOverlay {
   opacity: 1;
@@ -181,7 +181,7 @@
 .avatarInitial {
   font-size: 2.8rem;
   font-weight: 700;
-  color: #6366f1;
+  color: #5552D9;
   user-select: none;
 }
 .avatarOverlay {
@@ -274,9 +274,9 @@
   transition: all 0.2s ease;
 }
 .inputGroup.focused {
-  border-color: #6366f1;
+  border-color: #5552D9;
   background: white;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.08);
 }
 
 .inputBox {
@@ -293,9 +293,9 @@
   font-family: inherit;
 }
 .inputBox:focus {
-  border-color: #6366f1;
+  border-color: #5552D9;
   background: white;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.08);
 }
 .inputBox::placeholder {
   color: #94a3b8;
@@ -385,8 +385,8 @@
 }
 
 .personalRoomCheckbox input[type='checkbox']:checked {
-  background: #4f46e5;
-  border-color: #4f46e5;
+  background: #4845C9;
+  border-color: #4845C9;
 }
 
 .personalRoomCheckbox input[type='checkbox']:checked::after {
@@ -403,7 +403,7 @@
 
 .personalRoomCheckbox input[type='checkbox']:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.2);
 }
 
 .roomIdMoreBtn {
@@ -423,7 +423,7 @@
 .roomIdMoreBtn:hover {
   background: #eef2ff;
   border-color: #c7d2fe;
-  color: #4f46e5;
+  color: #4845C9;
 }
 
 .roomIdSubOverlay {
@@ -545,9 +545,9 @@
   transition: all 0.2s ease;
 }
 .textareaBox:focus {
-  border-color: #6366f1;
+  border-color: #5552D9;
   background: white;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.08);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.08);
 }
 .charCount {
   position: absolute;
@@ -597,7 +597,7 @@
   height: 32px;
   background: linear-gradient(135deg, #eef2ff, #e0e7ff);
   border-radius: 8px;
-  color: #6366f1;
+  color: #5552D9;
   flex-shrink: 0;
 }
 .dividerLine {
@@ -666,7 +666,7 @@
 }
 .segment:focus-visible,
 .segmentOn:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid #5552D9;
   outline-offset: 1px;
 }
 .accessHint {
@@ -697,13 +697,13 @@
   transition: background 0.15s ease;
 }
 .switchOn {
-  background: #6366f1;
+  background: #5552D9;
 }
 .switch:hover:not(:disabled) {
   background: #94a3b8;
 }
 .switchOn:hover:not(:disabled) {
-  background: #4f46e5;
+  background: #4845C9;
 }
 .switch:disabled,
 .switchOn:disabled {
@@ -712,7 +712,7 @@
 }
 .switch:focus-visible,
 .switchOn:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid #5552D9;
   outline-offset: 2px;
 }
 .switchKnob {
@@ -781,7 +781,7 @@
 }
 .btnChange:hover {
   background: #eef2ff;
-  color: #4f46e5;
+  color: #4845C9;
   border-color: #c7d2fe;
 }
 
@@ -844,7 +844,7 @@
   margin-top: 4px;
 }
 .btnSavePassword {
-  background: linear-gradient(135deg, #6366f1, #4f46e5);
+  background: linear-gradient(135deg, #5552D9, #4845C9);
   color: white;
   border: none;
   padding: 8px 20px;
@@ -855,7 +855,7 @@
   transition: all 0.2s;
 }
 .btnSavePassword:hover:not(:disabled) {
-  background: linear-gradient(135deg, #4f46e5, #4338ca);
+  background: linear-gradient(135deg, #4845C9, #4338ca);
 }
 .btnSavePassword:disabled {
   opacity: 0.6;
@@ -1062,7 +1062,7 @@
   background: none;
   border: none;
   padding: 0 4px;
-  color: #4f46e5;
+  color: #4845C9;
   font-size: 0.82rem;
   font-weight: 500;
   cursor: pointer;

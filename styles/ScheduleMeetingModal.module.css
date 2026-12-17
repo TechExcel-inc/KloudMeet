@@ -121,12 +121,12 @@
 .btnSolid {
   border: 0;
   padding: 0 16px;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
 .btnSolid:hover:not(:disabled) {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .btnOutline,
@@ -721,7 +721,7 @@ a.menuItem {
 }
 
 .switchOn {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
 }
 
 .switch::after,

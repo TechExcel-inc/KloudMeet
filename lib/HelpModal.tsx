@@ -237,11 +237,11 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                 width: '40px',
                 height: '40px',
                 borderRadius: '12px',
-                background: 'linear-gradient(135deg, #7c3aed, #5b21b6)',
+                background: 'linear-gradient(135deg, #5552D9, #5b21b6)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                boxShadow: '0 4px 12px rgba(124,58,237,0.4)',
+                boxShadow: '0 4px 12px rgba(85, 82, 217,0.4)',
               }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.5" width="20" height="20">
@@ -361,7 +361,7 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                           width: '32px',
                           height: '32px',
                           borderRadius: '8px',
-                          background: 'linear-gradient(135deg, rgba(124,58,237,0.3), rgba(91,33,182,0.3))',
+                          background: 'linear-gradient(135deg, rgba(85, 82, 217,0.3), rgba(91,33,182,0.3))',
                           border: '1px solid rgba(139,92,246,0.3)',
                           display: 'flex',
                           alignItems: 'center',
@@ -379,9 +379,9 @@ export function HelpModal({ isOpen, onClose }: HelpModalProps) {
                           style={{
                             fontSize: '10px',
                             fontWeight: 700,
-                            color: '#7c3aed',
+                            color: '#5552D9',
                             letterSpacing: '0.05em',
-                            background: 'rgba(124,58,237,0.15)',
+                            background: 'rgba(85, 82, 217,0.15)',
                             padding: '1px 6px',
                             borderRadius: '4px',
                           }}

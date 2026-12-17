@@ -123,7 +123,7 @@ function layout(heading: string, intro: string, rows: Array<[string, string]>, j
       <h2 style="color:#111827;margin:0 0 8px">${escapeHtml(heading)}</h2>
       <p style="color:#4b5563;font-size:15px;margin:0 0 20px">${escapeHtml(intro)}</p>
       <table style="border-collapse:collapse;margin:0 0 24px">${rowsHtml}</table>
-      <a href="${escapeHtml(joinUrl)}" style="display:inline-block;background:#5E5CE6;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px">Join meeting</a>
+      <a href="${escapeHtml(joinUrl)}" style="display:inline-block;background:#5552D9;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px">Join meeting</a>
       ${extraHtml}
       <p style="color:#9ca3af;font-size:13px;margin:28px 0 0">${escapeHtml(footer)}</p>
     </div>`;
@@ -158,9 +158,9 @@ export function invitationEmail(
       : `${meeting.hostName || 'Your host'} changed the time of this meeting. Here are the new details.`;
   const rows = meetingRows(meeting);
   const calendarHtml = `<p style="color:#4b5563;font-size:14px;margin:20px 0 0">Add to calendar:
-      <a href="${escapeHtml(links.google)}" style="color:#5E5CE6">Google</a> ·
-      <a href="${escapeHtml(links.outlook)}" style="color:#5E5CE6">Outlook</a> ·
-      <a href="${escapeHtml(links.ics)}" style="color:#5E5CE6">Apple / .ics</a></p>`;
+      <a href="${escapeHtml(links.google)}" style="color:#5552D9">Google</a> ·
+      <a href="${escapeHtml(links.outlook)}" style="color:#5552D9">Outlook</a> ·
+      <a href="${escapeHtml(links.ics)}" style="color:#5552D9">Apple / .ics</a></p>`;
   const text = [
     intro,
     '',
@@ -203,7 +203,7 @@ export function cancellationEmail(to: string, meeting: MeetingForEmail, origin: 
       <p style="color:#4b5563;font-size:15px;margin:0 0 20px">${escapeHtml(intro)}</p>
       <table style="border-collapse:collapse;margin:0 0 20px">${rowsHtml}</table>
       <p style="color:#4b5563;font-size:14px;margin:0">${escapeHtml(footer)}
-        <a href="${escapeHtml(icsUrl)}" style="color:#5E5CE6">Update calendar (.ics)</a></p>
+        <a href="${escapeHtml(icsUrl)}" style="color:#5552D9">Update calendar (.ics)</a></p>
     </div>`;
   const text = [
     intro,

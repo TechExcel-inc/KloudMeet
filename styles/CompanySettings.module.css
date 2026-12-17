@@ -162,7 +162,7 @@
 
 .tileAction:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 3px rgba(124, 121, 255, 0.6);
+  box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.6);
 }
 
 @media (hover: none) {
@@ -247,7 +247,7 @@
 }
 
 .switch[aria-checked='true'] {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
 }
 
 .knob {

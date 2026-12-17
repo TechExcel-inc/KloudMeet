@@ -12,6 +12,7 @@ import {
   insertMention,
   mentionBeforeCaret,
   mentionTrigger,
+  chatLinkParts,
   messageSegments,
   quoteFromMessage,
   syncMentions,
@@ -288,7 +289,10 @@ export function ChatPanel({
     <div className="kloud-chat-panel">
       <div className="kloud-chat-messages">
         {messages.length === 0 && (
-          <div className="kloud-chat-empty">{t('chat.noMessages') || 'No messages yet. Say hello! 👋'}</div>
+          <div className="kloud-chat-empty">
+            {t('chat.noMessages') || 'No messages yet. Say hello! 👋'}
+            <span className="kloud-chat-empty-note">{t('chat.visibleToAll')}</span>
+          </div>
         )}
         {messages.map((msg, index) => {
           const isLivedoc = msg.kind === 'livedoc' && msg.attachment;
@@ -301,12 +305,17 @@ export function ChatPanel({
           const segments = messageSegments(msg.message, msg.mentions);
           const prevTs = index > 0 ? messages[index - 1].timestamp : null;
           const showClock = shouldShowChatTime(prevTs, msg.timestamp);
+          // A run of messages from one person (no time stamp between) shows the name once and
+          // sits closer together, as in Meet / Zoom.
+          const prev = index > 0 ? messages[index - 1] : null;
+          const continued =
+            !showClock && !!prev && prev.isLocal === msg.isLocal && prev.senderIdentity === msg.senderIdentity;
           const clock = formatChatTime(msg.timestamp, Date.now(), locale);
           return (
             <div
               key={msg.clientMessageId}
               id={`chat-msg-${msg.clientMessageId}`}
-              className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}${flashId === msg.clientMessageId ? ' flash' : ''}`}
+              className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}${continued ? ' continued' : ''}${flashId === msg.clientMessageId ? ' flash' : ''}`}
               onContextMenu={(event) => {
                 event.preventDefault();
                 if (Date.now() - menuStampRef.current < 400) return;
@@ -343,7 +352,7 @@ export function ChatPanel({
                   {clock}
                 </div>
               ) : null}
-              {!msg.isLocal ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
+              {!msg.isLocal && !continued ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
               {isLivedoc ? (
                 <button
                   type="button"
@@ -386,7 +395,23 @@ export function ChatPanel({
                         {segment.text}
                       </span>
                     ) : (
-                      <span key={index}>{segment.text}</span>
+                      <span key={index}>
+                        {chatLinkParts(segment.text).map((part, partIndex) =>
+                          part.href ? (
+                            <a
+                              key={partIndex}
+                              href={part.href}
+                              target="_blank"
+                              rel="noopener noreferrer nofollow"
+                              className="kloud-chat-link"
+                            >
+                              {part.text}
+                            </a>
+                          ) : (
+                            part.text
+                          ),
+                        )}
+                      </span>
                     ),
                   )}
                 </div>
@@ -1030,7 +1055,7 @@ export const chatAndAttendeeStyles = `
     max-width: 92%;
     padding: 10px 12px;
     border-radius: 12px;
-    border: 1px dashed rgba(139, 135, 255, 0.35);
+    border: 1px dashed rgba(139, 137, 242, 0.35);
     color: var(--km-stage-text, #e8eaed);
     font-size: 13px;
     line-height: 1.45;
@@ -1063,7 +1088,7 @@ export const chatAndAttendeeStyles = `
     to { opacity: 1; transform: none; }
   }
   .kloud-chat-entry.local .kloud-chat-text {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     border: 1px solid transparent;
     border-radius: 16px 4px 16px 16px;
     align-self: flex-end;
@@ -1117,8 +1142,8 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-entry.local .kloud-chat-doc-card {
     align-self: flex-end;
-    background: rgba(139, 135, 255, 0.16);
-    border-color: rgba(139, 135, 255, 0.24);
+    background: rgba(139, 137, 242, 0.16);
+    border-color: rgba(139, 137, 242, 0.24);
   }
   .kloud-chat-entry.remote .kloud-chat-doc-card {
     align-self: flex-start;
@@ -1128,7 +1153,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-doc-card.clickable:hover {
     border-color: rgba(201, 200, 255, 0.5);
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
   }
   .kloud-chat-doc-card:focus-visible {
     outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
@@ -1145,7 +1170,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 10px;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     flex-shrink: 0;
   }
@@ -1195,7 +1220,7 @@ export const chatAndAttendeeStyles = `
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -1227,7 +1252,7 @@ export const chatAndAttendeeStyles = `
   .kloud-chat-input-shell:focus-within {
     background: var(--km-control-hover, #3a3c43);
     border-color: rgba(201, 200, 255, 0.55);
-    box-shadow: 0 0 0 3px rgba(139, 135, 255, 0.16);
+    box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
   }
   .kloud-chat-input {
     flex: 1;
@@ -1247,7 +1272,7 @@ export const chatAndAttendeeStyles = `
     scrollbar-color: rgba(255,255,255,0.22) transparent;
   }
   .kloud-chat-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-chat-send {
     position: absolute;
@@ -1273,7 +1298,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-send:disabled {
     background: rgba(255,255,255,0.08);
-    color: #9aa0a6;
+    color: #9aa1c6;
     opacity: 1;
     cursor: not-allowed;
   }
@@ -1319,7 +1344,7 @@ export const chatAndAttendeeStyles = `
     height: 36px;
     padding: 0 16px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1331,16 +1356,16 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-mute-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
   .kloud-mute-all-btn--active {
-    background: rgba(139, 135, 255, 0.2) !important;
+    background: rgba(139, 137, 242, 0.2) !important;
     border-color: transparent !important;
     color: var(--km-on-dark-accent, #c9c8ff) !important;
   }
   .kloud-mute-all-btn--active:hover {
-    background: rgba(139, 135, 255, 0.3) !important;
+    background: rgba(139, 137, 242, 0.3) !important;
   }
   .kloud-attendee-list {
     flex: 1;
@@ -1369,7 +1394,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     font-size: 14px;
     font-weight: 700;
@@ -1445,15 +1470,15 @@ export const chatAndAttendeeStyles = `
     margin: 0 12px 12px;
     padding: 8px 8px 8px 16px;
     border-radius: 12px;
-    border: 1px solid #3c4043;
-    background: #2a2b31;
+    border: 1px solid #2a3064;
+    background: #12163a;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
   .kloud-hand-queue-title {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     font-weight: 700;
   }
@@ -1461,7 +1486,7 @@ export const chatAndAttendeeStyles = `
     height: 32px;
     padding: 0 14px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1474,7 +1499,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-lower-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
 
@@ -1517,7 +1542,7 @@ export const chatAndAttendeeStyles = `
   /* Voluntary mute — gray (not host-restricted) */
   .kloud-participant-mic-btn.muted:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1534,7 +1559,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1589,7 +1614,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-participant-cam-btn.disabled:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1613,7 +1638,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1664,7 +1689,7 @@ export const chatAndAttendeeStyles = `
     align-items: center;
     justify-content: center;
     transition: background 0.15s, color 0.15s;
-    color: #bdc1c6;
+    color: #bdc3e0;
     box-sizing: border-box;
   }
   .kloud-role-icon-btn:hover {
@@ -1672,11 +1697,11 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-role-icon-btn.checked {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     color: var(--km-on-dark-accent, #c9c8ff);
   }
   .kloud-role-icon-btn.checked:hover {
-    background: rgba(139, 135, 255, 0.3);
+    background: rgba(139, 137, 242, 0.3);
   }
   .kloud-check-badge {
     position: absolute;
@@ -1754,7 +1779,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-more-dropdown-item svg {
     flex-shrink: 0;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
 
   /* Confirmation dialog */
@@ -1799,7 +1824,7 @@ export const chatAndAttendeeStyles = `
     margin: 0 0 8px;
   }
   .kloud-confirm-text {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     line-height: 1.55;
     margin: 0 0 20px;
@@ -1860,7 +1885,7 @@ export const chatAndAttendeeStyles = `
     background: var(--km-control, #2e3036);
     border: 1px solid transparent;
     border-radius: 999px;
-    color: #9aa0a6;
+    color: #9aa1c6;
     transition: border-color 0.15s;
   }
   .kloud-attendee-search:focus-within {
@@ -1877,12 +1902,12 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-attendee-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-attendee-search-clear {
     background: transparent;
     border: none;
-    color: #9aa0a6;
+    color: #9aa1c6;
     cursor: pointer;
     font-size: 12px;
     width: 24px;
@@ -1936,7 +1961,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1954,7 +1979,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1966,7 +1991,7 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-host-picker-desc {
-    color: #9aa0a6;
+    color: #9aa1c6;
     font-size: 13px;
     line-height: 1.5;
     margin: 0 0 12px;
@@ -1981,7 +2006,7 @@ export const chatAndAttendeeStyles = `
     border: 1px solid transparent;
     border-radius: 999px;
     margin-bottom: 8px;
-    color: #9aa0a6;
+    color: #9aa1c6;
   }
   .kloud-host-picker-search:focus-within {
     border-color: rgba(201, 200, 255, 0.55);
@@ -1997,7 +2022,7 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-host-picker-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-host-picker-list {
     flex: 1;

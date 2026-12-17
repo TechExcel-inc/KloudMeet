@@ -171,7 +171,7 @@ export function UserAvatarMenu({
           {/* Who is signed in. (Account switching isn't built yet, so no switcher is shown.) */}
           <div className={styles.orgDropdownSection}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 10px' }}>
-              <div style={{ width: '28px', height: '28px', flex: 'none', borderRadius: '50%', background: 'var(--km-primary, #5E5CE6)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>
+              <div style={{ width: '28px', height: '28px', flex: 'none', borderRadius: '50%', background: 'var(--km-primary, #5552D9)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>
                 {user.displayName.charAt(0).toUpperCase()}
               </div>
               <div style={{ minWidth: 0 }}>

@@ -23,7 +23,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 700 13px var(--km-font);
   overflow: hidden;
@@ -236,7 +236,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 700 28px var(--km-font);
 }
@@ -339,7 +339,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   font: 700 9px var(--km-font);
 }
@@ -512,12 +512,12 @@
 
 .smallPrimary {
   border: 0;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
 .smallPrimary:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .smallBtn:focus-visible,
