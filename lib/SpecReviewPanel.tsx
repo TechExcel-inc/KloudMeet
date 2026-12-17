@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { walkthrough } from './specWalkthrough';
 import { ReviewScene } from './ReviewScene';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
@@ -45,6 +46,7 @@ export function SpecReview({
   const [linked, setLinked] = useState<boolean | null>(null);
   const [scope, setScope] = useState('');
   const [code, setCode] = useState('');
+  const pairing = useRef<HTMLInputElement>(null);
   const [route, setRoute] = useState('pilot');
   const [target, setTarget] = useState('https://meet.kloud.cn');
   const [busy, setBusy] = useState('');
@@ -123,6 +125,11 @@ export function SpecReview({
       if (session.current) void local('cancel').catch(() => {});
     };
   }, [id]);
+  async function inspect(initial: string) {
+    setBusy('explore');
+    setInvestigate(false);
+    await walkthrough(local, initial, (shot) => setShots((list) => [...list, shot]), setScope);
+  }
   const capture = (explore = false) =>
     run(explore ? 'explore' : 'capture', async () => {
       const data = await local(explore ? 'explore' : 'capture', {
@@ -154,8 +161,8 @@ export function SpecReview({
           {revise && !connected && (
             <p>
               {tr(
-                'EAD Pilot will help you compare the meeting with SiMeet’s current behavior, capture screenshots and improve the coding and testing spec. You’ll review the draft before anything is saved.',
-                'EAD Pilot 将协助你对照会议内容检查 SiMeet 当前功能、采集截图并改进编程与测试规格。保存前可审阅草稿。',
+                'EAD Pilot will open SiMeet in Chrome, explore relevant features in the live product (production by default) and automatically capture fresh screenshots. Astra will compare what it sees with the meeting, identify gaps and revise the Markdown spec with screenshots, acceptance tests and animated callouts for LiveDoc playback.',
+                'EAD Pilot 将在 Chrome 中打开所选环境的 SiMeet（默认生产环境），探索相关功能并自动截取新画面。Astra 将对照会议内容找出改进点，用截图和验收测试改写 Markdown 规格，并为 LiveDoc 回放添加动画标注。',
               )}
             </p>
           )}
@@ -223,6 +230,10 @@ export function SpecReview({
                   </label>
                 </div>
                 <label>
+                  {tr(
+                    'Pair with local Pilot to start. Paste a single-use code below.',
+                    '请粘贴一次性配对码以连接本地 Pilot。',
+                  )}
                   <a href={pilot} target="_blank" rel="noreferrer">
                     {tr(
                       'Get a single-use code from the local Pilot ↗',
@@ -230,6 +241,7 @@ export function SpecReview({
                     )}
                   </a>
                   <input
+                    ref={pairing}
                     type="password"
                     autoComplete="off"
                     placeholder={tr('Paste pairing code', '粘贴配对码')}
@@ -238,10 +250,15 @@ export function SpecReview({
                   />
                 </label>
                 <p>
-                  {tr(
-                    'Opening the product sends the excerpts above to the selected assistant. Sign in directly in the new Chrome window.',
-                    '打开产品将向所选助手发送以上会议摘录。请在新 Chrome 窗口中直接登录。',
-                  )}
+                  {revise
+                    ? tr(
+                        'Starting shares meeting excerpts, the current spec and new screenshots with Astra. If Chrome prompts you, sign in there. Review the evidence before writing and approve the draft before saving.',
+                        '启动后将向 Astra 发送会议摘录、现有规格和新截图。如有提示，请在 Chrome 登录。撰写前可审核依据，保存前需批准草稿。',
+                      )
+                    : tr(
+                        'Opening the product sends the excerpts above to the selected assistant. Sign in directly in the new Chrome window.',
+                        '打开产品将向所选助手发送以上会议摘录。请在新 Chrome 窗口中直接登录。',
+                      )}
                 </p>
                 <div className={s.options}>
                   <label>
@@ -253,9 +270,20 @@ export function SpecReview({
                   </label>
                   <button
                     className={s.primary}
-                    disabled={!/^[a-f0-9]{48}$/.test(code) || (revise && !prompt.trim())}
                     onClick={() =>
                       void run('open', async () => {
+                        if (revise && !prompt.trim())
+                          throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
+                        if (!/^[a-f0-9]{48}$/.test(code)) {
+                          pairing.current?.focus();
+                          if (!code) window.open(pilot, '_blank', 'noopener,noreferrer');
+                          throw Error(
+                            tr(
+                              'Copy the code from the local Pilot tab, paste it above, then try again. If no tab opened, use the pairing link.',
+                              '请复制本地 Pilot 标签页中的配对码，粘贴后重试。如果未打开标签页，请点击配对链接。',
+                            ),
+                          );
+                        }
                         const data = await local(
                           'open',
                           {
@@ -272,10 +300,24 @@ export function SpecReview({
                           },
                           code,
                         );
+                        if (revise && !data.autoExplore) {
+                          await local('cancel', {}, data.id).catch(() => {});
+                          setCode('');
+                          throw Error(
+                            tr(
+                              'Restart the updated local Pilot and pair again to enable automatic exploration.',
+                              '请重启已更新的本地 Pilot 并重新配对以启用自动探索。',
+                            ),
+                          );
+                        }
                         session.current = data.id;
-                        setScope(revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope);
+                        const initial = (
+                          revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
+                        ).slice(0, 6000);
+                        setScope(initial);
                         setConnected(true);
                         setCode('');
+                        if (revise) await inspect(initial);
                       })
                     }
                   >
@@ -288,10 +330,15 @@ export function SpecReview({
             ) : !draft ? (
               <>
                 <p>
-                  {tr(
-                    'Show the issue in Chrome, then capture that screen. Remove sensitive images. Explore sends the last capture to Astra and may open one read-only control.',
-                    '在 Chrome 中展示问题，然后截屏。请移除敏感图片。探索会将最后一张截图发送至 Astra，并可能打开一个只读控件。',
-                  )}
+                  {revise
+                    ? tr(
+                        'Review the live screenshots and findings below. If Chrome asks you to sign in, finish signing in there and resume exploration.',
+                        '请检查实时截图及发现。如需登录，请在 Chrome 中完成登录后继续探索。',
+                      )
+                    : tr(
+                        'Show the issue in Chrome, then capture that screen. Remove sensitive images. Explore sends the last capture to Astra and may open one read-only control.',
+                        '在 Chrome 中展示问题，然后截屏。请移除敏感图片。探索会将最后一张截图发送至 Astra，并可能打开一个只读控件。',
+                      )}
                 </p>
                 <div className={s.gallery}>
                   {shots.map((shot, i) => (
@@ -314,6 +361,14 @@ export function SpecReview({
                   ))}
                 </div>
                 <div>
+                  {revise && !shots.length && !busy && (
+                    <button
+                      className={s.primary}
+                      onClick={() => void run('explore', () => inspect(scope))}
+                    >
+                      {tr('Resume exploration', '继续探索')}
+                    </button>
+                  )}{' '}
                   <button disabled={shots.length >= 6} onClick={() => void capture()}>
                     {tr('Capture screen', '截取画面')}
                   </button>{' '}
@@ -517,7 +572,10 @@ export function SpecReview({
               open: tr('Opening Chrome and reviewing evidence…', '正在打开 Chrome 并审阅依据…'),
               write: tr('Writing scenes and timing annotations…', '正在撰写场景和标注…'),
               save: tr('Saving approved spec…', '正在保存…'),
-              explore: tr('Inspecting the product…', '正在检查产品…'),
+              explore: tr(
+                'Exploring live features and capturing screenshots…',
+                '正在探索实时功能并自动截屏…',
+              ),
             } as Record<string, string>
           )[busy] || tr('Working…', '处理中…')}
         </p>

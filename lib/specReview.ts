@@ -21,6 +21,7 @@ export type SpecDraft = { language: 'en' | 'zh' | 'ja' | 'ko'; scenes: SpecScene
 export type ReviewBrief = {
   topic: string;
   description: string;
+  existingSpec?: string;
   productId: number;
   source: string;
   minutes: number;
