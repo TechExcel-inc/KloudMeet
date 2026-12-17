@@ -1,0 +1,274 @@
+import { confirmReview, validConfirmation } from '@/lib/specConfirmation.server';
+import { createHash, randomUUID } from 'node:crypto';
+import { DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { loadManagedRecording, isRecordingResponse } from '@/lib/recordingShare';
+import { checkAiSummaryQuota } from '@/lib/billing/limits';
+import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
+import {
+  loadWritingTranscript,
+  loadWritingSuggestions,
+  suggestionCacheKey,
+  writingState,
+  writingRevision,
+  loadWritings,
+} from '@/lib/replayWriting.server';
+import { DEFAULT_WRITING_VOICE, isWritingLength, isWritingId } from '@/lib/replayWriting';
+import { specPresentation, validateDraft, type ReviewBrief } from '@/lib/specReview';
+import { putMultipart, screenShotKey, storeClient } from '@/lib/objectStore';
+import { appOrigin } from '@/lib/googleOAuth';
+import { fileP1Spec } from '@/lib/p1Spec.server';
+
+export const runtime = 'nodejs';
+const reply = (body: unknown, status = 200) =>
+  NextResponse.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
+const fail = (error: string, status = 400) => reply({ error }, status);
+
+// Drafts live only in the manager's tab. Only a final approval creates a writing,
+// so neither an abandoned review nor an open/retry can file an unfinished draft.
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const loaded = await loadManagedRecording(req, (await params).id);
+  if (isRecordingResponse(loaded)) return loaded;
+  const { recording, memberId } = loaded;
+  if (recording.status !== 'READY' || process.env.SIMEET_DISABLE_SPEC_REVIEW === '1')
+    return fail('Review unavailable.', 409);
+  if (
+    !req.headers.get('content-type')?.startsWith('application/json') ||
+    Number(req.headers.get('content-length')) > 4100000
+  )
+    return fail('Invalid review request.');
+  const body = await req.json().catch(() => null);
+  const { id, minutes, action, images } = body ?? {};
+  if (
+    !isWritingId(id) ||
+    !isWritingLength(minutes) ||
+    !['review', 'confirm', 'approve'].includes(action)
+  )
+    return fail('Invalid topic.');
+  const [products, transcript] = await Promise.all([
+    loadEadPilotProducts(req),
+    loadWritingTranscript(recording),
+  ]);
+  const cache = suggestionCacheKey(products, transcript);
+  const prior =
+    body.revise === true ? (await loadWritings(recording.id)).find((w) => w.id === id) : undefined;
+  if (
+    body.revise === true &&
+    (!prior?.presentation ||
+      !prior.product ||
+      (prior.type !== 'coding' && prior.type !== 'testing'))
+  )
+    return fail('The source writing is unavailable.', 409);
+  const saved = prior?.presentation
+    ? {
+        meetingSeconds: prior.presentation.meetingSeconds,
+        suggestedAt: writingRevision(prior),
+        suggestions: [
+          {
+            id: prior.id,
+            name: prior.name,
+            description: prior.description,
+            minutes: prior.minutes,
+            choices: [prior.minutes],
+            type: prior.type,
+            productId: prior.product?.id,
+            sourceIds: prior.presentation.slides.flatMap((s) => s.sourceLineIds ?? []),
+          },
+        ],
+      }
+    : await loadWritingSuggestions(recording.id, cache);
+  const topic = saved?.suggestions.find((t) => t.id === id);
+  if (
+    !saved ||
+    !topic ||
+    !topic.choices.includes(minutes) ||
+    (topic.type !== 'coding' && topic.type !== 'testing')
+  )
+    return fail('Refresh the suggested topic and review again.', 409);
+  const selected = products?.find(
+    (p) => p.id === topic.productId && p[topic.type as 'coding' | 'testing'],
+  );
+  if (!selected || !/^si\s*meet$/i.test(selected.name.trim()))
+    return fail('This pilot requires a linked SiMeet product.', 409);
+  const quota = await checkAiSummaryQuota(memberId);
+  if (quota) return quota;
+  const product = { id: selected.id, name: selected.name };
+  const source = createHash('sha256')
+    .update(JSON.stringify([recording.id, memberId, cache, topic, minutes, saved.suggestedAt]))
+    .digest('hex');
+  const relevant = new Set(topic.sourceIds);
+  const lines = transcript
+    .filter((l) => relevant.has(l.id))
+    .map((l) => ({ id: l.id, sec: Math.max(0, l.offsetSeconds ?? 0), text: l.content }));
+  if (!lines.length) return fail('No linked transcript evidence.', 409);
+  const brief: ReviewBrief = {
+    topic: topic.name,
+    description: topic.description,
+    minutes,
+    source,
+    productId: product.id,
+    lines,
+  };
+  if (action === 'review') return reply(brief);
+  if (body.source !== source) return fail('Meeting or topic changed. Review again.', 409);
+  const { scope, route, target, digests } = body;
+  if (
+    !['pilot', 'mcp'].includes(route) ||
+    !['https://meet.kloud.cn', 'http://127.0.0.1:3201', 'http://localhost:3201'].includes(target) ||
+    typeof scope !== 'string' ||
+    !scope.trim() ||
+    scope.length > 6000
+  )
+    return fail('Invalid walkthrough.');
+  if (action === 'confirm') {
+    if (
+      !Array.isArray(digests) ||
+      digests.length < 1 ||
+      digests.length > 6 ||
+      !digests.every((d) => typeof d === 'string' && /^[a-f0-9]{64}$/.test(d))
+    )
+      return fail('Confirm the screenshots.');
+    return reply({ confirmation: confirmReview(source, route, target, scope, digests) });
+  }
+  if (
+    body.approved !== true ||
+    !['pilot', 'mcp'].includes(body.route) ||
+    !Array.isArray(images) ||
+    !images.length ||
+    images.length > 6 ||
+    images.some(
+      (i) =>
+        typeof i !== 'string' ||
+        i.length > 640000 ||
+        !i.startsWith('/9j/') ||
+        !/^[A-Za-z0-9+/]+={0,2}$/.test(i),
+    )
+  )
+    return fail('Invalid screenshots or approval.');
+  if (
+    !validConfirmation(
+      body.confirmation,
+      source,
+      route,
+      target,
+      scope,
+      images.map((i) => createHash('sha256').update(i).digest('hex')),
+    )
+  )
+    return fail('Review expired or evidence changed. Confirm again.', 409);
+  let draft;
+  try {
+    draft = validateDraft(body.draft, lines, images.length);
+  } catch {
+    return fail('Check scene text, citations and screenshots.');
+  }
+  const recordingId = recording.id;
+  // One new version per source revision, even when two managers submit together.
+  const hash = createHash('sha256')
+    .update(JSON.stringify([recordingId, id, saved.suggestedAt]))
+    .digest('hex');
+  const outputId = prior
+    ? [
+        hash.slice(0, 8),
+        hash.slice(8, 12),
+        hash.slice(12, 16),
+        hash.slice(16, 20),
+        hash.slice(20, 32),
+      ].join('-')
+    : id;
+  const existing = await prisma.recordingWriting.findUnique({
+    where: { recordingId_id: { recordingId, id: outputId } },
+  });
+  if (existing) return fail('This topic has already been saved. Reopen AI Write.', 409);
+  const keys = new Map<number, string>();
+  try {
+    for (const { shot } of draft.scenes) {
+      if (keys.has(shot)) continue;
+      const key = screenShotKey('review-' + recordingId, Date.now(), randomUUID());
+      const bytes = Buffer.from(images[shot], 'base64');
+      if (bytes.length < 64 || bytes[bytes.length - 2] !== 255 || bytes[bytes.length - 1] !== 217)
+        throw Error('Invalid capture');
+      await putMultipart(key, bytes, 'image/jpeg');
+      keys.set(shot, key);
+    }
+    await prisma.$transaction(async (tx) => {
+      const ids: number[] = [];
+      for (const scene of draft.scenes) {
+        const startMs = Math.round(lines.find((l) => l.id === scene.sourceId)!.sec * 1000);
+        const row = await tx.recordingSection.create({
+          data: {
+            recordingId,
+            kind: 'spec-shot',
+            status: 'READY',
+            startMs,
+            endMs: startMs + 1000,
+            storageKey: keys.get(scene.shot)!,
+            providerRef: 'spec_' + outputId,
+          },
+        });
+        ids.push(row.id);
+      }
+      const { presentation, aiMarks } = specPresentation(
+        draft,
+        lines,
+        ids,
+        prior ? topic.name.replace(/ · LiveDoc$/, '').slice(0, 185) + ' · LiveDoc' : topic.name,
+        saved.meetingSeconds,
+      );
+      const content = {
+        ...presentation,
+        writingType: topic.type,
+        writingProduct: product,
+        suggestedTopic: true,
+        languagePreference: draft.language,
+        review: {
+          source,
+          route,
+          target,
+          ...(prior ? { previousId: id } : {}),
+          approvedAt: new Date().toISOString(),
+        },
+        aiMarks,
+      };
+      const data = {
+        id: outputId,
+        recordingId,
+        minutes,
+        name: presentation.title,
+        description: topic.description,
+        voice: DEFAULT_WRITING_VOICE,
+        status: 'READY',
+        startedAt: new Date(),
+      };
+      // MySQL may reorder JSON fields. Hash the persisted representation used
+      // by the narration and marks endpoints, inside the same transaction.
+      const persisted = await tx.recordingWriting.create({
+        data: { ...data, content: content as unknown as Prisma.InputJsonValue },
+      });
+      aiMarks.revision = writingRevision(writingState(persisted)!);
+      await tx.recordingWriting.update({
+        where: { recordingId_id: { recordingId, id: outputId } },
+        data: { content: content as unknown as Prisma.InputJsonValue },
+      });
+    });
+  } catch {
+    const store = storeClient();
+    try {
+      await Promise.allSettled(
+        [...keys.values()].map((Key) =>
+          store.send(new DeleteObjectCommand({ Bucket: process.env.S3_BUCKET!, Key })),
+        ),
+      );
+    } finally {
+      store.destroy();
+    }
+    return fail('Could not save the approved spec. Check AI Write before retrying.', 502);
+  }
+  const origin = appOrigin(req);
+  after(async () => {
+    await fileP1Spec(req, recording, outputId, origin);
+  });
+  return reply({ outputId, writings: await loadWritings(recordingId) });
+}

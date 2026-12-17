@@ -1,7 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { DocShotMarks } from '@/lib/DocShotMarks';
+import { DocShotMarks, type PenClock } from '@/lib/DocShotMarks';
 import { cameraFor, containSize, type Box, type ShotPlan } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
@@ -22,6 +22,9 @@ export function SmartShotStage({
   line,
   focus,
   paused,
+  overlay,
+  clock,
+  onDecoded,
 }: {
   src: string;
   alt: string;
@@ -30,6 +33,9 @@ export function SmartShotStage({
   line: number;
   focus: Box | null;
   paused: boolean;
+  overlay?: React.ReactNode;
+  clock?: PenClock;
+  onDecoded?: (url: string) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
@@ -58,9 +64,10 @@ export function SmartShotStage({
     // A cached picture may be loaded before React listens for it.
     const element = image.current;
     if (element?.complete && element.naturalWidth > 0) {
+      onDecoded?.(src);
       setPicture({ width: element.naturalWidth, height: element.naturalHeight });
     }
-  }, [src]);
+  }, [src, onDecoded]);
 
   const fit = frame && picture ? containSize(picture, frame) : null;
   const camera = fit ? cameraFor(focus, fit.width, fit.height) : { scale: 1, x: 0, y: 0 };
@@ -87,14 +94,25 @@ export function SmartShotStage({
           alt={alt}
           loading="eager"
           decoding="sync"
-          onLoad={(event) =>
+          onLoad={(event) => {
+            onDecoded?.(src);
             setPicture({
               width: event.currentTarget.naturalWidth,
               height: event.currentTarget.naturalHeight,
-            })
-          }
+            });
+          }}
         />
-        {plan && fit && <DocShotMarks plan={plan} line={line} paused={paused} numbered />}
+        {plan && fit && (
+          <DocShotMarks
+            plan={plan}
+            line={line}
+            paused={paused}
+            clock={clock}
+            preview={!clock}
+            numbered
+          />
+        )}
+        {fit && overlay}
       </div>
     </div>
   );

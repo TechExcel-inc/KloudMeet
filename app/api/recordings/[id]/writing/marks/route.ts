@@ -1,3 +1,4 @@
+import { canAnnotateMeeting } from '@/lib/replayAnnotationAccess.server';
 import { after, type NextRequest } from 'next/server';
 import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
@@ -85,6 +86,8 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (req.nextUrl.searchParams.get('generate') !== '1')
       return apiJson({ status: 'none' }, { headers });
 
+    if (!(await canAnnotateMeeting(access.memberId, recording.meetingId)))
+      return apiJson({ status: 'forbidden' }, { status: 403, headers });
     const job = `${recording.id}:${id}:${revision}`;
     if (making.has(job)) return apiJson({ status: 'generating' }, { status: 202, headers });
     // Claim it, so another server or a second viewer does not make the same drawings again.

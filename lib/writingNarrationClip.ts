@@ -1,6 +1,6 @@
 import { authFetch } from '@/lib/kloudSession';
 
-export type NarrationClip = { url: string; seconds: number };
+export type NarrationClip = { url: string; seconds: number; pauses?: number[] };
 export type NarrationError = 'signIn' | 'generation' | 'playback';
 
 /** The reason to show for a failed narration request. */

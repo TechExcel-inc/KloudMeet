@@ -53,9 +53,9 @@ export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
-export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType; productId?: number; choices: WritingLength[] };
+export type WritingSuggestion = WritingBrief & { id: string; type?: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
-export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number; choices: WritingLength[] };
+export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 
 export const SUGGESTED_TOPIC_LIMIT = 5;
 
@@ -134,18 +134,16 @@ export function conciseTitle(name: string): string {
 }
 
 /** Count speech in the cited passages once, excluding gaps and unrelated lines between passages. */
-function passageSeconds(ranges: unknown, seconds: readonly number[]): number {
-  if (!Array.isArray(ranges)) return 0;
+function passageLines(ranges: unknown, count: number): number[] {
+  if (!Array.isArray(ranges)) return [];
   const cited = new Set<number>();
   for (const range of ranges) {
     if (!Array.isArray(range) || range.length !== 2) continue;
     const [first, last] = range;
-    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > seconds.length) continue;
+    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > count) continue;
     for (let id = first; id <= last; id++) cited.add(id);
   }
-  let total = 0;
-  for (const id of cited) total += seconds[id - 1];
-  return total;
+  return [...cited];
 }
 
 /** Preserve the AI menu and default wherever the source supports them. */
@@ -165,7 +163,7 @@ export function shapeWritingSuggestions(
   raw: unknown,
   products: readonly WritingProduct[] | null,
   meetingSeconds: number,
-  lines: readonly { content: string }[],
+  lines: readonly { content: string; id?: number }[],
   /** Per level: the short title and a description, used when the AI gives none. */
   fallback: Record<SummaryLevel, { name: string; description: string }>,
 ): { meetingTitle?: string; suggestions: SuggestedWriting[] } {
@@ -190,9 +188,12 @@ export function shapeWritingSuggestions(
       ...(productId !== undefined ? { productId } : {}) };
     if (isSummaryLevel(type)) return [suggestion];
     // Missing or invalid evidence supports only the shortest option.
-    const relevant = passageSeconds(item.lineRanges, seconds);
+    const cited = passageLines(item.lineRanges, seconds.length);
+    const sourceIds = cited.flatMap(i => lines[i - 1].id ?? []);
+    if (!sourceIds.length && lines.some(line => line.id !== undefined)) return [];
+    const relevant = cited.reduce((sum, i) => sum + seconds[i - 1], 0);
     const allowed = lengths.filter(n => n <= Math.max(1, Math.ceil(relevant / 60)));
-    return [{ ...suggestion, ...boundedMenu(suggestion, allowed) }];
+    return [{ ...suggestion, sourceIds, ...boundedMenu(suggestion, allowed) }];
   });
   const brief = parsed.find(item => item.type === 'brief');
   const detail = parsed.find(item => item.type === 'detail');
@@ -213,7 +214,10 @@ export function shapeWritingSuggestions(
     const type = item.type;
     if (!isEngineeringType(type)) return [];
     const eligible = products?.some(product => product.id === item.productId && product[type]);
-    return [eligible ? item : { ...item, productId: undefined }];
+    const product = products?.find(p => p.id === item.productId);
+    const name = product && product.name.toLowerCase() === item.name.toLowerCase()
+      ? item.description.split(/[。.!?，,]/)[0].trim().slice(0, 55) || item.name : item.name;
+    return [{ ...item, name, productId: eligible ? item.productId : undefined }];
   });
   const engineering = collapseEngineeringSuggestions(fitting);
   return { ...(meetingTitle ? { meetingTitle } : {}), suggestions: [...summaries, ...topics, ...engineering] };
@@ -227,7 +231,7 @@ function isEngineeringType(type: WritingType | undefined): type is 'coding' | 't
  * AI Coding and Testing is one suggestion. A list that still has a separate coding item and testing item
  * (including a saved list from before they were combined) is folded into that one item.
  */
-export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; choices: WritingLength[]; productId?: number; id?: string }>(
+export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; sourceIds?: number[]; choices: WritingLength[]; productId?: number; id?: string }>(
   items: readonly T[],
 ): T[] {
   const specs = items.filter((item): item is T & { type: 'coding' | 'testing' } => isEngineeringType(item.type));
@@ -239,8 +243,9 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
   const description = [...new Set(specs.map(item => item.description))].join(' ').slice(0, WRITING_DESCRIPTION_LIMIT);
   const merged: T = {
     ...lead,
-    name: conciseTitle(lead.name),
+    name: lead.name,
     description,
+    sourceIds: [...new Set(specs.flatMap(item => item.sourceIds ?? []))],
     choices: writingChoices(specs.flatMap(item => item.choices), lead.minutes),
     type,
     ...(lead.productId !== undefined ? { productId: lead.productId } : {}),
@@ -310,6 +315,8 @@ export interface ReplayWriting extends WritingBrief {
 
 export function availableWritingSuggestions(suggestions: readonly WritingSuggestion[], writings: readonly ReplayWriting[]) {
   const normalize = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
+  // Failed requests can be retried and should not count as covered topics.
+  writings = writings.filter(item => item.status !== 'FAILED');
   const ids = new Set(writings.map(writing => writing.id));
   const names = new Set(writings.map(writing => normalize(writing.name)));
   const prompts = new Set(writings.map(writing => normalize(writing.prompt ?? writing.description)));

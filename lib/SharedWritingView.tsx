@@ -58,6 +58,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   }, [code, view]);
   const [scriptVisible, setScriptVisible] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
+  const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
@@ -158,6 +159,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   return <div className={s.page}>
     <header className={s.header}>
       <div className={s.titleBlock}><h1 className={s.title} title={title}>{title}</h1></div>
+      <div className={s.annotationHost} ref={setAnnotationHost} />
       <button type="button" className={s.iconBtn} title={toggleScript} aria-label={toggleScript}
         aria-expanded={scriptVisible} aria-controls="shared-writing-script"
         onClick={() => setScriptVisible(visible => !visible)}>
@@ -167,7 +169,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
     <main className={scriptVisible ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
       <section className={s.stage}>
         <div className={s.videoCard}>
-          <SmartPlay recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
+          <SmartPlay annotationHost={annotationHost} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
             shots={shots} transcript={transcript} liveDoc={liveDoc} viewerName={viewerName}
             visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
             playbackHost={null} renderSpeakerChart={() => null}>{null}</SmartPlay>

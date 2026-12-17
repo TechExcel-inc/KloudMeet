@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const shotId = Number(shot);
   if (!Number.isSafeInteger(shotId) || shotId < 1) return apiJson({ error: 'Screenshot not found' }, { status: 404 });
   const section = await prisma.recordingSection.findFirst({
-    where: { id: shotId, recordingId: recording.id, kind: SHOT_KIND, status: 'READY' },
+    where: { id: shotId, recordingId: recording.id, kind: { in: [SHOT_KIND, 'spec-shot'] }, status: 'READY' },
     select: { storageKey: true },
   });
   if (!section) return apiJson({ error: 'Screenshot not found' }, { status: 404 });

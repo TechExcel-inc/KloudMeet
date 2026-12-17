@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewShots } from './specReview';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play } from 'lucide-react';
@@ -16,16 +17,18 @@ import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { authFetch } from '@/lib/kloudSession';
+import { replayPlan, useReplayDrawing } from './ReplayDrawing';
+import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markNumber } from '@/lib/DocShotMarks';
 import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
-type Selection = { index: number; fraction: number; revision: number; refresh?: boolean };
+type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
@@ -41,6 +44,7 @@ export function SmartPlay({
   autoPlay: boolean;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
+  annotationHost: HTMLElement | null;
   renderSpeakerChart: (
     lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
     duration: number,
@@ -71,9 +75,10 @@ export function SmartPlay({
   const [videoFailed, setVideoFailed] = useState(false);
   const onLiveDocFailure = useCallback(() => setLiveDocFailed(true), []);
   const [error, setError] = useState<NarrationError | null>(null);
+  const shots = useMemo(() => [...(reviewShots(presentation, recordingKey, meetingShots) ?? [])], [presentation, recordingKey, meetingShots]);
   const [marks, setMarks] = useState<WritingMarks | null>(null);
   /** AI Play was pressed: the drawings are made if they are not yet */
-  const [wantMarks, setWantMarks] = useState(false);
+  const [wantMarks, setWantMarks] = useState(0);
   const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
   const slides = presentation.slides;
   const slide = slides[selection.index];
@@ -123,11 +128,7 @@ export function SmartPlay({
   }, [doc, slides]);
   const { tokens, boundaries, total, phrases } = scripts[selection.index];
 
-  // The AI drawings: shown when already made; made once someone plays.
-  useEffect(() => {
-    if (playing) setWantMarks(true);
-  }, [playing]);
-
+  // Read cached illustrations on load. Generation requires an explicit request.
   useEffect(() => {
     const controller = new AbortController();
     let timer = 0;
@@ -233,18 +234,19 @@ export function SmartPlay({
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
   // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
   const playSection = queue.find(item => item.index === selection.index);
-  const found = playSection ? playSection.lines.findIndex(item => progress < item.end) : -1;
+  const ends = useMemo(() => alignedEnds(playSection?.lines.map(item => item.end) ?? [], clip?.seconds ?? 0, clip?.pauses), [playSection, clip]);
+  const found = ends.findIndex(end => progress < end);
   const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
   const shows = marks?.sections[String(selection.index)];
   const chosen = shows?.[line]?.shot;
-  const shot = (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
+  const shot = slide.specShotId ? viewed.find(item => item.id === slide.specShotId) : (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
   const upcomingSmartShotUrls = useMemo(
     () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3).map((item) => item.url),
     [shots, sourceSeconds],
   );
   const readyShotUrl = useShotCache(shot?.url ?? null, upcomingSmartShotUrls);
-  const plan = useMemo(() => {
+  const rawPlan = useMemo(() => {
     const drawn = shotKey ? marks?.shots[shotKey] : undefined;
     if (!drawn || drawn.section !== selection.index || !playSection) return null;
     let lines = shows ? shows.flatMap((show, n) => show.shot === shotKey ? [n] : []) : [];
@@ -254,15 +256,47 @@ export function SmartPlay({
       lines = image >= 0 ? imageLines(playSection, blocks, image) : [];
     }
     const planned = planLineMarks(drawn, lines);
+    // A cue cannot be moved to a different sentence just because it uses the same shot.
+    if (planned && shows) planned.marks = planned.marks.filter((mark,i) => mark.line === drawn.marks[i].line && shows[mark.line]?.shot === shotKey);
     return planned && (planned.ink.length || planned.marks.length) ? planned : null;
   }, [marks, shotKey, selection.index, playSection, shows, doc]);
-  const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
-  const focus = (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
-  const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
+  const [decoded, setDecoded] = useState<string | null>(null);
+  const matched = shot && readyShotUrl === shot.url && decoded === shot.url;
+  const [viewport, setViewport] = useState<ReplayViewport | null>(null);
+  const docMs = (sourceSeconds ?? 0) * 1000 + (availableLiveDoc?.offsetMs ?? 0);
+  const page = !shot && availableLiveDoc && viewport &&
+    Math.abs(viewport.ms - docMs) <= (playing ? 350 : 1) &&
+    !availableLiveDoc.screens.some(sc => docMs >= sc.startMs && (sc.endMs === null || docMs < sc.endMs))
+    ? viewport : null;
   const timestamps = useMemo(() => slides.reduce<number[]>((starts, part, index) => {
     starts.push(starts[index] + (durations[index] ?? part.seconds));
     return starts;
   }, [0]), [slides, durations]);
+  const drawing = useReplayDrawing({
+    audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
+    lineStart: (ends[line - 1] ?? 0) * (clip?.seconds ?? 0),
+    lineEnd: (ends[line] ?? 1) * (clip?.seconds ?? 0),
+    jump:(index,time)=>{
+      wantsPlayback.current=false;
+      const media=audio.current;
+      media?.pause();
+      if(index===selection.index && clip && media && media.readyState>=1) seekSection(media,time);
+      else select(index,0,false,time);
+    },
+    recordingKey, writingId, section: selection.index, line,
+    frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? null,
+    paused: !playing && !buffering && !!clip && !error,
+    proposals: rawPlan?.marks.filter(mark => mark.line === line) ?? [],
+    requestAI: matched && !marks ? () => {setMarksState('generating');setWantMarks(n=>n+1)} : undefined,
+    busy: marksState === 'generating',
+  });
+  const plan = matched ? replayPlan(rawPlan, drawing) : null;
+  const clock = useMemo(() => clip ? {
+    audio, start: (ends[line-1] ?? 0) * clip.seconds, end: (ends[line] ?? 1) * clip.seconds,
+  } : undefined, [clip, ends, line]);
+  const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
+  const focus = drawing.editing || drawing.active.length || !drawing.visible ? null : (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
+  const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
     [slides, transcript, timestamps]);
@@ -303,14 +337,14 @@ export function SmartPlay({
 
   useEffect(syncReplayVisual, [syncReplayVisual]);
 
-  function select(index: number, fraction = 0, refresh = false) {
+  function select(index: number, fraction = 0, refresh = false, point?: number) {
     audio.current?.pause();
     setClip(null);
     setSeconds(0);
     setPlaying(false);
     setEnded(false);
     setSeekId((id) => id + 1);
-    setSelection((prior) => ({ index, fraction, revision: prior.revision + 1, refresh }));
+    setSelection((prior) => ({ index, fraction, point, revision: prior.revision + 1, refresh }));
   }
 
   function playFrom(index: number, fraction = 0) {
@@ -369,16 +403,19 @@ export function SmartPlay({
 
   return (
     <>
+      {annotationHost && createPortal(drawing.toolbar, annotationHost)}
       <div className={s.smartVisual}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={sourceSeconds === null || !!shot}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} speaker={null} fill fillClass={s.smartLiveDocFrame}
-              onFailure={onLiveDocFailure}
+              onFailure={onLiveDocFailure} onViewport={setViewport}
               clock={{
                 seconds: sourceSeconds ?? 0, playing: playing && !buffering && !shot && sourceSpan > 0,
                 rate: visualRate,
                 seekId,
               }} />
+            {page && <div style={{position:'absolute',left:page.left*100+'%',top:page.top*100+'%',
+              width:page.width*100+'%',height:page.height*100+'%',pointerEvents:'none'}}>{drawing.layer}</div>}
           </div>
         )}
         {visualVideoUrl && !videoFailed && !availableLiveDoc && (
@@ -387,11 +424,12 @@ export function SmartPlay({
         )}
         {shot && readyShotUrl ? (
           <SmartShotStage key={`${selection.index}:${shotKey}`} src={readyShotUrl} alt={t('replay.write.screenshot')}
+            onDecoded={setDecoded} overlay={drawing.layer} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
-        {captionsOpen && cueIndex >= 0 && (
+        {!drawing.editing && captionsOpen && cueIndex >= 0 && (
           <div className={s.smartCue}>
             {cueName && <span className={s.cueWho}>{cueName}</span>}
             {plan && lineMarks.map(mark => (
@@ -400,7 +438,7 @@ export function SmartPlay({
             <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
           </div>
         )}
-        {!playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
+        {!drawing.editing && !playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
           <div className={s.smartMarksNote} role="status">
             {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}
@@ -473,7 +511,7 @@ export function SmartPlay({
         onLoadedMetadata={(event) => {
           if (!clip) return;
           const media = event.currentTarget;
-          media.currentTime = selection.fraction * clip.seconds;
+          media.currentTime = selection.point ?? selection.fraction * clip.seconds;
           setSeconds(media.currentTime);
           setBuffering(false);
           if (wantsPlayback.current) playMedia(media);
@@ -483,7 +521,7 @@ export function SmartPlay({
         onSeeking={() => setBuffering(true)}
         onSeeked={(event) => { setBuffering(false); setSeconds(event.currentTarget.currentTime); }}
         onWaiting={() => setBuffering(true)} onCanPlay={() => setBuffering(false)}
-        onPlaying={() => { setBuffering(false); setPlaying(true); }} onPause={() => setPlaying(false)}
+        onPlaying={() => { setBuffering(false); setPlaying(true); }} onPause={event => {setSeconds(event.currentTarget.currentTime);setPlaying(false)}}
         onError={(event) => {
           if (!clip) return;
           const media = event.currentTarget;
@@ -502,7 +540,7 @@ export function SmartPlay({
           if (selection.index + 1 < slides.length) select(selection.index + 1);
           else setEnded(true);
         }} />
-      <ReplayTransport mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
+      <ReplayTransport markers={drawing.timeline(totalSeconds)} mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
         playing={playing} silent={false} presenting={false}
         playback={{ duration: totalSeconds, onToggle: toggle, onSeek: seek, playDisabled: !clip || !!error }}>
         {children}

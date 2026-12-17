@@ -12,6 +12,13 @@ import {
 } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
+import { animationTime } from './replayAnnotations';
+export type PenClock = {
+  audio: React.RefObject<HTMLAudioElement | null>;
+  start: number;
+  end: number;
+};
+
 type Vars = CSSProperties & Record<`--${string}`, string | number>;
 
 /**
@@ -27,6 +34,8 @@ export function DocShotMarks({
   line,
   paused,
   numbered = false,
+  preview = false,
+  clock,
 }: {
   plan: ShotPlan;
   /** Sentence being read, as a position in its section's lines */
@@ -34,6 +43,8 @@ export function DocShotMarks({
   paused: boolean;
   /** Put a number by each drawing, matching the badges beside the sentence */
   numbered?: boolean;
+  preview?: boolean;
+  clock?: PenClock;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
@@ -60,6 +71,58 @@ export function DocShotMarks({
   }, []);
 
   const shown = plan.marks.filter((mark) => mark.line <= line);
+  const sequence = Math.max(
+    plan.inkSeconds,
+    ...shown.filter((m) => m.line === line).map((m) => m.delay + m.draw + 0.35),
+  );
+  const signature = shown.map((m) => m.id).join(',');
+  useLayoutEffect(() => {
+    const element = layer.current;
+    if (!size || !element || (!clock && !preview)) return;
+    const media = clock?.audio.current;
+    let frame = 0;
+    // Scrub the SVG paths directly. Delayed CSS animations can remain pending
+    // when a document is paused before the browser's first animation frame.
+    const parts = Array.from(
+      element.querySelectorAll<HTMLElement>('[data-cue], [data-ink]'),
+      (part) => ({
+        part,
+        old: Number(part.dataset.cue) < line,
+        delay: parseFloat(part.style.getPropertyValue('--delay')),
+        duration:
+          parseFloat(part.style.getPropertyValue('--draw')) ||
+          (part.hasAttribute('data-ink') ? 0.55 : 0.35),
+      }),
+    );
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const fraction = (v: number) => Math.min(1, Math.max(0, v));
+    const paint = () => {
+      const time =
+        preview || !clock || reduced
+          ? 60
+          : animationTime(media?.currentTime ?? 0, clock.start, clock.end, sequence) / 1000;
+      for (const { part, old, delay, duration } of parts) {
+        const elapsed = (old ? 60 : time) - delay;
+        const t = fraction(elapsed / duration);
+        const progress = t * t * (3 - 2 * t);
+        part.style.setProperty('--progress', String(progress));
+        part.style.setProperty('--head', String(fraction((elapsed - duration) / 0.22)));
+        part.style.setProperty('--tip', String(Math.min(1, t * 12, (1 - t) * 8)));
+      }
+    };
+    function tick() {
+      paint();
+      if (!paused && !preview) frame = requestAnimationFrame(tick);
+    }
+    tick();
+    media?.addEventListener('seeked', paint);
+    media?.addEventListener('timeupdate', paint);
+    return () => {
+      cancelAnimationFrame(frame);
+      media?.removeEventListener('seeked', paint);
+      media?.removeEventListener('timeupdate', paint);
+    };
+  }, [clock, line, preview, paused, sequence, signature, size]);
   const focus =
     [...shown].reverse().find((mark) => mark.shape === 'rect' || mark.shape === 'ellipse') ??
     shown[shown.length - 1];
@@ -69,6 +132,7 @@ export function DocShotMarks({
       ref={layer}
       className={s.docMarks}
       data-paused={paused ? '' : undefined}
+      data-synced={clock || preview ? '' : undefined}
       aria-hidden="true"
     >
       {size && (
@@ -91,6 +155,7 @@ export function DocShotMarks({
             {plan.ink.map((stroke, index) => (
               <path
                 key={`ink${index}`}
+                data-ink=""
                 className={s.docInk}
                 d={inkPath(stroke, size.width, size.height)}
                 pathLength={1}
@@ -106,6 +171,7 @@ export function DocShotMarks({
             {shown.map((mark) => (
               <g
                 key={mark.id}
+                data-cue={mark.line}
                 className={s.docMark}
                 data-shape={mark.shape}
                 data-old={mark.line < line ? '' : undefined}
@@ -184,7 +250,11 @@ function Spotlight({
   // A spotlight on most of the picture would only darken the edges.
   if (box.width * box.height > width * height * 0.6) return null;
   return (
-    <g className={s.docMarkShade} style={{ '--delay': `${mark.delay + mark.draw * 0.6}s` } as Vars}>
+    <g
+      data-cue={mark.line}
+      className={s.docMarkShade}
+      style={{ '--delay': `${mark.delay + mark.draw * 0.6}s` } as Vars}
+    >
       <defs>
         <mask id={id}>
           <rect width={width} height={height} fill="#fff" />
@@ -200,6 +270,7 @@ function Spotlight({
 function Pen({ mark, width, height }: { mark: PlannedMark; width: number; height: number }) {
   return (
     <span
+      data-cue={mark.line}
       className={s.docMarkPen}
       style={
         {
@@ -230,7 +301,12 @@ function Label({ mark, width, height }: { mark: PlannedMark; width: number; heig
     '--pen': mark.color,
   };
   return (
-    <span className={s.docMarkLabel} data-below={above ? undefined : ''} style={style}>
+    <span
+      data-cue={mark.line}
+      className={s.docMarkLabel}
+      data-below={above ? undefined : ''}
+      style={style}
+    >
       {mark.label}
     </span>
   );
@@ -262,7 +338,7 @@ function Badge({
     '--pen': mark.color,
   };
   return (
-    <span className={s.docMarkBadge} style={style}>
+    <span data-cue={mark.line} className={s.docMarkBadge} style={style}>
       {number}
     </span>
   );

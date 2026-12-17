@@ -13,7 +13,7 @@ function timestamp(seconds: number) {
 }
 
 export function ReplayTransport({
-  mediaRef, time, expectedDuration, playing, silent, presenting, download, children, playback,
+  mediaRef, time, expectedDuration, playing, silent, presenting, download, children, playback, markers,
 }: {
   mediaRef: RefObject<HTMLMediaElement | null>;
   time: number;
@@ -23,6 +23,7 @@ export function ReplayTransport({
   presenting: boolean;
   download?: { url: string; fileName: string };
   children: ReactNode;
+  markers?: ReactNode;
   playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean };
 }) {
   const { t } = useI18n();
@@ -138,6 +139,7 @@ export function ReplayTransport({
           )}
         </div>
       </div>
+      {!presenting && markers}
       {!presenting && (
         <input type="range" className={s.transportSeek} min={0} max={playbackDuration || 1} step={0.1}
           value={Math.min(time, playbackDuration)} disabled={!playbackDuration}

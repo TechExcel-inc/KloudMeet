@@ -152,7 +152,7 @@ export function writingDocument<S extends WritingShot>(
     const part = laidOut && parts!.includes(slide.part ?? '') ? slide.part as WritingPart : undefined;
     return {
       index, title: slide.title, startSec: slide.startSec, endSec: slide.endSec, part,
-      blocks: sectionBlocks(slide, sectionShots(slide, ordered, used), Boolean(part && CHECKLIST_PARTS.has(part))),
+      blocks: sectionBlocks(slide, slide.specShotId ? ordered.filter(shot => shot.key === String(slide.specShotId)) : sectionShots(slide, ordered, used), Boolean(part && CHECKLIST_PARTS.has(part))),
     };
   });
   // A spec keeps its fixed parts in order; a section the writer left unlabelled joins the first part.

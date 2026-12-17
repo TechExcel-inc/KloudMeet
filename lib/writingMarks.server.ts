@@ -168,7 +168,7 @@ Marks: the drawing kit, chosen by purpose:
 - cross: something to remove, or wrong today; two corners of the thing
 - tick: something that works or was tested; two corners of a small box beside it
 Rules:
-- 1 to 3 marks for each sentence that has a screenshot, at most ${MARKS_PER_SHOT} per screenshot; a mark's "shot" must be its sentence's shot and lie inside its focus.
+- Use zero marks unless the spoken sentence names a specific, clearly visible target. Prefer one precise mark per sentence, skip ambiguous or unrelated targets, at most ${MARKS_PER_SHOT} per screenshot; a mark's "shot" must be its sentence's shot and lie inside its focus.
 - Mark only what is visible: read the text in the image and enclose that exact element; never invent elements or guess positions.
 - Illustrate improvement: where a function is today (ellipse or cross), what should change (label), how parts connect (line, arrow).
 - The presenter's strokes show what they cared about: for each meaningful stroke add a clean mark over the same spot with "basedOn" = that stroke's number on that screenshot.
@@ -274,11 +274,13 @@ export async function makeWritingMarks(
         const allMarks = Array.isArray(answer.marks) ? answer.marks : [];
         const summaries = answer.summaries && typeof answer.summaries === 'object'
           ? (answer.summaries as Record<string, unknown>) : {};
+        const cues = parseLineShows(raw, job.lineCount, keys);
         let marked = 0;
         for (const { shot } of job.shots) {
           const drawn = drawnOn(shot);
           const marks = parseMarks(
-            { marks: allMarks.filter((mark) => mark && typeof mark === 'object' && String((mark as { shot?: unknown }).shot) === shot.key) },
+            { marks: allMarks.filter((mark) => mark && typeof mark === 'object' && String((mark as { shot?: unknown }).shot) === shot.key &&
+              Number.isInteger(mark.line) && cues[mark.line]?.shot === shot.key) },
             job.lineCount,
             drawn.length,
           );
@@ -286,7 +288,7 @@ export async function makeWritingMarks(
           const summary = typeof summaries[shot.key] === 'string' ? (summaries[shot.key] as string).trim().slice(0, 300) : '';
           shots[shot.key] = { section: job.section, ink: drawn, marks, ...(summary ? { summary } : {}) };
         }
-        sections[String(job.section)] = parseLineShows(raw, job.lineCount, keys);
+        sections[String(job.section)] = cues;
         if (marked) modelUsed = true;
       } catch (error) {
         console.warn(

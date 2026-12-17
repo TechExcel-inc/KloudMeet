@@ -1,0 +1,242 @@
+// Local only. The meeting server never receives browser credentials or starts Codex.
+import { fingerprint, sameScreen } from './evidence.mjs';
+import { narrate } from './voice.mjs';
+import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
+import { astra, pilotRequire } from './astra.mjs';
+const host = '127.0.0.1:5197';
+const production = 'https://meet.kloud.cn';
+const origins = new Set([production, 'http://localhost:3201', 'http://127.0.0.1:3201']);
+const jobs = new Map();
+const key = () => randomBytes(24).toString('hex');
+let pair = key();
+const ttl = 30 * 60 * 1000;
+async function stop(j) {
+  jobs.delete(j.id);
+  j.abort.abort();
+  await j.browser?.close().catch(() => {});
+}
+setInterval(() => {
+  for (const j of jobs.values()) if (Date.now() - j.at > ttl) void stop(j);
+}, 30000).unref();
+
+const safe =
+  /^(AI Write|Info|Transcript|Meeting Summary|Suggested Topics|New AI Write|LiveDoc Annotations|Annotation Frames|More options|Show more|Details|Settings|会议总结|转写|详情|设置|更多选项|信息|AI 写作|AI写作)$/i;
+async function snapshot(j) {
+  const p = j.page;
+  if (p.isClosed() || new URL(p.url()).origin !== j.target)
+    throw Error('Return to the selected product and sign in.');
+  if (await p.locator('input[type=password]:visible').count())
+    throw Error('Finish sign-in before capturing.');
+  const buttons = await p
+    .getByRole('button', { name: safe })
+    .or(p.getByRole('tab', { name: safe, selected: false }))
+    .all();
+  const options = [];
+  for (const b of buttons.slice(0, 40)) {
+    const text = ((await b.getAttribute('aria-label')) || (await b.innerText())).trim();
+    if (
+      safe.test(text) &&
+      (await b.isEnabled()) &&
+      (await b.getAttribute('aria-selected')) !== 'true'
+    )
+      options.push(text);
+  }
+  const image = await p.screenshot({
+    type: 'jpeg',
+    quality: 72,
+    animations: 'disabled',
+    timeout: 8000,
+    maskColor: '#252937',
+    mask: [
+      p.locator(
+        'input:visible,textarea:visible,[contenteditable=true]:visible,iframe:visible,[data-private]:visible,[autocomplete]:visible,a[href^="mailto:"]:visible',
+      ),
+    ],
+  });
+  if (new URL(p.url()).origin !== j.target || image.length > 480000)
+    throw Error('Check the current page before capturing again.');
+  return {
+    image: image.toString('base64'),
+    signature: await fingerprint(image),
+    options,
+    url: p.url(),
+  };
+}
+async function act(j, b) {
+  const signal = AbortSignal.any([j.abort.signal, AbortSignal.timeout(240000)]);
+  const ask = (task, images = []) => astra(j.route, j.brief.productId, task, images, signal);
+  if (b.action === 'open') {
+    if (
+      !origins.has(b.target) ||
+      !['pilot', 'mcp'].includes(b.route) ||
+      !Number.isSafeInteger(b.brief?.productId) ||
+      !/^[-_a-zA-Z0-9]+$/.test(b.recording)
+    )
+      throw Error('Invalid review target.');
+    Object.assign(j, { target: b.target, route: b.route, brief: b.brief });
+    const model = await ask(null);
+    const chromium = pilotRequire('playwright').chromium;
+    const browser = await chromium.launch({ channel: 'chrome', headless: false });
+    if (j.abort.signal.aborted) {
+      await browser.close();
+      throw Error('Cancelled');
+    }
+    j.browser = browser;
+    const context = await browser.newContext({
+      acceptDownloads: false,
+      viewport: { width: 1280, height: 800 },
+      serviceWorkers: 'block',
+    });
+    const p = (j.page = await context.newPage());
+    p.on('popup', (popup) => void popup.close().catch(() => {}));
+    await p.goto(j.target + '/recordings/' + b.recording, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30000,
+    });
+    const analysis = await ask(
+      'Review only. Do not write the spec yet. In the meeting language identify decisions, later corrections and questions for this topic. Return {"scope":"short proposed scope with timestamps and questions"}. Evidence: ' +
+        JSON.stringify(j.brief),
+    );
+    if (typeof analysis?.scope !== 'string' || !analysis.scope.trim())
+      throw Error('Missing review scope.');
+    j.opened = true;
+    return { model, scope: analysis.scope, id: j.id };
+  }
+  if (b.action === 'capture') {
+    if (j.shots.size >= 6) throw Error('Remove a capture first.');
+    const shot = await snapshot(j),
+      id = key();
+    if ([...j.shots.values()].some((previous) => sameScreen(previous.signature, shot.signature))) {
+      if (b.automatic) return {};
+      throw Error('This screen is already captured. Open another view first.');
+    }
+    j.shots.set(id, shot);
+    return { id, image: shot.image };
+  }
+  if (b.action === 'remove') {
+    j.shots.delete(b.shot);
+    return {};
+  }
+  if (b.action === 'explore') {
+    const current = j.shots.get(b.shot);
+    if (!current || j.shots.size >= 6)
+      throw Error('Choose an approved capture and leave space for another.');
+    const next = await ask(
+      'Inspect the screenshot. Choose one relevant read-only button from options or null. Return {"button":string|null,"finding":"what is visible and what remains unverified"}. No writing yet. ' +
+        JSON.stringify({
+          options: current.options.filter((name) => !j.visited.has(name)),
+          topic: j.brief.topic,
+          scope: b.scope?.slice(0, 6000),
+        }),
+      [current.image],
+    );
+    if (typeof next?.finding !== 'string') throw Error('Missing observation.');
+    const button = next.button;
+    if (j.visited.has(button) || !current.options.includes(button) || !safe.test(button))
+      return { finding: next.finding };
+    const p = j.page;
+    if (new URL(p.url()).origin !== j.target || p.url() !== current.url)
+      throw Error('Page changed. Capture it again.');
+    // During AI navigation block writes and off-site requests. The user controls sign-in.
+    const guard = (r) => {
+      const req = r.request();
+      return ['GET', 'HEAD'].includes(req.method()) && new URL(req.url()).origin === j.target
+        ? r.continue()
+        : r.abort();
+    };
+    await p.route('**/*', guard);
+    try {
+      await p
+        .getByRole('button', { name: button, exact: true })
+        .or(p.getByRole('tab', { name: button, exact: true, selected: false }))
+        .click({ timeout: 4000 });
+      j.visited.add(button);
+      await p.waitForLoadState('networkidle', { timeout: 2200 }).catch(() => {});
+      return {
+        ...(await act(j, { action: 'capture', automatic: true })),
+        finding: next.finding,
+        button,
+      };
+    } finally {
+      await p.unroute('**/*', guard);
+    }
+  }
+  if (b.action === 'preview' && j.drafted) return narrate(b.language, b.parts, signal);
+  if (b.action === 'write') {
+    if (b.confirmed !== true || !b.scope?.trim() || !j.shots.size || b.source !== j.brief.source)
+      throw Error('Confirm the walkthrough first.');
+    const images = [...j.shots.values()].map((s) => s.image);
+    const draft = await ask(
+      `Produce a concise human-readable coding AND testing spec for the confirmed scope. Use the meeting language. Speak naturally. For one minute use at most 3 scenes and 200 Chinese characters or 115 English words total in observation, change and test combined. Merge related checks. Separate actual product UI from meeting notes and from nested screenshots. Never place callouts on a mask or use notes as evidence of working functionality. Respect the requested narration time. Identify what is already working, what is reproduced, what is unverified. Never invent a screen, decision or test result. Separate observation, user impact, desired change and observable pass condition. Cite supplied transcript IDs. Use one approved screenshot per scene (zero based, reuse only when relevant). For each callout choose a sentence index 0 observation, 1 desired behavior, 2 test. Normalized [x1,y1,x2,y2] corners or arrow endpoints, omit uncertain targets. Return JSON only {"language":"en|zh|ja|ko","scenes":[{"title":"...","sourceId":123,"shot":0,"observation":"...","change":"...","test":"...","marks":[{"shape":"rect|arrow|ellipse","line":0,"points":[0.1,0.2,0.3,0.4],"label":"..."}]}]}. 1 to 10 scenes, up to 3 marks each. ` +
+        JSON.stringify({ meeting: j.brief, confirmedScope: b.scope, environment: j.target }),
+      images,
+    );
+    j.drafted = true;
+    return { draft };
+  }
+  throw Error('Unknown request.');
+}
+
+createServer(async (req, res) => {
+  if (req.headers.host !== host) return res.writeHead(403).end();
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  if (req.method === 'GET' && req.url === '/health') return res.end('SiMeet review ready');
+  if (req.method === 'GET' && req.url === '/') {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    return res.end(
+      'SiMeet • Pilot X for Codex\n\nPaste this single-use code only into SiMeet’s Review in Product dialog.\n\n' +
+        pair,
+    );
+  }
+  const origin = req.headers.origin;
+  if (!origins.has(origin)) return res.writeHead(403).end();
+  res.setHeader('Access-Control-Allow-Origin', origin);
+  res.setHeader('Access-Control-Allow-Headers', 'content-type, authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Private-Network', 'true');
+  res.setHeader('Content-Type', 'application/json');
+  if (req.method === 'OPTIONS') return res.writeHead(204).end();
+  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json')
+    return res.writeHead(400).end();
+  let j,
+    owns = false;
+  try {
+    let raw = '';
+    for await (const chunk of req.setEncoding('utf8')) {
+      raw += chunk;
+      if (raw.length > 160000) throw Error('Review is too large.');
+    }
+    const b = JSON.parse(raw),
+      token = req.headers.authorization?.replace(/^Bearer /, '');
+    if (b.action === 'open' && token === pair && jobs.size < 3) {
+      pair = key();
+      j = { id: key(), origin, abort: new AbortController(), shots: new Map(), visited: new Set() };
+      jobs.set(j.id, j);
+    } else {
+      j = jobs.get(token);
+      if (!j || j.origin !== origin || b.action === 'open')
+        throw Error('Get a fresh pairing code from the local Pilot.');
+      if (b.action === 'cancel') {
+        await stop(j);
+        return res.end('{}');
+      }
+      if (j.busy) throw Error('Pilot is busy.');
+    }
+    owns = true;
+    j.busy = true;
+    j.at = Date.now();
+    res.on('close', () => {
+      if (!res.writableEnded) void stop(j);
+    });
+    res.end(JSON.stringify(await act(j, b)));
+  } catch (e) {
+    if (owns && j && !j.opened) await stop(j);
+    res
+      .writeHead(400)
+      .end(JSON.stringify({ error: String(e.message).split('\n')[0].slice(0, 160) }));
+  } finally {
+    if (owns) j.busy = false;
+  }
+}).listen(5197, '127.0.0.1', () => console.log('SiMeet review listening on http://' + host));

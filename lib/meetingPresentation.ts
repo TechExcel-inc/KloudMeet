@@ -38,6 +38,8 @@ export interface SlideQuote {
 }
 
 export interface PresentationSlide {
+  /** Approved product evidence, separate from meeting captures. */
+  specShotId?: number;
   kind: SlideKind;
   title: string;
   /** What the presenter says while the slide shows (also read aloud when the voice is on) */
