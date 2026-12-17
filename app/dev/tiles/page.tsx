@@ -229,7 +229,7 @@ export default function DevTilesPage() {
   }, [count, pageStart, perPage]);
 
   return (
-    <div className="lk-room-container km-dev-tiles" style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--km-stage, #17181c)' }}>
+    <div className="lk-room-container km-dev-tiles" style={{ position: 'relative', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--km-night-stage)' }}>
       <style>{CHIP_CSS}</style>
       <div style={{ display: 'flex', gap: 8, padding: '12px 16px 0' }}>
         {COUNTS.map((n) => (
@@ -241,7 +241,7 @@ export default function DevTilesPage() {
               setPage(1);
             }}
             aria-pressed={n === count}
-            style={{ height: 32, padding: '0 12px', borderRadius: 8, border: 0, cursor: 'pointer', background: n === count ? '#7c79ff' : '#2e3036', color: '#fff' }}
+            style={{ height: 32, padding: '0 12px', borderRadius: 8, border: 0, cursor: 'pointer', background: n === count ? '#8B89F2' : '#2e3036', color: '#fff' }}
           >
             {n} people
           </button>

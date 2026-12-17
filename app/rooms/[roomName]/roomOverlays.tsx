@@ -600,7 +600,7 @@ export function RemoteControlApprovalDialog({ request, onDeny, onApprove }: Remo
               width: '44px',
               height: '44px',
               borderRadius: '12px',
-              background: 'linear-gradient(135deg, #7c3aed, #5b21b6)',
+              background: 'linear-gradient(135deg, #5552D9, #5b21b6)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -658,20 +658,20 @@ export function RemoteControlApprovalDialog({ request, onDeny, onApprove }: Remo
               padding: '8px 20px',
               borderRadius: '8px',
               border: 'none',
-              background: 'linear-gradient(135deg, #7c3aed, #5b21b6)',
+              background: 'linear-gradient(135deg, #5552D9, #5b21b6)',
               color: '#fff',
               fontSize: '13px',
               fontWeight: 600,
               cursor: 'pointer',
               transition: 'all 0.15s',
               fontFamily: "'Inter', sans-serif",
-              boxShadow: '0 2px 10px rgba(124,58,237,0.3)',
+              boxShadow: '0 2px 10px rgba(85, 82, 217,0.3)',
             }}
             onMouseEnter={(e) => {
               e.currentTarget.style.background = 'linear-gradient(135deg, #6d28d9, #4c1d95)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'linear-gradient(135deg, #7c3aed, #5b21b6)';
+              e.currentTarget.style.background = 'linear-gradient(135deg, #5552D9, #5b21b6)';
             }}
           >
             Allow Control

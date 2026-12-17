@@ -30,7 +30,7 @@ import {
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
-import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Lock, MessageSquare, Pencil, Shield, User, Video, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Link2, Lock, MessageSquare, Pencil, Shield, Trash2, User, UserPlus, Video, X } from 'lucide-react';
 import { PersonalRoomIdDialog } from '@/lib/PersonalRoomIdDialog';
 import {
   isPersonalIdPromptVisible,
@@ -42,6 +42,7 @@ import styles from '../../../styles/Home.module.css';
 import type { AuthUser, SignupStep } from '../types';
 import { KloudLogo } from '../components/KloudLogo';
 import { TopToolbar } from '../components/TopToolbar';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import { useTx } from '../components/ui';
 import { MeetingDatePicker, fromYmd, toYmd, type Ymd } from '../components/MeetingDatePicker';
 import type { ToastAction } from '../components/useToast';
@@ -955,12 +956,15 @@ export function DashboardView({
 
   /* ── Display helpers (presentation only) ── */
   const greetingHour = new Date(currentTime).getHours();
+  // The name is styled on its own; its place in the sentence depends on the language
+  const NAME_SLOT = '\u0001';
   const greeting =
     greetingHour < 12
-      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: user.displayName })
+      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: NAME_SLOT })
       : greetingHour < 18
-        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: user.displayName })
-        : tx('dash.greeting.evening', 'Good evening, {name}', { name: user.displayName });
+        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: NAME_SLOT })
+        : tx('dash.greeting.evening', 'Good evening, {name}', { name: NAME_SLOT });
+  const [greetingBefore, greetingAfter = ''] = greeting.split(NAME_SLOT);
   const todayLabel = new Date(currentTime).toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
   // Today's line under the title, from the meetings on this page of the list.
   // (A picked date keeps the line from the whole list, since live and upcoming meetings aren't in view)
@@ -1023,41 +1027,47 @@ export function DashboardView({
           className={`${styles.dropdownMenu} ${styles.inviteMenu} ${styles.inviteMenuFloating}`}
           role="menu"
         >
-          <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingLink(m, opts.finishedPath)}>
-            {t('schedule.copyLink')}
+          <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingLink(m, opts.finishedPath)}>
+            <Link2 size={16} aria-hidden="true" />
+            <span>{t('schedule.copyLink')}</span>
           </button>
           {finishedPath ? (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyFinishedInvite(m.title || m.roomName, finishedPath)}>
-              {t('dash.inviteToViewFinished')}
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyFinishedInvite(m.title || m.roomName, finishedPath)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.inviteToViewFinished')}</span>
             </button>
           ) : opts.invite && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingInvite(m)}>
-              {t('dash.invite')}
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingInvite(m)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.invite')}</span>
             </button>
           )}
           {(opts.edit || opts.remove || opts.openFinished) && <div className={styles.dropdownSeparator} role="separator" />}
           {opts.edit && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
               setInviteMenuRoomName(null);
               setEditingMeeting(m);
             }}>
-              {t('dash.editMeeting')}
+              <Pencil size={16} aria-hidden="true" />
+              <span>{t('dash.editMeeting')}</span>
             </button>
           )}
           {opts.remove && (
-            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemDanger}`} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon} ${styles.dropdownItemDanger}`} onClick={() => {
               setInviteMenuRoomName(null);
               setDeletingMeeting(m);
             }}>
-              {t('dash.deleteMeeting')}
+              <Trash2 size={16} aria-hidden="true" />
+              <span>{t('dash.deleteMeeting')}</span>
             </button>
           )}
           {opts.openFinished && (
-            <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => {
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
               setInviteMenuRoomName(null);
               opts.openFinished?.();
             }}>
-              {t('dash.open')}
+              <MessageSquare size={16} aria-hidden="true" />
+              <span>{t('dash.open')}</span>
             </button>
           )}
         </div>,
@@ -1329,6 +1339,9 @@ export function DashboardView({
 
   return (
     <div className={`${styles.anonWrapper} ${styles.dashPage}`}>
+      <div className={`${styles.dashBackdrop} km-night-drift`} aria-hidden="true">
+        <ParticipantNetwork area="top" className={styles.anonNetwork} />
+      </div>
       <TopToolbar 
         user={user} 
         onSignOut={onSignOut} 
@@ -1344,7 +1357,11 @@ export function DashboardView({
         {/* ── Join with a code (or a personal meeting ID) first, then start a new meeting ── */}
         <section className={styles.dashHero}>
           <div className={styles.dashTitleBlock}>
-            <h1 className={styles.dashTitle}>{greeting}</h1>
+            <h1 className={styles.dashTitle}>
+              {greetingBefore}
+              <span className={styles.dashTitleName}>{user.displayName}</span>
+              {greetingAfter}
+            </h1>
             <p className={styles.dashSummary}>
               {todayLabel}
               {summaryParts.length > 0 && (

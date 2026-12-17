@@ -217,12 +217,12 @@
 }
 
 .btnPrimary {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
 .btnPrimary:hover:not(:disabled) {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .btnPrimary:disabled {

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import styles from '../../../styles/Home.module.css';
 import { TopToolbar } from '../components/TopToolbar';
 import { useTx } from '../components/ui';
@@ -134,6 +135,10 @@ export function AnonymousView({
 
   return (
     <div className={styles.anonWrapper}>
+      {/* Soft grid and brand glow behind the join card (decorative) */}
+      <div className={`${styles.anonBackdrop} km-night-drift`} aria-hidden="true">
+        <ParticipantNetwork className={styles.anonNetwork} />
+      </div>
       <TopToolbar
         onSignIn={onSignIn}
         onSignUp={onSignUp}
@@ -210,10 +215,10 @@ export function AnonymousView({
               {isJoining ? t('common.joining') : t('anon.joinMeeting')}
             </button>
             </div>
+            <p className={styles.anonJoinHint}>
+              {tx('anon.joinHint', 'Join from your browser — no account needed.')}
+            </p>
           </div>
-          <p className={styles.anonJoinHint}>
-            {tx('anon.joinHint', 'Join from your browser — no account needed.')}
-          </p>
 
           {/* Join errors — inline instead of a blocking dialog */}
           {warningMessage && (
@@ -340,84 +345,85 @@ export function AnonymousView({
             </button>
           </p>
 
-          {/* Download Desktop App - hidden on mobile */}
-          <div className={`${styles.downloadRow} ${styles.mobileHidden}`}>
-            <a href="/download" className={`${styles.anonFootText} ${styles.downloadRowLink}`}>
-              {t('nav.downloadDesktop')}
-            </a>
-            <a
-              href="/api/download?os=win"
-              className={styles.downloadBtn}
-              id="download-desktop-app-btn"
-              title="Download Kloud Meet for Windows"
-            >
-              <svg
-                className={styles.downloadBtnIcon}
-                viewBox="0 0 24 24"
-                width="15"
-                height="15"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801" />
-              </svg>
-              <span className={styles.downloadBtnLabel}>Windows App</span>
-              <svg
-                className={styles.downloadBtnArrow}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                width="13"
-                height="13"
-                aria-hidden="true"
-              >
-                <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                <polyline points="7 10 12 15 17 10" />
-                <line x1="12" y1="15" x2="12" y2="3" />
-              </svg>
-            </a>
-
-            {MAC_APP_AVAILABLE && (
-              <a
-                href="/download"
-                className={styles.downloadBtn}
-                id="download-desktop-app-mac-btn"
-                title="Download Kloud Meet for Mac"
-              >
-                <svg
-                  className={styles.downloadBtnIcon}
-                  viewBox="0 0 24 24"
-                  width="15"
-                  height="15"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="12" fill="currentColor" />
-                  <path
-                    d="M13.2 6.5h-2.4l-4.5 11h2.3l1.2-3.2h4.4l1.2 3.2h2.3l-4.5-11zm-2.8 6.2l1.6-4.3 1.6 4.3h-3.2z"
-                    fill="#fff"
-                  />
-                </svg>
-                <span className={styles.downloadBtnLabel}>macOS App</span>
-                <svg
-                  className={styles.downloadBtnArrow}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  width="13"
-                  height="13"
-                  aria-hidden="true"
-                >
-                  <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-              </a>
-            )}
-          </div>
         </section>
 
+      </div>
+
+      {/* Download Desktop App - hidden on mobile */}
+      <div className={`${styles.downloadRow} ${styles.anonDownloads} ${styles.mobileHidden}`}>
+        <a href="/download" className={`${styles.anonFootText} ${styles.downloadRowLink}`}>
+          {t('nav.downloadDesktop')}
+        </a>
+        <a
+          href="/api/download?os=win"
+          className={styles.downloadBtn}
+          id="download-desktop-app-btn"
+          title="Download Kloud Meet for Windows"
+        >
+          <svg
+            className={styles.downloadBtnIcon}
+            viewBox="0 0 24 24"
+            width="15"
+            height="15"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M0 3.449L9.75 2.1v9.451H0m10.949-9.602L24 0v11.4H10.949M0 12.6h9.75v9.451L0 20.699M10.949 12.6H24V24l-12.9-1.801" />
+          </svg>
+          <span className={styles.downloadBtnLabel}>Windows App</span>
+          <svg
+            className={styles.downloadBtnArrow}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            width="13"
+            height="13"
+            aria-hidden="true"
+          >
+            <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+        </a>
+
+        {MAC_APP_AVAILABLE && (
+          <a
+            href="/download"
+            className={styles.downloadBtn}
+            id="download-desktop-app-mac-btn"
+            title="Download Kloud Meet for Mac"
+          >
+            <svg
+              className={styles.downloadBtnIcon}
+              viewBox="0 0 24 24"
+              width="15"
+              height="15"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="12" fill="currentColor" />
+              <path
+                d="M13.2 6.5h-2.4l-4.5 11h2.3l1.2-3.2h4.4l1.2 3.2h2.3l-4.5-11zm-2.8 6.2l1.6-4.3 1.6 4.3h-3.2z"
+                fill="#fff"
+              />
+            </svg>
+            <span className={styles.downloadBtnLabel}>macOS App</span>
+            <svg
+              className={styles.downloadBtnArrow}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              width="13"
+              height="13"
+              aria-hidden="true"
+            >
+              <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </a>
+        )}
       </div>
 
       {showIcp && (

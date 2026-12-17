@@ -27,7 +27,7 @@
   padding: 0 12px;
   border: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
   border-radius: 999px;
-  background: rgba(23, 24, 28, 0.86);
+  background: rgba(8, 10, 30, 0.86);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
   color: var(--km-stage-text, #e8eaed);
   font-size: 13px;
@@ -104,7 +104,7 @@
 
 .recButton:hover,
 .recButtonOpen {
-  background: rgba(43, 44, 50, 0.96);
+  background: rgba(18, 22, 58, 0.96);
 }
 
 .recButton:focus-visible {

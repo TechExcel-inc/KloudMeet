@@ -476,7 +476,6 @@ export function MobileVideoLayout() {
       padding: '8px',
       overflowY: 'auto',
       height: '100%',
-      background: 'var(--km-stage)',
       boxSizing: 'border-box',
     }
     : {
@@ -488,7 +487,6 @@ export function MobileVideoLayout() {
       padding: '8px',
       height: '100%',
       overflow: 'hidden',
-      background: 'var(--km-stage)',
       boxSizing: 'border-box',
     };
 
@@ -513,7 +511,7 @@ export function MobileVideoLayout() {
     <div
       className="lk-mobile-scroll-grid"
       onPointerDown={handleMobileGridBlankTap}
-      style={{ flex: 1, height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--km-stage)' }}
+      style={{ flex: 1, height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
     >
       <div ref={gridRef} style={gridStyle}>
         {visibleTracks.map((track, i) => (
@@ -545,7 +543,7 @@ export function MobileVideoLayout() {
               gridColumn: cellColumn(cellCount - 1),
               borderRadius: '12px',
               border: 'none',
-              background: 'rgba(139, 135, 255, 0.18)',
+              background: 'rgba(139, 137, 242, 0.18)',
               color: 'var(--km-on-dark-accent)',
               display: 'flex',
               flexDirection: 'column',

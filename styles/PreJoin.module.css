@@ -5,6 +5,7 @@
 
 /* ───────────── Page shell ───────────── */
 .page {
+  isolation: isolate;
   height: 100vh;
   height: 100dvh;
   overflow-x: hidden;
@@ -15,6 +16,35 @@
   color: var(--km-text);
   font-family: var(--km-font);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Brand glow, and a quiet participant network along the foot of the page */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(45% 45% at 38% 42%, rgba(85, 82, 217, 0.09), transparent 72%);
+}
+
+:global(html[data-theme='dark']) .backdrop {
+  background: var(--km-night-ground);
+}
+
+.network {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Stacked or short: the form reaches the foot of the window, so the network stays out of its way */
+@media (max-width: 1039px), (max-height: 839px) {
+  .network {
+    display: none;
+  }
 }
 
 .page *,
@@ -68,6 +98,11 @@
   border-radius: var(--km-radius-sm);
 }
 
+/* No back button before the logo (e.g. "Meeting Concluded"): line it up with the home header */
+.toolbarLeft > .logoLink:first-child {
+  margin-left: 16px;
+}
+
 .logoLink:focus-visible {
   outline: none;
   box-shadow: var(--km-focus-ring);
@@ -103,11 +138,6 @@
   box-shadow: var(--km-focus-ring);
 }
 
-.iconBtnActive {
-  background: var(--km-tonal);
-  color: var(--km-on-tonal);
-}
-
 .pillBtn {
   display: inline-flex;
   align-items: center;
@@ -115,7 +145,7 @@
   height: 40px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   background: transparent;
   color: var(--km-text);
   font: 700 14px/1 var(--km-font);
@@ -251,10 +281,29 @@
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
-  border-radius: 14px;
+  border-radius: 18px;
   overflow: hidden;
   background: #202124;
   color: #ffffff;
+  box-shadow: 0 0 0 6px rgba(85, 82, 217, 0.05), 0 36px 80px -40px rgba(21, 23, 43, 0.45);
+}
+
+:global(html[data-theme='dark']) .preview {
+  box-shadow:
+    0 0 0 1px rgba(150, 160, 255, 0.18),
+    0 0 0 7px rgba(139, 137, 242, 0.06),
+    0 40px 90px -40px rgba(0, 0, 0, 0.9);
+}
+
+/* Camera off: the same dark per-person tint as the meeting tile (--km-tile-hue) */
+.previewCamOff {
+  background-color: hsl(var(--km-tile-hue, 230) 12% 19%);
+  background-image: radial-gradient(
+    120% 110% at 50% 0%,
+    hsl(var(--km-tile-hue, 230) 24% 27%) 0%,
+    hsl(var(--km-tile-hue, 230) 14% 21%) 55%,
+    hsl(var(--km-tile-hue, 230) 10% 17%) 100%
+  );
 }
 
 .video {
@@ -278,21 +327,24 @@
 }
 
 .avatar {
+  /* Camera off: the name's initials, as on this person's tile in the meeting (no coloured disc).
+     The round box only shows as the speaking ring while the microphone picks up sound. */
   width: 120px;
   height: 120px;
   border-radius: 50%;
-  background: var(--km-primary);
-  color: #ffffff;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.96);
   font-size: 48px;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: 0.08em;
   display: flex;
   align-items: center;
   justify-content: center;
   text-transform: uppercase;
+  white-space: nowrap;
   flex: none;
 }
 
-/* Speaking ring: --km-level (0–1) is written by useMicLevel in KloudPreJoin. */
 .avatarSpeaking {
   box-shadow: 0 0 0 calc(var(--km-level, 0) * 18px) rgba(255, 255, 255, 0.22);
   transition: box-shadow 90ms linear;
@@ -400,7 +452,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
 }
 
 .levelBadge i {
@@ -452,11 +504,11 @@
 }
 
 .backgroundBtn[data-active] {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
 }
 
 .backgroundBtn[data-active]:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .backgroundBtn[data-state='failed']::after {
@@ -590,7 +642,7 @@
   height: 40px;
   max-width: 300px;
   padding: 0 14px;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   border: 1px solid var(--km-border);
   background: var(--km-surface);
   color: var(--km-text);
@@ -1029,12 +1081,39 @@
 }
 
 .checkRow input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-items: center;
   width: 18px;
   height: 18px;
   margin: 0;
   flex: none;
-  accent-color: var(--km-primary);
+  border-radius: 5px;
+  border: 1.5px solid var(--km-text-muted);
+  background: transparent;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+/* Unticked: a quiet outline that sits in the dark page instead of a bright white square */
+:global(html[data-theme='dark']) .checkRow input[type='checkbox'] {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.checkRow input[type='checkbox']:checked {
+  border-color: var(--km-primary-fill);
+  background: var(--km-primary-fill);
+}
+
+.checkRow input[type='checkbox']:checked::after {
+  content: '';
+  width: 9px;
+  height: 5px;
+  border: solid #fff;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
 }
 
 .checkRow input[type='checkbox']:focus-visible {
@@ -1117,7 +1196,7 @@
   height: 52px;
   padding: 0 26px;
   border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   background: transparent;
   color: var(--km-text);
   font: 600 16px/1 var(--km-font);
@@ -1147,8 +1226,9 @@
   height: 52px;
   padding: 0 30px;
   border: 0;
-  border-radius: var(--km-radius-pill);
-  background: var(--km-primary);
+  border-radius: var(--km-radius-md);
+  background: var(--km-primary-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 24px -10px rgba(85, 82, 217, 0.7);
   color: var(--km-on-primary);
   font: 600 16px/1 var(--km-font);
   white-space: nowrap;
@@ -1157,7 +1237,7 @@
 }
 
 .joinBtn:hover:not(:disabled) {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .joinBtn:focus-visible {
@@ -1167,10 +1247,12 @@
     0 0 0 6px var(--km-primary);
 }
 
+/* Still reads as the primary action, only dimmed, so it can't be mistaken for the
+   outlined Sign in button beside or under it. */
 .joinBtn:disabled {
-  background: var(--km-bg-subtle);
-  color: var(--km-text-muted);
-  border: 1px solid var(--km-border);
+  background: var(--km-primary-fill);
+  color: var(--km-on-primary);
+  opacity: 0.42;
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -1335,7 +1417,7 @@
   height: 40px;
   padding: 0 16px;
   border: 0;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   background: transparent;
   color: var(--km-primary);
   font: 700 14px var(--km-font);
@@ -1423,6 +1505,22 @@
   word-break: break-word;
 }
 
+/* Technical error text, folded under "Details" */
+.stateDetails {
+  max-width: 480px;
+  color: var(--km-text-muted);
+  font-size: 13px;
+}
+
+.stateDetails summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+.stateDetails .stateDetail {
+  margin-top: 6px;
+}
+
 .stateActions {
   display: flex;
   flex-wrap: wrap;
@@ -1439,7 +1537,7 @@
   gap: 8px;
   height: 48px;
   padding: 0 28px;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   font: 700 15px/1 var(--km-font);
   text-decoration: none;
   white-space: nowrap;
@@ -1455,7 +1553,7 @@
 
 .primaryBtn:hover {
   color: var(--km-on-primary);
-  box-shadow: 0 8px 24px rgba(94, 92, 230, 0.5);
+  box-shadow: 0 8px 24px rgba(85, 82, 217, 0.5);
 }
 
 .outlineBtn {
@@ -1634,4 +1732,45 @@
     right: -8px;
     width: 200px;
   }
+}
+
+/* ───────────── Kloud Night: dark fields and buttons lit from beneath ───────────── */
+:global(html[data-theme='dark']) .rowField,
+:global(html[data-theme='dark']) .chip,
+:global(html[data-theme='dark']) .signInBtn,
+:global(html[data-theme='dark']) .shareBox {
+  border: 1px solid var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.28);
+  background: var(--km-night-chip);
+}
+
+:global(html[data-theme='dark']) .rowField:hover {
+  border-color: rgba(150, 160, 255, 0.36);
+}
+
+:global(html[data-theme='dark']) .rowField:focus-within,
+:global(html[data-theme='dark']) .chip[aria-pressed='true'] {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .chip:hover:not(:disabled),
+:global(html[data-theme='dark']) .signInBtn:hover {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .joinBtn:not(:disabled) {
+  background: var(--km-night-primary);
+}
+
+:global(html[data-theme='dark']) .joinBtn:not(:disabled):not(:focus-visible) {
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .joinBtn:hover:not(:disabled) {
+  background: var(--km-night-primary-hover);
+}
+
+/* States without the network backdrop (e.g. "Meeting Concluded") stand in the same light */
+:global(html[data-theme='dark']) .page {
+  background: var(--km-night-light);
 }

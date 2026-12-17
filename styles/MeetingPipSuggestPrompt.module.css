@@ -1,8 +1,10 @@
 .root {
   position: fixed;
   left: auto;
-  right: 24px;
-  bottom: calc(var(--km-toolbar-h, 72px) + 16px);
+  /* Stays clear of the desktop side panel (Doc AI / Chat / People) while it is open */
+  right: calc(24px + var(--km-dock-w, 0px));
+  /* Clear of the bottom-right tile's pin button, which sits in the tile's corner */
+  bottom: calc(var(--km-toolbar-h, 72px) + 64px);
   z-index: 11800;
   pointer-events: auto;
   user-select: none;
@@ -85,7 +87,7 @@
   font-weight: 700;
   line-height: 1;
   color: #fff;
-  background: #7c3aed;
+  background: #5552D9;
   border: 2px solid #2a2d35;
 }
 
@@ -113,7 +115,7 @@
   font-weight: 650;
   cursor: grab;
   color: #fff;
-  background: #7c3aed;
+  background: #5552D9;
   white-space: nowrap;
   font-family: inherit;
 }
