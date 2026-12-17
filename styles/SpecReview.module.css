@@ -103,3 +103,16 @@
 .review header {
   scroll-margin-top: 12px;
 }
+
+.options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  align-items: end;
+  gap: 12px;
+}
+.options select {
+  width: 100%;
+}
+.options button {
+  min-height: 40px;
+}

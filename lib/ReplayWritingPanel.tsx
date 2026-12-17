@@ -681,6 +681,8 @@ export function ReplayWritingPanel({
     current.product && /^si\s*meet$/i.test(current.product.name.trim());
   function reviewCurrent() {
     if (!current || !canReviewProduct) return;
+    closeActions();
+    if (activeWriting) onReturn();
     setDraft(undefined);
     setMinuteOverrides(prev => ({ ...prev, [current.id]: current.minutes }));
     setReview({ ...current, choices: [current.minutes], productId: current.product?.id });
@@ -795,7 +797,7 @@ export function ReplayWritingPanel({
             <button type="button" disabled={!canCreate} onClick={() => { closeActions(); setChooserFolds(defaultFolds()); setChooser(true); }}>
               <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
             <button type="button" disabled={!current?.presentation || !canCreate}
-              onClick={() => current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
+              onClick={() => canReviewProduct ? reviewCurrent() : current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
             <button type="button" disabled={!canManage || !current || current.status === 'GENERATING'}
               className={s.writingDanger} onClick={() => current && openDraft({ ...current, name: writeName(current) }, current, 'delete')}>
               <Trash2 aria-hidden="true" /><span>{t('replay.write.deleteAction')}</span></button>
@@ -918,7 +920,7 @@ export function ReplayWritingPanel({
         }}>
         {chooser && !draft ? <div className={s.writingChooser}>
           <div className={s.writingDialogHeader}>
-            <h2 id="ai-write-dialog-title">{review ? (locale==='zh'?'在产品中审阅':'Review in Product') : t('replay.write.newTitle')}</h2>
+            <h2 id="ai-write-dialog-title">{review ? t(writings.some(w => w.id === review.id) ? 'replay.write.improve' : 'replay.write.reviewProduct') : t('replay.write.newTitle')}</h2>
             <button type="button" className={s.replayBtn} data-cancel aria-label={t('replay.write.close')}
               disabled={submitting} onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>
@@ -964,8 +966,6 @@ export function ReplayWritingPanel({
             </> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
               {t('replay.write.deleteConfirm', { name: draft.name })}
             </p> : draft.mode === 'improve' ? <>
-              {canReviewProduct && !draft.description.trim() && <button type="button" className={s.writingSwitch}
-                disabled={submitting} onClick={reviewCurrent}>{t('replay.write.reviewProduct')}</button>}
               <p className={s.muted}>{t('replay.write.improveCopy')}</p>
               <div className={s.writingChecks}>
                 {improvementOptions.map(option => (
@@ -1054,7 +1054,7 @@ export function ReplayWritingPanel({
               onClick={cancelDialog}>{t('replay.write.cancel')}</button>
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               disabled={submitting || !validDraft}>
-              {t(submitting ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' || editLanguageChanged ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.createImproved' : 'replay.write.generate')}
+              {t(submitting ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' || editLanguageChanged ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.improve' : 'replay.write.generate')}
             </button>
           </div>
         </form>}

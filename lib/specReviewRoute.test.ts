@@ -25,7 +25,11 @@ vi.mock('@/lib/recordingShare', () => ({
   isRecordingResponse: (x: unknown) => x instanceof Response,
 }));
 vi.mock('@/lib/billing/limits', () => ({ checkAiSummaryQuota: async () => null }));
+vi.mock('@/lib/meetingSummaryServer', () => ({
+  callSummaryAI: async () => ({ raw: { prompt: 'Review refresh.' } }),
+}));
 vi.mock('@/lib/eadPilotProducts.server', () => ({
+  loadEadPilotProductP1Link: async () => ({ projectId: 7 }),
   loadEadPilotProducts: async () => [{ id: 22, name: 'SiMeet', coding: true }],
 }));
 vi.mock('@/lib/googleOAuth', () => ({ appOrigin: () => 'https://meet.kloud.cn' }));

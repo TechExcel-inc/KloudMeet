@@ -4,7 +4,7 @@ import { ReviewScene } from './ReviewScene';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
 import { validateDraft, type SpecDraft, type ReviewBrief } from './specReview';
-import type { ReplayWriting } from './replayWriting';
+import { WRITING_LANGUAGES, type ReplayWriting, type WritingLanguage } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
 const pilot = 'http://127.0.0.1:5197';
@@ -34,12 +34,15 @@ export function SpecReview({
   revise?: boolean;
   onSave: (items: ReplayWriting[], outputId: string) => void;
 }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   useEffect(() => {
     window.speechSynthesis?.getVoices();
   }, []);
   const tr = (en: string, zh: string) => (locale === 'zh' ? zh : en);
   const [brief, setBrief] = useState<ReviewBrief>();
+  const [prompt, setPrompt] = useState('');
+  const [language, setLanguage] = useState<WritingLanguage>('auto');
+  const [linked, setLinked] = useState<boolean | null>(null);
   const [scope, setScope] = useState('');
   const [code, setCode] = useState('');
   const [route, setRoute] = useState('pilot');
@@ -97,7 +100,23 @@ export function SpecReview({
     }
   }
   useEffect(() => {
-    void run('review', async () => setBrief(await request('review')));
+    void run('review', async () => {
+      const { prompt, language, linked, ...evidence } = await request('review');
+      if (!abort.current || abort.current.signal.aborted) return;
+      setBrief(evidence);
+      if (revise) {
+        setPrompt(prompt || '');
+        setLanguage(language || 'auto');
+        setLinked(linked);
+        if (!prompt)
+          setError(
+            tr(
+              'AI could not suggest a prompt. Enter your own or reopen to retry.',
+              'AI 未能生成提示词。请自行输入或重新打开重试。',
+            ),
+          );
+      }
+    });
     return () => {
       abort.current?.abort();
       abort.current = null;
@@ -132,16 +151,29 @@ export function SpecReview({
       {brief && (
         <>
           <strong>{brief.topic}</strong>
+          {revise && !connected && (
+            <p>
+              {tr(
+                'EAD Pilot will help you compare the meeting with SiMeet’s current behavior, capture screenshots and improve the coding and testing spec. You’ll review the draft before anything is saved.',
+                'EAD Pilot 将协助你对照会议内容检查 SiMeet 当前功能、采集截图并改进编程与测试规格。保存前可审阅草稿。',
+              )}
+            </p>
+          )}
           {revise && (
             <small>
-              {tr(
-                'Approval creates a new LiveDoc and requests a new ProjectOne spec. The original stays unchanged.',
-                '批准后将创建新的 LiveDoc 并请求新建 ProjectOne 规格。原稿保持不变。',
-              )}
+              {linked === false
+                ? tr(
+                    'SiMeet has no linked P1 project. Approval saves a new LiveDoc only.',
+                    'SiMeet 尚未关联 P1 项目。批准后仅保存新 LiveDoc。',
+                  )
+                : tr(
+                    'After approval, the original stays unchanged and EAD Pilot requests a new requirement in the linked P1 project.',
+                    '批准后保留原稿，并由 EAD Pilot 向关联的 P1 项目提交新需求。',
+                  )}
             </small>
           )}
           <small>SiMeet · GPT-6.3 Astra · {minutes} min</small>
-          <details open={!connected}>
+          <details open={!connected && !revise}>
             <summary>
               {tr('Meeting evidence', '会议依据')} ({brief.lines.length})
             </summary>
@@ -154,21 +186,42 @@ export function SpecReview({
           <fieldset disabled={!!busy}>
             {!connected ? (
               <>
-                <label>
-                  {tr('Review with', '使用')}
-                  <select value={route} onChange={(e) => setRoute(e.target.value)}>
-                    <option value="pilot">Pilot X for Codex</option>
-                    <option value="mcp">Codex + EAD Pilot MCP</option>
-                  </select>
-                </label>
-                <label>
-                  {tr('Product environment', '产品环境')}
-                  <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                    <option value="https://meet.kloud.cn">Production · meet.kloud.cn</option>
-                    <option>http://localhost:3201</option>
-                    <option>http://127.0.0.1:3201</option>
-                  </select>
-                </label>
+                {revise && (
+                  <label>
+                    {t('replay.write.improvementPrompt')}
+                    <textarea
+                      rows={5}
+                      maxLength={1500}
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                    />
+                  </label>
+                )}
+                <div className={s.options}>
+                  {revise && (
+                    <label>
+                      {t('replay.write.language')}
+                      <select
+                        value={language}
+                        onChange={(e) => setLanguage(e.target.value as WritingLanguage)}
+                      >
+                        {WRITING_LANGUAGES.map((lang) => (
+                          <option key={lang} value={lang}>
+                            {t('replay.write.language.' + lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label>
+                    {tr('Product environment', '产品环境')}
+                    <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                      <option value="https://meet.kloud.cn">Production · meet.kloud.cn</option>
+                      <option>http://localhost:3201</option>
+                      <option>http://127.0.0.1:3201</option>
+                    </select>
+                  </label>
+                </div>
                 <label>
                   <a href={pilot} target="_blank" rel="noreferrer">
                     {tr(
@@ -190,25 +243,47 @@ export function SpecReview({
                     '打开产品将向所选助手发送以上会议摘录。请在新 Chrome 窗口中直接登录。',
                   )}
                 </p>
-                <button
-                  className={s.primary}
-                  disabled={!/^[a-f0-9]{48}$/.test(code)}
-                  onClick={() =>
-                    void run('open', async () => {
-                      const data = await local(
-                        'open',
-                        { target, brief, route, recording: recordingKey },
-                        code,
-                      );
-                      session.current = data.id;
-                      setScope(data.scope);
-                      setConnected(true);
-                      setCode('');
-                    })
-                  }
-                >
-                  {tr('Open product and review', '打开产品并审阅')}
-                </button>
+                <div className={s.options}>
+                  <label>
+                    {tr('Review with', '使用')}
+                    <select value={route} onChange={(e) => setRoute(e.target.value)}>
+                      <option value="pilot">Pilot X for Codex</option>
+                      <option value="mcp">Codex + EAD Pilot MCP</option>
+                    </select>
+                  </label>
+                  <button
+                    className={s.primary}
+                    disabled={!/^[a-f0-9]{48}$/.test(code) || (revise && !prompt.trim())}
+                    onClick={() =>
+                      void run('open', async () => {
+                        const data = await local(
+                          'open',
+                          {
+                            target,
+                            route,
+                            recording: recordingKey,
+                            brief: revise
+                              ? {
+                                  ...brief,
+                                  improvementPrompt: prompt.trim(),
+                                  outputLanguage: language,
+                                }
+                              : brief,
+                          },
+                          code,
+                        );
+                        session.current = data.id;
+                        setScope(revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope);
+                        setConnected(true);
+                        setCode('');
+                      })
+                    }
+                  >
+                    {revise
+                      ? t('replay.write.improve')
+                      : tr('Open product and review', '打开产品并审阅')}
+                  </button>
+                </div>
               </>
             ) : !draft ? (
               <>
@@ -393,10 +468,15 @@ export function SpecReview({
                   {tr('Revise walkthrough', '修改演示')}
                 </button>
                 <p>
-                  {tr(
-                    'Approval shares these scenes with recording viewers and requests filing in ProjectOne.',
-                    '批准后，录像观看者可查看这些场景，并提交至 ProjectOne。',
-                  )}
+                  {revise && linked === false
+                    ? tr(
+                        'Approval shares the new LiveDoc with recording viewers. No P1 project is linked.',
+                        '批准后录像观看者可查看新 LiveDoc。未关联 P1 项目。',
+                      )
+                    : tr(
+                        'Approval shares these scenes with recording viewers and requests filing in ProjectOne.',
+                        '批准后，录像观看者可查看这些场景，并提交至 ProjectOne。',
+                      )}
                 </p>
                 <button
                   className={s.primary}
@@ -415,7 +495,9 @@ export function SpecReview({
                     })
                   }
                 >
-                  {tr('Approve and File', '批准并提交')}
+                  {revise && linked === false
+                    ? tr('Approve and Save', '批准并保存')
+                    : tr('Approve and File', '批准并提交')}
                 </button>
               </>
             )}
@@ -426,6 +508,12 @@ export function SpecReview({
         <p role="status">
           {(
             {
+              review: revise
+                ? tr(
+                    'Preparing an AI prompt from the meeting and current spec…',
+                    '正在根据会议和现有规格生成提示词…',
+                  )
+                : tr('Loading meeting evidence…', '正在加载会议依据…'),
               open: tr('Opening Chrome and reviewing evidence…', '正在打开 Chrome 并审阅依据…'),
               write: tr('Writing scenes and timing annotations…', '正在撰写场景和标注…'),
               save: tr('Saving approved spec…', '正在保存…'),
