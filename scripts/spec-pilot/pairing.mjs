@@ -80,7 +80,8 @@ export async function approvalPage(req, res, store, host) {
     entry &&
     req.method === 'POST' &&
     req.headers.origin === 'http://' + host &&
-    req.headers['content-type'] === 'application/x-www-form-urlencoded'
+    req.headers['content-type']?.split(';')[0].trim().toLowerCase() ===
+      'application/x-www-form-urlencoded'
   ) {
     let data = '';
     for await (const part of req) {

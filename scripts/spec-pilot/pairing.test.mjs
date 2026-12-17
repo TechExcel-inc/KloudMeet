@@ -44,3 +44,38 @@ it('allows repeated use until seven days elapse', () => {
   vi.advanceTimersByTime(86400000);
   expect(p.valid(site, token)).toBe(false);
 });
+
+import { approvalPage } from './pairing.mjs';
+import { createServer } from 'node:http';
+it('accepts native and UTF-8 forms only from the local approval page', async () => {
+  const store = pairing(),
+    origin = 'http://localhost:3201';
+  const server = createServer((req, res) => approvalPage(req, res, store, req.headers.host));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    for (const decision of ['deny', 'allow']) {
+      const { id, secret } = store.request(origin);
+      const url = base + '/authorize/' + id;
+      const page = await (await fetch(url)).text();
+      expect(page).toContain('Allow and continue');
+      expect(page).not.toContain(secret);
+      const body = new URLSearchParams({
+        nonce: page.match(/name="nonce" value="([a-f0-9]+)"/)[1],
+        decision,
+      });
+      const headers = {
+        'Content-Type':
+          'application/x-www-form-urlencoded' + (decision === 'allow' ? ';charset=UTF-8' : ''),
+      };
+      await fetch(url, { method: 'POST', headers: { ...headers, Origin: origin }, body });
+      expect(store.poll(origin, id, secret).state).toBe('waiting');
+      await fetch(url, { method: 'POST', headers: { ...headers, Origin: base }, body });
+      expect(store.poll(origin, id, secret).state).toBe(
+        decision === 'allow' ? 'connected' : 'denied',
+      );
+    }
+  } finally {
+    server.close();
+  }
+});
