@@ -2276,8 +2276,10 @@ a.dropdownItem:focus-visible {
 }
 
 /* Desktop: the page stays put; only the meeting list scrolls, inside its card.
-   The card hugs a short list and stops at the window's foot for a long one. */
-@media (min-width: 641px) and (min-height: 621px) {
+   The card hugs a short list and stops at the window's foot for a long one.
+   Only from 801px tall: below that the hero and personal-ID card leave the list a sliver,
+   so the page scrolls instead. */
+@media (min-width: 641px) and (min-height: 801px) {
   .dashPage {
     height: 100vh;
     height: 100dvh;
@@ -2317,7 +2319,7 @@ a.dropdownItem:focus-visible {
 
 /* Phones and short windows: the page scrolls as before; the day label sticks under
    the sticky top bar (.navInner height + its 1px border) */
-@media (max-width: 640px), (max-height: 620px) {
+@media (max-width: 640px), (max-height: 800px) {
   /* As tall as its content (not stretched to one screen), so the sticky top bar
      and day labels hold all the way down the page */
   .dashPage {
