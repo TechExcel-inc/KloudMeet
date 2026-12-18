@@ -107,9 +107,7 @@
                 object-fit: cover !important;
                 pointer-events: none !important;
               }
-              .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile .lk-participant-placeholder {
-                background: var(--km-tile) !important;
-              }
+              /* Camera-off strip tiles keep the per-person tint from globals.css (no grey override) */
               .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile:hover .lk-video-container,
               .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile:hover .lk-participant-media-container {
                 box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18) !important;
@@ -151,6 +149,12 @@
                 height: 28px !important;
                 min-width: 28px !important;
                 min-height: 28px !important;
+              }
+              /* One icon size in every strip chip (own tile and others alike) */
+              .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile .lk-participant-metadata-item .kloud-custom-mic-indicator svg,
+              .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile .lk-participant-metadata-item .kloud-custom-cam-indicator svg {
+                width: 16px !important;
+                height: 16px !important;
               }
               .sky-meet-video-wrapper.has-screen-share .lk-carousel > .lk-participant-tile .lk-participant-name {
                 display: none !important;

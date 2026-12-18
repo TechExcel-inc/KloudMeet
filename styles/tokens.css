@@ -223,7 +223,13 @@
   --km-panel-surface:
     radial-gradient(110% 60% at 50% 118%, rgba(70, 76, 246, 0.3), transparent 72%),
     linear-gradient(180deg, #0e1230, #070920);
-  --km-menu: #12163a;
+  /* Menus, popovers and dialog cards: dark with a hint of blue (was a saturated #12163a) */
+  --km-menu: #15182d;
+  /* Toolbar menus and the SmartCam prompt: a dark card with a hint of the toolbar's blue */
+  --km-menu-card: linear-gradient(180deg, #181b31, #101226);
+  --km-menu-card-ring: #15182c;
+  --km-menu-border: rgba(160, 168, 255, 0.12);
+  --km-menu-line: rgba(160, 168, 255, 0.09);
   --km-stage-text: #eef0fc;
   --km-stage-muted: #9aa1c6;
   --km-stage-border: rgba(136, 146, 255, 0.16);

@@ -1107,6 +1107,12 @@
   background: var(--km-primary-fill);
 }
 
+/* Ticked at night too: the dark outline rule above is more specific, so restate the fill */
+:global(html[data-theme='dark']) .checkRow input[type='checkbox']:checked {
+  border-color: var(--km-primary-fill);
+  background: var(--km-primary-fill);
+}
+
 .checkRow input[type='checkbox']:checked::after {
   content: '';
   width: 9px;

@@ -63,14 +63,15 @@
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  color: #fff;
-  background: #3b82f6;
+  color: var(--km-on-primary);
+  background: var(--km-primary-grad);
+  box-shadow: var(--km-primary-shadow);
   white-space: nowrap;
   font-family: inherit;
 }
 
 .unmuteBtn:hover {
-  background: #2563eb;
+  background: var(--km-primary-fill-hover);
 }
 
 .dismissBtn {
