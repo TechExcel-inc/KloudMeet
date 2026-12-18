@@ -202,7 +202,7 @@ describe('finishLiveNotes', () => {
     expect(billing.onRecordingReady).toHaveBeenCalledTimes(1);
     expect(billing.onRecordingReady.mock.calls[0][0]).toMatchObject({ id: 7, teamMemberId: 11, meetingId: 3, durationSeconds: 540 });
     // The AI presentation is started right away, once, on the recorder's AI allowance.
-    expect(presentation.schedulePresentation.mock.calls).toEqual([[3, { memberId: 11, delayMs: 8000 }]]);
+    expect(presentation.schedulePresentation.mock.calls).toEqual([[3, { recordingId: 7, memberId: 11, delayMs: 8000 }]]);
 
     // LiveKit's egress_ended and the dashboard's sync arrive later: nothing changes twice.
     await finishLiveNotes(session(), { endedAt: new Date(at(900)) });

@@ -9,6 +9,8 @@
  * The claim carries its start time, and every later write checks it, so an abandoned or
  * superseded run can't overwrite a newer one.
  */
+import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
+import { draftSummary, normalizeSummary } from '@/lib/meetingSummary';
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -37,9 +39,10 @@ export interface PresentationRequest {
   /** Whose AI summary allowance pays if the meeting has no summary yet */
   memberId?: number | null;
   delayMs?: number;
+  recordingId?: number;
 }
 
-const timers = new Map<number, ReturnType<typeof setTimeout>>();
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /**
  * schedulePresentation — makes a meeting's presentation in the background
@@ -47,17 +50,18 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
  * Returns at once. Asking again for the same meeting before it starts replaces the earlier ask.
  */
 export function schedulePresentation(meetingId: number, request: PresentationRequest = {}): void {
-  const pending = timers.get(meetingId);
+  const key = request.recordingId ? 'recording:' + request.recordingId : 'meeting:' + meetingId;
+  const pending = timers.get(key);
   if (pending) clearTimeout(pending);
   const timer = setTimeout(() => {
-    timers.delete(meetingId);
+    timers.delete(key);
     void ensureMeetingPresentation(meetingId, request).catch((err: unknown) =>
       console.error('[presentation] generation failed', meetingId, err),
     );
   }, request.delayMs ?? 0);
   // A pending presentation must not keep a finished script or test run alive.
   timer.unref?.();
-  timers.set(meetingId, timer);
+  timers.set(key, timer);
 }
 
 function stateOf(row: { status: string; content: Prisma.JsonValue | null; startedAt: Date } | null): PresentationState {
@@ -84,6 +88,40 @@ export async function loadPresentation(meetingId: number): Promise<PresentationS
   } catch (err) {
     console.warn('[presentation] could not be read', meetingId, err);
     return NO_PRESENTATION;
+  }
+}
+
+// Zero-minute system rows are excluded from the AI Write list. Use the existing
+// per-recording key so two segments can finish and regenerate independently.
+function segmentKey(recordingId: number) {
+  return { recordingId, id: 'segment-presentation' };
+}
+
+export async function loadSegmentPresentation(recordingId: number): Promise<PresentationState> {
+  return stateOf(await prisma.recordingWriting.findUnique({
+    where: { recordingId_id: segmentKey(recordingId) },
+  }));
+}
+
+async function claimSegment(recordingId: number, force: boolean) {
+  const key = segmentKey(recordingId);
+  const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: key } });
+  const state = stateOf(row);
+  if (state.status === 'GENERATING' || (!force && state.status === 'READY')) return null;
+  const startedAt = new Date();
+  const data = { status: 'GENERATING', startedAt };
+  if (row) {
+    const claimed = await prisma.recordingWriting.updateMany({
+      where: { ...key, status: row.status, startedAt: row.startedAt }, data,
+    });
+    return claimed.count ? startedAt : null;
+  }
+  try {
+    await prisma.recordingWriting.create({ data: { ...key, ...data, minutes: 0 } });
+    return startedAt;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return null;
+    throw error;
   }
 }
 
@@ -125,16 +163,23 @@ export async function ensureMeetingPresentation(
   request: PresentationRequest = {},
   call = callSummaryAI,
 ): Promise<PresentationState> {
-  const claimedAt = await claim(meetingId, request.force === true);
-  if (!claimedAt) return loadPresentation(meetingId);
-  const held = { meetingId, status: 'GENERATING', startedAt: claimedAt };
-  const fail = async (reason: string) => {
-    await prisma.meetingPresentation.updateMany({
-      where: held,
-      data: { status: 'FAILED', error: reason.slice(0, 500) },
-    });
-    return loadPresentation(meetingId);
+  const { recordingId } = request;
+  const load = () => recordingId ? loadSegmentPresentation(recordingId) : loadPresentation(meetingId);
+  const claimedAt = recordingId ? await claimSegment(recordingId, !!request.force) : await claim(meetingId, !!request.force);
+  if (!claimedAt) return load();
+  const held = { status: 'GENERATING', startedAt: claimedAt };
+  const save = async (data: { status: string; content?: Prisma.InputJsonValue; model?: string; error: string | null }) => {
+    if (recordingId) {
+      await prisma.recordingWriting.updateMany({
+        where: { ...segmentKey(recordingId), ...held },
+        data: { status: data.status, content: data.content, description: data.error },
+      });
+    } else {
+      await prisma.meetingPresentation.updateMany({ where: { meetingId, ...held }, data });
+    }
+    return load();
   };
+  const fail = (reason: string) => save({ status: 'FAILED', error: reason.slice(0, 500) });
 
   try {
     const meeting = await prisma.meeting.findUnique({
@@ -142,15 +187,18 @@ export async function ensureMeetingPresentation(
       select: { title: true, roomName: true },
     });
     if (!meeting) return await fail('meeting not found');
-    const transcripts = (await prisma.meetingTranscript.findMany({
-      where: { meetingId },
+    const segment = recordingId ? await prisma.recording.findUnique({ where: { id: recordingId } }) : null;
+    if (recordingId && (!segment || segment.meetingId !== meetingId || segment.deletedAt)) return await fail('missing recording');
+    const rows = await prisma.meetingTranscript.findMany({
+      where: segment ? recordingTranscriptWhere(segment) : { meetingId },
       orderBy: { captionTime: 'asc' },
-      select: { offsetSeconds: true, speakerName: true, content: true },
-    })).filter((line) => (line.content || '').trim().length > 0);
+      select: { offsetSeconds: true, speakerName: true, content: true, captionTime: true, sourceId: true },
+    });
+    const transcripts = (segment ? segmentLines(segment, rows) : rows).filter(line => line.content?.trim());
     if (transcripts.length < MIN_LINES) return await fail('not enough transcript');
 
     const meetingName = meeting.title || meeting.roomName || `Meeting #${meetingId}`;
-    let summary = await loadStoredSummary(meetingId, transcripts);
+    let summary = segment ? null : await loadStoredSummary(meetingId, transcripts);
     let model = '';
     if (!summary) {
       const memberId = request.memberId ?? null;
@@ -158,10 +206,17 @@ export async function ensureMeetingPresentation(
         const over: NextResponse | null = await checkAiSummaryQuota(memberId);
         if (over) return await fail('AI summary allowance used up');
       }
-      const written = await writeMeetingSummary(meetingId, meetingName, transcripts, call);
-      if ('failed' in written) return await fail(`summary ${written.failed}`);
-      summary = written.summary;
-      model = written.ai.model;
+      if (segment) {
+        const draft = await draftSummary(meetingName, transcripts, call);
+        summary = normalizeSummary(draft.raw, transcripts);
+        if (!summary) return await fail('unusable segment summary');
+        model = draft.model;
+      } else {
+        const written = await writeMeetingSummary(meetingId, meetingName, transcripts, call);
+        if ('failed' in written) return await fail(`summary ${written.failed}`);
+        summary = written.summary;
+        model = written.ai.model;
+      }
       if (memberId !== null) {
         await meterSafely(`ai:${meetingId}`, () => meterAiSummary(memberId, meetingId));
       }
@@ -180,16 +235,13 @@ export async function ensureMeetingPresentation(
 
     const presentation = buildPresentation(meetingName, summary, direction, transcripts);
     if (!presentation) return await fail('nothing to present');
-    await prisma.meetingPresentation.updateMany({
-      where: held,
-      data: {
-        status: 'READY',
-        content: presentation as unknown as Prisma.InputJsonValue,
-        model: [...new Set(model.split('+'))].join('+').slice(0, 100),
-        error: null,
-      },
+    if (segment) presentation.segmentSummary = summary;
+    return await save({
+      status: 'READY',
+      content: presentation as unknown as Prisma.InputJsonValue,
+      model: [...new Set(model.split('+'))].join('+').slice(0, 100),
+      error: null,
     });
-    return loadPresentation(meetingId);
   } catch (err) {
     console.error('[presentation] generation failed', meetingId, err);
     return fail(err instanceof Error ? err.message : 'error');

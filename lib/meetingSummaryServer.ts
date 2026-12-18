@@ -17,7 +17,7 @@ import {
   type SummaryTranscriptLine,
 } from '@/lib/meetingSummary';
 
-function secsToHMS(secs: number): string {
+export function secsToHMS(secs: number): string {
   const h = Math.floor(secs / 3600);
   const m = Math.floor((secs % 3600) / 60);
   const s = Math.floor(secs % 60);

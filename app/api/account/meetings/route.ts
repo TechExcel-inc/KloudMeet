@@ -7,13 +7,49 @@ import {
   expireIdleMeetingIfNeeded,
   isMeetingPermanentlyClosed,
 } from '@/lib/meetingRejoin';
+import { parsePauseSpans, pausedSeconds, playableSeconds } from '@/lib/recordingControls';
 import { fillShareKeys } from '@/lib/recordingShare';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
 import { attendanceOverlapsRecording } from '@/lib/recordingAttendance';
 import { attendeePreview, ROW_ATTENDEE_NAMES } from '@/lib/meetingAttendees';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
-/** ids=1,2,3 from the home page's 30s refresh: status only, for meetings this member can see. */
+const listRecordings = {
+  where: { deletedAt: null, status: { in: ['PROCESSING', 'UPLOADING', 'READY'] } },
+  orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  select: {
+    id: true, shareKey: true, visibility: true, mode: true, storageProvider: true, status: true,
+    durationSeconds: true, teamMemberId: true, createdAt: true, mediaStartedAt: true, pauseSpans: true, pausedAt: true,
+  },
+} satisfies Prisma.Meeting$recordingsArgs;
+
+type ListMeeting = Prisma.MeetingGetPayload<{ select: {
+  id: true; createdByMemberId: true; recordings: typeof listRecordings;
+} }>;
+
+// Apply the same visibility rules before calculating counts or durations on both refresh paths.
+async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
+  const attendance = await prisma.meetingParticipant.findMany({
+    where: { teamMemberId: memberId, meetingId: { in: meetings.map(m => m.id) } },
+    select: { meetingId: true, joinedAt: true, leftAt: true },
+  });
+  const now = new Date();
+  return new Map(await Promise.all(meetings.map(async m => {
+    const windows = attendance.filter(a => a.meetingId === m.id);
+    const rows = m.recordings.filter(r => m.createdByMemberId === memberId || r.visibility === 'PUBLIC' ||
+      r.teamMemberId === memberId || windows.some(w => attendanceOverlapsRecording(w, r, now)));
+    const linked = await fillShareKeys(rows);
+    return [m.id, linked.map(({ pauseSpans, pausedAt, ...row }) => ({
+      ...row, durationSeconds: playableSeconds({ ...row, pauseSpans }),
+      ...(row.status === 'PROCESSING' ? {
+        timerStartMs: (row.mediaStartedAt ?? row.createdAt).getTime() + pausedSeconds(parsePauseSpans(pauseSpans)) * 1000,
+        pausedAtMs: pausedAt?.getTime(),
+      } : {}),
+    }))] as const;
+  })));
+}
+
+/** IDs for the home page's 30s refresh. */
 function parseMeetingIds(raw: string): number[] {
   const ids: number[] = [];
   for (const part of raw.split(',')) {
@@ -67,6 +103,7 @@ export async function GET(request: NextRequest) {
           roomEmptyAt: true,
           createdByMemberId: true,
           startedAt: true,
+          recordings: listRecordings,
         },
       });
       const afterIdle = await Promise.all(rows.map((row) => expireIdleMeetingIfNeeded(row)));
@@ -74,12 +111,14 @@ export async function GET(request: NextRequest) {
         .filter((row) => !isMeetingPermanentlyClosed(row.status))
         .map((row) => row.roomName);
       const live = openNames.length > 0 ? (await listRoomsByNames(openNames)) ?? [] : [];
+      const recordingsByMeeting = await visibleRecordings(afterIdle, member.id);
       const byId = new Map(afterIdle.map((row) => [row.id, row]));
       const meetings = ids.flatMap((id) => {
         const row = byId.get(id);
         if (!row) return [];
         return [{
           id: row.id,
+          recordings: recordingsByMeeting.get(row.id) ?? [],
           roomName: row.roomName,
           status: row.status,
           isActive: isMeetingPermanentlyClosed(row.status) ? false : isRoomLiveInList(row.roomName, live),
@@ -169,20 +208,7 @@ export async function GET(request: NextRequest) {
         ? prisma.meeting.findMany({
             where: { id: { in: pageIds } },
             include: {
-              recordings: {
-                select: {
-                  id: true,
-                  shareKey: true,
-                  visibility: true,
-                  mode: true,
-                  storageProvider: true,
-                  status: true,
-                  durationSeconds: true,
-                  teamMemberId: true,
-                  createdAt: true,
-                  mediaStartedAt: true,
-                },
-              },
+              recordings: listRecordings,
               createdByMember: {
                 select: { fullName: true, username: true },
               },
@@ -217,32 +243,10 @@ export async function GET(request: NextRequest) {
       .map((m) => m.roomName);
     const activeRooms = openNames.length > 0 ? (await listRoomsByNames(openNames)) ?? [] : [];
 
-    // Attendees only see recordings they started, PUBLIC ones, or ones made while they were in the room.
-    const attendance = await prisma.meetingParticipant.findMany({
-      where: {
-        teamMemberId: member.id,
-        meetingId: { in: meetingsAfterIdle.map((m) => m.id) },
-      },
-      select: { meetingId: true, joinedAt: true, leftAt: true },
-    });
-    const now = new Date();
-    const visibleRecordings = (m: (typeof meetingsAfterIdle)[number]) => {
-      if (m.createdByMemberId === member.id) return m.recordings;
-      const windows = attendance.filter((a) => a.meetingId === m.id);
-      return m.recordings.filter(
-        (r) =>
-          r.visibility === 'PUBLIC' ||
-          r.teamMemberId === member.id ||
-          windows.some((w) => attendanceOverlapsRecording(w, r, now)),
-      );
-    };
-
-    const meetingsWithKeys = await Promise.all(
-      meetingsAfterIdle.map(async (m) => ({
-        ...m,
-        recordings: await fillShareKeys(visibleRecordings(m)),
-      })),
-    );
+    const recordingsByMeeting = await visibleRecordings(meetingsAfterIdle, member.id);
+    const meetingsWithKeys = meetingsAfterIdle.map(m => ({
+      ...m, recordings: recordingsByMeeting.get(m.id) ?? [],
+    }));
 
     const enhancedMeetings = meetingsWithKeys.map((m) => {
       const { participants, ...rest } = m;

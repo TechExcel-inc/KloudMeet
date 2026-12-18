@@ -9,7 +9,7 @@
  */
 import { NextRequest } from 'next/server';
 import { canManageRecording } from '@/lib/apiAuth';
-import { loadPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
+import { loadSegmentPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from '@/lib/recordingShare';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     const found = await locate(req, (await params).id);
     if (isRecordingResponse(found)) return found;
     return apiJson(
-      { presentation: await loadPresentation(found.recording.meetingId) },
+      { presentation: await loadSegmentPresentation(found.recording.id) },
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (err) {
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (memberId === null || !(await canManageRecording(memberId, recording))) {
       return apiJson({ error: 'Only the host can generate the presentation' }, { status: 403 });
     }
-    schedulePresentation(recording.meetingId, { force: true, memberId });
+    schedulePresentation(recording.meetingId, { force: true, memberId, recordingId: recording.id });
     return apiJson({ presentation: { status: 'GENERATING', content: null } });
   } catch (err) {
     console.error('[POST /api/recordings/[id]/presentation]', err);

@@ -16,7 +16,7 @@ import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSessio
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { recordingListKey } from '@/lib/recordingShortKey';
 import { joinPathFromInput, roomIdFromJoinInput, roomPath } from '@/lib/roomUrl';
-import { recordingModeOf } from '@/lib/recordingControls';
+import { recordingClock, recordingModeOf } from '@/lib/recordingControls';
 import { joinLevelOf } from '@/lib/meetingAccess';
 import {
   inviteCalendarLines,
@@ -72,6 +72,12 @@ function placeRowMenu(anchor: HTMLElement, menu: HTMLElement): void {
 /** How many recent meetings the home page looks at for "Up next" and "Recent replays". */
 
 type MeetingListScope = 'all' | 'hosted';
+
+type ListRecording = {
+  timerStartMs?: number; pausedAtMs?: number;
+  id: number; shareKey?: string; storageProvider: string; mode: string; status: string;
+  durationSeconds: number | null; mediaStartedAt?: string; createdAt: string; visibility: string;
+};
 
 const LIST_PLACE = 'skymeet-meeting-list-place';
 
@@ -233,6 +239,7 @@ export function DashboardView({
   const [jumpDate, setJumpDate] = useState<Ymd | null>(null);
   const [datePicker, setDatePicker] = useState<{ anchor: HTMLElement; day: Ymd } | null>(null);
   // The list scrolls inside its card; a new page, size, scope or date starts at the top
+  const [expandedMeeting, setExpandedMeeting] = useState<number>();
   const meetingListScrollRef = useRef<HTMLDivElement>(null);
   const savedList = useRef<ListPlace | null>(null);
   useLayoutEffect(() => {
@@ -244,6 +251,7 @@ export function DashboardView({
     setMeetingScope(place.scope);
     setJumpDate(place.jump);
     setSelectedMeetingId(place.selected);
+    if (place.selected != null) setExpandedMeeting(place.selected);
   }, []);
   useEffect(() => {
     if (savedList.current) return;
@@ -479,9 +487,9 @@ export function DashboardView({
       fetch('/api/account/recordings/sync', {
         headers: { Authorization: `Bearer ${userToken}` }
       })
-      .then(res => res.json())
-      .then(data => {
-        if (gen === meetingsFetchGenRef.current && data.updatedCount > 0) {
+      .then(res => {
+        // The webhook can finish before sync, in which case updatedCount is zero.
+        if (gen === meetingsFetchGenRef.current && res.ok) {
           // Re-fetch meetings silently without setting loading state
             const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
             fetch(`/api/account/meetings?${qs}`, {
@@ -514,7 +522,10 @@ export function DashboardView({
       const next = prev.map((old) => {
         const fresh = byId.get(old.id);
         if (!fresh) return old;
+        // Older status-only endpoints omit this field. An explicit empty list still clears it.
+        const recordings = fresh.recordings ?? old.recordings;
         const same =
+          JSON.stringify(old.recordings) === JSON.stringify(recordings) &&
           old.status === fresh.status &&
           old.isActive === fresh.isActive &&
           old.isIdle === fresh.isIdle &&
@@ -529,6 +540,7 @@ export function DashboardView({
         return {
           ...old,
           status: fresh.status,
+          recordings,
           isActive: fresh.isActive,
           isIdle: fresh.isIdle,
           endedAt: fresh.endedAt,
@@ -1171,9 +1183,16 @@ export function DashboardView({
 
   const renderMeetingRow = (m: any, i: number, upcoming: boolean) => {
     const d = new Date(meetingWhen(m) || Date.now());
-    const recording = m.recordings?.find((r: any) => r.status === 'READY');
-    const processingRecording =
-      !recording && m.recordings?.find((r: any) => ['PROCESSING', 'UPLOADING'].includes(r.status));
+    const segments = ((m.recordings ?? []) as ListRecording[])
+      .filter(row => ['READY', 'PROCESSING', 'UPLOADING'].includes(row.status))
+      .map(row => m.isActive && row.status === 'PROCESSING' && row.timerStartMs
+        ? { ...row, durationSeconds: Math.max(0, Math.floor(((row.pausedAtMs ?? currentTime) - row.timerStartMs) / 1000)) }
+        : row);
+    const recording = segments.find(row => row.status === 'READY');
+    const processingRecording = !recording && segments.find(row => row.status !== 'READY');
+    const multiple = segments.length > 1;
+    const expanded = expandedMeeting === m.id;
+    const toggleSegments = () => setExpandedMeeting(expanded ? undefined : m.id);
     const isHost = m.createdByMemberId === user.id;
     const isLive = !!m.isActive;
     const canceled = m.status === 'CANCELED';
@@ -1200,8 +1219,12 @@ export function DashboardView({
       (m.endedAt && m.actualStartedAt
         ? Math.max(1, Math.round((new Date(m.endedAt).getTime() - new Date(m.actualStartedAt).getTime()) / 60000))
         : null);
-    const durationText =
-      elapsedMin !== null
+    const totalRecorded = segments.reduce((sum, row) => sum + (row.durationSeconds ?? 0), 0);
+    const durationText = segments.length
+      ? segments.every(row => row.durationSeconds != null)
+        ? recordingClock(totalRecorded)
+        : segments.some(row => row.status !== 'READY') ? t('common.processing') : '—'
+      : elapsedMin !== null
         ? tx('dash.elapsed', '{n} min in', { n: elapsedMin })
         : finished
           ? heldMin
@@ -1257,30 +1280,32 @@ export function DashboardView({
     const showCode = (upcoming || isLive) && !!m.roomName;
 
     const replay = recording ?? processingRecording;
-    const finishedPath = finished
-      ? replay
-        ? replay.shareKey
-          ? recordingReplayPath(recordingListKey(replay.shareKey))
-          : `/recordings/${encodeURIComponent(replay.id)}`
-        : `/meeting/${m.id}/chat`
+    const replayPath = (row: ListRecording) => row.shareKey
+      ? recordingReplayPath(recordingListKey(row.shareKey))
+      : `/recordings/${encodeURIComponent(row.id)}`;
+    const play = (row: ListRecording) => {
+      if (row.status !== 'READY') return;
+      try {
+        sessionStorage.setItem(LIST_PLACE, JSON.stringify({
+          scroll: meetingListScrollRef.current?.scrollTop ?? 0,
+          page, pageSize, scope: meetingScope, jump: jumpDate, selected: m.id,
+        } satisfies ListPlace));
+      } catch { /* Storage may be unavailable. */ }
+      router.push(replayPath(row));
+    };
+    const finishedPath = finished && !multiple
+      ? replay ? replayPath(replay) : `/meeting/${m.id}/chat`
       : undefined;
-    const openFinished = finishedPath
-      ? () => {
-          if (replay) {
-            try {
-              sessionStorage.setItem(LIST_PLACE, JSON.stringify({
-                scroll: meetingListScrollRef.current?.scrollTop ?? 0,
-                page, pageSize, scope: meetingScope, jump: jumpDate, selected: m.id,
-              } satisfies ListPlace));
-            } catch { /* ignore */ }
-          }
-          router.push(finishedPath);
-        }
-      : undefined;
+    const openFinished = finishedPath ? () => replay ? play(replay) : router.push(finishedPath) : undefined;
     const canOpenRoom = notHeld || (!isLive && !finished && !canceled && !!m.scheduledFor);
     const showEdit = isHost && (canOpenRoom || finished);
     let primary: { label: string; icon: React.ReactNode; fill?: boolean; onClick: () => void; title?: string } | null = null;
     if (isLive) primary = { label: t('common.join'), icon: videoIcon(15), fill: true, onClick: () => router.push(`/rooms/${m.roomName}`) };
+    else if (multiple) primary = {
+      label: t('dash.segments', { n: segments.length }),
+      icon: <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>,
+      onClick: toggleSegments,
+    };
     else if (openFinished && replay) primary = {
       label: recording ? t('common.play') : t('common.processing'),
       icon: playIcon(12),
@@ -1335,7 +1360,7 @@ export function DashboardView({
             {access.icon}
             {access.text}
           </span>
-          {chip && (
+          {chip && (!multiple || isLive) && (
             <span className={`${styles.statusBadge} ${chip.cls}`} title={chip.title}>
               {chip.live && <span className={styles.liveDot} aria-hidden="true" />}
               {chip.rec && recIcon(11)}
@@ -1387,11 +1412,18 @@ export function DashboardView({
               {t('common.edit')}
             </button>
           )}
+          {isLive && segments.length > 0 && (
+            <button className={styles.rowAction} type="button" aria-expanded={expanded} onClick={toggleSegments}>
+              {t('dash.segments', { n: segments.length })} {expanded ? '▴' : '▾'}
+            </button>
+          )}
           {primary ? (
             <button
               type="button"
               className={`${styles.rowAction}${primary.fill ? ` ${styles.rowActionPrimary}` : ''}`}
               onClick={primary.onClick}
+              aria-expanded={multiple && !isLive ? expanded : undefined}
+              disabled={!!processingRecording && !multiple && !isLive}
               title={primary.title}
             >
               {primary.icon}
@@ -1427,6 +1459,26 @@ export function DashboardView({
             </div>
           )}
         </div>
+        {expanded && (multiple || isLive) && segments.length > 0 && (
+          <div className={styles.recordingList} onDoubleClick={event => event.stopPropagation()}>
+            {segments.map((row, index) => {
+              const notes = row.storageProvider === 'NONE' || recordingModeOf(row.mode) === 'ai_notes';
+              const start = new Date(row.mediaStartedAt || row.createdAt);
+              const ready = row.status === 'READY';
+              return (
+                <button type="button" className={styles.recordingRow} key={row.id} disabled={!ready}
+                  onClick={() => play(row)}>
+                  <span>{String(index + 1).padStart(2, '0')}</span>
+                  <strong>{t(notes ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</strong>
+                  <time>{start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: userTZ })}</time>
+                  <span>{row.durationSeconds != null ? recordingClock(row.durationSeconds) : '—'}</span>
+                  <span>{ready ? <>{playIcon(11)} {t('common.play')}</> :
+                    t(row.status === 'PROCESSING' && isLive ? 'toolbar.recording' : 'common.processing')}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </article>
     );
   };

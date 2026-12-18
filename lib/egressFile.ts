@@ -1,5 +1,13 @@
 import type { EgressInfo } from 'livekit-server-sdk';
 
+/** LiveKit provides nanoseconds. Some outputs only include the capture timestamps. */
+export function egressDuration(file: EgressFile, info: EgressInfo): number | null {
+  const start = file.startedAt || info.startedAt;
+  const end = file.endedAt || info.endedAt;
+  const ns = Number(file.duration || (start && end ? end - start : 0));
+  return ns > 0 ? Math.max(1, Math.floor(ns / 1e9)) : null;
+}
+
 type EgressFile = EgressInfo['fileResults'][number];
 
 /**

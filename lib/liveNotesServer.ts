@@ -207,6 +207,7 @@ export async function finishLiveNotes(
       // The AI presentation is made now, so it is ready when someone opens the replay. It waits
       // a moment for the last sentences and speaker names to arrive.
       schedulePresentation(recording.meetingId, {
+        recordingId: recording.id,
         memberId: recording.teamMemberId,
         delayMs: PRESENTATION_SETTLE_MS,
       });

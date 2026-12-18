@@ -160,6 +160,7 @@ import {
   HostEndedOverlay,
   RecorderPausedSlate,
   RecordingSaveOverlay,
+  StopRecordingDialog,
   RemoteControlApprovalDialog,
   RemovedFromMeetingOverlay,
   ShareTakeoverDialog,
@@ -302,11 +303,13 @@ export function VideoConferenceComponent(props: {
   /** Bumped on recording changes so an older status fetch cannot overwrite them. */
   const recordingEpochRef = React.useRef(0);
   const recordingTransitionRef = React.useRef(false);
-  const setIsRecording = React.useCallback(
-    (on: boolean) =>
-      setRecordingState((s) => ({ ...s, active: on, paused: on ? s.paused : false })),
-    [],
-  );
+  const [confirmStopId, setConfirmStopId] = React.useState<number>();
+  const [savingNotice, setSavingNotice] = React.useState(false);
+  React.useEffect(() => {
+    if (!savingNotice) return;
+    const timeout = setTimeout(() => setSavingNotice(false), 3200);
+    return () => clearTimeout(timeout);
+  }, [savingNotice]);
   /** True on the client that started the recording: leaving from here stops it, as before. */
   const startedRecordingHereRef = React.useRef(false);
   const announcedLivedocRecordingRef = React.useRef<number | null>(null);
@@ -316,6 +319,7 @@ export function VideoConferenceComponent(props: {
       if (!state) return;
       recordingEpochRef.current += 1;
       const next = coerceRecordingState(state);
+      if (!next.active || next.recordingId !== activeRecordingIdRef.current) startedRecordingHereRef.current = false;
       setRecordingState(next);
       if (broadcast) broadcastRecordingStateRef.current(next);
     },
@@ -369,8 +373,7 @@ export function VideoConferenceComponent(props: {
     try {
       if (action === 'start') {
         setRecordingState((s) => ({ ...s, active: true, paused: false, mode: chosen }));
-      } else {
-        setIsRecording(false);
+        setSavingNotice(false);
       }
       const pageUrlStr = window.location.href;
       const roomSeg = window.location.pathname.split('/').filter(Boolean).pop();
@@ -380,6 +383,7 @@ export function VideoConferenceComponent(props: {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action,
+          recordingId: action === 'stop' ? previous.recordingId : undefined,
           pageUrl: pageUrlStr,
           mode: chosen,
         }),
@@ -387,8 +391,9 @@ export function VideoConferenceComponent(props: {
 
       const data = await res.json();
       if (res.ok) {
-        if (action === 'stop' || !data.alreadyActive) startedRecordingHereRef.current = action === 'start';
         applyRecordingState(data.state, true);
+        if (action === 'stop' || !data.alreadyActive) startedRecordingHereRef.current = action === 'start';
+        if (action === 'stop' && !data.alreadyStopped) setSavingNotice(true);
       }
       if (!res.ok) {
         applyRecordingState(previous, false);
@@ -449,7 +454,7 @@ export function VideoConferenceComponent(props: {
         const res = await fetch(`/api/meetings/${roomSeg}/record`, {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, recordingId: activeRecordingIdRef.current }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -1285,46 +1290,29 @@ export function VideoConferenceComponent(props: {
    * If not recording, calls afterFn immediately.
    */
   const stopRecordingAndThen = React.useCallback(
-    async (afterFn: () => void) => {
-      if (!isRecording || !startedRecordingHereRef.current) {
+    async (afterFn: () => void, endingForAll = false) => {
+      if (!isRecording || (!endingForAll && !startedRecordingHereRef.current)) {
         afterFn();
         return;
       }
-      startedRecordingHereRef.current = false;
-      broadcastRecordingStateRef.current({ ...recordingState, active: false, paused: false });
-
       setRecordSavePhase('saving');
-
-      // Call the stop-recording API
       try {
-        let dbUser: { id?: string } = {};
-        try {
-          dbUser = JSON.parse(localStorage.getItem('kloudUser') || '{}');
-        } catch {}
-        if (!dbUser.id) {
-          try {
-            dbUser = JSON.parse(sessionStorage.getItem('kloudUser') || '{}');
-          } catch {}
-        }
-
         const roomSeg = window.location.pathname.split('/').filter(Boolean).pop();
-        if (dbUser.id && roomSeg) {
-          const pageUrlStr = window.location.href;
-          await fetch(`/api/meetings/${roomSeg}/record`, {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ action: 'stop', pageUrl: pageUrlStr }),
-          }).catch(() => {
-            /* best effort */
-          });
-        }
-      } catch {
-        /* best effort */
+        const response = await fetch(`/api/meetings/${roomSeg}/record`, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'stop', recordingId: recordingState.recordingId }),
+        });
+        if (!response.ok) throw new Error('Could not stop recording');
+        const { state } = await response.json();
+        startedRecordingHereRef.current = false;
+        broadcastRecordingStateRef.current(state);
+        setRecordSavePhase('saved');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      } catch (error) {
+        console.error('[recording] stop on exit failed', error);
+        setRecordSavePhase(null);
       }
-
-      // Show success for 1.5s then exit
-      setRecordSavePhase('saved');
-      await new Promise((r) => setTimeout(r, 1500));
       afterFn();
     },
     [isRecording, recordingState],
@@ -2364,7 +2352,7 @@ export function VideoConferenceComponent(props: {
       await new Promise((r) => setTimeout(r, 300));
       room.disconnect();
       router.push('/');
-    });
+    }, true);
   }, [
     markIntentionalDisconnect,
     clearActiveKloudRoom,
@@ -4731,7 +4719,7 @@ export function VideoConferenceComponent(props: {
               if (canRecordHere) setShowRecordPopup(true);
             }}
             onStopRecording={() => {
-              if (canRecordHere) handleToggleRecording('stop');
+              if (canRecordHere && !recordingTransitionRef.current) setConfirmStopId(recordingState.recordingId);
             }}
             recordingState={recordingState}
             showCornerStatus={!isRecorderBot}
@@ -4831,6 +4819,19 @@ export function VideoConferenceComponent(props: {
           )}
 
           {/* Recording: unified consent dialog — no intermediate page — host/co-host only */}
+          {savingNotice && !isRecording && (
+            <div role="status" style={{ position: 'fixed', top: 72, left: '50%', transform: 'translateX(-50%)',
+              zIndex: 9999, padding: '10px 18px', background: '#192534', color: '#fff', borderRadius: 10 }}>
+              {t('toolbar.segmentSaving')}
+            </div>
+          )}
+          {canRecordHere && isRecording && confirmStopId !== undefined && confirmStopId === recordingState.recordingId && (
+            <StopRecordingDialog state={recordingState} onCancel={() => setConfirmStopId(undefined)}
+              onConfirm={() => {
+                setConfirmStopId(undefined);
+                void handleToggleRecording('stop');
+              }} />
+          )}
           {showRecordPopup && canRecordHere && (
             <RecordConsentModal
               notesLive={recordingState.notesLive === true}

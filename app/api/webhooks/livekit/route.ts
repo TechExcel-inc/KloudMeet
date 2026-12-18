@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { TrackSource, WebhookReceiver } from 'livekit-server-sdk';
-import { egressOutputFile } from '@/lib/egressFile';
+import { egressDuration, egressOutputFile } from '@/lib/egressFile';
 import { egressTimeToDate } from '@/lib/recordingSpeakActivity';
 import {
   expireStaleIdleMeetings,
@@ -11,7 +11,7 @@ import {
 } from '@/lib/meetingRejoin';
 import { onRecordingReady } from '@/lib/billing/limits';
 import { meterCaptions, meterSafely } from '@/lib/billing/usage';
-import { parsePauseSpans, pausedSeconds } from '@/lib/recordingControls';
+import { playableSeconds } from '@/lib/recordingControls';
 import { startAutomaticRecordingTranscription } from '@/lib/recordingTranscription';
 import { hasNoMedia } from '@/lib/liveNotes';
 import { finishLiveNotes } from '@/lib/liveNotesServer';
@@ -123,16 +123,12 @@ export async function POST(request: NextRequest) {
               storageKey: fileInfo.filename || egressId, // Real Object Key
               storageUrl: fileInfo.location, // Public URL if the bucket is configured as such
               fileSizeBytes: fileInfo.size ? Number(fileInfo.size) : null,
-              durationSeconds: fileInfo.duration ? Math.floor(Number(fileInfo.duration) / 1000000000) : null,
+              durationSeconds: egressDuration(fileInfo, event.egressInfo),
             }
           });
           // Billing (no-op when disabled): meter rec:<id> seconds, then Free replay retention.
           // Paused stretches are in the file but skipped on replay, so they aren't billed.
-          const paused = pausedSeconds(parsePauseSpans(ready.pauseSpans));
-          await onRecordingReady({
-            ...ready,
-            durationSeconds: ready.durationSeconds === null ? null : Math.max(0, ready.durationSeconds - paused),
-          });
+          await onRecordingReady({ ...ready, durationSeconds: playableSeconds(ready) });
           await startAutomaticRecordingTranscription(ready).catch((err) =>
             console.error('[webhook] sync transcript failed to start', ready.id, err),
           );

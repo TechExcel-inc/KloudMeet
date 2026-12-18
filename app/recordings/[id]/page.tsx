@@ -121,6 +121,7 @@ interface ReplayData {
     id: number;
     fileName: string;
     durationSeconds: number | null;
+    playableSeconds?: number | null;
     /** Paused stretches [start, end] in seconds; the player jumps over them */
     pausedRanges?: Array<[number, number]>;
     streamUrl: string | null;
@@ -1202,7 +1203,7 @@ export default function ReplayPage() {
       onClick={() => setRegenerateTranscript(true)}>{t('replay.regenerateVoice')}</button>
   );
 
-  const meetingSeconds = meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
+  const meetingSeconds = recording.playableSeconds ?? meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}

@@ -1,3 +1,4 @@
+import { playableSeconds } from '@/lib/recordingControls';
 import { randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
@@ -83,10 +84,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       const products = recommending || body?.fromSuggestion === true ? await loadEadPilotProducts(req).catch(() => null) : null;
       const meetingClock = await prisma.meeting.findUnique({
         where: { id: recording.meetingId },
-        select: { actualDurationMinutes: true, title: true },
+        select: { actualDurationMinutes: true, title: true, _count: { select: { recordings: true } } },
       });
       const lines = await loadWritingTranscript(recording);
-      const clock = meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines);
+      const clock = playableSeconds(recording) ?? meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines);
       const cacheKey = recommending || body?.fromSuggestion === true ? suggestionCacheKey(products, lines) : '';
       if (recommending && body?.refresh !== true) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
@@ -107,12 +108,12 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (quota) return quota;
       if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
       if (recommending) {
-        const notes = await prisma.meetingSummaryItem.findMany({
+        const notes = meetingClock?._count.recordings === 1 ? await prisma.meetingSummaryItem.findMany({
           where: { meetingId: recording.meetingId },
           orderBy: { sortOrder: 'asc' },
           take: 30,
           select: { title: true, content: true },
-        });
+        }) : [];
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
         const made = await recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, meetingClock?.title ?? null);
         const saved = await saveWritingSuggestions(recording.id, made, cacheKey);

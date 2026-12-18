@@ -20,6 +20,7 @@ import {
   memberMayReportRoles,
   parseMeetingRoles,
   parsePauseSpans,
+  pausedSeconds,
   type RecordingState,
 } from '@/lib/recordingControls';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
@@ -57,6 +58,8 @@ function stateOf(meeting: MeetingRow, active: RecordingRow | null): RecordingSta
   return {
     active: !!active,
     recordingId: active?.id,
+    timerStartMs: active ? (active.mediaStartedAt ?? active.createdAt).getTime() + pausedSeconds(parsePauseSpans(active.pauseSpans)) * 1000 : undefined,
+    pausedAtMs: active?.pausedAt?.getTime(),
     paused: !!active?.pausedAt,
     mode: recordingModeOf(mode),
     hostOnly: meeting.recordingHostOnly,
@@ -235,7 +238,9 @@ export async function POST(
 
     if (action === 'pause' || action === 'resume') {
       const active = await findActiveRecording(meeting.id);
-      if (!active) return apiJson({ error: 'No active recording found' }, { status: 404 });
+      if (!active || (body.recordingId != null && body.recordingId !== active.id)) {
+        return apiJson({ state: stateOf(meeting, active) });
+      }
       const now = new Date();
       if (action === 'pause' && !active.pausedAt) {
         await prisma.recording.update({ where: { id: active.id }, data: { pausedAt: now } });
@@ -256,60 +261,68 @@ export async function POST(
     const egressClient = new EgressClient(LIVEKIT_URL, API_KEY, API_SECRET);
 
     if (action === 'stop') {
-      const activeRecordings = await prisma.recording.findMany({
-        where: { meetingId: meeting.id, status: 'PROCESSING' }
-      });
-      if (activeRecordings.length === 0) {
-        return apiJson({ error: 'No active recording found' }, { status: 404 });
+      const rec = await findActiveRecording(meeting.id);
+      // A delayed confirmation from another host must never stop the next take.
+      if (!rec || (body.recordingId != null && body.recordingId !== rec.id)) {
+        return apiJson({ state: stateOf(meeting, rec), alreadyStopped: true });
+      }
+      if (stateOf(meeting, rec).mode === 'ai_notes') {
+        await closePendingLivedocAttachment({ id: rec.id });
       }
 
-      const notesRecordings = activeRecordings.filter((rec) => stateOf(meeting, rec).mode === 'ai_notes');
-      if (notesRecordings.length) {
-        await closePendingLivedocAttachment({ id: { in: notesRecordings.map(({ id }) => id) } });
-      }
-      
       // AI Taking Notes: let the recorder hand in the sentence being spoken before it is shut down.
-      if (activeRecordings.some((rec) => hasNoMedia(rec) && !rec.pausedAt)) {
+      if (hasNoMedia(rec) && !rec.pausedAt) {
         await askRecorderToFlush(roomName);
       }
 
-      // Stop all active egresses for this meeting (a pause still open ends here)
       const now = new Date();
-      for (const rec of activeRecordings) {
-        if (rec.pausedAt) {
-          await prisma.recording.update({
-            where: { id: rec.id },
-            data: { pausedAt: null, pauseSpans: closePause(parsePauseSpans(rec.pauseSpans), rec.pausedAt, now) as unknown as object[] },
+      try {
+        await egressClient.stopEgress(rec.storageKey);
+      } catch (error) {
+        // A second host or the completion webhook may already have finished this take.
+        const current = await findActiveRecording(meeting.id);
+        if (current?.id !== rec.id) {
+          return apiJson({ state: stateOf(meeting, current), alreadyStopped: true });
+        }
+        if (stateOf(meeting, rec).mode === 'ai_notes' && !rec.livedocRecordingId) {
+          await prisma.recording.updateMany({
+            where: { id: rec.id, status: 'PROCESSING', livedocToken: '', livedocRecordingId: null },
+            data: { livedocToken: null },
           });
         }
-        // We stored egressId in storageKey temporarily
-        try {
-          await egressClient.stopEgress(rec.storageKey);
-        } catch (e) {
-          console.error('Failed to stop egress', rec.storageKey, e);
-        }
-        const latest = rec.kind === 'livedoc_full' || stateOf(meeting, rec).mode !== 'ai_notes'
-          ? rec : await prisma.recording.findUnique({ where: { id: rec.id } }) ?? rec;
-        if (latest.kind === 'livedoc_full') {
-          await stopScreenSections(rec.id);
-          await finishLivedocRecording(latest, meeting.kloudMeetingId, livedocToken);
-        }
-        const openMs = shotOffset(shotAnchor(latest), now);
-        await prisma.recordingSection.updateMany({
-          where: { recordingId: rec.id, kind: 'shot', endMs: null },
-          data: { endMs: openMs },
-        });
-        // No file will arrive to make it READY: the session ends here.
-        if (hasNoMedia(rec)) {
-          await finishLiveNotes(rec, { endedAt: now }).catch((e) =>
-            console.error('[meetings record] live notes failed to finish', rec.id, e),
-          );
-        }
+        console.error('Failed to stop egress', rec.id, error);
+        return apiJson({ error: 'Could not stop recording' }, { status: 502 });
       }
-      
-      return apiJson({ success: true, message: 'Stopping recording', state: { ...stateOf(meeting, null) } });
+      // The webhook may have finished first. Never revert READY or FAILED to UPLOADING.
+      if (rec.pausedAt) {
+        await prisma.recording.update({
+          where: { id: rec.id },
+          data: { pausedAt: null, pauseSpans: closePause(parsePauseSpans(rec.pauseSpans), rec.pausedAt, now).map(span => ({ ...span })) },
+        });
+      }
+      const latest = rec.kind === 'livedoc_full' || stateOf(meeting, rec).mode !== 'ai_notes'
+        ? rec : await prisma.recording.findUnique({ where: { id: rec.id } }) ?? rec;
+      if (latest.kind === 'livedoc_full') {
+        await stopScreenSections(rec.id);
+        await finishLivedocRecording(latest, meeting.kloudMeetingId, livedocToken);
+      }
+      const openMs = shotOffset(shotAnchor(latest), now);
+      await prisma.recordingSection.updateMany({
+        where: { recordingId: rec.id, kind: 'shot', endMs: null },
+        data: { endMs: openMs },
+      });
+      if (hasNoMedia(rec)) {
+        await finishLiveNotes(rec, { endedAt: now });
+      } else {
+        await prisma.recording.updateMany({
+          where: { id: rec.id, status: 'PROCESSING' },
+          data: { status: 'UPLOADING' },
+        });
+      }
+      return apiJson({ success: true, state: stateOf(meeting, await findActiveRecording(meeting.id)) });
     }
 
+    if (action !== 'start') return apiJson({ error: 'Invalid recording action' }, { status: 400 });
     // A late or duplicate start must not replace an already running session.
     const running = await findActiveRecording(meeting.id);
     if (running) return apiJson({ success: true, state: stateOf(meeting, running), alreadyActive: true });
@@ -343,7 +356,7 @@ export async function POST(
       return apiJson({ error: 'Cloud storage (S3/OSS) configuration is missing in environment variables. LiveKit Cloud requires a cloud storage destination for recordings.' }, { status: 500 });
     }
 
-    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-') + '-' + crypto.randomUUID();
     const filepath = `recordings/${roomName}-${timestamp}.mp4`;
 
     let fileOutput: EncodedFileOutput | null = null;
@@ -410,51 +423,82 @@ export async function POST(
     parsedUrl.searchParams.set(SPEAK_TOKEN_PARAM, activityToken);
     const targetUrl = parsedUrl.toString();
 
-    let info;
-    let noMedia = false;
-    if (wantLiveNotes) {
-      // The recorder gets a stream without a destination. Its page sends audio to the recognizer.
-      try {
-        info = await egressClient.startWebEgress(
-          targetUrl,
-          new StreamOutput({ protocol: StreamProtocol.RTMP, urls: [] }),
-          { audioOnly: true, videoOnly: false },
-        );
-        noMedia = true;
-      } catch (e) {
-        if (!fileOutput) throw e;
-        console.error('[meetings record] live notes recorder failed to start; recording a file instead', e);
-      }
-    }
-    if (!info) {
-      if (!fileOutput) throw new Error('Cloud storage (S3/OSS) configuration is missing');
-      info = await egressClient.startWebEgress(targetUrl, fileOutput, { audioOnly, videoOnly: false });
-    }
-
-    // Create tracking record
-    const recording = await prisma.recording.create({
-      data: {
-        meetingId: meeting.id,
-        teamMemberId: teamMemberId,
-        shareKey: newShareKey(),
-        visibility: 'PRIVATE',
-        fileName: noMedia ? `${roomName}-${timestamp}` : `${roomName}-${timestamp}.mp4`,
-        storageProvider: noMedia ? NO_MEDIA_PROVIDER : S3_ENDPOINT?.includes('aliyuncs') ? 'ALI_OSS' : 'S3',
-        storageKey: info.egressId, // Temporarily store egressId here
-        status: 'PROCESSING',
-        activityToken,
-        mode,
-        syncTranscript: meeting.recordingSyncTranscript,
-      }
+    // Reserve a slot under the meeting lock. Release it before contacting LiveKit:
+    // the recorder needs to see its activity token while it joins the room.
+    const provider = S3_ENDPOINT?.includes('aliyuncs') ? 'ALI_OSS' : 'S3';
+    const slot = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT id FROM Meeting WHERE id = ${meeting.id} FOR UPDATE`;
+      const current = await tx.recording.findFirst({
+        where: { meetingId: meeting.id, status: 'PROCESSING', deletedAt: null },
+      });
+      if (current) return { active: current };
+      const cutoff = new Date(Date.now() - 120000);
+      await tx.recording.updateMany({
+        where: { meetingId: meeting.id, status: 'STARTING', createdAt: { lt: cutoff } },
+        data: { status: 'FAILED' },
+      });
+      const pending = await tx.recording.findFirst({
+        where: { meetingId: meeting.id, status: 'STARTING', deletedAt: null, createdAt: { gte: cutoff } },
+      });
+      if (pending) return { pending: true };
+      const reserved = await tx.recording.create({
+        data: {
+          meetingId: meeting.id, teamMemberId, shareKey: newShareKey(), visibility: 'PRIVATE',
+          fileName: `${roomName}-${timestamp}.mp4`, storageProvider: provider,
+          storageKey: '', status: 'STARTING', activityToken, mode, syncTranscript: meeting.recordingSyncTranscript,
+        },
+      });
+      return { reserved };
     });
-    if (meeting.recordingMode !== mode) {
-      await prisma.meeting.update({ where: { id: meeting.id }, data: { recordingMode: mode } });
-    }
+    if (slot.active) return apiJson({ success: true, alreadyActive: true, state: stateOf(meeting, slot.active) });
+    if (!slot.reserved) return apiJson({ error: 'Recording is starting' }, { status: 409 });
 
+    const reserved = slot.reserved;
+    let startedEgress: string | undefined;
+    let recording: RecordingRow;
+    try {
+      let info;
+      let noMedia = false;
+      if (wantLiveNotes) {
+        // The recorder gets a stream without a destination. Its page sends audio to the recognizer.
+        try {
+          info = await egressClient.startWebEgress(
+            targetUrl,
+            new StreamOutput({ protocol: StreamProtocol.RTMP, urls: [] }),
+            { audioOnly: true, videoOnly: false },
+          );
+          noMedia = true;
+        } catch (e) {
+          if (!fileOutput) throw e;
+          console.error('[meetings record] live notes recorder failed to start; recording a file instead', e);
+        }
+      }
+      if (!info) {
+        if (!fileOutput) throw new Error('Cloud storage (S3/OSS) configuration is missing');
+        info = await egressClient.startWebEgress(targetUrl, fileOutput, { audioOnly, videoOnly: false });
+      }
+      startedEgress = info.egressId;
+      recording = await prisma.recording.update({
+        where: { id: reserved.id, status: 'STARTING' },
+        data: {
+          status: 'PROCESSING', storageKey: info.egressId,
+          ...(noMedia ? { fileName: `${roomName}-${timestamp}`, storageProvider: NO_MEDIA_PROVIDER } : {}),
+        },
+      });
+    } catch (error) {
+      if (startedEgress) await egressClient.stopEgress(startedEgress).catch(console.error);
+      await prisma.recording.updateMany({ where: { id: reserved.id, status: 'STARTING' }, data: { status: 'FAILED' } });
+      throw error;
+    }
+    if (meeting.recordingMode !== mode) {
+      // A preference write failure must not hide the running recorder from its host.
+      await prisma.meeting.update({ where: { id: meeting.id }, data: { recordingMode: mode } })
+        .catch(error => console.warn('[record] could not save mode', meeting.id, error));
+    }
     return apiJson({
       success: true,
       recording,
-      egressId: info.egressId,
+      egressId: recording.storageKey,
       state: { ...stateOf(meeting, recording), mode },
     });
   } catch (error: any) {

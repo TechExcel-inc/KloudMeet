@@ -36,7 +36,8 @@ export async function POST(req: NextRequest) {
       where: { activityToken: token },
       select: { id: true, deletedAt: true, storageProvider: true, status: true, pausedAt: true, mediaStartedAt: true },
     });
-    if (!recording || recording.deletedAt) {
+    // The streamer retries 404 during startup. A 409 would permanently disable it.
+    if (!recording || recording.deletedAt || recording.status === 'STARTING') {
       return apiJson({ error: 'Recording not found' }, { status: 404 });
     }
     if (!hasNoMedia(recording) || recording.status !== 'PROCESSING') {

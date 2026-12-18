@@ -23,6 +23,8 @@ void env;
 const db = vi.hoisted(() => {
   const state = { meeting: {} as Row, recordings: [] as Row[], nextId: 1 };
   const prisma = {
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+    $queryRaw: async () => [],
     meeting: {
       findUnique: async () => ({ ...state.meeting }),
       update: async ({ data }: { data: Row }) => Object.assign(state.meeting, data),
@@ -256,7 +258,10 @@ describe('stopping AI Taking Notes', () => {
     const order: string[] = [];
     notes.askRecorderToFlush.mockImplementationOnce(async () => void order.push('flush'));
     egress.stopEgress.mockImplementationOnce(async () => void order.push('stop'));
-    notes.finishLiveNotes.mockImplementationOnce(async () => void order.push('finish'));
+    notes.finishLiveNotes.mockImplementationOnce(async () => {
+      order.push('finish');
+      db.state.recordings[0].status = 'READY';
+    });
 
     const { status, body } = await post({ action: 'stop' });
     expect(status).toBe(200);
@@ -296,6 +301,7 @@ describe('recording state for the meeting', () => {
   it('reports AI Notes Only when a live notes row still has the old full mode', async () => {
     db.state.recordings.push({
       id: 7,
+      createdAt: new Date(),
       status: 'PROCESSING',
       storageProvider: 'NONE',
       mode: 'full',

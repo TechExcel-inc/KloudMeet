@@ -1,3 +1,4 @@
+import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
 import { createHash, randomUUID } from 'node:crypto';
 import { aiWriterCode } from '@/lib/aiWriterCode.server';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
@@ -100,12 +101,12 @@ export async function loadWritings(recordingId: number): Promise<ReplayWriting[]
   });
 }
 
-export async function loadWritingTranscript(recording: Pick<Recording, 'id' | 'meetingId'>) {
+export async function loadWritingTranscript(recording: Recording) {
   const [lines, attendees] = await Promise.all([
     prisma.meetingTranscript.findMany({
-      where: { meetingId: recording.meetingId },
+      where: recordingTranscriptWhere(recording),
       orderBy: [{ captionTime: 'asc' }, { id: 'asc' }],
-      select: { id: true, speakerName: true, speakerMemberId: true, content: true, offsetSeconds: true, sourceId: true },
+      select: { id: true, captionTime: true, speakerName: true, speakerMemberId: true, content: true, offsetSeconds: true, sourceId: true },
     }),
     prisma.meetingParticipant.findMany({
       where: { meetingId: recording.meetingId },
@@ -113,8 +114,7 @@ export async function loadWritingTranscript(recording: Pick<Recording, 'id' | 'm
     }),
   ]);
   const resolveSpeaker = replaySpeakerResolver(attendees);
-  const assembly = lines.filter(line => line.sourceId?.startsWith(`assemblyai-${recording.id}-`));
-  return (assembly.length ? assembly : lines).filter(line => line.content.trim()).map(line => {
+  return segmentLines(recording, lines).filter(line => line.content.trim()).map(line => {
     const speaker = resolveSpeaker(line);
     return { id: line.id, speakerName: speaker.name, speakerKey: speaker.key, verifiedAttendee: speaker.verifiedAttendee, content: line.content, offsetSeconds: line.offsetSeconds };
   });

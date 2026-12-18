@@ -44,6 +44,9 @@ export function isRecordingOption(value: unknown): value is RecordingOption {
 export interface RecordingState {
   active: boolean;
   recordingId?: number;
+  /** Effective start after closed pauses, for the running timer. */
+  timerStartMs?: number;
+  pausedAtMs?: number;
   paused: boolean;
   /** ai_notes 只录音频；full 录会议视频 */
   mode: RecordingMode;
@@ -139,6 +142,30 @@ export function pauseRangesInMedia(spans: PauseSpan[], mediaStartedAt: Date | st
     .filter(([, end]) => end > 0)
     .map(([start, end]): [number, number] => [Math.max(0, start), end])
     .sort((a, b) => a[0] - b[0]);
+}
+
+/** Length of the playable parts only. Keep the raw file clock for seeking and attendance. */
+export function playableSeconds(row: {
+  durationSeconds: number | null; pauseSpans: unknown; mediaStartedAt: Date | null;
+}): number | null {
+  if (row.durationSeconds == null) return null;
+  const spans = parsePauseSpans(row.pauseSpans);
+  const duration = row.durationSeconds;
+  if (!row.mediaStartedAt) return Math.max(0, duration - pausedSeconds(spans));
+  let cursor = 0;
+  let paused = 0;
+  for (const [start, end] of pauseRangesInMedia(spans, row.mediaStartedAt)) {
+    paused += Math.max(0, Math.min(duration, end) - Math.max(cursor, start));
+    cursor = Math.max(cursor, end);
+  }
+  return Math.max(0, duration - Math.round(paused));
+}
+
+export function recordingClock(seconds: number): string {
+  const n = Math.max(0, Math.floor(seconds));
+  const fields = [Math.floor(n / 60) % 60, n % 60];
+  if (n >= 3600) fields.unshift(Math.floor(n / 3600));
+  return fields.map(value => String(value).padStart(2, '0')).join(':');
 }
 
 /** Where playback should be: `t`, or the end of the paused stretch `t` falls into. */

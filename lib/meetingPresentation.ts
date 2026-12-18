@@ -68,6 +68,8 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  /** Recording-scoped chapters, never written over the meeting-wide summary. */
+  segmentSummary?: StructuredSummary;
   version: number;
   title: string;
   /** 'zh' | 'en' | 'ja' | 'ko': the language of the meeting, for the voice */

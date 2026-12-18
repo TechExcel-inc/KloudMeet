@@ -2,13 +2,13 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 import { EgressClient } from 'livekit-server-sdk';
-import { egressOutputFile } from '@/lib/egressFile';
+import { egressDuration, egressOutputFile } from '@/lib/egressFile';
 import { egressTimeToDate } from '@/lib/recordingSpeakActivity';
 import { onRecordingReady } from '@/lib/billing/limits';
 import { hasNoMedia } from '@/lib/liveNotes';
 import { finishLiveNotes } from '@/lib/liveNotesServer';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
-import { recordingModeOf } from '@/lib/recordingControls';
+import { playableSeconds } from '@/lib/recordingControls';
 import { startAutomaticRecordingTranscription } from '@/lib/recordingTranscription';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
@@ -82,17 +82,15 @@ export async function GET(request: NextRequest) {
               storageKey: fileInfo.filename || egressId,
               storageUrl: fileInfo.location,
               fileSizeBytes: fileInfo.size ? Number(fileInfo.size) : null,
-              durationSeconds: fileInfo.duration ? Math.floor(Number(fileInfo.duration) / 1000000000) : null,
+              durationSeconds: egressDuration(fileInfo, egressInfo),
             }
           });
           // Billing (no-op when disabled): same metering as egress_ended; rec:<id> is idempotent.
-          await onRecordingReady(ready);
+          await onRecordingReady({ ...ready, durationSeconds: playableSeconds(ready) });
           updatedCount++;
-          if (recordingModeOf(ready.mode) === 'ai_notes') {
-            await startAutomaticRecordingTranscription(ready).catch((err) =>
-              console.error('[account recordings sync] transcript failed to start', ready.id, err),
-            );
-          }
+          await startAutomaticRecordingTranscription(ready).catch((err) =>
+            console.error('[account recordings sync] transcript failed to start', ready.id, err),
+          );
         } else if (newStatus === 'FAILED') {
           await prisma.recording.update({
             where: { id: rec.id },

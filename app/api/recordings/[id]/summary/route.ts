@@ -1,3 +1,6 @@
+import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
+import { sectionContent } from '@/lib/meetingSummary';
+import { secsToHMS } from '@/lib/meetingSummaryServer';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
@@ -7,10 +10,10 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { canManageRecording } from '@/lib/apiAuth';
 import { transcribeStateOf } from '@/lib/recordingTranscription';
 import { RECORDING_STATUS_ARCHIVED, billingLimitResponse } from '@/lib/billing/limits';
-import { parsePauseSpans, pauseRangesInMedia, recordingModeOf } from '@/lib/recordingControls';
+import { playableSeconds, parsePauseSpans, pauseRangesInMedia, recordingModeOf } from '@/lib/recordingControls';
 import { hasNoMedia, silenceUrl } from '@/lib/liveNotes';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
-import { loadPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
+import { loadPresentation, loadSegmentPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
 import { SHOT_KIND, shotAnchor, type ShareShot } from '@/lib/shareShot';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
 import { isPresenceKind, type PresenceEvent } from '@/lib/livedoc/presence';
@@ -74,6 +77,7 @@ export async function GET(
                 },
                 orderBy: { joinedAt: 'asc' },
               },
+              _count: { select: { recordings: true } },
               summaryItems: { orderBy: { sortOrder: 'asc' } },
               summary: {
                 select: {
@@ -88,6 +92,7 @@ export async function GET(
               },
               // Every line, so long meetings keep their whole transcript; only what the page shows
               transcripts: {
+                where: recordingTranscriptWhere(located),
                 orderBy: { captionTime: 'asc' },
                 select: { id: true, speakerName: true, speakerMemberId: true, content: true, captionTime: true, offsetSeconds: true, sourceId: true },
               },
@@ -110,11 +115,13 @@ export async function GET(
 
     // 生成 S3 预签名播放 URL（1小时有效期）
     let streamUrl: string | null = null;
+    const multiple = recording.meeting._count.recordings > 1;
+    const transcripts = segmentLines(recording, recording.meeting.transcripts);
     const noMedia = hasNoMedia(recording);
     const notesOnly = recordingModeOf(recording.mode) === 'ai_notes';
     if (noMedia) {
       // AI Taking Notes kept no audio: replay keeps time with a silent file of the session's length.
-      const lastLine = recording.meeting?.transcripts.reduce((max, line) => Math.max(max, line.offsetSeconds ?? 0), 0) ?? 0;
+      const lastLine = transcripts.reduce((max, line) => Math.max(max, line.offsetSeconds ?? 0), 0) ?? 0;
       streamUrl = silenceUrl(recording.durationSeconds || lastLine + 60);
     } else {
       try {
@@ -188,17 +195,20 @@ export async function GET(
     // that didn't happen (the server restarted meanwhile), opening the replay starts it.
     let presentation: PresentationState = NO_PRESENTATION;
     if (noMedia || notesOnly) {
-      presentation = await loadPresentation(recording.meetingId);
+      presentation = await loadSegmentPresentation(recording.id);
+      if (presentation.status === 'NONE' && !multiple) {
+        const legacy = await loadPresentation(recording.meetingId);
+        if (legacy.status === 'READY') presentation = legacy;
+      }
       if (presentation.status === 'NONE' && (noMedia || recording.sttStatus === 'SUCCEEDED')
-        && (recording.meeting?.transcripts.length ?? 0) > 0) {
-        schedulePresentation(recording.meetingId, { memberId: recording.teamMemberId });
+        && transcripts.length > 0) {
+        schedulePresentation(recording.meetingId, { recordingId: recording.id, memberId: recording.teamMemberId });
         presentation = { status: 'GENERATING', content: null };
       }
     }
 
-    const transcripts = recording.meeting?.transcripts ?? [];
+    const segmentSummary = presentation.content?.segmentSummary;
     const resolveSpeaker = replaySpeakerResolver(recording.meeting?.participants ?? []);
-    const regenerated = transcripts.filter((row) => row.sourceId?.startsWith(`assemblyai-${recording.id}-`));
 
     return apiJson({
       recording: {
@@ -214,6 +224,7 @@ export async function GET(
         presentation,
         fileName: recording.fileName,
         durationSeconds: recording.durationSeconds,
+        playableSeconds: playableSeconds(recording),
         // Paused stretches, as [start, end] seconds into the file: the player skips them
         pausedRanges: pauseRangesInMedia(parsePauseSpans(recording.pauseSpans), recording.mediaStartedAt),
         fileSizeBytes: recording.fileSizeBytes,
@@ -247,13 +258,19 @@ export async function GET(
               durationSeconds: p.durationSeconds,
               member: p.teamMember,
             })),
-            summaryItems: recording.meeting.summaryItems,
+            summaryItems: segmentSummary ? segmentSummary.sections.map((section, index) => ({
+              id: index + 1, title: section.title, content: sectionContent(section),
+              timeOffset: secsToHMS(section.startSec), speaker: section.speaker, points: section.points, sortOrder: index,
+            })) : multiple ? [] : recording.meeting.summaryItems,
             // Topic / overview / speakers / to-dos of the structured summary; null for older summaries.
             // Which model wrote it is an internal note, only for staff on INTERNAL_STAFF_EMAILS.
-            summary: recording.meeting.summary
+            summary: segmentSummary ? {
+              topic: segmentSummary.topic, overview: segmentSummary.overview,
+              speakers: segmentSummary.speakers, todos: segmentSummary.todos,
+            } : !multiple && recording.meeting.summary
               ? await withInternalNote(recording.meeting.summary, access.memberId)
               : null,
-            transcripts: (regenerated.length ? regenerated : transcripts).map(row => {
+            transcripts: transcripts.map(row => {
               const speaker = resolveSpeaker(row);
               return { id: row.id, speakerName: speaker.name, speakerKey: speaker.key, verifiedAttendee: speaker.verifiedAttendee,
                 content: row.content, captionTime: row.captionTime, offsetSeconds: row.offsetSeconds };

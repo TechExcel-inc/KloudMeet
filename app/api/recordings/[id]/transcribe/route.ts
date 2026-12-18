@@ -5,6 +5,7 @@
  * GET ：轮询任务进度；完成时用录制采样的说话区间匹配说话人并写入 MeetingTranscript。
  * 已登录且能观看该录像的用户可用。
  */
+import { recordingTranscriptWhere } from '@/lib/recordingTranscript';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { isRecordingResponse, loadAccessibleRecording, loadManagedRecording } from '@/lib/recordingShare';
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (regenerate) return apiJson(await startRecordingTranscription(recording, { regenerate }));
 
     const existing = await prisma.meetingTranscript.count({
-      where: { meetingId: recording.meetingId },
+      where: recordingTranscriptWhere(recording),
     });
     if (existing > 0) {
       return apiJson({ error: 'Transcript already exists' }, { status: 409 });

@@ -1,3 +1,4 @@
+import { playableSeconds } from '@/lib/recordingControls';
 import { confirmReview, validConfirmation } from '@/lib/specConfirmation.server';
 import { createHash, randomUUID } from 'node:crypto';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
@@ -79,7 +80,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
         ],
       }
-    : await loadWritingSuggestions(recording.id, cache, meetingLengthSeconds(null, recording.durationSeconds, transcript));
+    : await loadWritingSuggestions(recording.id, cache, playableSeconds(recording) ?? meetingLengthSeconds(null, recording.durationSeconds, transcript));
   const topic = saved?.suggestions.find((t) => t.id === id);
   if (
     !saved ||

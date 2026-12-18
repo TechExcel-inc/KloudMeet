@@ -1,9 +1,45 @@
 'use client';
 
 import React from 'react';
+import { recordingClock, type RecordingState } from '@/lib/recordingControls';
 import { useI18n } from '@/lib/i18n';
 import type { RemoteControlRequest } from '@/lib/RemoteControlOverlay';
 import { E2EE_UNSUPPORTED, isEncryptionError } from './roomConstants';
+
+export function StopRecordingDialog({ state, onCancel, onConfirm }: {
+  state: RecordingState; onCancel: () => void; onConfirm: () => void;
+}) {
+  const { t } = useI18n();
+  const dialog = React.useRef<HTMLDialogElement>(null);
+  const [now, setNow] = React.useState(Date.now);
+  React.useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => { clearInterval(timer); el.close(); };
+  }, []);
+  const button = { padding: '10px 16px', border: 0, borderRadius: 8, color: 'white', cursor: 'pointer' };
+  return (
+    <dialog ref={dialog} aria-labelledby="stop-recording-title" aria-describedby="stop-recording-body"
+      onCancel={onCancel} style={{ width: 'min(420px, 92vw)', boxSizing: 'border-box', padding: 24,
+        margin: 'auto', background: '#1d2636', border: '1px solid #ffffff24', borderRadius: 16, color: 'white',
+        boxShadow: '0 20px 70px #0008', pointerEvents: 'auto' }}>
+      <h2 id="stop-recording-title" style={{ margin: 0, fontSize: 19 }}>{t('toolbar.segmentTitle')}</h2>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 20 }}>
+        <span aria-hidden style={{ color: '#ff7070' }}>●</span>
+        {t(state.mode === 'ai_notes' ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}
+        {state.timerStartMs && <strong style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>
+          {recordingClock(((state.pausedAtMs ?? now) - state.timerStartMs) / 1000)}
+        </strong>}
+      </div>
+      <p id="stop-recording-body" style={{ color: '#c3cddd', lineHeight: 1.6 }}>{t('toolbar.segmentBody')}</p>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>
+        <button type="button" style={{ ...button, background: '#374357' }} onClick={onCancel}>{t('common.cancel')}</button>
+        <button type="button" style={{ ...button, background: '#c73745' }} onClick={onConfirm}>{t('toolbar.segmentStop')}</button>
+      </div>
+    </dialog>
+  );
+}
 
 interface ReturnHomeProps {
   /** 点击「立即返回主页」 */

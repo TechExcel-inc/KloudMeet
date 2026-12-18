@@ -41,7 +41,7 @@ vi.mock('@/lib/db', () => {
   };
   return { prisma: { recordingWriting,
     meeting: { findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
-    meetingTranscript: { findMany: async () => [{ id: 1, speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
+    meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
     meetingParticipant: { findMany: async () => [] },
     $transaction: (run: (tx: { recordingWriting: typeof recordingWriting }) => unknown) =>
     run({ recordingWriting }) } };

@@ -1,3 +1,4 @@
+import { recordingTranscriptWhere } from '@/lib/recordingTranscript';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Recording } from '@prisma/client';
@@ -456,7 +457,7 @@ export async function startRecordingTranscription(
 export async function startAutomaticRecordingTranscription(recording: Recording): Promise<void> {
   if (recordingModeOf(recording.mode) !== 'ai_notes') {
     if (!recording.syncTranscript) return;
-    const captionLines = await prisma.meetingTranscript.count({ where: { meetingId: recording.meetingId } });
+    const captionLines = await prisma.meetingTranscript.count({ where: recordingTranscriptWhere(recording) });
     if (captionLines > 0) return;
   }
   await startRecordingTranscription(recording);
