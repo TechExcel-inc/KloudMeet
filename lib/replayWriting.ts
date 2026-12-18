@@ -100,7 +100,9 @@ export function isSummaryLevel(type: unknown): type is SummaryLevel {
   return SUMMARY_LEVELS.some(level => level === type);
 }
 
-/** Use second increments on short recordings. All known durations are in whole seconds. */
+const SUMMARY_SECOND_STEPS = [5, 10, 15, 20, 30, 45, 60, 90, 120, 150] as const;
+
+/** Lengths for topics, coding and testing. Summary uses its own list. */
 export function writingLengthChoices(meetingSeconds: number): WritingLength[] {
   const limit = meetingSeconds > 0 ? Math.max(1, Math.floor(meetingSeconds)) : 60;
   if (limit < 10) return [Math.max(0.5, Math.floor(limit / 2)) / 60, limit / 60];
@@ -113,13 +115,43 @@ export function writingLengthChoices(meetingSeconds: number): WritingLength[] {
   return [...steps.filter(n => n < minutes), minutes];
 }
 
-/** The two ranges may overlap, so a short recording always offers both levels. */
+/** Summary lengths only. Every step is a whole number of seconds and stays within the meeting, at most 40 minutes. */
+function summaryDurations(meetingSeconds: number): WritingLength[] {
+  const cap = Math.min(40 * 60, Math.max(1, Math.floor(meetingSeconds > 0 ? meetingSeconds : 60)));
+  if (cap < 5) {
+    const seconds = cap === 1 ? [0.5, 1] : Array.from({ length: cap }, (_, index) => index + 1);
+    return seconds.map(second => second / 60);
+  }
+  const minuteCap = Math.min(40, Math.floor(cap / 60));
+  const steps = [
+    ...SUMMARY_SECOND_STEPS.filter(seconds => seconds < cap && seconds < 180),
+    ...Array.from({ length: minuteCap }, (_, index) => (index + 1) * 60),
+  ];
+  if (cap < 180) steps.push(cap);
+  const seen = new Set<number>();
+  const lengths: WritingLength[] = [];
+  for (const seconds of steps) {
+    if (seconds <= 0 || seconds > cap || seen.has(seconds)) continue;
+    seen.add(seconds);
+    lengths.push(seconds / 60);
+  }
+  if (lengths.length >= 2) return lengths;
+  const shorter = Math.max(1, Math.floor(cap / 2));
+  return shorter < cap ? [shorter / 60, cap / 60] : lengths;
+}
+
+/**
+ * Detail always keeps the longest length, so a short meeting still has a detail choice.
+ * The other lengths are at least two when the meeting can hold them, and every length stays within the meeting.
+ */
 export function summaryLengthChoices(meetingSeconds: number): Record<SummaryLevel, WritingLength[]> {
-  const choices = writingLengthChoices(meetingSeconds);
-  const middle = Math.ceil(choices.length / 2);
+  const choices = summaryDurations(meetingSeconds);
+  const count = choices.length;
+  if (count <= 2) return { brief: [...choices], detail: [choices[count - 1]] };
+  const detailFrom = Math.max(1, count - Math.max(2, Math.ceil(count / 2)));
   return {
-    brief: choices.slice(0, Math.max(2, middle)),
-    detail: choices.slice(Math.min(middle - 1, choices.length - 2)),
+    brief: choices.slice(0, Math.max(2, detailFrom + 1)),
+    detail: choices.slice(detailFrom),
   };
 }
 
@@ -136,8 +168,25 @@ export function writingDurationMetadata(minutes: number) {
 export function writingLengthLabel(
   minutes: WritingLength, t: (key: string, params: Record<string, number>) => string, estimate = false,
 ) {
-  if (Number.isInteger(minutes)) return t(estimate ? 'replay.write.estimate' : 'replay.minutes', { n: minutes });
-  return t('replay.write.seconds', { n: writingSeconds(minutes) });
+  const total = writingSeconds(minutes);
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total - hours * 3600) / 60);
+  const secs = Math.round((total - hours * 3600 - mins * 60) * 2) / 2;
+  if (hours > 0 && mins > 0 && secs > 0) {
+    return t(estimate ? 'replay.write.estimateHoursMinutesSeconds' : 'replay.write.hoursMinutesSeconds', { h: hours, m: mins, s: secs });
+  }
+  if (hours > 0 && mins > 0) {
+    return t(estimate ? 'replay.write.estimateHoursMinutes' : 'replay.write.hoursMinutes', { h: hours, m: mins });
+  }
+  if (hours > 0 && secs > 0) {
+    return t(estimate ? 'replay.write.estimateHoursSeconds' : 'replay.write.hoursSeconds', { h: hours, s: secs });
+  }
+  if (hours > 0) return t(estimate ? 'replay.write.estimateHours' : 'replay.write.hours', { n: hours });
+  if (mins > 0 && secs > 0) {
+    return t(estimate ? 'replay.write.estimateMinutesSeconds' : 'replay.write.minutesSeconds', { m: mins, s: secs });
+  }
+  if (mins > 0) return t(estimate ? 'replay.write.estimate' : 'replay.minutes', { n: mins });
+  return t(estimate ? 'replay.write.estimateSeconds' : 'replay.write.seconds', { n: secs });
 }
 
 /**
