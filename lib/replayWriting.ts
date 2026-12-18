@@ -281,6 +281,8 @@ function asWritingType(value: unknown): WritingType | undefined {
   if (typeof value !== 'string') return undefined;
   const text = value.trim().toLowerCase();
   if (text === 'topic' || text === 'topics' || text.includes('recap')) return 'recap';
+  if (text.includes('coding') || text === 'code') return 'coding';
+  if (text.includes('test')) return 'testing';
   if (text === 'summary' || text === 'brief summary') return 'brief';
   if (text === 'detailed' || text === 'detailed summary') return 'detail';
   return undefined;
@@ -344,8 +346,6 @@ export function shapeWritingSuggestions(
     if (isSummaryLevel(type)) return [suggestion];
     const cited = passageLines(item.lineRanges, lines.length);
     const sourceIds = cited.flatMap(i => lines[i - 1]?.id ?? []);
-    // A recap with a name still belongs in the response. Missing line numbers must not erase it.
-    if (!sourceIds.length && type !== 'recap' && lines.some(line => line.id !== undefined)) return [];
     return [{ ...suggestion, ...(sourceIds.length ? { sourceIds } : {}) }];
   });
   const summaries = SUMMARY_LEVELS.map((level): SuggestedWriting => {
@@ -366,7 +366,6 @@ export function shapeWritingSuggestions(
     const type = item.type;
     if (!isEngineeringType(type)) return [];
     const eligible = products?.some(product => product.id === item.productId && product[type]);
-    if (products?.length && !eligible) return [];
     const product = products?.find(p => p.id === item.productId);
     const name = product && product.name.toLowerCase() === item.name.toLowerCase()
       ? item.description.split(/[。.!?，,]/)[0].trim().slice(0, 55) || item.name : item.name;
