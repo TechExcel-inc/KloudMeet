@@ -14,12 +14,13 @@ import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, liveDoc, viewerName, visualVideoUrl, canManage }: {
+export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, meetingSeconds, liveDoc, viewerName, visualVideoUrl, canManage }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
   shots: ShareShot[];
   transcript: readonly WritingTranscriptLine[];
+  meetingSeconds: number;
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   visualVideoUrl?: string;
@@ -134,7 +135,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
-      {editing && <WritingEditDialog endpoint={endpoint} writing={writing} canRegenerate={transcript.length > 0}
+      {editing && <WritingEditDialog endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
         onClose={() => setEditing(false)} onSaved={(writings, regenerating) => {
           setEditing(false);
           const item = writings.find(entry => entry.id === writingId) ?? null;

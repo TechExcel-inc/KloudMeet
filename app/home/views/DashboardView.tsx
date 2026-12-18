@@ -295,6 +295,9 @@ export function DashboardView({
     .filter((id) => Number.isInteger(id) && id > 0)
     .join(',');
   const meetingsFetchGenRef = useRef(0);
+  const loadedPageRef = useRef({ page, pageSize });
+  const reportPageError = useRef(() => toast.show(t('dash.networkError')));
+  reportPageError.current = () => toast.show(t('dash.networkError'));
   const prevScopeRef = useRef(meetingScope);
   const prevJumpDateRef = useRef(jumpDate);
 
@@ -304,20 +307,32 @@ export function DashboardView({
     const currentPage = pageOverride ?? pageRef.current;
     const gen = ++meetingsFetchGenRef.current;
     setLoadingMeetings(true);
-    const qs = meetingsQuery(currentPage, pageSizeRef.current, term, meetingScopeRef.current, jumpDateRef.current);
+    const size = pageSizeRef.current;
+    const qs = meetingsQuery(currentPage, size, term, meetingScopeRef.current, jumpDateRef.current);
     fetch(`/api/account/meetings?${qs}`, {
       headers: { Authorization: `Bearer ${userToken}` }
     })
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load meetings');
+        return res.json();
+      })
       .then(data => {
         if (gen !== meetingsFetchGenRef.current) return;
-        if (data.meetings) {
-          const sorted = data.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
-          setDbMeetings(sorted);
-          setTotalMeetings(data.total || 0);
+        if (!Array.isArray(data?.meetings) || (data.page != null && data.page !== currentPage)) {
+          throw new Error('Invalid meeting page');
         }
+        const sorted = data.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
+        loadedPageRef.current = { page: currentPage, pageSize: size };
+        setDbMeetings(sorted);
+        setTotalMeetings(data.total || 0);
       })
-      .catch(console.error)
+      .catch(() => {
+        if (gen !== meetingsFetchGenRef.current) return;
+        // Keep the pager aligned with the rows still on screen if navigation fails.
+        setPage(loadedPageRef.current.page);
+        setPageSize(loadedPageRef.current.pageSize);
+        reportPageError.current();
+      })
       .finally(() => {
         if (gen === meetingsFetchGenRef.current) setLoadingMeetings(false);
       });
@@ -389,13 +404,14 @@ export function DashboardView({
 
     if (!hasProcessing) return;
 
+    const gen = meetingsFetchGenRef.current;
     const intervalId = setInterval(() => {
       fetch('/api/account/recordings/sync', {
         headers: { Authorization: `Bearer ${userToken}` }
       })
       .then(res => res.json())
       .then(data => {
-        if (data.updatedCount > 0) {
+        if (gen === meetingsFetchGenRef.current && data.updatedCount > 0) {
           // Re-fetch meetings silently without setting loading state
             const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
             fetch(`/api/account/meetings?${qs}`, {
@@ -403,7 +419,7 @@ export function DashboardView({
             })
               .then(res => res.json())
               .then(d => {
-                if (d.meetings) {
+                if (gen === meetingsFetchGenRef.current && d.meetings) {
                   const sorted = d.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
                   setDbMeetings(sorted);
                   setTotalMeetings(d.total || 0);
@@ -1588,7 +1604,7 @@ export function DashboardView({
               <div className={styles.meetingLoadingSpinner} aria-hidden="true" />
               <p className={styles.meetingLoadingTitle}>{t('dash.loadingMeetings')}</p>
             </div>
-          ) : Object.keys(groupedMeetings).length === 0 ? (
+          ) : orderedMeetings.length === 0 ? (
             <div className={styles.meetingEmptyState}>
               <span className={styles.meetingEmptyIcon} aria-hidden="true">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

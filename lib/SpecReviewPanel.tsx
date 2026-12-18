@@ -5,7 +5,7 @@ import { ReviewScene } from './ReviewScene';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
 import { validateDraft, type SpecDraft, type ReviewBrief } from './specReview';
-import { WRITING_LANGUAGES, type ReplayWriting, type WritingLanguage } from './replayWriting';
+import { WRITING_LANGUAGES, writingLengthLabel, type ReplayWriting, type WritingLanguage } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
 const pilot = 'http://127.0.0.1:5197';
@@ -21,6 +21,7 @@ async function read(response: Response) {
 export function SpecReview({
   endpoint,
   id,
+  productId,
   minutes,
   recordingKey,
   onCancel,
@@ -29,6 +30,7 @@ export function SpecReview({
 }: {
   endpoint: string;
   id: string;
+  productId?: number;
   minutes: number;
   recordingKey: string;
   onCancel: () => void;
@@ -148,7 +150,7 @@ export function SpecReview({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: abort.current?.signal,
-      body: JSON.stringify({ action, id, minutes, revise, source: brief?.source, ...extra }),
+      body: JSON.stringify({ action, id, productId, minutes, revise, source: brief?.source, ...extra }),
     }).then(read);
   }
   async function run(label: string, job: () => Promise<void>) {
@@ -258,7 +260,7 @@ export function SpecReview({
                   )}
             </small>
           )}
-          <small>SiMeet · GPT-6.3 Astra · {minutes} min</small>
+          <small>SiMeet · GPT-6.3 Astra · {writingLengthLabel(minutes, t)}</small>
           <details open={!connected && !revise}>
             <summary>
               {tr('Meeting evidence', '会议依据')} ({brief.lines.length})

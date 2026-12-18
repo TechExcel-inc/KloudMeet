@@ -28,7 +28,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
 }: {
   recordingKey: string;
   writingId: string;
@@ -40,6 +40,7 @@ export function SmartPlay({
   scriptHost: HTMLElement | null;
   captionsOpen: boolean;
   children: ReactNode;
+  onJump?: (seconds: number) => void;
   visualVideoUrl?: string;
   autoPlay: boolean;
   chartHost: HTMLElement | null;
@@ -466,7 +467,11 @@ export function SmartPlay({
       )}
       {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
       {scriptHost && createPortal(slides.map((part, index) => {
-        const time = `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`;
+        // Product review frames have their own timeline, without an original meeting timestamp.
+        const start = !onJump || part.specShotId ? null : part.startSec;
+        const time = start === null
+          ? `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`
+          : part.endSec === null ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
         const script = scripts[index];
         const thumbnails = sectionShots[index];
         const active = index === selection.index;
@@ -475,7 +480,9 @@ export function SmartPlay({
             <div className={s.writingPlayHead}>
               <h3><button type="button" title={t('replay.jumpHere')}
                 onClick={() => playFrom(index)}>{part.title}</button></h3>
-              <button type="button" className={s.writingPlayTime} onClick={() => playFrom(index)}>{time}</button>
+              <button type="button" className={s.writingPlayTime}
+                title={start === null ? undefined : t('replay.present.jump', { time })}
+                onClick={() => start === null || !onJump ? playFrom(index) : onJump(start)}>{time}</button>
             </div>
             <p>{(() => {
               let covered = 0;
@@ -496,7 +503,8 @@ export function SmartPlay({
                   {thumbnails.slice(from, placed).map(({ shot, fraction, seconds: shownAt }) => (
                     <button key={shot.key} type="button" className={s.writingDocThumb + ' ' + s.smartScriptThumb}
                       aria-label={`${t('replay.write.screenshot')} · ${screenLabel(presentation.language, shownAt)}`}
-                      title={screenLabel(presentation.language, shownAt)} onClick={() => playFrom(index, fraction)}>
+                      title={start === null ? screenLabel(presentation.language, shownAt) : t('replay.present.jump', { time: formatClock(shownAt) })}
+                      onClick={() => start === null || !onJump ? playFrom(index, fraction) : onJump(shownAt)}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={shot.url} alt="" loading="lazy" />
                     </button>

@@ -6,7 +6,7 @@ import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import {
-  DEFAULT_WRITING_LANGUAGE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_VOICES, isWritingLength, isWritingVoice,
+  DEFAULT_WRITING_LANGUAGE, WRITING_DESCRIPTION_LIMIT, writingLengthChoices, writingLengthLabel, WRITING_VOICES, isWritingLength, isWritingVoice,
   type ReplayWriting,
 } from '@/lib/replayWriting';
 import s from '@/styles/Replay.module.css';
@@ -17,9 +17,10 @@ import s from '@/styles/Replay.module.css';
  * A new voice alone keeps the text. The other settings take effect by writing the text again.
  * An improved copy is tied to the write it came from, so only its voice and language can change.
  */
-export function WritingEditDialog({ endpoint, writing, canRegenerate, onSaved, onClose }: {
+export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegenerate, onSaved, onClose }: {
   endpoint: string;
   writing: ReplayWriting;
+  meetingSeconds: number;
   /** False without a transcript to write from */
   canRegenerate: boolean;
   onSaved: (writings: ReplayWriting[], regenerating: boolean) => void;
@@ -31,12 +32,14 @@ export function WritingEditDialog({ endpoint, writing, canRegenerate, onSaved, o
   const savedPrompt = writing.prompt || writing.description;
   const [voice, setVoice] = useState(writing.voice);
   const [language, setLanguage] = useState(savedLanguage);
-  const [minutes, setMinutes] = useState<ReplayWriting['minutes'] | 'auto'>(writing.minutes);
+  const choices = writingLengthChoices(meetingSeconds);
+  const initialMinutes = choices.includes(writing.minutes) ? writing.minutes : 'auto';
+  const [minutes, setMinutes] = useState<ReplayWriting['minutes'] | 'auto'>(initialMinutes);
   const [prompt, setPrompt] = useState(savedPrompt);
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState<'saveFailed' | 'startFailed' | null>(null);
   const improved = !!writing.sourceId;
-  const textChanged = language !== savedLanguage || minutes !== writing.minutes || prompt.trim() !== savedPrompt.trim();
+  const textChanged = language !== savedLanguage || minutes !== initialMinutes || prompt.trim() !== savedPrompt.trim();
   const canRewrite = canRegenerate && (improved ? language !== savedLanguage : !!prompt.trim());
 
   useEffect(() => {
@@ -102,7 +105,7 @@ export function WritingEditDialog({ endpoint, writing, canRegenerate, onSaved, o
               if (value === 'auto' || isWritingLength(value)) setMinutes(value);
             }}>
               <option value="auto">{t('replay.write.autoLength')}</option>
-              {WRITING_LENGTHS.map(item => <option key={item} value={item}>{t('replay.minutes', { n: item })}</option>)}
+              {choices.map(item => <option key={item} value={item}>{writingLengthLabel(item, t)}</option>)}
             </select>
             <ChevronDown aria-hidden="true" />
           </span>

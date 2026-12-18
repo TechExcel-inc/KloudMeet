@@ -4,8 +4,9 @@ import { snapToTranscript, stripEmoji, type SummaryTranscriptLine } from '@/lib/
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { isWritingPart } from '@/lib/writingDocument';
 
-export const WRITING_LENGTHS = [1, 3, 5, 10, 20, 30, 40] as const;
-export type WritingLength = (typeof WRITING_LENGTHS)[number];
+export const WRITING_LENGTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 35, 40] as const;
+/** Minutes on the wire, including fractions for sub-minute choices. */
+export type WritingLength = number;
 
 export const WRITING_VOICES = ['marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'] as const;
 export type WritingVoice = (typeof WRITING_VOICES)[number];
@@ -59,18 +60,37 @@ export type SuggestedWriting = WritingBrief & { type: WritingType; productId?: n
 
 export const SUGGESTED_TOPIC_LIMIT = 5;
 
-/** A transcript offset marks the start of a line. Use it only when both clocks are missing. */
+export function topicCount(meetingSeconds: number): number {
+  const minutes = meetingSeconds / 60;
+  if (minutes < 20) return 1;
+  if (minutes < 30) return 2;
+  if (minutes < 45) return 3;
+  if (minutes < 60) return 4;
+  return SUGGESTED_TOPIC_LIMIT;
+}
+
+/**
+ * meetingLengthSeconds — 建议用的会议时长。
+ * 会议时长、录制时长、逐字稿结束时间里，取最短的一个正数。
+ * 录制文件常比会议本身长，不能拿它把一场短会算成一小时。
+ *
+ * @param actualMinutes 会议时长（分钟），页面上的「会议时长」
+ * @param durationSeconds 录制文件时长（秒）
+ * @param lines 逐字稿，用最后一条的时间
+ */
 export function meetingLengthSeconds(
   actualMinutes: number | null | undefined,
   durationSeconds: number | null | undefined,
-  lines?: readonly { offsetSeconds?: number | null; content: string }[],
+  lines?: readonly { offsetSeconds?: number | null }[],
 ): number {
   const fromMeeting = actualMinutes != null && actualMinutes > 0 ? actualMinutes * 60 : 0;
   const fromFile = durationSeconds != null && durationSeconds > 0 ? durationSeconds : 0;
-  if (fromMeeting && fromFile) return Math.min(fromMeeting, fromFile);
-  if (fromMeeting || fromFile) return fromMeeting || fromFile;
-  if (!lines?.some(line => (line.offsetSeconds ?? 0) > 0)) return 0;
-  return lines.reduce((end, line) => Math.max(end, (line.offsetSeconds ?? 0) + speakSeconds(line.content)), 0);
+  const fromLines = lines?.reduce((end, line) => (
+    line.offsetSeconds != null && line.offsetSeconds > end ? line.offsetSeconds : end
+  ), 0) ?? 0;
+  const clocks = [fromMeeting, fromFile, fromLines].filter(value => value > 0);
+  if (!clocks.length) return 0;
+  return Math.min(...clocks);
 }
 
 /** The Meeting Summary levels, shortest first. */
@@ -80,9 +100,64 @@ export function isSummaryLevel(type: unknown): type is SummaryLevel {
   return SUMMARY_LEVELS.some(level => level === type);
 }
 
-/** Keep the model's preferred time in its menu, even when it omitted it from choices. */
-export function writingChoices(raw: unknown, minutes: WritingLength): WritingLength[] {
-  return WRITING_LENGTHS.filter(n => n === minutes || (Array.isArray(raw) && raw.includes(n)));
+/** Use second increments on short recordings. All known durations are in whole seconds. */
+export function writingLengthChoices(meetingSeconds: number): WritingLength[] {
+  const limit = meetingSeconds > 0 ? Math.max(1, Math.floor(meetingSeconds)) : 60;
+  if (limit < 10) return [Math.max(0.5, Math.floor(limit / 2)) / 60, limit / 60];
+  if (limit < 180) {
+    const steps = limit < 30 ? [5, 10, 15, 20, 25] : [10, 15, 20, 30, 45, 60, 90, 120, 150];
+    return steps.filter(seconds => seconds < limit).concat(limit).map(seconds => seconds / 60);
+  }
+  const minutes = Math.min(Math.floor(limit / 60), 40);
+  const steps = minutes <= 5 ? [0.25, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4] : WRITING_LENGTHS;
+  return [...steps.filter(n => n < minutes), minutes];
+}
+
+/** The two ranges may overlap, so a short recording always offers both levels. */
+export function summaryLengthChoices(meetingSeconds: number): Record<SummaryLevel, WritingLength[]> {
+  const choices = writingLengthChoices(meetingSeconds);
+  const middle = Math.ceil(choices.length / 2);
+  return {
+    brief: choices.slice(0, Math.max(2, middle)),
+    detail: choices.slice(Math.min(middle - 1, choices.length - 2)),
+  };
+}
+
+/** Keep a half-second step for a one-second recording. */
+export function writingSeconds(minutes: WritingLength) {
+  return Math.round(minutes * 60 * 2) / 2;
+}
+
+/** RecordingWriting.minutes is an integer. Preserve the exact short target in its JSON content. */
+export function writingDurationMetadata(minutes: number) {
+  return Number.isInteger(minutes) ? {} : { writingSeconds: writingSeconds(minutes) };
+}
+
+export function writingLengthLabel(
+  minutes: WritingLength, t: (key: string, params: Record<string, number>) => string, estimate = false,
+) {
+  if (Number.isInteger(minutes)) return t(estimate ? 'replay.write.estimate' : 'replay.minutes', { n: minutes });
+  return t('replay.write.seconds', { n: writingSeconds(minutes) });
+}
+
+/**
+ * summaryLength — 在该详细程度的可选档里取长度。
+ * 给了分钟就取最近的一档，否则取中间一档（偶数档取较长的那个）。
+ *
+ * @param meetingSeconds 会议时长（秒）
+ * @param level 简要或详细
+ * @param asked 模型或缓存里的分钟，可省略
+ */
+export function summaryLength(meetingSeconds: number, level: SummaryLevel, asked?: number): WritingLength {
+  const choices = summaryLengthChoices(meetingSeconds)[level];
+  if (asked === undefined) return choices[Math.ceil((choices.length - 1) / 2)];
+  return nearestLength(asked, choices);
+}
+
+/** Lengths the time menu offers. Meeting Summary uses the lengths for that meeting. */
+export function suggestionLengthChoices(type: WritingType, meetingSeconds: number): readonly WritingLength[] {
+  if (isSummaryLevel(type)) return summaryLengthChoices(meetingSeconds)[type];
+  return writingLengthChoices(meetingSeconds);
 }
 
 const SUMMARY_LEVEL_TITLES = new Set([
@@ -106,6 +181,24 @@ function isSummaryLevelTitle(name: string): boolean {
   if (!text) return true;
   if (SUMMARY_LEVEL_TITLES.has(text.toLowerCase()) || SUMMARY_LEVEL_TITLES.has(text)) return true;
   return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
+}
+
+/**
+ * The meeting title taken from Meeting Summary data: the Brief title, otherwise the Detailed title.
+ * A bare level word is skipped. The summary's own meeting title is used when both cards are only level words.
+ */
+export function summaryMeetingTitle(
+  suggestions: readonly { type?: string; name?: string }[],
+  meetingTitle?: string,
+): string | undefined {
+  const named = (type: 'brief' | 'detail') => {
+    const name = suggestions.find(item => item.type === type)?.name?.trim();
+    if (!name || isSummaryLevelTitle(name)) return undefined;
+    return name.slice(0, 80);
+  };
+  const fromCard = named('brief') ?? named('detail');
+  const fallback = meetingTitle?.trim();
+  return fromCard || (fallback ? fallback.slice(0, 80) : undefined);
 }
 
 /**
@@ -146,16 +239,17 @@ function passageLines(ranges: unknown, count: number): number[] {
   return [...cited];
 }
 
-/** Preserve the AI menu and default wherever the source supports them. */
-function boundedMenu(item: SuggestedWriting | undefined, allowed: readonly WritingLength[]) {
-  const preferred = item?.minutes ?? allowed[0];
-  const choices = item?.choices.filter(n => allowed.includes(n)) ?? [];
-  if (!choices.length) {
-    const minutes = preferred > allowed[allowed.length - 1] ? allowed[allowed.length - 1] : allowed[0];
-    return { minutes, choices: [minutes] };
-  }
-  const minutes = choices.reduce((best, n) =>
-    Math.abs(n - preferred) < Math.abs(best - preferred) ? n : best);
+/** The allowed length nearest to the one asked for (the longer one on a tie). */
+function nearestLength(minutes: number, allowed: readonly WritingLength[]): WritingLength {
+  return allowed.reduce((best, length) => Math.abs(length - minutes) <= Math.abs(best - minutes) ? length : best);
+}
+
+/** Shared by new suggestions and cached ones so the API accepts every displayed length. */
+export function suggestionMenu(type: WritingType, meetingSeconds: number, asked?: WritingLength) {
+  const choices = [...suggestionLengthChoices(type, meetingSeconds)];
+  const minutes = isSummaryLevel(type)
+    ? summaryLength(meetingSeconds, type, asked)
+    : nearestLength(asked ?? choices[0], choices);
   return { minutes, choices };
 }
 
@@ -172,48 +266,33 @@ export function shapeWritingSuggestions(
   const meetingTitle = typeof body.meetingTitle === 'string'
     ? body.meetingTitle.trim().replace(/\s+/g, ' ').slice(0, 80) || undefined
     : undefined;
-  const seconds = lines.map(line => speakSeconds(line.content));
-  const speech = seconds.reduce((sum, n) => sum + n, 0);
-  // Round spoken estimates up to a minute, but never round up the actual meeting limit.
-  const limit = meetingSeconds > 0 ? Math.floor(meetingSeconds / 60) : Infinity;
-  const lengths = WRITING_LENGTHS.filter(n => n <= limit && n <= Math.max(1, Math.ceil(speech / 60)));
-  if (!lengths.length) return { meetingTitle, suggestions: [] };
   const parsed = items.flatMap((item): SuggestedWriting[] => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
     const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
     const type = item?.type;
-    if (!name || !description || !isWritingLength(item?.minutes) || !isWritingType(type)) return [];
+    if (!name || !description || !isWritingType(type)) return [];
+    const minutes = Number.isFinite(item.seconds) ? item.seconds / 60 : item.minutes;
     const productId = Number.isSafeInteger(item?.productId) ? item.productId as number : undefined;
-    const suggestion = { name, description, minutes: item.minutes, choices: writingChoices(item.choices, item.minutes), type,
+    const suggestion = { name, description, ...suggestionMenu(type, meetingSeconds, Number.isFinite(minutes) ? minutes : undefined), type,
       ...(productId !== undefined ? { productId } : {}) };
     if (isSummaryLevel(type)) return [suggestion];
-    // Missing or invalid evidence supports only the shortest option.
-    const cited = passageLines(item.lineRanges, seconds.length);
+    const cited = passageLines(item.lineRanges, lines.length);
     const sourceIds = cited.flatMap(i => lines[i - 1].id ?? []);
     if (!sourceIds.length && lines.some(line => line.id !== undefined)) return [];
-    const relevant = cited.reduce((sum, i) => sum + seconds[i - 1], 0);
-    const allowed = lengths.filter(n => n <= Math.max(1, Math.ceil(relevant / 60)));
-    return [{ ...suggestion, sourceIds, ...boundedMenu(suggestion, allowed) }];
+    return [{ ...suggestion, sourceIds }];
   });
-  const brief = parsed.find(item => item.type === 'brief');
-  const detail = parsed.find(item => item.type === 'detail');
-  // Reserve a longer option for Detailed. When only one length fits, offer Brief alone.
-  const short = boundedMenu(brief, lengths.length > 1 ? lengths.slice(0, -1) : lengths);
-  const longer = lengths.filter(n => n > short.minutes);
-  const long = longer.length ? boundedMenu(detail, longer) : undefined;
-  if (long) short.choices = short.choices.filter(n => n < long.choices[0]);
-  const summaries = SUMMARY_LEVELS.flatMap((level): SuggestedWriting[] => {
-    const found = level === 'brief' ? brief : detail;
-    const menu = level === 'brief' ? short : long;
-    if (!menu) return [];
+  const summaries = SUMMARY_LEVELS.map((level): SuggestedWriting => {
+    const found = parsed.find(item => item.type === level);
     const name = summaryCardTitle(found?.name, meetingTitle || fallback[level].name) || fallback[level].name;
-    return [{ name, description: found?.description ?? fallback[level].description, ...menu, type: level }];
+    return { name, description: found?.description ?? fallback[level].description, type: level,
+      ...suggestionMenu(level, meetingSeconds, found?.minutes) };
   });
-  const topics = parsed.filter(item => item.type === 'recap').slice(0, SUGGESTED_TOPIC_LIMIT);
+  const topics = parsed.filter(item => item.type === 'recap').slice(0, topicCount(meetingSeconds));
   const fitting = parsed.flatMap(item => {
     const type = item.type;
     if (!isEngineeringType(type)) return [];
     const eligible = products?.some(product => product.id === item.productId && product[type]);
+    if (products?.length && !eligible) return [];
     const product = products?.find(p => p.id === item.productId);
     const name = product && product.name.toLowerCase() === item.name.toLowerCase()
       ? item.description.split(/[。.!?，,]/)[0].trim().slice(0, 55) || item.name : item.name;
@@ -241,12 +320,15 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
   const type = coding ? 'coding' as const : 'testing' as const;
   const lead = coding ?? testing ?? specs[0];
   const description = [...new Set(specs.map(item => item.description))].join(' ').slice(0, WRITING_DESCRIPTION_LIMIT);
+  const longest = Math.max(...specs.map(item => item.minutes));
+  const choices = [...new Set(specs.flatMap(item => item.choices))].sort((a, b) => a - b);
   const merged: T = {
     ...lead,
-    name: lead.name,
+    name: conciseTitle(lead.name),
     description,
     sourceIds: [...new Set(specs.flatMap(item => item.sourceIds ?? []))],
-    choices: writingChoices(specs.flatMap(item => item.choices), lead.minutes),
+    minutes: nearestLength(longest, choices),
+    choices,
     type,
     ...(lead.productId !== undefined ? { productId: lead.productId } : {}),
   };
@@ -263,6 +345,13 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
     }
   }
   return next;
+}
+
+/** The title a personal room gives its meetings ("Ann's Room"), which an AI summary may replace. */
+export function isDefaultMeetingTitle(title: string | null | undefined, owner: { fullName?: string | null; username?: string | null }) {
+  const trimmed = title?.trim();
+  if (!trimmed) return true;
+  return [owner.fullName, owner.username].some(name => name && trimmed === `${name}'s Room`);
 }
 
 export type P1SpecState =
@@ -321,15 +410,17 @@ export function availableWritingSuggestions(suggestions: readonly WritingSuggest
   const names = new Set(writings.map(writing => normalize(writing.name)));
   const prompts = new Set(writings.map(writing => normalize(writing.prompt ?? writing.description)));
   return suggestions.filter(item => {
-    if (ids.has(item.id)) return false;
-    // Brief and Detailed share a meeting title. Generating one leaves the other available.
+    // Each level can be requested again with a different duration.
     if (isSummaryLevel(item.type)) return true;
+    if (ids.has(item.id)) return false;
     return !names.has(normalize(item.name)) && !prompts.has(normalize(item.description));
   });
 }
 
 export function isWritingLength(value: unknown): value is WritingLength {
-  return WRITING_LENGTHS.some((minutes) => minutes === value);
+  if (typeof value !== 'number' || !(value > 0 && value <= 40)) return false;
+  if (Number.isInteger(value)) return true;
+  return value === 0.5 / 60 || (value < 3 && Math.round(value * 60) / 60 === value);
 }
 
 export type WritingTranscriptLine = SummaryTranscriptLine & { id?: number; speakerKey?: string; verifiedAttendee?: boolean };

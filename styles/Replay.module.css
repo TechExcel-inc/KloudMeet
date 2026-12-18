@@ -3743,6 +3743,17 @@
 }
 
 /* Which kind of write a suggestion is: Brief or Detailed summary, Coding/Testing write */
+.writingSuggestionKind {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--km-primary) 16%, transparent);
+  color: var(--km-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
 .writingSuggestions .writingSuggestionTime {
   color: var(--km-text-muted);
   font-size: 12px;
@@ -3790,6 +3801,24 @@
   transform: translateY(-50%);
   color: var(--km-text-muted);
   pointer-events: none;
+}
+
+.writingSummaryHead {
+  flex-wrap: wrap;
+}
+
+.writingSummaryHead > span:first-child {
+  min-width: 0;
+}
+
+.writingSummaryLevel {
+  flex: none;
+}
+
+.writingSummaryLevel select {
+  max-width: 18rem;
+  color: var(--km-text);
+  font-weight: 600;
 }
 
 .writingDialog.eadPilotDialog {

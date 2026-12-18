@@ -16,7 +16,7 @@ import {
   writingRevision,
   loadWritings,
 } from '@/lib/replayWriting.server';
-import { DEFAULT_WRITING_VOICE, isWritingLength, isWritingId } from '@/lib/replayWriting';
+import { DEFAULT_WRITING_VOICE, isWritingLength, isWritingId, meetingLengthSeconds, writingDurationMetadata } from '@/lib/replayWriting';
 import { specPresentation, validateDraft, type ReviewBrief } from '@/lib/specReview';
 import { putMultipart, screenShotKey, storeClient } from '@/lib/objectStore';
 import { appOrigin } from '@/lib/googleOAuth';
@@ -79,7 +79,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
         ],
       }
-    : await loadWritingSuggestions(recording.id, cache);
+    : await loadWritingSuggestions(recording.id, cache, meetingLengthSeconds(null, recording.durationSeconds, transcript));
   const topic = saved?.suggestions.find((t) => t.id === id);
   if (
     !saved ||
@@ -88,8 +88,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     (topic.type !== 'coding' && topic.type !== 'testing')
   )
     return fail('Refresh the suggested topic and review again.', 409);
+  const productId = prior ? topic.productId : body.productId ?? topic.productId;
   const selected = products?.find(
-    (p) => p.id === topic.productId && p[topic.type as 'coding' | 'testing'],
+    (p) => p.id === productId && p[topic.type as 'coding' | 'testing'],
   );
   if (!selected || !/^si\s*meet$/i.test(selected.name.trim()))
     return fail('This pilot requires a linked SiMeet product.', 409);
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (quota) return quota;
   const product = { id: selected.id, name: selected.name };
   const source = createHash('sha256')
-    .update(JSON.stringify([recording.id, memberId, cache, topic, minutes, saved.suggestedAt]))
+    .update(JSON.stringify([recording.id, memberId, cache, topic, product.id, minutes, saved.suggestedAt]))
     .digest('hex');
   const relevant = new Set(topic.sourceIds);
   const lines = transcript
@@ -253,6 +254,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       );
       const content = {
         ...presentation,
+        ...writingDurationMetadata(minutes),
         writingType: topic.type,
         writingProduct: product,
         suggestedTopic: true,
@@ -269,7 +271,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       const data = {
         id: outputId,
         recordingId,
-        minutes,
+        minutes: Math.ceil(minutes),
         name: presentation.title,
         description: topic.description,
         voice: DEFAULT_WRITING_VOICE,

@@ -10,9 +10,9 @@ import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
 import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import { useI18n } from '@/lib/i18n';
 import {
-  DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_LENGTHS, WRITING_NAME_LIMIT,
-  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isWritingLength, isWritingType, isWritingVoice, summaryCardTitle,
-  type ReplayWriting, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
+  DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, writingLengthChoices, writingLengthLabel,
+  WRITING_TYPES, WRITING_VOICES, availableWritingSuggestions, collapseEngineeringSuggestions, isSummaryLevel, isWritingLength, isWritingType, isWritingVoice, summaryCardTitle,
+  type ReplayWriting, type SummaryLevel, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -26,8 +26,7 @@ type ImprovementOption = (typeof improvementOptions)[number];
 
 /** The suggestion groups, in the order they are shown, and the write types in each. */
 const SUGGESTION_GROUPS = [
-  { key: 'brief', types: ['brief'] },
-  { key: 'detail', types: ['detail'] },
+  { key: 'summary', types: ['brief', 'detail'] },
   { key: 'topics', types: ['recap'] },
   { key: 'engineering', types: ['coding', 'testing'] },
 ] as const satisfies ReadonlyArray<{ key: string; types: readonly WritingType[] }>;
@@ -71,6 +70,23 @@ type PdfExport = {
   stage: 'render' | 'upload' | 'link' | 'done' | 'error';
 };
 
+const LAST_PRODUCT = 'kloudmeet-ai-write-product';
+const LENGTH_PREF = 'kloudmeet-ai-write-length';
+
+function readLengthPrefs(): Partial<Record<WritingType, WritingLength>> {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(LENGTH_PREF) ?? '');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const prefs: Partial<Record<WritingType, WritingLength>> = {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (isWritingType(key) && isWritingLength(value)) prefs[key] = value;
+    }
+    return prefs;
+  } catch {
+    return {};
+  }
+}
+
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
@@ -84,7 +100,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
@@ -93,6 +109,7 @@ export function ReplayWritingPanel({
   signedIn: boolean;
   onSignIn: () => void;
   hasTranscript: boolean;
+  meetingSeconds: number;
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
   onReturn: () => void;
@@ -107,7 +124,7 @@ export function ReplayWritingPanel({
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [pilotEnabled, setPilotEnabled] = useState(false);
   const [review, setReview] = useState<WritingSuggestion>();
   useEffect(() => {
@@ -149,9 +166,34 @@ export function ReplayWritingPanel({
   // Every suggestion group starts open; a folded one stays folded until it is opened again.
   const defaultFolds = (): ReadonlySet<SuggestionGroup> => new Set<SuggestionGroup>();
   const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
+  const [summaryLevel, setSummaryLevel] = useState<SummaryLevel>('brief');
   const [chooserFolds, setChooserFolds] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
+  const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
+  // The product picked last time, offered again so a spec is not held up by an empty field.
+  const [lastProduct, setLastProduct] = useState<number>();
+  const [lengthPrefs, setLengthPrefs] = useState<Partial<Record<WritingType, WritingLength>>>({});
   const [minuteOverrides, setMinuteOverrides] = useState<Record<string, WritingLength>>({});
+  useEffect(() => {
+    try { setLastProduct(Number(localStorage.getItem(LAST_PRODUCT)) || undefined); } catch { /* Nothing remembered. */ }
+    setLengthPrefs(readLengthPrefs());
+  }, []);
+  /** The product a spec suggestion will be written for: the one picked on its card, else the one the AI suggested it
+      for, else the only or last-used one. */
+  function productFor(id: string, type: 'coding' | 'testing'): number | undefined {
+    const supported = products?.filter(product => product[type]) ?? [];
+    const picked = productIds[id];
+    if (picked !== undefined) return supported.some(product => product.id === picked) ? picked : undefined;
+    const suggested = suggestions?.find(item => item.id === id)?.productId;
+    if (suggested !== undefined && supported.some(product => product.id === suggested)) return suggested;
+    return supported.length === 1 ? supported[0].id : supported.find(product => product.id === lastProduct)?.id;
+  }
+  function pickProduct(id: string, productId: number | undefined) {
+    setProductIds(prior => ({ ...prior, [id]: productId ?? 0 }));
+    if (!productId) return;
+    setLastProduct(productId);
+    try { localStorage.setItem(LAST_PRODUCT, String(productId)); } catch { /* Ask again next time. */ }
+  }
   const [batchFailed, setBatchFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -220,21 +262,21 @@ export function ReplayWritingPanel({
 
   const meetingTitleListener = useRef(onMeetingTitle);
   meetingTitleListener.current = onMeetingTitle;
-  /** Title just taken from Meeting Summary, so an older load cannot put the previous title back. */
-  const summaryTitle = useRef<string | undefined>(undefined);
+  // Ignore only requests started before a summary renamed the meeting.
+  const titleRevision = useRef(0);
   const showMeetingTitle = useCallback((title: string | null | undefined, fromSummary = false) => {
     if (typeof title !== 'string' || !title) return;
-    if (fromSummary) summaryTitle.current = title;
-    if (summaryTitle.current && summaryTitle.current !== title) return;
+    if (fromSummary) titleRevision.current++;
     meetingTitleListener.current?.(title);
   }, []);
   const load = useCallback(async (signal: AbortSignal) => {
+    const revision = titleRevision.current;
     const response = await authFetch(endpoint, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load AI Writes');
     const { writings: saved, meetingTitle }: { writings: ReplayWriting[]; meetingTitle?: string | null } = await response.json();
     if (!signal.aborted) {
       setWritings(saved);
-      showMeetingTitle(meetingTitle);
+      if (revision === titleRevision.current) showMeetingTitle(meetingTitle);
     }
     return saved;
   }, [endpoint, showMeetingTitle]);
@@ -305,6 +347,8 @@ export function ReplayWritingPanel({
       }));
       setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
       setMinuteOverrides({});
+      setProductIds({});
+      setSummaryLevel('brief');
       setSuggestAgain(false);
       showMeetingTitle(typeof result?.appliedTitle === 'string' ? result.appliedTitle : undefined, true);
     }).catch(() => {
@@ -341,24 +385,30 @@ export function ReplayWritingPanel({
     }
   }
 
+  // A second request for the same summary creates a separate write, preserving the first.
+  function newWriteId(id: string, type?: WritingType) {
+    return isSummaryLevel(type) && writings.some(item => item.id === id && item.status !== 'FAILED')
+      ? crypto.randomUUID() : id;
+  }
+
   function openDraft(brief?: WritingBrief & { id?: string }, item?: ReplayWriting, mode: Draft['mode'] = item?.presentation ? 'edit' : 'new', checks: ImprovementOption[] = [], type?: WritingType) {
     closeActions();
     if (activeWriting) onReturn();
     setRequestFailed(false);
-    setChooser(false);
+    if (!brief?.id || item) setChooser(false);
     setDraft({
-      id: mode === 'improve' && item?.presentation ? crypto.randomUUID() : item?.id ?? brief?.id ?? crypto.randomUUID(),
+      id: mode === 'improve' && item?.presentation ? crypto.randomUUID() : item?.id ?? (brief?.id ? newWriteId(brief.id, type) : crypto.randomUUID()),
       name: brief?.name ?? '',
       description: mode === 'improve' && item?.presentation
         ? checks.map(check => t(`replay.write.improvement.${check}.prompt`)).join('\n\n')
         : brief?.description ?? '',
-      minutes: brief?.minutes ?? 'auto',
+      minutes: brief && writingLengthChoices(meetingSeconds).includes(brief.minutes) ? brief.minutes : 'auto',
       voice: item?.voice ?? DEFAULT_WRITING_VOICE,
       language: item?.language ?? DEFAULT_WRITING_LANGUAGE,
       mode,
       checks,
       type: type ?? item?.type ?? (mode === 'new' ? 'recap' : undefined),
-      productId: item?.product?.id,
+      productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id, type) : undefined),
       sourceId: mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
     });
   }
@@ -392,6 +442,7 @@ export function ReplayWritingPanel({
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
       setWritings(saved);
+      if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? (saved.find(item => item.status === 'READY') ?? saved[0])?.id ?? (legacy && !canCreate ? 'legacy' : '') : selectedId ?? entry.id);
     } catch {
       setRequestFailed(true);
@@ -400,8 +451,36 @@ export function ReplayWritingPanel({
     }
   }
 
-  function chosenMinutes(suggestion: WritingSuggestion) {
-    return minuteOverrides[suggestion.id] ?? suggestion.minutes;
+  function chosenMinutes(
+    suggestion: WritingSuggestion,
+    overrides: Record<string, WritingLength> = minuteOverrides,
+    prefs: Partial<Record<WritingType, WritingLength>> = lengthPrefs,
+  ): WritingLength {
+    const choices = suggestion.choices;
+    const picked = overrides[suggestion.id];
+    if (picked && choices.includes(picked)) return picked;
+    const remembered = prefs[suggestion.type ?? 'recap'];
+    if (remembered && choices.includes(remembered)) return remembered;
+    return choices.includes(suggestion.minutes) ? suggestion.minutes : choices[choices.length - 1];
+  }
+
+  function pickMinutes(suggestion: WritingSuggestion, minutes: WritingLength) {
+    const type = suggestion.type ?? 'recap';
+    setMinuteOverrides(prev => {
+      const next = { ...prev, [suggestion.id]: minutes };
+      for (const item of availableSuggestions) {
+        if (item.id === suggestion.id || (item.type ?? 'recap') !== type || next[item.id] !== undefined) continue;
+        next[item.id] = chosenMinutes(item, prev, lengthPrefs);
+      }
+      return next;
+    });
+    setLengthPrefs(prev => {
+      const next = type === 'coding' || type === 'testing'
+        ? { ...prev, coding: minutes, testing: minutes }
+        : { ...prev, [type]: minutes };
+      try { localStorage.setItem(LENGTH_PREF, JSON.stringify(next)); } catch { /* Ask again next time. */ }
+      return next;
+    });
   }
 
   async function generateSelected() {
@@ -412,19 +491,20 @@ export function ReplayWritingPanel({
     let failed = false;
     for (const item of pickedSuggestions) {
       try {
+        const id = newWriteId(item.id, item.type);
         const response = await authFetch(endpoint, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            id: item.id, name: item.name, description: item.description, prompt: item.description,
+            id, suggestionId: item.id, name: item.name, description: item.description, prompt: item.description,
             fromSuggestion: true,
             minutes: chosenMinutes(item), voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
-            productId: item.productId,
+            productId: item.type === 'coding' || item.type === 'testing' ? productFor(item.id, item.type) : undefined,
           }),
         });
         if (!response.ok) throw new Error('Could not generate AI Write');
         const { writings: saved }: { writings: ReplayWriting[] } = await response.json();
         setWritings(saved);
-        firstStarted ??= item.id;
+        firstStarted ??= id;
         setPickedIds(ids => ids.filter(id => id !== item.id));
       } catch {
         failed = true;
@@ -454,13 +534,14 @@ export function ReplayWritingPanel({
             setSuggestAgain(true);
             setSuggestions(undefined);
           }}>{t('replay.write.suggestAgain')}</button>;
-    const engineering = pilotEnabled && pickedSuggestions.find(item => item.type==='coding'||item.type==='testing');
-    const waitingForProduct = engineering && engineering.productId !== undefined &&
-      !products?.some(p=>p.id===engineering.productId);
-    const pilotTopic = pilotEnabled && pickedSuggestions.find(item =>
-      (item.type === 'coding' || item.type === 'testing') &&
-      products?.some(p => p.id === item.productId && /^si\s*meet$/i.test(p.name.trim())));
-    if (review) return <SpecReview key={review.id} endpoint={endpoint} id={review.id}
+    const single = pickedSuggestions.length === 1 ? pickedSuggestions[0] : undefined;
+    const productMissing = pickedSuggestions.some(item =>
+      (item.type === 'coding' || item.type === 'testing') && !productFor(item.id, item.type));
+    const productId = single && (single.type === 'coding' || single.type === 'testing')
+      ? productFor(single.id, single.type) : undefined;
+    const pilotTopic = pilotEnabled && single && products?.some(p => p.id === productId && /^si\s*meet$/i.test(p.name.trim()))
+      ? { ...single, productId } : undefined;
+    if (review) return <SpecReview key={review.id} endpoint={endpoint} id={review.id} productId={review.productId}
       minutes={chosenMinutes(review)} recordingKey={recordingKey} revise={writings.some(w=>w.id===review.id)} onCancel={() => {setReview(undefined);if(writings.some(w=>w.id===review.id))setChooser(false);}}
       onSave={(items,outputId) => {
         setWritings(items);
@@ -486,6 +567,65 @@ export function ReplayWritingPanel({
         {SUGGESTION_GROUPS.map(({ key, types }) => {
           const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
+          if (key === 'summary') {
+            const summaries = (['brief', 'detail'] as const).flatMap(level => {
+              const item = group.find(entry => entry.type === level);
+              return item ? [item] : [];
+            });
+            const active = summaries.find(item => item.type === summaryLevel) ?? summaries[0];
+            if (!active || !isSummaryLevel(active.type)) return null;
+            const summaryValue = `${active.type}:${chosenMinutes(active)}`;
+            return <section key={key}>
+              <h3 className={s.writingSuggestHead + ' ' + s.writingSummaryHead}>
+                <span>{t('replay.write.group.summary')}</span>
+                <label className={s.writingTimeSelect + ' ' + s.writingSummaryLevel}>
+                  <select aria-label={t('replay.write.summaryLevel')} disabled={submitting} value={summaryValue}
+                    onChange={event => {
+                      const [level, raw] = event.target.value.split(':');
+                      const minutes = Number(raw);
+                      if (!isSummaryLevel(level) || !isWritingLength(minutes)) return;
+                      const next = summaries.find(item => item.type === level);
+                      setSummaryLevel(level);
+                      if (next) pickMinutes(next, minutes);
+                      setPickedIds(ids => {
+                        const owned = new Set(summaries.map(item => item.id));
+                        const rest = ids.filter(id => !owned.has(id));
+                        return rest.length !== ids.length && next ? [...rest, next.id] : rest;
+                      });
+                    }}>
+                    {summaries.flatMap(item => {
+                      const level = item.type;
+                      if (!isSummaryLevel(level)) return [];
+                      return item.choices.map(minutes => (
+                        <option key={`${level}:${minutes}`} value={`${level}:${minutes}`}>
+                          {t(`replay.write.kind.${level}`)} · {writingLengthLabel(minutes, t, true)}
+                        </option>
+                      ));
+                    })}
+                  </select>
+                  <ChevronDown aria-hidden="true" />
+                </label>
+              </h3>
+              <p className={s.muted}>{t('replay.write.summaryByTime')}</p>
+              <div className={s.writingSuggestions}>
+                <div className={s.writingSuggestionCard}>
+                  <label className={s.writingSuggestionChoice}>
+                    <input type="checkbox" disabled={submitting} checked={pickedIds.includes(active.id)}
+                      onChange={event => {
+                        const checked = event.currentTarget.checked;
+                        const owned = new Set(summaries.map(item => item.id));
+                        setPickedIds(ids => {
+                          const rest = ids.filter(id => !owned.has(id));
+                          return checked ? [...rest, active.id] : rest;
+                        });
+                      }} />
+                    <strong>{active.name}</strong>
+                    <span className={s.writingSuggestClamp} title={active.description}>{active.description}</span>
+                  </label>
+                </div>
+              </div>
+            </section>;
+          }
           const canFold = key === 'topics' && group.length > 1;
           const open = !canFold || !folded.has(key);
           const foldLabel = open ? t('replay.collapseItem') : t('replay.expandItem');
@@ -519,35 +659,38 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
                   <div className={s.writingSuggestionSide}>
-                    {suggestion.choices.length === 1 ? <span className={s.muted}>{t('replay.write.estimate', { n: suggestion.minutes })}</span> :
+                    {spec && <span className={s.writingSuggestionKind}>{t(`replay.write.kind.${spec}`)}</span>}
                     <label className={s.writingTimeSelect}>
                       <select aria-label={t(`replay.write.group.${key}`) + ' · ' + t('replay.write.length')} disabled={submitting} value={chosenMinutes(suggestion)}
                         onChange={event => {
                           const minutes = Number(event.target.value);
-                          if (isWritingLength(minutes)) setMinuteOverrides(prev => ({ ...prev, [suggestion.id]: minutes }));
+                          if (isWritingLength(minutes)) pickMinutes(suggestion, minutes);
                         }}>
                         {suggestion.choices.map(minutes => (
-                          <option key={minutes} value={minutes}>{t('replay.write.estimate', { n: minutes })}</option>
+                          <option key={minutes} value={minutes}>{writingLengthLabel(minutes, t, true)}</option>
                         ))}
                       </select>
                       <ChevronDown aria-hidden="true" />
-                    </label>}
+                    </label>
                   </div>
-                  {spec && <small className={s.muted}>{t('replay.write.relatedProduct')} · {
-                    products?.find(p => p.id === suggestion.productId && p[spec])?.name ??
-                    t(products === undefined ? 'replay.write.loadingProducts' : 'replay.write.unconfirmed')}</small>}
+                  {spec && productField(spec, productFor(suggestion.id, spec),
+                    id => pickProduct(suggestion.id, id),
+                    pickedIds.includes(suggestion.id) && !productFor(suggestion.id, spec))}
                 </div>;
               })}
             </div>}
           </section>;
         })}
-        {waitingForProduct && <p role="status">{t(products === undefined ? 'replay.write.loadingProducts' : 'replay.write.productsUnavailable')}</p>}
-        {pilotTopic && pickedSuggestions.length > 1 && <p role="status">{locale==='zh'?'请单独审阅编程与测试主题。':'Select the coding and testing topic on its own to review it.'}</p>}
+        {productMissing && !submitting && <p className={s.writingProductNeeded} role="status">{t('replay.write.productNeeded')}</p>}
         <div className={s.writingSuggestActions}>
-          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || !!waitingForProduct || (!!pilotTopic && pickedSuggestions.length > 1)}
+          <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || productMissing}
             onClick={() => pilotTopic ? setReview(pilotTopic) : void generateSelected()}>
-            {pilotTopic ? (locale === 'zh' ? '在产品中审阅' : 'Review in Product') : t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
+            {pilotTopic ? t('replay.write.reviewProduct') : t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
           </button>
+          {single && <button type="button" className={s.writingSwitch} disabled={submitting}
+            onClick={() => openDraft({ ...single, minutes: chosenMinutes(single) }, undefined, 'new', [], single.type)}>
+            {t('replay.write.edit')}
+          </button>}
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
         </div>
         {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
@@ -1029,7 +1172,7 @@ export function ReplayWritingPanel({
                       if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
                     }}>
                       <option value="auto">{t('replay.write.autoLength')}</option>
-                      {WRITING_LENGTHS.map(minutes => <option key={minutes} value={minutes}>{t('replay.minutes', { n: minutes })}</option>)}
+                      {writingLengthChoices(meetingSeconds).map(minutes => <option key={minutes} value={minutes}>{writingLengthLabel(minutes, t)}</option>)}
                     </select>
                     <ChevronDown aria-hidden="true" />
                   </span>
