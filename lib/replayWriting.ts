@@ -275,15 +275,32 @@ export function conciseTitle(name: string): string {
   return text.slice(0, 16);
 }
 
-/** Count speech in the cited passages once, excluding gaps and unrelated lines between passages. */
+/** A model sometimes writes the display name instead of the type code. */
+function asWritingType(value: unknown): WritingType | undefined {
+  if (isWritingType(value)) return value;
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim().toLowerCase();
+  if (text === 'topic' || text === 'topics' || text.includes('recap')) return 'recap';
+  if (text === 'summary' || text === 'brief summary') return 'brief';
+  if (text === 'detailed' || text === 'detailed summary') return 'detail';
+  return undefined;
+}
+
+/** Line numbers the model cited. A range that runs past the transcript is cut to the lines that exist. */
 function passageLines(ranges: unknown, count: number): number[] {
-  if (!Array.isArray(ranges)) return [];
+  if (!Array.isArray(ranges) || count < 1) return [];
   const cited = new Set<number>();
+  const add = (from: number, to: number) => {
+    if (!Number.isInteger(from) || !Number.isInteger(to)) return;
+    const start = Math.max(1, Math.min(from, to));
+    const end = Math.min(count, Math.max(from, to));
+    if (start > end) return;
+    for (let id = start; id <= end; id++) cited.add(id);
+  };
   for (const range of ranges) {
-    if (!Array.isArray(range) || range.length !== 2) continue;
-    const [first, last] = range;
-    if (!Number.isInteger(first) || !Number.isInteger(last) || first < 1 || last > count) continue;
-    for (let id = first; id <= last; id++) cited.add(id);
+    if (typeof range === 'number') add(range, range);
+    else if (Array.isArray(range) && range.length === 1) add(range[0], range[0]);
+    else if (Array.isArray(range) && range.length >= 2) add(range[0], range[1]);
   }
   return [...cited];
 }
@@ -318,17 +335,18 @@ export function shapeWritingSuggestions(
   const parsed = items.flatMap((item): SuggestedWriting[] => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
     const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
-    const type = item?.type;
-    if (!name || !description || !isWritingType(type)) return [];
+    const type = asWritingType(item?.type);
+    if (!name || !description || !type) return [];
     const minutes = Number.isFinite(item.seconds) ? item.seconds / 60 : item.minutes;
     const productId = Number.isSafeInteger(item?.productId) ? item.productId as number : undefined;
     const suggestion = { name, description, ...suggestionMenu(type, meetingSeconds, Number.isFinite(minutes) ? minutes : undefined), type,
       ...(productId !== undefined ? { productId } : {}) };
     if (isSummaryLevel(type)) return [suggestion];
     const cited = passageLines(item.lineRanges, lines.length);
-    const sourceIds = cited.flatMap(i => lines[i - 1].id ?? []);
-    if (!sourceIds.length && lines.some(line => line.id !== undefined)) return [];
-    return [{ ...suggestion, sourceIds }];
+    const sourceIds = cited.flatMap(i => lines[i - 1]?.id ?? []);
+    // A recap with a name still belongs in the response. Missing line numbers must not erase it.
+    if (!sourceIds.length && type !== 'recap' && lines.some(line => line.id !== undefined)) return [];
+    return [{ ...suggestion, ...(sourceIds.length ? { sourceIds } : {}) }];
   });
   const summaries = SUMMARY_LEVELS.map((level): SuggestedWriting => {
     const found = parsed.find(item => item.type === level);
@@ -336,7 +354,14 @@ export function shapeWritingSuggestions(
     return { name, description: found?.description ?? fallback[level].description, type: level,
       ...suggestionMenu(level, meetingSeconds, found?.minutes) };
   });
-  const topics = parsed.filter(item => item.type === 'recap').slice(0, topicCount(meetingSeconds));
+  const foundTopics = parsed.filter(item => item.type === 'recap').slice(0, topicCount(meetingSeconds));
+  const lead = lines.find(row => row.content.trim())?.content.trim().replace(/\s+/g, ' ') ?? '';
+  const topics = foundTopics.length ? foundTopics : [{
+    name: (meetingTitle || lead || fallback.detail.name).slice(0, 80),
+    description: fallback.detail.description,
+    type: 'recap' as const,
+    ...suggestionMenu('recap', meetingSeconds),
+  }];
   const fitting = parsed.flatMap(item => {
     const type = item.type;
     if (!isEngineeringType(type)) return [];
