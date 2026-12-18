@@ -118,3 +118,10 @@
     justify-content: flex-end;
   }
 }
+
+/* A phone bottom sheet (More, views, leave…) is open, portrait or landscape: show the
+   prompt at the top instead of covering the sheet's rows */
+:global(body:has([data-km-action-sheet='open'])) .root {
+  top: calc(env(safe-area-inset-top, 0px) + 12px);
+  bottom: auto;
+}
