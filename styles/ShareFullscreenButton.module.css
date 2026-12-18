@@ -54,3 +54,26 @@
     transition: none;
   }
 }
+
+/* Filled view (data-km-share-fill on <html>; the shared screen itself is in roomStage.css): the
+   button stays on top, in the corner */
+:global(html[data-km-share-fill]) .button {
+  z-index: 11001;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+}
+
+@media (orientation: portrait) {
+  /* The turned view's bottom right corner is the screen's bottom left */
+  :global(html[data-km-share-fill]) .button,
+  :global(html[data-km-share-fill] body:has(.sky-meet-video-wrapper.has-screen-share.sidebar-collapsed)) .button {
+    right: auto;
+    left: max(12px, env(safe-area-inset-left, 0px));
+    bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    transform: rotate(90deg);
+  }
+
+  :global(html[data-km-share-fill]) .button:active {
+    transform: rotate(90deg) scale(0.94);
+  }
+}

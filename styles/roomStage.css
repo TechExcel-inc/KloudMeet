@@ -3472,3 +3472,29 @@
           }
 
 
+
+/* Phone, filled view of a share (lib/ShareFullscreenButton.tsx sets data-km-share-fill on <html>):
+   the shared screen covers the page; held upright, it is turned on its side */
+html[data-km-share-fill] .sky-meet-video-wrapper.has-screen-share .lk-focus-layout > .lk-participant-tile {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 11000 !important;
+  width: auto !important;
+  height: auto !important;
+  background: #000 !important;
+}
+@media (orientation: portrait) {
+  html[data-km-share-fill] .sky-meet-video-wrapper.has-screen-share .lk-focus-layout > .lk-participant-tile {
+    inset: auto !important;
+    top: 50% !important;
+    left: 50% !important;
+    width: 100vh !important;
+    width: 100dvh !important;
+    height: 100vw !important;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+/* The people row is under the filled view, so its collapse arrow is not offered there */
+html[data-km-share-fill] .webcam-collapse-toggle {
+  display: none !important;
+}
