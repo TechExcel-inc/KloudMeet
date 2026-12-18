@@ -48,7 +48,7 @@ function glide(scroller: HTMLElement, top: number, reduced: boolean, frame: { cu
  * it aloud in document order and highlights the sentence being read. Playing lives in the page
  * only: the file stays plain Markdown.
  */
-export function MarkdownWritingPage({ recordingKey, writing, presentation, shots, regenerating, notice, onEdit }: {
+export function MarkdownWritingPage({ recordingKey, writing, presentation, shots, regenerating, notice, onEdit, origin }: {
   recordingKey: string;
   writing: ReplayWriting;
   presentation: MeetingPresentation;
@@ -59,6 +59,8 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   notice?: { text: string; alert: boolean };
   /** Set for whoever manages the recording */
   onEdit?: () => void;
+  /** Meeting this write came from, shown beside LiveDoc Annotations */
+  origin?: { href: string; meetingId: number | null; length: number };
 }) {
   const { t } = useI18n();
   const writingId = writing.id;
@@ -293,6 +295,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
     proposals: plan?.marks.filter(mark => mark.line === line) ?? [],
     requestAI: !marks ? () => {setMarksState('generating'); setWantMarks(n => n+1)} : undefined,
     busy: marksState === 'generating',
+    origin,
   });
   const shown = shot ? replayPlan(plan, drawing) : null;
   const penClock = useMemo(() => current && clip ? {

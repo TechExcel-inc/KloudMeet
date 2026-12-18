@@ -14,13 +14,14 @@ import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, meetingSeconds, liveDoc, viewerName, visualVideoUrl, canManage }: {
+export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, canManage }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
   shots: ShareShot[];
   transcript: readonly WritingTranscriptLine[];
   meetingSeconds: number;
+  meetingId: number | null;
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   visualVideoUrl?: string;
@@ -129,9 +130,10 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   }
 
   const title = writing.name || writing.presentation.title;
+  const origin = { href: `/recordings/${encodeURIComponent(recordingKey)}`, meetingId, length: meetingSeconds };
   if (view === 'md') {
-    return <>
-      <MarkdownWritingPage key={`${writingId}:${shown?.version}`} recordingKey={recordingKey} writing={writing}
+    return <div className={s.writerFrame}>
+      <MarkdownWritingPage key={`${writingId}:${shown?.version}`} recordingKey={recordingKey} writing={writing} origin={origin}
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
@@ -143,7 +145,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
           if (!regenerating) setNotice('updated');
           apply(item);
         }} />}
-    </>;
+    </div>;
   }
   if (view === 'pdf') return <main className={s.sharedWritingPage}>
     <h1>{title}</h1>
@@ -170,7 +172,7 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
     <main className={scriptVisible ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
       <section className={s.stage}>
         <div className={s.videoCard}>
-          <SmartPlay annotationHost={annotationHost} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
+          <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
             shots={shots} transcript={transcript} liveDoc={liveDoc} viewerName={viewerName}
             visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
             playbackHost={null} renderSpeakerChart={() => null}>{null}</SmartPlay>

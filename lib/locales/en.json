@@ -1072,6 +1072,7 @@
   "replay.processing": "The recording is still being processed. Please try again later.",
   "replay.loginRequired": "Please log in to view the replay",
   "replay.back": "Back",
+  "replay.returnToMeeting": "Return to Meeting",
   "replay.peopleCount": "{n} people",
   "replay.peopleEmpty": "Nobody in the meeting at this moment",
   "replay.peopleCollapse": "Collapse",

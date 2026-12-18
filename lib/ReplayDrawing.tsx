@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef, type PointerEvent, type ReactNode } from 'react';
+import Link from 'next/link';
 import {
   ArrowUpRight,
   Type,
@@ -23,6 +24,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { authFetch } from './kloudSession';
+import { clock } from './writingDocument';
 import { useI18n } from './i18n';
 import {
   resizeElement,
@@ -79,6 +81,7 @@ export function useReplayDrawing({
   proposals,
   requestAI,
   busy,
+  origin,
 }: {
   recordingKey: string;
   writingId: string;
@@ -96,6 +99,8 @@ export function useReplayDrawing({
   proposals: PlannedMark[];
   requestAI?: () => void;
   busy: boolean;
+  /** Meeting this write came from. Shown just left of LiveDoc Annotations; the arrow and the id return there. */
+  origin?: { href: string; meetingId: number | null; length: number };
 }) {
   const { t } = useI18n();
   const label = (key: string) => t('replay.ink.' + key);
@@ -447,8 +452,22 @@ export function useReplayDrawing({
       </div>
     );
   }
+  const code = origin && origin.meetingId != null && origin.meetingId > 0 ? `Meeting${origin.meetingId}` : '';
+  const length = origin && origin.length > 0 ? clock(origin.length) : '';
   const toolbar = (
     <>
+      <div className={s.lead}>
+      {origin && (code || length) && (
+        <span className={s.origin}>
+          <Link className={s.originBack} data-meet-back="" href={origin.href} aria-label={t('replay.returnToMeeting')} title={t('replay.returnToMeeting')}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </Link>
+          {code && <Link className={s.originId} href={origin.href}>{code}</Link>}
+          {length && <span className={s.originTime}>{length}</span>}
+        </span>
+      )}
       <button
         className={s.toggle}
         type="button"
@@ -464,6 +483,7 @@ export function useReplayDrawing({
         {visible ? <Eye size={17} /> : <EyeOff size={17} />}
         <span>{label('visibility')}</span>
       </button>
+      </div>
       {visible && (editable || frames.length > 0) && (
         <div className={s.secondary} data-ink-row="">
           {paused && (

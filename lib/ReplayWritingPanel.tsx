@@ -3,6 +3,7 @@
 import { SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
@@ -125,6 +126,7 @@ export function ReplayWritingPanel({
   onSeek?: (sec: number) => void;
 }) {
   const { t } = useI18n();
+  const router = useRouter();
   const [pilotEnabled, setPilotEnabled] = useState(false);
   const [review, setReview] = useState<WritingSuggestion>();
   useEffect(() => {
@@ -919,7 +921,7 @@ export function ReplayWritingPanel({
             {current?.presentation && <button type="button" onClick={() => {
               closeActions();
               const path = writingSharePath(recordingShareKey, current, 'md');
-              window.open(`${path}${path.includes('?') ? '&' : '?'}play=1`, '_blank', 'noopener');
+              router.push(`${path}${path.includes('?') ? '&' : '?'}play=1`);
             }}>
               <Play aria-hidden="true" /><span>{t('replay.write.playLiveDoc')}</span>
             </button>}

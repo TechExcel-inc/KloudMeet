@@ -23,6 +23,24 @@
 }
 
 /* ───────────── Header ───────────── */
+.writerFrame {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--km-bg-subtle);
+  color: var(--km-text);
+  font-family: var(--km-font);
+}
+
+.writerFrame .sharedWritingScroll {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
 .header {
   position: sticky;
   top: 0;
@@ -1033,6 +1051,15 @@
 }
 
 .backBtn:hover {
+  background: var(--km-hover);
+}
+
+.header [data-meet-back] {
+  background: var(--km-bg-subtle);
+  color: var(--km-text);
+}
+
+.header [data-meet-back]:hover {
   background: var(--km-hover);
 }
 

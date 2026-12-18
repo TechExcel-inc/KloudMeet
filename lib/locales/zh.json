@@ -1062,6 +1062,7 @@
   "replay.processing": "录制仍在处理中，请稍后重试。",
   "replay.loginRequired": "请登录后再查看回放",
   "replay.back": "返回",
+  "replay.returnToMeeting": "返回会议",
   "replay.peopleCount": "{n} 人",
   "replay.peopleEmpty": "这一刻没有人在会里",
   "replay.peopleCollapse": "收起",

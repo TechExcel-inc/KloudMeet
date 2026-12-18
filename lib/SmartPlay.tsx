@@ -28,7 +28,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
@@ -46,6 +46,8 @@ export function SmartPlay({
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
   annotationHost: HTMLElement | null;
+  /** Meeting this write came from, shown beside LiveDoc Annotations */
+  origin?: { href: string; meetingId: number | null; length: number };
   renderSpeakerChart: (
     lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
     duration: number,
@@ -287,6 +289,7 @@ export function SmartPlay({
     recordingKey, writingId, section: selection.index, line,
     frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? null,
     paused: !playing && !buffering && !!clip && !error,
+    origin,
     proposals: rawPlan?.marks.filter(mark => mark.line === line) ?? [],
     requestAI: matched && !marks ? () => {setMarksState('generating');setWantMarks(n=>n+1)} : undefined,
     busy: marksState === 'generating',

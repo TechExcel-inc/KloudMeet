@@ -73,6 +73,39 @@ function placeRowMenu(anchor: HTMLElement, menu: HTMLElement): void {
 
 type MeetingListScope = 'all' | 'hosted';
 
+const LIST_PLACE = 'skymeet-meeting-list-place';
+
+type ListPlace = {
+  scroll: number;
+  page: number;
+  pageSize: number;
+  scope: MeetingListScope;
+  jump: Ymd | null;
+  selected: number | null;
+};
+
+function readListPlace(): ListPlace | null {
+  try {
+    const raw = sessionStorage.getItem(LIST_PLACE);
+    if (!raw) return null;
+    const place = JSON.parse(raw) as Partial<ListPlace>;
+    if (typeof place.scroll !== 'number' || !Number.isFinite(place.scroll)) return null;
+    if (typeof place.page !== 'number' || place.page < 1) return null;
+    if (place.scope !== 'all' && place.scope !== 'hosted') return null;
+    const jump = typeof place.jump === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(place.jump) ? place.jump : null;
+    return {
+      scroll: Math.max(0, place.scroll),
+      page: place.page,
+      pageSize: typeof place.pageSize === 'number' && place.pageSize > 0 ? place.pageSize : 15,
+      scope: place.scope,
+      jump,
+      selected: typeof place.selected === 'number' ? place.selected : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Go to date: the list starts at the picked day — everything dated before the next day's midnight. */
 function jumpBefore(day: Ymd | null): string | null {
   if (!day) return null;
@@ -201,9 +234,33 @@ export function DashboardView({
   const [datePicker, setDatePicker] = useState<{ anchor: HTMLElement; day: Ymd } | null>(null);
   // The list scrolls inside its card; a new page, size, scope or date starts at the top
   const meetingListScrollRef = useRef<HTMLDivElement>(null);
+  const savedList = useRef<ListPlace | null>(null);
+  useLayoutEffect(() => {
+    const place = readListPlace();
+    if (!place) return;
+    savedList.current = place;
+    setPage(place.page);
+    setPageSize(place.pageSize);
+    setMeetingScope(place.scope);
+    setJumpDate(place.jump);
+    setSelectedMeetingId(place.selected);
+  }, []);
   useEffect(() => {
+    if (savedList.current) return;
     meetingListScrollRef.current?.scrollTo({ top: 0 });
   }, [page, pageSize, meetingScope, jumpDate]);
+  const listFetched = useRef(false);
+  useLayoutEffect(() => {
+    const place = savedList.current;
+    if (!place || !listFetched.current || loadingMeetings || page !== place.page) return;
+    const id = place.selected;
+    const card = id != null ? meetingCardRefs.current.get(id) : undefined;
+    if (!card) return;
+    if (selectedMeetingId !== id) setSelectedMeetingId(id);
+    card.scrollIntoView({ block: 'center', inline: 'nearest' });
+    savedList.current = null;
+    try { sessionStorage.removeItem(LIST_PLACE); } catch { /* ignore */ }
+  }, [loadingMeetings, dbMeetings, page, selectedMeetingId]);
   const [meetingConflict, setMeetingConflict] = useState<{
     activeMeeting: ActiveMeetingInfo;
     pendingIntent: MeetingStartIntent;
@@ -303,7 +360,10 @@ export function DashboardView({
 
   const fetchMeetings = useCallback((searchTerm?: string, pageOverride?: number) => {
     const term = searchTerm ?? searchQueryRef.current;
-    if (!userToken && !userId) return;
+    if (!userToken && !userId) {
+      listFetched.current = true;
+      return;
+    }
     const currentPage = pageOverride ?? pageRef.current;
     const gen = ++meetingsFetchGenRef.current;
     setLoadingMeetings(true);
@@ -334,7 +394,9 @@ export function DashboardView({
         reportPageError.current();
       })
       .finally(() => {
-        if (gen === meetingsFetchGenRef.current) setLoadingMeetings(false);
+        if (gen !== meetingsFetchGenRef.current) return;
+        listFetched.current = true;
+        setLoadingMeetings(false);
       });
   }, [userId, userToken]);
 
@@ -357,6 +419,10 @@ export function DashboardView({
   }, [searchQuery, fetchMeetings]);
 
   useEffect(() => {
+    if (savedList.current) {
+      prevScopeRef.current = meetingScope;
+      return;
+    }
     if (prevScopeRef.current === meetingScope) return;
     prevScopeRef.current = meetingScope;
     if (pageRef.current !== 1) {
@@ -367,6 +433,10 @@ export function DashboardView({
   }, [meetingScope, fetchMeetings]);
 
   useEffect(() => {
+    if (savedList.current) {
+      prevJumpDateRef.current = jumpDate;
+      return;
+    }
     if (prevJumpDateRef.current === jumpDate) return;
     prevJumpDateRef.current = jumpDate;
     if (pageRef.current !== 1) {
@@ -1196,8 +1266,15 @@ export function DashboardView({
       : undefined;
     const openFinished = finishedPath
       ? () => {
-          if (replay) window.open(finishedPath, '_blank', 'noopener,noreferrer');
-          else router.push(finishedPath);
+          if (replay) {
+            try {
+              sessionStorage.setItem(LIST_PLACE, JSON.stringify({
+                scroll: meetingListScrollRef.current?.scrollTop ?? 0,
+                page, pageSize, scope: meetingScope, jump: jumpDate, selected: m.id,
+              } satisfies ListPlace));
+            } catch { /* ignore */ }
+          }
+          router.push(finishedPath);
         }
       : undefined;
     const canOpenRoom = notHeld || (!isLive && !finished && !canceled && !!m.scheduledFor);

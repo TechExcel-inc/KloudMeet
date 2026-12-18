@@ -170,6 +170,53 @@
   box-shadow: 0 0 0 2px #706aea;
 }
 
+.lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--km-text, inherit);
+  font: 600 13px system-ui;
+}
+.originBack,
+.originId {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
+}
+.originBack {
+  flex: none;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--km-radius-sm, 8px);
+  /* The writing page is already --km-bg-subtle, so the replay back button's fill would vanish here. */
+  background: var(--km-surface, #fff);
+  color: var(--km-text, #1f1f1f);
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.originBack:hover {
+  background: color-mix(in srgb, var(--km-text, #1f1f1f) 8%, var(--km-surface, #fff));
+}
+.originId {
+  font-size: 15px;
+  font-weight: 700;
+}
+.originId:hover {
+  color: var(--km-primary, #706aea);
+}
+.originTime {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
 .toggle {
   display: inline-flex;
   align-items: center;
