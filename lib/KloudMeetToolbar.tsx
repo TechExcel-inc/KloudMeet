@@ -3059,7 +3059,10 @@ export function KloudMeetToolbar({
             className={`${styles.actionSheetOverlay} ${activeSheet ? styles.open : ''}`}
             onClick={() => setActiveSheet(null)}
           />
-          <div className={`${styles.actionSheet} ${activeSheet ? styles.open : ''}`}>
+          <div
+            className={`${styles.actionSheet} ${activeSheet ? styles.open : ''}`}
+            data-km-action-sheet={activeSheet ? 'open' : undefined}
+          >
             <div className={styles.actionSheetHeader}>
               <span className={styles.actionSheetTitle}>
                 {activeSheet === 'views'

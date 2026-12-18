@@ -1865,7 +1865,9 @@
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--km-panel-surface);
+  /* Same card as the desktop toolbar menus: a hint of blue, not the panel's indigo glow */
+  background: var(--km-menu-card);
+  border-top: 1px solid var(--km-menu-border);
   color: var(--km-stage-text, #e8eaed);
   font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   border-top-left-radius: 20px;
@@ -1886,7 +1888,7 @@
   justify-content: space-between;
   margin-bottom: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--km-menu-line, rgba(255, 255, 255, 0.08));
 }
 .actionSheetTitle {
   font-size: 16px;
@@ -2577,6 +2579,16 @@
 }
 .toolbarBubble:not(.toolbarBubblePanel) .moreAccountBtn {
   border-bottom-color: var(--km-menu-line);
+}
+.actionSheet .menuDivider,
+.actionSheet > .moreAccountBtn {
+  border-color: var(--km-menu-line);
+}
+.actionSheet .menuDivider {
+  background: var(--km-menu-line);
+}
+.actionSheetList .actionSheetItem.active {
+  background: rgba(255, 255, 255, 0.07);
 }
 .toolbarBubbleList .actionSheetItem:hover,
 .desktopPopupMenuList .actionSheetItem:hover {
