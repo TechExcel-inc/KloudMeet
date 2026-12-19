@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { PanelRightClose, PanelRightOpen } from 'lucide-react';
+import { Download, ExternalLink, Link2, PanelRightClose, PanelRightOpen, Share2 } from 'lucide-react';
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import type { ReplayWriting, WritingTranscriptLine } from '@/lib/replayWriting';
-import { aiWriterPath, type WritingReplayView } from '@/lib/recordingReplayPath';
+import { writingPlayPath } from './writingPlayPath';
+import { writingSharePath, aiWriterPath, type WritingReplayView } from '@/lib/recordingReplayPath';
 import type { ShareShot } from '@/lib/shareShot';
+import { resolveLiveDocBaseUrl } from './livedoc/client';
 import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
@@ -62,6 +64,21 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   const [panelWidth, setPanelWidth] = useState<number>();
   const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{ url: string; copied: boolean }>();
+  useEffect(() => {
+    if (!copyStatus?.copied) return;
+    const timer = window.setTimeout(() => setCopyStatus(undefined), 2500);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+  async function copyPdfLink(path: string) {
+    const url = new URL(path, window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopyStatus({ url, copied: true });
+    } catch {
+      setCopyStatus({ url, copied: false });
+    }
+  }
   const [downloading, setDownloading] = useState(false);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
@@ -146,6 +163,35 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
           apply(item);
         }} />}
     </div>;
+  }
+  if (view === 'pdf' && writing.pdf && new URLSearchParams(window.location.search).get('play') === '1') {
+    const pdf = writing.pdf;
+    // LiveDoc owns annotation and Sync playback. Do not start a competing AI audio track.
+    const url = `${resolveLiveDocBaseUrl()}/attachment/${pdf.attachmentId}?syncOnlyAnnotations=1`;
+    return <main className={s.writerFrame}>
+      <header className={s.pdfActions}>
+        <a href={origin.href} className={s.replayBtn}>{t('replay.returnToMeeting')}</a>
+        <strong title={pdf.name}>{pdf.name}</strong>
+        <button type="button" className={s.replayBtn} disabled={downloading} onClick={() => void downloadPdf(pdf.name)}>
+          <Download size={16} aria-hidden="true" />{t(downloading ? 'replay.write.pdfStage.render' : 'replay.write.savePdf')}
+        </button>
+        <button type="button" className={s.replayBtn} onClick={() => void copyPdfLink(writingPlayPath(recordingKey, writing, 'pdf'))}>
+          <Share2 size={16} aria-hidden="true" />{t('replay.write.sharePlayback')}
+        </button>
+        <button type="button" className={s.replayBtn} onClick={() => void copyPdfLink(writingSharePath(recordingKey, writing, 'pdf'))}>
+          <Link2 size={16} aria-hidden="true" />{t('replay.write.copyPdfLink')}
+        </button>
+        <a href={url} target="_blank" rel="noopener noreferrer" className={s.iconBtn}
+          title={t('replay.write.openPdfTab')} aria-label={t('replay.write.openPdfTab')}><ExternalLink size={16} /></a>
+      </header>
+      {copyStatus?.copied && <p className={s.writingNotice} role="status">{t('replay.write.linkCopied')}</p>}
+      {copyStatus && !copyStatus.copied && <label className={s.writingShareFallback}>
+        {t('replay.write.copyManually')}
+        <input readOnly value={copyStatus.url} onFocus={event => event.currentTarget.select()} />
+      </label>}
+      {downloadFailed && <p role="alert">{t('replay.write.pdfDownloadFailed')}</p>}
+      <iframe className={s.writingPdfFrame} src={url} allow="microphone; autoplay" title={pdf.name} allowFullScreen />
+    </main>;
   }
   if (view === 'pdf') return <main className={s.sharedWritingPage}>
     <h1>{title}</h1>

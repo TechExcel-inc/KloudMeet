@@ -761,9 +761,13 @@ export default function ReplayPage() {
     setSharedWritingView(replayWritingView(window.location.search));
   }, [id, link]);
   /** This page's own address, to come back to after signing in */
-  const ownPath = useCallback(() => link ? aiWriterPath(link.code, link.view)
+  const ownPath = useCallback(() => {
+    const path = link ? aiWriterPath(link.code, link.view)
     : /^\/AIWriter\//.test(window.location.pathname) ? window.location.pathname + window.location.search
-      : recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search)), [id, link]);
+      : recordingReplayPath(id, replayWritingId(window.location.search), replayWritingView(window.location.search));
+    return new URLSearchParams(window.location.search).get('play') === '1' && !path.includes('play=1')
+      ? path + (path.includes('?') ? '&' : '?') + 'play=1' : path;
+  }, [id, link]);
   const signIn = () => { window.location.href = `/?next=${encodeURIComponent(ownPath())}`; };
   const [reloadKey, setReloadKey] = useState(0);
   const [sessionOn, setSessionOn] = useState(false);
@@ -772,6 +776,7 @@ export default function ReplayPage() {
   const [captionsOpen, setCaptionsOpen] = useState(true);
   const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
   const smartPlay = writingPlayback;
+  const playSelectedWrite = useRef<(() => void) | null>(null);
   const selectedWriteId = useRef<string | null>(null);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
@@ -1350,7 +1355,7 @@ export default function ReplayPage() {
         <section className={s.stage}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
-              <SmartPlay onJump={seekTo} annotationHost={annotationHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
+              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
                 presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
@@ -1505,7 +1510,8 @@ export default function ReplayPage() {
                   activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
                   onSmartPlay={(writingId, recap) => {
                     pauseClock();
-                    setSmartPlay({ writingId, presentation: recap, autoPlay: true });
+                    if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current();
+                    else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
                   }}
                   onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
                   notesOnly={notesOnly} shots={recording.shots ?? []} onSeek={seekTo}

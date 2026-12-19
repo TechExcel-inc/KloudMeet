@@ -71,7 +71,7 @@ export async function approvalPage(req, res, store, host) {
   let body = 'This request has expired. Return to SiMeet and try again.';
   if (entry && req.method === 'GET') {
     body = `<h2>Allow ${entry.origin} to use Pilot?</h2>
-    <p>When you start a review, Pilot can open SiMeet in Chrome, inspect read-only controls and send meeting excerpts, the spec and screenshots to Astra.</p>
+    <p>When you refine AI Write suggestions, Pilot sends transcript excerpts to Astra. When you start a review, Pilot can open SiMeet in Chrome, inspect read-only controls and send meeting excerpts, the spec and screenshots to Astra.</p>
     <p>This browser can reconnect for up to 7 days, until Pilot restarts or you disconnect in SiMeet.</p>
     <form method="post"><input type="hidden" name="nonce" value="${entry.nonce}">
     <button name="decision" value="allow">Allow and continue</button>

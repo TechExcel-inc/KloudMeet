@@ -1,10 +1,12 @@
 'use client';
 
+import { refineSummaryTiming } from './pilotSummaryTiming';
 import { SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
-import { ChevronDown, Pencil, Play, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
+import { ChevronDown, Pencil, Play, BookOpen, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
+import { writingPlayPath } from './writingPlayPath';
 import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
 import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
@@ -28,8 +30,8 @@ type ImprovementOption = (typeof improvementOptions)[number];
 /** The suggestion groups, in the order they are shown, and the write types in each. */
 const SUGGESTION_GROUPS = [
   { key: 'summary', types: ['brief', 'detail'] },
-  { key: 'topics', types: ['recap'] },
   { key: 'engineering', types: ['coding', 'testing'] },
+  { key: 'topics', types: ['recap'] },
 ] as const satisfies ReadonlyArray<{ key: string; types: readonly WritingType[] }>;
 type SuggestionGroup = (typeof SUGGESTION_GROUPS)[number]['key'];
 
@@ -65,6 +67,7 @@ function WritingProgressCard({ title, detail, pct }: { title: string; detail: st
 }
 
 type PdfExport = {
+  play?: boolean;
   writingId: string;
   /** What is being saved to LiveDoc: the PDF, or the Markdown document */
   kind: 'pdf' | 'markdown';
@@ -197,7 +200,33 @@ export function ReplayWritingPanel({
     try { localStorage.setItem(LAST_PRODUCT, String(productId)); } catch { /* Ask again next time. */ }
   }
   const [batchFailed, setBatchFailed] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [saving, setSubmitting] = useState(false);
+  const [timingState, setTimingState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+  const [approvalUrl, setApprovalUrl] = useState('');
+  const timingRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => timingRequest.current?.abort(), [endpoint]);
+  const submitting = saving || timingState === 'busy';
+
+  async function refineTiming() {
+    if (!suggestedAt || submitting) return;
+    const controller = new AbortController();
+    timingRequest.current = controller;
+    setTimingState('busy');
+    try {
+      const result = await refineSummaryTiming(endpoint, suggestedAt, controller.signal, setApprovalUrl);
+      if (controller.signal.aborted) return;
+      setSuggestions(result.suggestions);
+      setSuggestedAt(result.suggestedAt);
+      setMinuteOverrides(prev => Object.fromEntries(Object.entries(prev).filter(([id]) =>
+        !result.suggestions.some(item => item.id === id && isSummaryLevel(item.type)))));
+      setPickedIds(ids => ids.filter(id => result.suggestions.some(item => item.id === id)));
+      setTimingState('done');
+    } catch {
+      if (!controller.signal.aborted) setTimingState('failed');
+    } finally {
+      if (timingRequest.current === controller) setApprovalUrl('');
+    }
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const actions = useRef<HTMLDetailsElement>(null);
@@ -342,6 +371,7 @@ export function ReplayWritingPanel({
       if (controller.signal.aborted) return;
       const subject = typeof result?.meetingTitle === 'string' ? result.meetingTitle : '';
       const list: WritingSuggestion[] = Array.isArray(result?.suggestions) ? result.suggestions : [];
+      setTimingState('idle');
       setSuggestions(list.map(item => {
         if (item.type !== 'brief' && item.type !== 'detail') return item;
         const name = summaryCardTitle(item.name, subject) || item.name;
@@ -462,7 +492,7 @@ export function ReplayWritingPanel({
     const picked = overrides[suggestion.id];
     if (picked && choices.includes(picked)) return picked;
     const remembered = prefs[suggestion.type ?? 'recap'];
-    if (remembered && choices.includes(remembered)) return remembered;
+    if (!isSummaryLevel(suggestion.type) && remembered && choices.includes(remembered)) return remembered;
     return choices.includes(suggestion.minutes) ? suggestion.minutes : choices[choices.length - 1];
   }
 
@@ -476,6 +506,7 @@ export function ReplayWritingPanel({
       }
       return next;
     });
+    if (isSummaryLevel(type)) return;
     setLengthPrefs(prev => {
       const next = type === 'coding' || type === 'testing'
         ? { ...prev, coding: minutes, testing: minutes }
@@ -576,39 +607,38 @@ export function ReplayWritingPanel({
             });
             const active = summaries.find(item => item.type === summaryLevel) ?? summaries[0];
             if (!active || !isSummaryLevel(active.type)) return null;
-            const summaryValue = `${active.type}:${chosenMinutes(active)}`;
             return <section key={key}>
-              <h3 className={s.writingSuggestHead + ' ' + s.writingSummaryHead}>
-                <span>{t('replay.write.group.summary')}</span>
-                <label className={s.writingTimeSelect + ' ' + s.writingSummaryLevel}>
-                  <select aria-label={t('replay.write.summaryLevel')} disabled={submitting} value={summaryValue}
-                    onChange={event => {
-                      const [level, raw] = event.target.value.split(':');
-                      const minutes = Number(raw);
-                      if (!isSummaryLevel(level) || !isWritingLength(minutes)) return;
-                      const next = summaries.find(item => item.type === level);
-                      setSummaryLevel(level);
-                      if (next) pickMinutes(next, minutes);
-                      setPickedIds(ids => {
-                        const owned = new Set(summaries.map(item => item.id));
-                        const rest = ids.filter(id => !owned.has(id));
-                        return rest.length !== ids.length && next ? [...rest, next.id] : rest;
-                      });
-                    }}>
-                    {summaries.flatMap(item => {
-                      const level = item.type;
-                      if (!isSummaryLevel(level)) return [];
-                      return item.choices.map(minutes => (
-                        <option key={`${level}:${minutes}`} value={`${level}:${minutes}`}>
-                          {t(`replay.write.kind.${level}`)} · {writingLengthLabel(minutes, t, true)}
-                        </option>
-                      ));
-                    })}
-                  </select>
-                  <ChevronDown aria-hidden="true" />
-                </label>
-              </h3>
+              <h3 className={s.writingSuggestHead}>{t('replay.write.group.summary')}</h3>
               <p className={s.muted}>{t('replay.write.summaryByTime')}</p>
+              {summaries.map(item => {
+                const level = item.type;
+                if (!isSummaryLevel(level)) return null;
+                const label = t(`replay.write.kind.${level}`);
+                return <div key={level} className={s.summaryTimes} role="group" aria-label={label}>
+                  <strong>{label}</strong>
+                  {item.choices.map(minutes => <button type="button" key={minutes} disabled={submitting}
+                    aria-pressed={active.id === item.id && chosenMinutes(item) === minutes}
+                    onClick={() => {
+                      setSummaryLevel(level);
+                      pickMinutes(item, minutes);
+                      setPickedIds(ids => [...ids.filter(id => !summaries.some(row => row.id === id)), item.id]);
+                    }}>
+                    {minutes === item.minutes && <span role="img" aria-label={t('replay.write.recommended')}>★ </span>}
+                    {writingLengthLabel(minutes, t)}
+                  </button>)}
+                </div>;
+              })}
+              {suggestedAt && <details className={s.summaryPilot}>
+                <summary>{t('replay.write.pilotTiming')}</summary>
+                <p>{t('replay.write.pilotShare')}</p>
+                {timingState !== 'busy' && <button type="button" className={s.writingSwitch} disabled={submitting}
+                  onClick={refineTiming}>{t('replay.write.pilotTiming')}</button>}
+                <div role="status">{approvalUrl
+                  ? <a href={approvalUrl} target="_blank" rel="noopener noreferrer">{t('replay.write.pilotAllow')} ↗</a>
+                  : timingState !== 'idle' && t(`replay.write.timing.${timingState}`)}</div>
+                {timingState === 'busy' && <button type="button" className={s.writingSuggestAgain}
+                  onClick={() => { timingRequest.current?.abort(); setApprovalUrl(''); setTimingState('idle'); }}>{t('common.cancel')}</button>}
+              </details>}
               <div className={s.writingSuggestions}>
                 <div className={s.writingSuggestionCard}>
                   <label className={s.writingSuggestionChoice}>
@@ -687,7 +717,7 @@ export function ReplayWritingPanel({
         <div className={s.writingSuggestActions}>
           <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || productMissing}
             onClick={() => pilotTopic ? setReview(pilotTopic) : void generateSelected()}>
-            {pilotTopic ? t('replay.write.reviewProduct') : t(submitting ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
+            {pilotTopic ? t('replay.write.reviewProduct') : t(saving ? 'replay.write.saving' : 'replay.write.generateBatch', { n: pickedSuggestions.length })}
           </button>
           {single && <button type="button" className={s.writingSwitch} disabled={submitting}
             onClick={() => openDraft({ ...single, minutes: chosenMinutes(single) }, undefined, 'new', [], single.type)}>
@@ -720,13 +750,27 @@ export function ReplayWritingPanel({
     }
   }
 
+  function playDocument(item: ReplayWriting, view: 'md' | 'pdf') {
+    const path = writingPlayPath(recordingShareKey, item, view);
+    // Older writes use the same recording route, which reads its query on mount.
+    if (item.code) router.push(path);
+    else window.location.assign(path);
+  }
+
   function openPdf(pdf: NonNullable<ReplayWriting['pdf']>) {
     setPdfViewer({ name: pdf.name, url: pdfUrl(pdf.attachmentId) });
   }
 
-  async function generatePdf(item: ReplayWriting) {
+  // If the user moved away while exporting, keep the attachment without interrupting their new view.
+  const exportSelection = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    exportSelection.current = selected;
+    return () => { exportSelection.current = undefined; };
+  }, [selected]);
+
+  async function generatePdf(item: ReplayWriting, play = false) {
     if (pdfBusy) return;
-    const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'pdf', stage });
+    const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'pdf', stage, play });
     setStage('render');
     try {
       const query = new URLSearchParams({ write: item.id });
@@ -747,8 +791,10 @@ export function ReplayWritingPanel({
         if (!response.ok) throw new Error('Could not link the LiveDoc attachment');
       }
       const { pdf } = await response.json();
+      if (!pdf?.attachmentId) throw new Error('Missing PDF attachment');
       setWritings(items => items.map(entry => entry.id === item.id ? { ...entry, pdf } : entry));
       setStage('done');
+      if (play && exportSelection.current === item.id) playDocument(item, 'pdf');
     } catch {
       setStage('error');
     }
@@ -918,21 +964,37 @@ export function ReplayWritingPanel({
             <Menu aria-hidden="true" />
           </summary>
           <div className={s.writingMenu + ' ' + s.writingActionMenu}>
-            {current?.presentation && <button type="button" onClick={() => {
-              closeActions();
-              const path = writingSharePath(recordingShareKey, current, 'md');
-              router.push(`${path}${path.includes('?') ? '&' : '?'}play=1`);
-            }}>
-              <Play aria-hidden="true" /><span>{t('replay.write.playLiveDoc')}</span>
-            </button>}
-            {current?.presentation && <button type="button" onClick={() => {
-              closeActions();
-              setCopiedLink(undefined);
-              setManualLink(undefined);
-              setShareOpen(true);
-            }}>
-              <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
-            </button>}
+            {current?.presentation && <>
+              <button type="button" onClick={() => {
+                closeActions();
+                if (current.presentation) onSmartPlay(current.id, current.presentation);
+              }}>
+                <Play aria-hidden="true" /><span>{t('replay.play')}<small>{t('replay.write.playHint')}</small></span>
+              </button>
+              <button type="button" onClick={() => {
+                closeActions();
+                playDocument(current, 'md');
+              }}>
+                <BookOpen aria-hidden="true" /><span>{t('replay.write.playLiveDoc')}<small>{t('replay.write.liveDocHint')}</small></span>
+              </button>
+              {(canManage || current.pdf) && <button type="button" disabled={pdfBusy} onClick={() => {
+                closeActions();
+                if (current.pdf) playDocument(current, 'pdf');
+                else if (canManage) void generatePdf(current, true);
+              }}>
+                <FileDown aria-hidden="true" /><span>{t('replay.write.pdfPlay')}<small>{t('replay.write.pdfPlayHint')}</small></span>
+              </button>}
+              <hr />
+              <button type="button" onClick={() => {
+                closeActions();
+                setCopiedLink(undefined);
+                setManualLink(undefined);
+                setShareOpen(true);
+              }}>
+                <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
+              </button>
+              <hr />
+            </>}
             {!canManage && !signedIn && <button type="button" className={s.writingSignIn}
               onClick={onSignIn}>
               {t('replay.write.signIn')}
@@ -943,25 +1005,21 @@ export function ReplayWritingPanel({
               <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
             <button type="button" disabled={!current?.presentation || !canCreate}
               onClick={() => canReviewProduct ? reviewCurrent() : current && openDraft(current, current, 'improve')}><Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span></button>
-            <button type="button" disabled={!canManage || !current || current.status === 'GENERATING'}
-              className={s.writingDanger} onClick={() => current && openDraft({ ...current, name: writeName(current) }, current, 'delete')}>
-              <Trash2 aria-hidden="true" /><span>{t('replay.write.deleteAction')}</span></button>
             {canManage && <>
-              <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
-                if (!current) return;
-                closeActions();
-                if (current.pdf) openPdf(current.pdf);
-                else void generatePdf(current);
-              }}><FileDown aria-hidden="true" /><span>{t(current?.pdf ? 'replay.write.openPdfInLiveDoc' : 'replay.write.exportPdf')}</span></button>
+              <button type="button" disabled={!current?.presentation}
+                onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
               <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
                 if (!current) return;
                 closeActions();
                 if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
                 else void saveMarkdownDoc(current);
               }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>
-              <button type="button" disabled={!current?.presentation}
-                onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
             </>}
+            <hr />
+            <button type="button" disabled={!canManage || !current || current.status === 'GENERATING'}
+              className={s.writingDanger} onClick={() => current && openDraft({ ...current, name: writeName(current) }, current, 'delete')}>
+              <Trash2 aria-hidden="true" /><span>{t('replay.write.deleteAction')}</span></button>
+
           </div>
         </details>
       </div>}
@@ -986,6 +1044,7 @@ export function ReplayWritingPanel({
               ['markdown', current.markdownDoc ? markdownDocUrl(current.markdownDoc.attachmentId)
                 : writingSharePath(recordingShareKey, current, 'md')],
               ['playback', writingSharePath(recordingShareKey, current, 'playback')],
+              ['pdfPlayback', current.pdf ? writingPlayPath(recordingShareKey, current, 'pdf') : undefined],
               ['liveDoc', current.pdf ? pdfUrl(current.pdf.attachmentId) : undefined],
               ['pdf', current.pdf ? writingSharePath(recordingShareKey, current, 'pdf') : undefined],
             ] as const).map(([kind, path]) => {
@@ -1028,7 +1087,7 @@ export function ReplayWritingPanel({
       </dialog>}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>
         {pdfBusy ? <WritingProgressCard
-          title={t(pdfExport.kind === 'markdown' ? 'replay.write.saveMarkdownDoc' : 'replay.write.exportPdf')}
+          title={t(pdfExport.kind === 'markdown' ? 'replay.write.saveMarkdownDoc' : pdfExport.play ? 'replay.write.pdfPlay' : 'replay.write.exportPdf')}
           detail={t(pdfExport.kind === 'markdown' && pdfExport.stage !== 'upload'
             ? `replay.write.mdStage.${pdfExport.stage}` : `replay.write.pdfStage.${pdfExport.stage}`)}
           pct={{ render: 0, upload: 33, link: 67, done: 100, error: 0 }[pdfExport.stage]}
@@ -1044,14 +1103,14 @@ export function ReplayWritingPanel({
               <button type="button" className={s.primaryBtn} onClick={() => {
                 if (pdfExport.kind === 'markdown') {
                   if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
-                } else if (current.pdf) openPdf(current.pdf);
-              }}>{t(pdfExport.kind === 'markdown' ? 'replay.write.openMarkdownDoc' : 'replay.write.openPdfInLiveDoc')}</button>
+                } else if (current.pdf) playDocument(current, 'pdf');
+              }}>{t(pdfExport.kind === 'markdown' ? 'replay.write.openMarkdownDoc' : 'replay.write.pdfPlay')}</button>
               <button type="button" className={s.replayBtn} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </> : <>
             <p role="alert">{t(pdfExport.kind === 'markdown' ? 'replay.write.markdownDocFailed' : 'replay.write.pdfTransferFailed')}</p>
             <div className={s.writingPdfStatusActions}>
-              <button type="button" className={s.primaryBtn} onClick={() => void (pdfExport.kind === 'markdown' ? saveMarkdownDoc(current) : generatePdf(current))}>{t('replay.write.retry')}</button>
+              <button type="button" className={s.primaryBtn} onClick={() => void (pdfExport.kind === 'markdown' ? saveMarkdownDoc(current) : generatePdf(current, pdfExport.play))}>{t('replay.write.retry')}</button>
               <button type="button" className={s.replayBtn} onClick={() => setPdfExport(undefined)}>{t('replay.write.close')}</button>
             </div>
           </>}
@@ -1199,7 +1258,7 @@ export function ReplayWritingPanel({
               onClick={cancelDialog}>{t('replay.write.cancel')}</button>
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               disabled={submitting || !validDraft}>
-              {t(submitting ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' || editLanguageChanged ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.improve' : 'replay.write.generate')}
+              {t(saving ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' || editLanguageChanged ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? 'replay.write.improve' : 'replay.write.generate')}
             </button>
           </div>
         </form>}

@@ -31,6 +31,7 @@ export function replayWritingView(search: string): WritingReplayView | undefined
 
 /** Only allow a same-origin return path: a replay, an AI Write, or a meeting (sign in to join). */
 export function safeReplayNext(raw: string | null): string | null {
+  if (raw && /^\/AIWriter\/[A-Za-z0-9_-]{22}\?(?:view=pdf&)?play=1$/.test(raw)) return raw;
   if (raw && /^\/AIWriter\/[A-Za-z0-9_-]{22}(?:\?view=(?:playback|pdf))?$/.test(raw)) return raw;
   if (!raw || !(raw.startsWith('/recordings/') || /^\/rooms\/[^/]+$/.test(raw))) return null;
   if (raw.includes('..') || raw.includes('\\') || raw.includes('//')) return null;
@@ -38,7 +39,10 @@ export function safeReplayNext(raw: string | null): string | null {
   if (raw.includes('?')) {
     const [path, query] = raw.split('?', 2);
     const writingId = replayWritingId(query);
-    if (!/^\/recordings\/[^/]+$/.test(path) || !writingId || raw !== `${path}?write=${writingId}${replayWritingView(query) ? `&view=${replayWritingView(query)}` : ''}`) return null;
+    const view = replayWritingView(query);
+    const play = (view === 'md' || view === 'pdf') && new URLSearchParams(query).get('play') === '1';
+    if (!/^\/recordings\/[^/]+$/.test(path) || !writingId ||
+        raw !== `${path}?write=${writingId}${view ? `&view=${view}` : ''}${play ? '&play=1' : ''}`) return null;
   }
   return raw;
 }

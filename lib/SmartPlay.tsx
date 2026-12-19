@@ -1,7 +1,7 @@
 'use client';
 
 import { reviewShots } from './specReview';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useImperativeHandle, type Ref, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Pause, Play } from 'lucide-react';
 import { ReplayTransport } from '@/lib/ReplayTransport';
@@ -28,7 +28,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, chartHost, playbackHost, annotationHost, renderSpeakerChart, origin,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, playRef, chartHost, playbackHost, annotationHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
@@ -43,6 +43,7 @@ export function SmartPlay({
   onJump?: (seconds: number) => void;
   visualVideoUrl?: string;
   autoPlay: boolean;
+  playRef?: Ref<() => void>;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
   annotationHost: HTMLElement | null;
@@ -393,6 +394,15 @@ export function SmartPlay({
       setPlaying(false);
     });
   }
+
+  // The selected write may already be mounted and paused when Play is chosen from its menu.
+  useImperativeHandle(playRef, () => () => {
+    if (playing || error === 'signIn') return;
+    wantsPlayback.current = true;
+    if (error) retryNarration(error === 'playback' && (selection.refresh === true || !!clip));
+    else if (ended) select(0);
+    else if (clip && audio.current && audio.current.readyState >= 1) playMedia(audio.current);
+  });
 
   function toggle() {
     if (playing) {

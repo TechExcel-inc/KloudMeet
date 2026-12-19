@@ -1,5 +1,5 @@
 import { playableSeconds } from '@/lib/recordingControls';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
@@ -13,8 +13,8 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
-import { DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
-import { applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
+import { summaryBudget, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -89,6 +89,47 @@ export async function POST(req: NextRequest, { params }: Params) {
       const lines = await loadWritingTranscript(recording);
       const clock = playableSeconds(recording) ?? meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines);
       const cacheKey = recommending || body?.fromSuggestion === true ? suggestionCacheKey(products, lines) : '';
+      if (recommending && body.pilotTiming) {
+        const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
+        const stale = () => apiJson({ error: 'Refresh suggestions' }, { status: 409, headers });
+        if (!saved || saved.suggestedAt !== body.suggestedAt) return stale();
+        if (body.pilotTiming === 'prepare') {
+          return apiJson({
+            pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
+            transcript: writingTranscript(lines.map((line, i) => ({ ...line, id: i + 1 })), 35000, true), seconds: saved.meetingSeconds,
+            budget: summaryBudget(saved.meetingSeconds, lines),
+          }, { headers });
+        }
+        const timing = body.timing;
+        if (body.pilotTiming !== 'apply' || !Number.isFinite(timing?.briefSeconds) || timing.briefSeconds <= 0 ||
+            typeof timing.briefOnly !== 'boolean' || (!timing.briefOnly && !(Number.isFinite(timing.detailSeconds) && timing.detailSeconds > 0))) {
+          return apiJson({ error: 'Invalid timing' }, { status: 400, headers });
+        }
+        if (!Array.isArray(timing.suggestions) || timing.suggestions.length > 10 ||
+            typeof timing.engineeringPrimary !== 'boolean') {
+          return apiJson({ error: 'Invalid recommendations' }, { status: 400, headers });
+        }
+        const summaries = saved.suggestions.filter(item => isSummaryLevel(item.type));
+        const optional = timing.suggestions.filter((item: { type?: unknown } | null) =>
+          ['recap', 'coding', 'testing'].includes(String(item?.type)));
+        const refined = shapeWritingSuggestions({
+          meetingTitle: saved.meetingTitle, suggestions: [...summaries, ...optional],
+          timing, engineeringPrimary: timing.engineeringPrimary,
+        }, null, saved.meetingSeconds, lines, SUMMARY_FALLBACK);
+        // Preserve existing selections only for unchanged writes. Ignore client-supplied product IDs.
+        const suggestions = refined.suggestions.map(item => {
+          const prior = saved.suggestions.find(row => row.type === item.type &&
+            (isSummaryLevel(item.type) || (row.name === item.name && row.description === item.description)));
+          return { ...item, id: prior?.id ?? randomUUID(), ...(prior?.productId ? { productId: prior.productId } : {}) };
+        });
+        // Never overwrite a concurrent refresh.
+        const suggestedAt = new Date().toISOString();
+        const changed = await prisma.recordingWriting.updateMany({
+          where: { recordingId: recording.id, id: WRITING_SUGGESTIONS_ID, content: { path: '$.suggestedAt', equals: saved.suggestedAt } },
+          data: { content: { ...saved, version: SUGGESTIONS_VERSION, productsKey: cacheKey, suggestions, suggestedAt } },
+        });
+        return changed.count ? apiJson({ suggestions, suggestedAt }, { headers }) : stale();
+      }
       if (recommending && body?.refresh !== true) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
         if (saved) {

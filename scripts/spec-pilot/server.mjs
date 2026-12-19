@@ -1,3 +1,4 @@
+import { writingIntent } from '../../lib/writingIntent.mjs';
 // Local only. The meeting server never receives browser credentials or starts Codex.
 import { fingerprint, sameScreen } from './evidence.mjs';
 import { narrate } from './voice.mjs';
@@ -10,6 +11,7 @@ const host = '127.0.0.1:5197';
 const production = 'https://meet.kloud.cn';
 const origins = new Set([production, 'http://localhost:3201', 'http://127.0.0.1:3201']);
 const jobs = new Map();
+let timingBusy = false;
 const key = () => randomBytes(24).toString('hex');
 let pair = key();
 const ttl = 30 * 60 * 1000;
@@ -246,6 +248,30 @@ createServer(async (req, res) => {
       token = req.headers.authorization?.replace(/^Bearer /, '');
     if (b.action === 'status')
       return res.end(JSON.stringify({ connected: connections.valid(origin, token) }));
+    if (b.action === 'summaryTiming') {
+      if (!connections.valid(origin, token)) throw Error('Connect Pilot first.');
+      if (timingBusy) throw Error('Pilot is busy.');
+      if (typeof b.transcript !== 'string' || !b.transcript.trim() || b.transcript.length > 35000 ||
+          !Number.isFinite(b.seconds) || !Number.isFinite(b.budget?.usable)) throw Error('Invalid transcript.');
+      const abort = new AbortController();
+      const timeout = setTimeout(() => abort.abort(), 90000);
+      res.on('close', () => abort.abort());
+      timingBusy = true;
+      try {
+        const task = [
+          'Estimate spoken summary durations in seconds and recommend useful additional writes. Return only JSON {"briefSeconds":number,"detailSeconds":number,"briefOnly":boolean,"engineeringPrimary":boolean,"suggestions":[]}. Each optional suggestion has type (coding, testing or recap), name, description, seconds, lineRanges and independent (boolean).',
+          writingIntent,
+          'Brief covers decisions and actions. Detailed adds distinct arguments, constraints, owners and verification steps. Ignore repetition, silence and small talk. Use briefOnly for sparse material.',
+          `Recording seconds: ${b.seconds}. Estimated usable speech: ${b.budget.usable}. Detailed allowed: ${b.budget.allowDetail === true}.`,
+          'Transcript data: ' + JSON.stringify(b.transcript),
+        ].join('\n');
+        const result = await astra('pilot', 0, task, [], abort.signal);
+        return res.end(JSON.stringify(result));
+      } finally {
+        clearTimeout(timeout);
+        timingBusy = false;
+      }
+    }
     if (b.action === 'connect') return res.end(JSON.stringify(connections.request(origin)));
     if (b.action === 'poll') return res.end(JSON.stringify(connections.poll(origin, b.id, token)));
     if (b.action === 'disconnect') {

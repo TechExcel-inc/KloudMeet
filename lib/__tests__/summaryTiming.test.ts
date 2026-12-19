@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import { isWritingLength, shapeWritingSuggestions, summaryLengthChoices, writingSeconds } from '../replayWriting';
+
+const dense = [{ id: 1, content: 'We agreed to test the new flow. '.repeat(480) }];
+const sparse = Array(100).fill({ content: 'We agreed to test the new flow.' });
+const fallback = { brief: { name: 'Meeting', description: 'Highlights' }, detail: { name: 'Meeting', description: 'Context' } };
+
+describe('summary playback choices', () => {
+  it('uses evidence and recording length together', () => {
+    const groups = summaryLengthChoices(1189, dense);
+    expect(groups.brief.map(writingSeconds)).toEqual([30, 60, 120]);
+    expect(groups.detail.map(writingSeconds)).toEqual([180, 300, 480]);
+    expect(summaryLengthChoices(1189, sparse).detail).toEqual([]);
+    expect(summaryLengthChoices(60, dense).detail).toEqual([]);
+    expect(summaryLengthChoices(1189, dense, { briefOnly: true }).detail).toEqual([]);
+  });
+
+  it('uses model estimates and handles multilingual speech', () => {
+    const lines = [{ content: '验证新功能并明确验收条件。'.repeat(500) }];
+    const groups = summaryLengthChoices(1200, lines, { briefSeconds: 90, detailSeconds: 420 });
+    expect(groups.brief[1]).toBe(1.5);
+    expect(groups.detail[1]).toBe(7);
+  });
+
+  it('keeps ordered, valid, non-overlapping choices even with malformed estimates', () => {
+    for (const clock of [1, 2, 3, 5, 14, 29, 30, 90, 119, 120, 121, 300, 540, 3600, 10000]) {
+      const { brief, detail } = summaryLengthChoices(clock, dense, { briefSeconds: -10, detailSeconds: 1e20 });
+      expect(brief.length).toBeGreaterThan(0);
+      expect(brief.length).toBeLessThanOrEqual(3);
+      expect(detail.length).toBe(clock < 120 ? 0 : 3);
+      const all = [...brief, ...detail];
+      expect(all.every(n => isWritingLength(n) && writingSeconds(n) <= clock)).toBe(true);
+      expect(all).toEqual([...new Set(all)].sort((a,b) => a-b));
+    }
+  });
+
+  it('allows the model to return only a summary and drops unsupported suggestions', () => {
+    const lines = [{ id: 1, content: 'The demo included new playback controls.' }];
+    for (const suggestions of [[], [{ type: 'coding', name: 'Playback', description: 'Fix playback', lineRanges: [[8,9]] }]]) {
+      expect(shapeWritingSuggestions({ suggestions }, null, 600, lines, fallback).suggestions.map(s => s.type)).toEqual(['brief']);
+    }
+  });
+
+  it('omits redundant topics, merges engineering and keeps independent evidence', () => {
+    const item = { name: 'Playback', description: 'Fix playback', lineRanges: [[1,1]] };
+    const items = ['coding','testing','recap'].map(type => ({ ...item, type }));
+    const shape = (suggestions: unknown[]) => shapeWritingSuggestions({ suggestions, engineeringPrimary: true },
+      null, 60, [{ id: 1, content: 'Playback should resume at the same point after reopening.' }, { id: 2, content: 'The office move needs a separate budget decision by Friday.' }], fallback).suggestions.map(s => s.type);
+    expect(shape(items)).toEqual(['brief','coding']);
+    expect(shape([...items, { ...item, type: 'recap', independent: true }])).toEqual(['brief','coding']);
+    expect(shape([...items, { ...item, type: 'recap', name: 'Office', independent: true, lineRanges: [[2,2]] }])).toEqual(['brief','coding','recap']);
+  });
+});
