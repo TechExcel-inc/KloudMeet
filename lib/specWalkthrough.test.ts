@@ -35,3 +35,12 @@ it('limits navigation and observes the last screen', async () => {
   expect(request).toHaveBeenCalledTimes(5);
   expect(request.mock.calls[4][1]).toMatchObject({ observeOnly: true });
 });
+
+it.each([['brief',2],['detailed',5]] as const)('limits %s walkthroughs and leaves room for review',async (depth,count)=>{
+  let n=0;
+  const request=vi.fn(async (_action:string,_body:object)=>({id:String(++n),image:'img'}));
+  const show=vi.fn();
+  await walkthrough(request,'refresh',show,vi.fn(),depth);
+  expect(show).toHaveBeenCalledTimes(count);
+  expect(request.mock.calls[request.mock.calls.length-1][1]).toMatchObject({observeOnly:true});
+});

@@ -1,10 +1,10 @@
+import { topicEvidence } from '@/lib/meetingEvidence';
+import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
-import { appOrigin } from '@/lib/googleOAuth';
-import { fileP1Spec } from '@/lib/p1Spec.server';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { Prisma } from '@prisma/client';
@@ -86,7 +86,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         where: { id: recording.meetingId },
         select: { actualDurationMinutes: true, title: true, _count: { select: { recordings: true } } },
       });
-      const lines = await loadWritingTranscript(recording);
+      const lines = await loadWritingTranscript(recording, loaded.memberId);
       const clock = playableSeconds(recording) ?? meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines);
       const cacheKey = recommending || body?.fromSuggestion === true ? suggestionCacheKey(products, lines) : '';
       if (recommending && body.pilotTiming) {
@@ -94,10 +94,11 @@ export async function POST(req: NextRequest, { params }: Params) {
         const stale = () => apiJson({ error: 'Refresh suggestions' }, { status: 409, headers });
         if (!saved || saved.suggestedAt !== body.suggestedAt) return stale();
         if (body.pilotTiming === 'prepare') {
+          await readMeetingScreens(recording, lines);
           return apiJson({
             pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
             transcript: writingTranscript(lines.map((line, i) => ({ ...line, id: i + 1 })), 35000, true), seconds: saved.meetingSeconds,
-            budget: summaryBudget(saved.meetingSeconds, lines),
+            products, budget: summaryBudget(saved.meetingSeconds, lines),
           }, { headers });
         }
         const timing = body.timing;
@@ -115,12 +116,12 @@ export async function POST(req: NextRequest, { params }: Params) {
         const refined = shapeWritingSuggestions({
           meetingTitle: saved.meetingTitle, suggestions: [...summaries, ...optional],
           timing, engineeringPrimary: timing.engineeringPrimary,
-        }, null, saved.meetingSeconds, lines, SUMMARY_FALLBACK);
-        // Preserve existing selections only for unchanged writes. Ignore client-supplied product IDs.
+        }, products, saved.meetingSeconds, lines, SUMMARY_FALLBACK);
+        // Preserve existing selections only for unchanged writes. Only use matches validated against the member catalog.
         const suggestions = refined.suggestions.map(item => {
           const prior = saved.suggestions.find(row => row.type === item.type &&
             (isSummaryLevel(item.type) || (row.name === item.name && row.description === item.description)));
-          return { ...item, id: prior?.id ?? randomUUID(), ...(prior?.productId ? { productId: prior.productId } : {}) };
+          return { ...item, id: prior?.id ?? randomUUID() };
         });
         // Never overwrite a concurrent refresh.
         const suggestedAt = new Date().toISOString();
@@ -135,7 +136,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         if (saved) {
           const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
           const appliedTitle = await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
-          return apiJson({ ...saved, appliedTitle }, { headers });
+          return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
         }
       }
       const existing = current.find(item => item.id === writing?.id);
@@ -156,18 +157,19 @@ export async function POST(req: NextRequest, { params }: Params) {
           select: { title: true, content: true },
         }) : [];
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
+        await readMeetingScreens(recording, lines);
         const made = await recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, meetingClock?.title ?? null);
         const saved = await saveWritingSuggestions(recording.id, made, cacheKey);
         // A title edited while the model was working wins.
         const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
         const appliedTitle = await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
-        return apiJson({ ...saved, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
+        return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
       }
       if (!writing) {
         return apiJson({ error: 'Invalid AI Write settings' }, { status: 400, headers });
       }
       if (minutes === 'auto') {
-        const choices = writingLengthChoices(clock);
+        const choices = writingLengthChoices(summaryBudget(clock, lines).usable);
         writing.minutes = choices.find(length => length >= 3) ?? choices[choices.length - 1];
       } else if (clock > 0 && writingSeconds(writing.minutes) > clock) {
         return apiJson({ error: 'Writing duration exceeds meeting length' }, { status: 400, headers });
@@ -192,27 +194,38 @@ export async function POST(req: NextRequest, { params }: Params) {
         writing.description = suggestion.description;
         if (suggestion.sourceIds?.length) {
           const ids = new Set(suggestion.sourceIds);
-          evidence = lines.filter(line => ids.has(line.id));
+          evidence = topicEvidence(lines, ids);
           if (evidence.length !== ids.size) return apiJson({ error: 'Transcript changed. Refresh suggestions.' }, { status: 409, headers });
         }
       }
       const suggestedTopic = (type === 'coding' || type === 'testing') &&
         (suggested || existing?.suggestedTopic === true || source?.suggestedTopic === true);
       let product = suggested ? undefined : existing?.product ?? source?.product;
-      const productId = body?.productId ?? suggestion?.productId;
-      if ((type === 'coding' || type === 'testing') && (productId !== undefined || (!product && !suggestedTopic))) {
+      const productId = body?.meetingOnly === true ? undefined : body?.productId ?? suggestion?.productId;
+      if ((type === 'coding' || type === 'testing') && productId !== undefined) {
         const catalog = suggested ? products : await loadEadPilotProducts(req);
         const selected = catalog?.find(item => item.id === productId && item[type]);
         if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
         product = { id: selected.id, name: selected.name };
       }
+      const detailed = type === 'detail' || (!isSummaryLevel(type) && (minutes === 'auto' || minutes >= (suggestion?.minutes ?? 5)));
+      if (body.pilotPrepare === true) {
+        await readMeetingScreens(recording, evidence, detailed);
+        return apiJson({
+          pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
+          transcript: writingTranscript(evidence, 35000, true),
+          brief: { name: writing.name, description: writing.description, minutes, language, type, product: product?.name },
+        }, { headers });
+      }
+      const pilotDraft = body.pilotDraft;
+      if (pilotDraft !== undefined && (!Array.isArray(pilotDraft?.sections) || !pilotDraft.sections.length ||
+          pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
+        return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
+      }
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product, suggestedTopic });
-      // A Coding or Test Spec is filed in P1 once it is written (and again when opened, until it is).
-      const filesP1Spec = product && (type === 'coding' || type === 'testing');
-      const origin = appOrigin(req);
       if (startedAt) after(async () => {
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
-        if (filesP1Spec) await fileP1Spec(req, recording, writing.id, origin);
+        if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -314,7 +327,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         if (!existing) return apiJson({ error: 'AI Write has invalid settings' }, { status: 409, headers });
         const quota = await checkAiSummaryQuota(loaded.memberId);
         if (quota) return quota;
-        const lines = await loadWritingTranscript(recording);
+        const lines = await loadWritingTranscript(recording, loaded.memberId);
         if (!lines.length) return apiJson({ error: 'A transcript is required to change the AI Write language' }, { status: 409, headers });
         const writing = { id, ...details, description: existing.prompt || details.description, voice, minutes: existing.minutes };
         const startedAt = await claimWriting(recording.id, writing, undefined, true, requestedLanguage);

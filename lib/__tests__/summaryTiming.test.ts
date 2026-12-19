@@ -8,8 +8,8 @@ const fallback = { brief: { name: 'Meeting', description: 'Highlights' }, detail
 describe('summary playback choices', () => {
   it('uses evidence and recording length together', () => {
     const groups = summaryLengthChoices(1189, dense);
-    expect(groups.brief.map(writingSeconds)).toEqual([30, 60, 120]);
-    expect(groups.detail.map(writingSeconds)).toEqual([180, 300, 480]);
+    expect(groups.brief.map(writingSeconds)).toEqual([30, 60]);
+    expect(groups.detail.map(writingSeconds)).toEqual([300]);
     expect(summaryLengthChoices(1189, sparse).detail).toEqual([]);
     expect(summaryLengthChoices(60, dense).detail).toEqual([]);
     expect(summaryLengthChoices(1189, dense, { briefOnly: true }).detail).toEqual([]);
@@ -19,7 +19,7 @@ describe('summary playback choices', () => {
     const lines = [{ content: '验证新功能并明确验收条件。'.repeat(500) }];
     const groups = summaryLengthChoices(1200, lines, { briefSeconds: 90, detailSeconds: 420 });
     expect(groups.brief[1]).toBe(1.5);
-    expect(groups.detail[1]).toBe(7);
+    expect(groups.detail[0]).toBe(7);
   });
 
   it('keeps ordered, valid, non-overlapping choices even with malformed estimates', () => {
@@ -27,10 +27,18 @@ describe('summary playback choices', () => {
       const { brief, detail } = summaryLengthChoices(clock, dense, { briefSeconds: -10, detailSeconds: 1e20 });
       expect(brief.length).toBeGreaterThan(0);
       expect(brief.length).toBeLessThanOrEqual(3);
-      expect(detail.length).toBe(clock < 120 ? 0 : 3);
+      expect(detail.length).toBe(clock < 120 ? 0 : 1);
       const all = [...brief, ...detail];
       expect(all.every(n => isWritingLength(n) && writingSeconds(n) <= clock)).toBe(true);
       expect(all).toEqual([...new Set(all)].sort((a,b) => a-b));
+    }
+  });
+
+  it('uses the maximum useful coverage across both levels, including the 20-minute boundary', () => {
+    const long = [{ content: 'A customer needs predictable playback after reopening. '.repeat(1800) }];
+    for (const [maxCoverageSeconds, count] of [[1200, 3], [1800, 5]]) {
+      const { brief, detail } = summaryLengthChoices(6000, long, { maxCoverageSeconds });
+      expect([...brief, ...detail]).toHaveLength(count);
     }
   });
 
@@ -50,4 +58,17 @@ describe('summary playback choices', () => {
     expect(shape([...items, { ...item, type: 'recap', independent: true }])).toEqual(['brief','coding']);
     expect(shape([...items, { ...item, type: 'recap', name: 'Office', independent: true, lineRanges: [[2,2]] }])).toEqual(['brief','coding','recap']);
   });
+});
+
+it('limits per-topic estimates independently of a long meeting and validates product recommendations', () => {
+  const catalog = [{ id: 7, name: 'SiMeet', coding: true, testing: false }];
+  const make = (maxCoverageSeconds: number, productId: number) => shapeWritingSuggestions({ suggestions: [{
+    type: 'coding', name: 'Refresh', description: 'Save preference', seconds: 300, maxCoverageSeconds, productId,
+    lineRanges: [[1, 1]], productReason: 'Playback settings', relatedProductIds: [7, 999],
+  }] }, catalog, 7200, dense, fallback).suggestions.find(item => item.type === 'coding')!;
+  expect(make(480, 7)).toMatchObject({ choices: [3, 5, 8], productId: 7, relatedProductIds: [7] });
+  expect(make(1200, 7).choices.length).toBeLessThanOrEqual(3);
+  expect(make(1800, 7).choices).toHaveLength(5);
+  expect(make(480, 999).productId).toBeUndefined();
+  expect(make(480, 999).productReason).toBeUndefined();
 });

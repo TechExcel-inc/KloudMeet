@@ -17,6 +17,8 @@ import { VideoBackgroundDialog, backgroundLabel } from './VideoBackgroundDialog'
 import { useRoomVideoBackground } from './useVideoBackground';
 import { saveCaptionSettings, type CaptionLanguage } from './RtasrHelper/captionLanguage';
 import { LiveDocAiPanel, type LiveDocDesignItem } from './LiveDocAiPanel';
+import { authFetch } from './kloudSession';
+import { pageObservation } from './meetingEvidence';
 import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
 import { MeetingCornerStatus } from './MeetingCornerStatus';
@@ -653,7 +655,21 @@ export function KloudMeetToolbar({
   } | null>(null);
   // Uploads keep LiveDoc connected after the panel closes, so every file still gets its answer
   const [liveDocUploadsPending, setLiveDocUploadsPending] = useState(false);
-  const liveDocAiBridge = useLiveDocAiBridge(liveDocMenuVisible || liveDocUploadsPending);
+  const observedRecording = canChangeRecordingPolicy && activeView === 'liveDoc' && !hasScreenShare &&
+    recordingState?.active && !recordingState.paused ? recordingState.recordingId : undefined;
+  const liveDocAiBridge = useLiveDocAiBridge(liveDocMenuVisible || liveDocUploadsPending || !!observedRecording);
+  const documents = liveDocAiBridge.state?.documents;
+  const currentPage = observedRecording && documents?.items?.find(item => item.isCurrent && item.itemId === documents.currentItemId);
+  const observation = JSON.stringify(pageObservation(currentPage));
+  useEffect(() => {
+    if (!observedRecording || observation === 'null') return;
+    const timer = window.setTimeout(() => {
+      void authFetch(`/api/recordings/${observedRecording}/document-evidence`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: observation,
+      }).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [observedRecording, observation]);
   const liveDocUploads = useLiveDocUploadQueue(liveDocAiBridge);
   useEffect(() => setLiveDocUploadsPending(liveDocUploads.active), [liveDocUploads.active]);
   const closeLiveDocAiMenu = React.useCallback(() => setLiveDocMenuVisible(false), []);

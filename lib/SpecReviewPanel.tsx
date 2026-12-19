@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import type { Event as MeetingEvent } from './meetingEvidence';
 import { walkthrough } from './specWalkthrough';
 import { ReviewScene } from './ReviewScene';
 import { authFetch } from './kloudSession';
@@ -8,6 +9,7 @@ import { validateDraft, type SpecDraft, type ReviewBrief } from './specReview';
 import { WRITING_LANGUAGES, writingLengthLabel, type ReplayWriting, type WritingLanguage } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
+import { assistantIds, assistantNames, type Ready, type Assistant } from './pilotSummaryTiming';
 const pilot = 'http://127.0.0.1:5197';
 type Capture = { id: string; image: string };
 const stamp = (sec: number) =>
@@ -26,7 +28,7 @@ export function SpecReview({
   recordingKey,
   onCancel,
   onSave,
-  revise = false,
+  revise = false, initialRoute, ready,
 }: {
   endpoint: string;
   id: string;
@@ -34,7 +36,7 @@ export function SpecReview({
   minutes: number;
   recordingKey: string;
   onCancel: () => void;
-  revise?: boolean;
+  revise?: boolean; initialRoute?: Assistant; ready?: Ready[];
   onSave: (items: ReplayWriting[], outputId: string) => void;
 }) {
   const { locale, t } = useI18n();
@@ -125,7 +127,10 @@ export function SpecReview({
       } catch {}
     }
   }
-  const [route, setRoute] = useState('pilot');
+  const [route, setRoute] = useState<string>(initialRoute ?? '');
+  useEffect(() => {
+    if (!route && initialRoute) setRoute(initialRoute);
+  }, [route, initialRoute]);
   const [target, setTarget] = useState('https://meet.kloud.cn');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -209,7 +214,7 @@ export function SpecReview({
   async function inspect(initial: string) {
     setBusy('explore');
     setInvestigate(false);
-    await walkthrough(local, initial, (shot) => setShots((list) => [...list, shot]), setScope);
+    await walkthrough(local, initial, (shot) => setShots((list) => [...list, shot]), setScope, brief?.depth);
   }
   const capture = (explore = false) =>
     run(explore ? 'explore' : 'capture', async () => {
@@ -239,11 +244,11 @@ export function SpecReview({
       {brief && (
         <>
           <strong>{brief.topic}</strong>
-          {revise && !connected && (
+          {!connected && (
             <p>
               {tr(
-                'EAD Pilot will open SiMeet in Chrome, explore relevant features in the live product (production by default) and automatically capture fresh screenshots. Astra will compare what it sees with the meeting, identify gaps and revise the Markdown spec with screenshots, acceptance tests and animated callouts for LiveDoc playback.',
-                'EAD Pilot 将在 Chrome 中打开所选环境的 SiMeet（默认生产环境），探索相关功能并自动截取新画面。Astra 将对照会议内容找出改进点，用截图和验收测试改写 Markdown 规格，并为 LiveDoc 回放添加动画标注。',
+                'EAD Pilot will open SiMeet in Chrome, explore relevant features in the live product (production by default) and automatically capture fresh screenshots. Pilot X will compare what it sees with the meeting, identify gaps and revise the Markdown spec with screenshots, acceptance tests and animated callouts for LiveDoc playback.',
+                'EAD Pilot 将在 Chrome 中打开所选环境的 SiMeet（默认生产环境），探索相关功能并自动截取新画面。Pilot X 将对照会议内容找出改进点，用截图和验收测试改写 Markdown 规格，并为 LiveDoc 回放添加动画标注。',
               )}
             </p>
           )}
@@ -255,12 +260,12 @@ export function SpecReview({
                     'SiMeet 尚未关联 P1 项目。批准后仅保存新 LiveDoc。',
                   )
                 : tr(
-                    'After approval, the original stays unchanged and EAD Pilot requests a new requirement in the linked P1 project.',
-                    '批准后保留原稿，并由 EAD Pilot 向关联的 P1 项目提交新需求。',
+                    'Approval saves a new LiveDoc. You can file it in P1 separately.',
+                    '批准后保存新的 LiveDoc，可另行提交到 P1。',
                   )}
             </small>
           )}
-          <small>SiMeet · GPT-6.3 Astra · {writingLengthLabel(minutes, t)}</small>
+          <small>SiMeet · {route === 'mcp' ? 'Codex + MCP' : ready?.find(r => r.route === route)?.model ?? 'Pilot X'} · {writingLengthLabel(minutes, t)}</small>
           <details open={!connected && !revise}>
             <summary>
               {tr('Meeting evidence', '会议依据')} ({brief.lines.length})
@@ -270,6 +275,23 @@ export function SpecReview({
                 <b>{stamp(line.sec)}</b> {line.text}
               </p>
             ))}
+            {brief.context && <details>
+              <summary>{tr('Chat, pages and screen evidence', '聊天、文档页面和屏幕依据')}</summary>
+              {brief.context.split('\n').map((row, index) => {
+                const item = JSON.parse(row) as MeetingEvent;
+                const label = {chat: tr('Chat', '聊天'), ink: tr('Annotation', '批注'),
+                  document: tr('Document', '文档'), screen: tr('Shared screen', '共享屏幕')}[item.kind];
+                return <p key={index}>
+                  <b>{stamp(item.sec)} · {label}</b> {item.action !== 'host_view' && item.by}
+                  {item.attachment && <span> · {item.attachment}</span>}
+                  {item.page != null && <span> · {tr('Page', '页')} {item.page}</span>}
+                  {item.kind === 'ink' && <span> · {item.action}</span>}
+                  {item.replyToSec != null && <span> ↩ {stamp(item.replyToSec)}</span>}
+                  {item.text && <><br/>{item.text}</>}
+                  {item.elements?.map((element,n) => <span key={n}><br/>{element.text}</span>)}
+                </p>;
+              })}
+            </details>}
           </details>
           <fieldset disabled={!!busy}>
             {!connected ? (
@@ -364,26 +386,31 @@ export function SpecReview({
                 <p>
                   {revise
                     ? tr(
-                        'Starting shares meeting excerpts, the current spec and new screenshots with Astra. If Chrome prompts you, sign in there. Review the evidence before writing and approve the draft before saving.',
-                        '启动后将向 Astra 发送会议摘录、现有规格和新截图。如有提示，请在 Chrome 登录。撰写前可审核依据，保存前需批准草稿。',
+                        'Starting shares the meeting evidence above, the current spec and new screenshots with Pilot X. If Chrome prompts you, sign in there. Review the evidence before writing and approve the draft before saving.',
+                        '启动后将向 Pilot X 发送上述会议依据、现有规格和新截图。如有提示，请在 Chrome 登录。撰写前可审核依据，保存前需批准草稿。',
                       )
                     : tr(
-                        'Opening the product sends the excerpts above to the selected assistant. Sign in directly in the new Chrome window.',
-                        '打开产品将向所选助手发送以上会议摘录。请在新 Chrome 窗口中直接登录。',
+                        'Starting shares the meeting evidence above and fresh screenshots with the selected assistant. Sign in directly in the new Chrome window.',
+                        '打开产品将向所选助手发送上述会议依据和新截图。请在新 Chrome 窗口中直接登录。',
                       )}
                 </p>
                 <div className={s.options}>
                   <label>
                     {tr('Review with', '使用')}
                     <select value={route} onChange={(e) => setRoute(e.target.value)}>
-                      <option value="pilot">Pilot X for Codex</option>
-                      <option value="mcp">Codex + EAD Pilot MCP</option>
+                      <option value="" disabled>{t('replay.write.assistant')}</option>
+                      {assistantIds.map(id => <option key={id} value={id} disabled={!ready?.some(r => r.route === id)}>
+                        {assistantNames[id]}{ready?.some(r => r.route === id) ? '' : ' · ' + t('replay.write.offline')}
+                      </option>)}
+                      <option value="mcp" disabled={!ready?.some(r => r.mcp)}>Codex + EAD Pilot MCP</option>
                     </select>
                   </label>
                   <button
                     className={s.primary}
+                    disabled={!route || !ready?.some(r => route === 'mcp' ? r.mcp : r.route === route)}
                     onClick={() =>
                       void run('open', async () => {
+                        if (!route) throw Error(t('replay.write.assistant'));
                         if (revise && !prompt.trim())
                           throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
                         const authorization = await authorize();
@@ -405,7 +432,7 @@ export function SpecReview({
                           },
                           authorization,
                         );
-                        if (revise && !data.autoExplore) {
+                        if (!data.autoExplore) {
                           await local('cancel', {}, data.id).catch(() => {});
                           setCode('');
                           throw Error(
@@ -416,13 +443,14 @@ export function SpecReview({
                           );
                         }
                         session.current = data.id;
+                        if (route !== 'mcp') try { localStorage.setItem('kloudmeet-ai-write-assistant', route); } catch {}
                         const initial = (
                           revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
                         ).slice(0, 6000);
                         setScope(initial);
                         setConnected(true);
                         setCode('');
-                        if (revise) await inspect(initial);
+                        await inspect(initial);
                       })
                     }
                   >
@@ -441,8 +469,8 @@ export function SpecReview({
                         '请检查实时截图及发现。如需登录，请在 Chrome 中完成登录后继续探索。',
                       )
                     : tr(
-                        'Show the issue in Chrome, then capture that screen. Remove sensitive images. Explore sends the last capture to Astra and may open one read-only control.',
-                        '在 Chrome 中展示问题，然后截屏。请移除敏感图片。探索会将最后一张截图发送至 Astra，并可能打开一个只读控件。',
+                        'Review the automatic captures. Remove sensitive images before writing.',
+                        '请审阅自动截图并在撰写前移除敏感图片。',
                       )}
                 </p>
                 <div className={s.gallery}>
@@ -466,7 +494,7 @@ export function SpecReview({
                   ))}
                 </div>
                 <div>
-                  {revise && !shots.length && !busy && (
+                  {!shots.length && !busy && (
                     <button
                       className={s.primary}
                       onClick={() => void run('explore', () => inspect(scope))}
@@ -481,7 +509,7 @@ export function SpecReview({
                     disabled={!shots.length || shots.length >= 6}
                     onClick={() => void capture(true)}
                   >
-                    {tr('Explore with Astra', '让 Astra 探索')}
+                    {tr('Explore with Pilot X', '让 Pilot X 探索')}
                   </button>
                 </div>
                 <label>
@@ -501,15 +529,15 @@ export function SpecReview({
                       onChange={(e) => setInvestigate(e.target.checked)}
                     />
                     {tr(
-                      'Let Astra check one more screen before writing. You can review any new capture first.',
-                      '撰写前让 Astra 再检查一个界面。新增截图需先审阅。',
+                      'Let Pilot X check one more screen before writing. You can review any new capture first.',
+                      '撰写前让 Pilot X 再检查一个界面。新增截图需先审阅。',
                     )}
                   </label>
                 )}
                 <small>
                   {tr(
-                    'Send the scope and remaining screenshots to Astra. Nothing is filed yet.',
-                    '将范围及保留的截图发送至 Astra。此时不会提交到 ProjectOne。',
+                    'Send the scope and remaining screenshots to Pilot X. Nothing is filed yet.',
+                    '将范围及保留的截图发送至 Pilot X。此时不会提交到 ProjectOne。',
                   )}
                 </small>
                 <button
@@ -528,8 +556,8 @@ export function SpecReview({
                           setScope((value) => value + '\n' + extra.finding);
                           setError(
                             tr(
-                              'Astra found another screen. Check it and confirm the updated evidence.',
-                              'Astra 发现了新界面。请检查并确认新增依据。',
+                              'Pilot X found another screen. Check it and confirm the updated evidence.',
+                              'Pilot X 发现了新界面。请检查并确认新增依据。',
                             ),
                           );
                           return;
@@ -634,8 +662,8 @@ export function SpecReview({
                         '批准后录像观看者可查看新 LiveDoc。未关联 P1 项目。',
                       )
                     : tr(
-                        'Approval shares these scenes with recording viewers and requests filing in ProjectOne.',
-                        '批准后，录像观看者可查看这些场景，并提交至 ProjectOne。',
+                        'Approval shares the LiveDoc with recording viewers. Filing in P1 is optional.',
+                        '批准后，录像观看者可查看这些场景。可另行提交至 ProjectOne。',
                       )}
                 </p>
                 <button
@@ -655,9 +683,7 @@ export function SpecReview({
                     })
                   }
                 >
-                  {revise && linked === false
-                    ? tr('Approve and Save', '批准并保存')
-                    : tr('Approve and File', '批准并提交')}
+                  {tr('Approve and Save', '批准并保存')}
                 </button>
               </>
             )}

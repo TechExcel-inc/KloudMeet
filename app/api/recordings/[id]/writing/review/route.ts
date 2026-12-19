@@ -1,3 +1,5 @@
+import { readMeetingScreens } from '@/lib/meetingEvidence.server';
+import { evidenceText, topicEvidence } from '@/lib/meetingEvidence';
 import { playableSeconds } from '@/lib/recordingControls';
 import { confirmReview, validConfirmation } from '@/lib/specConfirmation.server';
 import { createHash, randomUUID } from 'node:crypto';
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return fail('Invalid topic.');
   const [products, transcript] = await Promise.all([
     loadEadPilotProducts(req),
-    loadWritingTranscript(recording),
+    loadWritingTranscript(recording, memberId),
   ]);
   const cache = suggestionCacheKey(products, transcript);
   const prior =
@@ -115,10 +117,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     lines,
   };
   if (action === 'review') {
+    const context = topicEvidence(transcript, relevant);
+    brief.depth = minutes < topic.minutes ? 'brief' : 'detailed';
+    await readMeetingScreens(recording, context, brief.depth === 'detailed');
+    brief.context = evidenceText(context, 10000);
     const pilotAccount = createHash('sha256')
       .update('pilot:' + memberId)
       .digest('hex');
     if (!prior?.presentation) return reply({ ...brief, pilotAccount });
+    brief.existingWriteId = prior.id;
     brief.existingSpec = prior.presentation.slides
       .map((s) => s.title + ' ' + s.narration)
       .join('\n')
@@ -151,7 +158,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (body.source !== source) return fail('Meeting or topic changed. Review again.', 409);
   const { scope, route, target, digests } = body;
   if (
-    !['pilot', 'mcp'].includes(route) ||
+    !['pilot', 'mcp', 'claude', 'cursor', 'copilot'].includes(route) ||
     !['https://meet.kloud.cn', 'http://127.0.0.1:3201', 'http://localhost:3201'].includes(target) ||
     typeof scope !== 'string' ||
     !scope.trim() ||
@@ -170,7 +177,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   if (
     body.approved !== true ||
-    !['pilot', 'mcp'].includes(body.route) ||
+    !['pilot', 'mcp', 'claude', 'cursor', 'copilot'].includes(body.route) ||
     !Array.isArray(images) ||
     !images.length ||
     images.length > 6 ||
@@ -304,7 +311,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return fail('Could not save the approved spec. Check AI Write before retrying.', 502);
   }
   const origin = appOrigin(req);
-  after(async () => {
+  if (body.fileP1 === true) after(async () => {
     await fileP1Spec(req, recording, outputId, origin);
   });
   return reply({ outputId, writings: await loadWritings(recordingId) });

@@ -6,6 +6,8 @@ export type LiveDocAiPickerKind = 'space' | 'favorite';
 export type LiveDocAiSummaryPhase = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface LiveDocAiDocument {
+  pageNumber?: number;
+  pageText?: string;
   itemId: number;
   attachmentId: number;
   title: string;

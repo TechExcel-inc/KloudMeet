@@ -1,23 +1,40 @@
 import { authFetch } from './kloudSession';
-import type { WritingSuggestion } from './replayWriting';
+import type { WritingProduct, WritingSuggestion } from './replayWriting';
 
 const pilot = 'http://127.0.0.1:5197';
 
-export async function refineSummaryTiming(endpoint: string, suggestedAt: string, signal: AbortSignal,
-  showApproval: (url: string) => void): Promise<{ suggestions: WritingSuggestion[]; suggestedAt: string }> {
+export const assistantNames = {
+  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
+  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
+};
+export type Assistant = keyof typeof assistantNames;
+export const assistantIds = Object.keys(assistantNames) as Assistant[];
+export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: boolean };
+
+export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> {
+  const response = await fetch(pilot, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'capabilities' }) });
+  if (!response.ok) throw Error('Pilot offline');
+  const { routes } = await response.json();
+  return routes.filter((r: Ready) => assistantIds.includes(r.route) && typeof r.model === 'string');
+}
+
+export function preferredAssistant(available: Ready[], last: string | null) {
+  const active = available.filter(item => item.active);
+  const candidates = active.length ? active : available;
+  return candidates.find(item => item.route === last)?.route ?? (candidates.length === 1 ? candidates[0].route : '');
+}
+
   async function read(response: Response) {
     if (!response.ok) throw Error('Timing request failed');
     return response.json();
   }
-  const request = (pilotTiming: string, timing?: unknown) => authFetch(endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-    body: JSON.stringify({ recommend: true, pilotTiming, suggestedAt, timing }),
-  }).then(read);
+
+async function authorizedPilot(pilotAccount: string, signal: AbortSignal, showApproval: (url: string) => void) {
   const local = (action: string, token = '', data = {}) => fetch(pilot, {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ action, ...data }),
   }).then(read);
-  const { pilotAccount, transcript, seconds, budget } = await request('prepare');
   const key = 'simeet.pilot.' + pilotAccount;
   let token = '';
   try { token = localStorage.getItem(key) || ''; } catch { /* Session only. */ }
@@ -36,6 +53,42 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
       break;
     }
   }
-  const timing = await local('summaryTiming', token, { transcript, seconds, budget });
-  return request('apply', timing);
+  return (action: string, data: object) => local(action, token, data);
+}
+
+export async function refineSummaryTiming(endpoint: string, suggestedAt: string, signal: AbortSignal,
+  showApproval: (url: string) => void, route: Assistant = 'pilot'): Promise<{ suggestions: WritingSuggestion[]; suggestedAt: string; localProducts?: WritingProduct[] }> {
+  const request = (pilotTiming: string, timing?: unknown) => authFetch(endpoint, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ recommend: true, pilotTiming, suggestedAt, timing }),
+  }).then(read);
+  const { pilotAccount, transcript, seconds, budget, products } = await request('prepare');
+  const send = await authorizedPilot(pilotAccount, signal, showApproval);
+  const timing = await send('summaryTiming', { route, transcript, seconds, budget, products });
+  const { localProducts, ...recommendation } = timing;
+  const result = await request('apply', recommendation);
+  if (Array.isArray(localProducts) && localProducts.length) {
+    result.localProducts = localProducts;
+    for (const item of result.suggestions) {
+      const match = timing.suggestions.find((row: WritingSuggestion) => row.type === item.type &&
+        localProducts.some((p: WritingProduct) => p.id < 0 && p.id === row.productId));
+      if (match && (item.type === 'coding' || item.type === 'testing')) {
+        item.productId = match.productId;
+        item.productReason = typeof match.productReason === 'string' ? match.productReason.slice(0, 200) : undefined;
+      }
+    }
+  }
+  return result;
+}
+
+export async function composeWithPilot(endpoint: string, settings: object, route: Assistant,
+  signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string) {
+  const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ ...settings, pilotPrepare: true }),
+  }).then(read);
+  const send = await authorizedPilot(pilotAccount, signal, showApproval);
+  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });
+  if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
+  return draft;
 }

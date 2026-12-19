@@ -104,7 +104,7 @@ it('denies a viewer before sending any meeting excerpts', async () => {
   state.manager = false;
   expect((await post('review')).status).toBe(403);
 });
-it.each([false, true])('only files the approved version once (revision %s)', async (revise) => {
+it.each([[false, true], [true, true], [false, false]])('saves once for revision %s with P1 opt-in %s', async (revise, fileP1) => {
   const brief = await (await post('review', { revise })).json();
   expect(brief.lines).toEqual([{ id: 3, text: 'Refresh', sec: 12 }]);
   const image = Buffer.concat([
@@ -126,6 +126,7 @@ it.each([false, true])('only files the approved version once (revision %s)', asy
     ...data,
     confirmation,
     approved: true,
+    fileP1,
     images: [image],
     draft: {
       language: 'en',
@@ -154,6 +155,11 @@ it.each([false, true])('only files the approved version once (revision %s)', asy
   state.exists = true;
   expect((await post('approve', body)).status).toBe(409);
   expect(state.put).toHaveBeenCalledTimes(1);
+  if (!fileP1) {
+    expect(state.after).not.toHaveBeenCalled();
+    expect(state.file).not.toHaveBeenCalled();
+    return;
+  }
   expect(state.after).toHaveBeenCalledTimes(1);
   await state.after.mock.calls[0][0]();
   expect(state.file).toHaveBeenCalledTimes(1);

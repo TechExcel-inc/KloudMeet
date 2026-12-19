@@ -20,6 +20,8 @@ export const INK_AGE_MAX_MS = 5 * 60 * 1000;
 const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
 
 export interface InkStroke {
+  /** Display name reported by the sharing client, not verified identity. */
+  author?: string;
   c: string;
   /** Line width in pixels at 1280 wide */
   w: number;
@@ -75,7 +77,8 @@ export function parseInkBatch(raw: unknown): InkPost[] {
       !p.every(isUnit)
     )
       return [];
-    return [{ c, w, p: p as number[], ago }];
+    const author = typeof item.author === 'string' ? item.author.trim().slice(0, 80) : '';
+    return [{ c, w, p: p as number[], ago, ...(author ? { author } : {}) }];
   });
 }
 
@@ -90,7 +93,8 @@ export function parseTimedInk(raw: unknown): TimedInk[] {
       return [];
     if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return [];
     if (!Array.isArray(p) || p.length < 2 || p.length % 2 !== 0 || !p.every(isUnit)) return [];
-    return [{ c, w, p: p as number[], ms }];
+    const author = typeof item.author === 'string' ? item.author.trim().slice(0, 80) : '';
+    return [{ c, w, p: p as number[], ms, ...(author ? { author } : {}) }];
   });
 }
 

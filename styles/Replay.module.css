@@ -3859,6 +3859,16 @@
   align-self: center;
 }
 
+.depthChoices {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+
+.depthChoices button { flex: 1 0 70px; }
+
+.depthChoices button,
 .summaryTimes button {
   padding: 7px 2px;
   min-height: 36px;
@@ -3871,11 +3881,13 @@
 }
 
 .summaryTimes button:hover,
+.depthChoices button[aria-pressed="true"],
 .summaryTimes button[aria-pressed="true"] {
   border-color: var(--km-primary);
   background: color-mix(in srgb, var(--km-primary) 15%, transparent);
 }
 
+.depthChoices button[aria-pressed="true"],
 .summaryTimes button[aria-pressed="true"] {
   box-shadow: inset 0 0 0 1px var(--km-primary);
   font-weight: 700;

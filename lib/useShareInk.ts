@@ -52,7 +52,7 @@ export function useShareInk(room: Room, enabled: boolean, token: string, roomNam
       const stroke = model
         .list()
         .find((item) => item.from === participant.identity && item.id === msg.id);
-      if (stroke && stroke.base === 0) keep({ c: stroke.color, w: stroke.width, p: stroke.pts });
+      if (stroke && stroke.base === 0) keep({ author: participant.name, c: stroke.color, w: stroke.width, p: stroke.pts });
       // The model only serves to join batches into strokes; start over now and then.
       if (model.size > 400) model.clear();
     };
@@ -60,7 +60,7 @@ export function useShareInk(room: Room, enabled: boolean, token: string, roomNam
     const onLocal = (event: Event) => {
       const detail = (event as CustomEvent<InkEventDetail>).detail;
       if (detail && typeof detail.color === 'string')
-        keep({ c: detail.color, w: detail.width, p: detail.pts });
+        keep({ author: room.localParticipant.name, c: detail.color, w: detail.width, p: detail.pts });
     };
 
     const send = async (keepalive = false) => {

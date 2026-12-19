@@ -1484,7 +1484,7 @@ export default function ReplayPage() {
 
         {showPanel && !fullscreen && <ReplayPaneDivider width={panelWidth} onResize={setPanelWidth} panelId="replay-reading-panel" />}
         {showPanel && (
-          <aside id="replay-reading-panel" className={s.panel} aria-label={t('replay.tabsLabel')}>
+          <aside id="replay-reading-panel" data-recording-manager={sessionOn && canManage ? "yes" : "no"} className={s.panel} aria-label={t('replay.tabsLabel')}>
             <div className={s.tabs} role="tablist" aria-label={t('replay.tabsLabel')}>
               {tabs.map((tabItem) => (
                 <button

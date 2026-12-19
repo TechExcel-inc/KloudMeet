@@ -32,7 +32,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
   const savedPrompt = writing.prompt || writing.description;
   const [voice, setVoice] = useState(writing.voice);
   const [language, setLanguage] = useState(savedLanguage);
-  const choices = writingLengthChoices(meetingSeconds);
+  const spoken = writing.presentation?.slides.reduce((sum, slide) => sum + slide.seconds, 0) ?? 0;
+  const choices = writingLengthChoices(Math.min(meetingSeconds || Infinity, Math.max(spoken * 2, writing.minutes * 60)), writing.minutes);
   const initialMinutes = choices.includes(writing.minutes) ? writing.minutes : 'auto';
   const [minutes, setMinutes] = useState<ReplayWriting['minutes'] | 'auto'>(initialMinutes);
   const [prompt, setPrompt] = useState(savedPrompt);

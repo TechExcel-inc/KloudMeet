@@ -22,6 +22,9 @@ export type ReviewBrief = {
   topic: string;
   description: string;
   existingSpec?: string;
+  existingWriteId?: string;
+  depth?: 'brief' | 'detailed';
+  context?: string;
   productId: number;
   source: string;
   minutes: number;

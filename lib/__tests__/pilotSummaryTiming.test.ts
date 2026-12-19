@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { authFetch } from '../kloudSession';
-import { refineSummaryTiming } from '../pilotSummaryTiming';
+import { composeWithPilot, preferredAssistant, refineSummaryTiming } from '../pilotSummaryTiming';
 
 vi.mock('../kloudSession', () => ({ authFetch: vi.fn() }));
 afterEach(() => {
@@ -33,4 +33,35 @@ it('keeps the transcript private and the old suggestions intact if connection fa
   await expect(refineSummaryTiming('/writing', 'old', new AbortController().signal, vi.fn())).rejects.toThrow('offline');
   expect(JSON.parse(local.mock.calls[0][1].body)).toEqual({ action: 'connect' });
   expect(authFetch).toHaveBeenCalledTimes(1);
+});
+
+it('prefers a running ready tool and never chooses an unavailable remembered tool', () => {
+  const codex = { route: 'pilot' as const, model: 'Astra', active: true };
+  const claude = { route: 'claude' as const, model: 'Claude Code', active: false };
+  expect(preferredAssistant([codex, claude], 'claude')).toBe('pilot');
+  expect(preferredAssistant([codex, { ...claude, active: true }], 'claude')).toBe('claude');
+  expect(preferredAssistant([codex, { ...claude, active: true }], 'cursor')).toBe('');
+  expect(preferredAssistant([], 'pilot')).toBe('');
+});
+
+it('uses the selected assistant for composition and never retries with another provider', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'grant' });
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ ...input, brief: { type: 'coding' } }));
+  const local = vi.fn().mockResolvedValueOnce(Response.json({ connected: true })).mockRejectedValueOnce(Error('offline'));
+  vi.stubGlobal('fetch', local);
+  await expect(composeWithPilot('/writing', {}, 'claude', new AbortController().signal, vi.fn(), 'SiMeet')).rejects.toThrow('offline');
+  expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({ action: 'compose', route: 'claude', brief: { product: 'SiMeet' } });
+  expect(local).toHaveBeenCalledTimes(2);
+  expect(authFetch).toHaveBeenCalledTimes(1);
+});
+
+it('keeps local catalog entries out of the hosted catalog when linking is unavailable', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'grant' });
+  const localProducts = [{ id: -4, name: 'Private workspace product', coding: true, testing: true }];
+  const response = { ...timing, suggestions: [{ type: 'coding', productId: -4 }], localProducts };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json({ connected: true })).mockResolvedValueOnce(Response.json(response)));
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json(input)).mockResolvedValueOnce(Response.json({ suggestions: [{ type: 'coding' }] }));
+  const result = await refineSummaryTiming('/writing', 'old', new AbortController().signal, vi.fn());
+  expect(result.suggestions[0].productId).toBe(-4);
+  expect(String(vi.mocked(authFetch).mock.calls[1][1]?.body)).not.toContain('Private workspace product');
 });
