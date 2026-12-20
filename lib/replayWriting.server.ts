@@ -1,3 +1,4 @@
+import { retireSummaryEditions } from './summaryEditions.server';
 import { applySpokenHints, corrections } from './writingImprovements';
 import { withMeetingEvidence } from './meetingEvidence.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
@@ -65,6 +66,7 @@ function writingClassification(content: Prisma.JsonValue): Pick<ReplayWriting, '
 }
 
 export function writingState(row: RecordingWriting): ReplayWriting | null {
+  if (row.status === 'SUPERSEDED') return null;
   if (!isWritingLength(row.minutes)) return null;
   const seconds = row.content && typeof row.content === 'object' && 'writingSeconds' in row.content
     ? row.content.writingSeconds : undefined;
@@ -100,6 +102,10 @@ export async function loadWritings(recordingId: number): Promise<ReplayWriting[]
   const rows = await prisma.recordingWriting.findMany({ where: { recordingId, minutes: { gt: 0 }, id: { notIn: [NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID] } }, orderBy: [{ startedAt: 'asc' }, { id: 'asc' }] });
   return rows.flatMap((row) => {
     const entry = writingState(row);
+    if (entry?.canApplyRepair && entry.sourceId) {
+      const prior=rows.find(r=>r.id===entry.sourceId && r.status==='SUPERSEDED');
+      if (prior) entry.repairOriginal=writingState({...prior,status:'READY'}) ?? undefined;
+    }
     return entry ? [entry] : [];
   });
 }
@@ -337,7 +343,8 @@ export async function generateReplayWriting(
       ...(options.type ? { writingType: options.type } : {}),
       ...(options.product ? { writingProduct: options.product } : {}),
       ...(originalPrompt ? { originalPrompt } : {}),
-      ...(options.source ? {sourceId:options.source.id,sourceRevision:options.source.revision} : {}),
+      ...(options.source && (!isSummaryLevel(options.type) || options.source.presentation.language===presentation.language)
+        ? {sourceId:options.source.id,sourceRevision:options.source.revision} : {}),
       ...(options.edit?.sourceId ? { sourceId: options.edit.sourceId } : {}),
       ...(options.edit?.sourceRevision ? { sourceRevision: options.edit.sourceRevision } : {}),
     } as unknown as Prisma.InputJsonValue;
@@ -348,10 +355,13 @@ export async function generateReplayWriting(
       await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
       await options.prepare(presentation);
     }
-    const saved = await prisma.recordingWriting.updateMany({
-      where: held,
-      data: { ...written, status: 'READY' },
-    });
+    const publish = { where:held, data:{...written,status:'READY'} };
+    const saved = isSummaryLevel(options.type) ? await prisma.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT id FROM Recording WHERE id = ${recording.id} FOR UPDATE`;
+      const result=await tx.recordingWriting.updateMany(publish);
+      if(result.count) await retireSummaryEditions(tx, recording.id, presentation.language);
+      return result;
+    }) : await prisma.recordingWriting.updateMany(publish);
     if (saved.count && !options.source && isSummaryLevel(options.type)) {
       const stored = await storedSuggestionTitle(recording.id).catch(() => undefined);
       const title = summaryMeetingTitle([{ type: options.type, name: savedName }], stored);

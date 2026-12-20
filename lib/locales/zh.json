@@ -1141,7 +1141,7 @@
   "replay.notesStage.backToPresentation": "返回 AI 演示",
   "replay.write.tab": "AI 写作",
   "replay.write.versions": "回顾版本",
-  "replay.write.meetingNotes": "会议纪要",
+  "replay.write.meetingNotes": "会议转写",
   "replay.write.new": "新建回顾",
   "replay.write.loadFailed": "无法加载 AI 回顾。",
   "replay.write.smartPlay": "智能播放",

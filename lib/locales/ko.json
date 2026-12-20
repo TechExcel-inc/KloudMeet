@@ -1155,7 +1155,7 @@
   "replay.notesStage.backToPresentation": "AI 프레젠테이션으로 돌아가기",
   "replay.write.tab": "AI 작성",
   "replay.write.versions": "요약 버전",
-  "replay.write.meetingNotes": "회의 메모",
+  "replay.write.meetingNotes": "회의 녹취록",
   "replay.write.new": "새 요약",
   "replay.write.loadFailed": "AI 요약을 불러올 수 없습니다.",
   "replay.write.smartPlay": "스마트 재생",

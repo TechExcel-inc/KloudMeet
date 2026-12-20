@@ -1394,7 +1394,7 @@
   "replay.write.saveFailed": "Couldn’t save your changes. Try again.",
   "replay.write.startFailed": "Couldn’t start AI Write. Try again.",
   "replay.write.versions": "Recap versions",
-  "replay.write.meetingNotes": "Meeting notes",
+  "replay.write.meetingNotes": "Meeting Transcript",
   "replay.write.new": "New recap",
   "replay.write.loadFailed": "Couldn’t load AI Writes.",
   "replay.write.aiPlay": "AI Play",

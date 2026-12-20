@@ -23,7 +23,7 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
   meetingSeconds: number;
   /** False without a transcript to write from */
   canRegenerate: boolean;
-  onSaved: (writings: ReplayWriting[], regenerating: boolean) => void;
+  onSaved: (writings: ReplayWriting[], regenerating: boolean, selectedId?: string) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -65,8 +65,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
           : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, language, type: writing.type, regenerate: true }),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
-      const { writings }: { writings: ReplayWriting[] } = await response.json();
-      onSaved(writings, regenerate);
+      const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
+      onSaved(writings, regenerate, selectedId);
     } catch {
       setFailed(regenerate ? 'startFailed' : 'saveFailed');
       setSubmitting(false);

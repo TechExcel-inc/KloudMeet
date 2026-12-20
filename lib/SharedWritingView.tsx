@@ -16,7 +16,7 @@ import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, canManage }: {
+export function SharedWritingView({ recordingKey, writingId: initialId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, canManage }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
@@ -30,6 +30,8 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
   canManage: boolean;
 }) {
   const { t } = useI18n();
+  const [writingId, setWritingId] = useState(initialId);
+  useEffect(() => setWritingId(initialId), [initialId]);
   const [latest, setLatest] = useState<ReplayWriting | null>();
   /** The last version with text: stays on the page while a new one is written. `version` changes with its content. */
   const [shown, setShown] = useState<{ writing: ReplayWriting; content: string; version: number }>();
@@ -155,9 +157,10 @@ export function SharedWritingView({ recordingKey, writingId, view, shots, transc
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
       {editing && <WritingEditDialog endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
-        onClose={() => setEditing(false)} onSaved={(writings, regenerating) => {
+        onClose={() => setEditing(false)} onSaved={(writings, regenerating, selectedId) => {
+          if (selectedId) setWritingId(selectedId);
           setEditing(false);
-          const item = writings.find(entry => entry.id === writingId) ?? null;
+          const item = writings.find(entry => entry.id === (selectedId ?? writingId)) ?? null;
           replacing.current = regenerating ? shown?.content ?? null : null;
           if (!regenerating) setNotice('updated');
           apply(item);

@@ -462,6 +462,7 @@ export interface ReplayWriting extends WritingBrief {
   prompt?: string;
   sourceId?: string;
   canApplyRepair?: boolean;
+  repairOriginal?: ReplayWriting;
   pdf?: { name: string; attachmentId: number };
   /** The write saved in LiveDoc as a Markdown document, where it can be read and edited */
   markdownDoc?: { name: string; attachmentId: number };

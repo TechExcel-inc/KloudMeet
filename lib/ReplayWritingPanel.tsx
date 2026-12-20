@@ -1,6 +1,7 @@
 'use client';
 
 import { analyzeImprovements, refineSummaryTiming, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
+import { writingEditions, editionLanguage } from './writingEditions';
 import { SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -257,7 +258,12 @@ export function ReplayWritingPanel({
   const pending = writings.some(item => item.status === 'GENERATING');
   const hasSavedWrite = writings.some(item => item.status !== 'FAILED');
   const canCreate = canManage && hasTranscript;
+  const groups = writingEditions(writings,selected);
   const current = writings.find(item => item.id === selected);
+  useEffect(()=>{
+    if (loading || sharedWritingId || selected==='legacy' || !selected || current) return;
+    setSelected(groups.entries[0]?.id ?? (legacy ? 'legacy' : ''));
+  },[current,selected,loading,sharedWritingId,groups.entries,legacy]);
   const presenting = Boolean(current && activeWriting === current.id);
 
   const p1Pending = current?.presentation && current.product && (current.type === 'coding' || current.type === 'testing') &&
@@ -318,7 +324,8 @@ export function ReplayWritingPanel({
       const requested = new URLSearchParams(location.search).get('pilotWrite');
       const target = requested && entries.find(item => item.id === requested && item.status === 'READY');
       if (target) { setSelected(target.id); return; }
-      const first = entries.find(item => item.status === 'READY') ?? entries[0];
+      const choices=writingEditions(entries).entries;
+      const first = choices.find(item => item.status === 'READY') ?? choices[0];
       if (first) setSelected(value => value || first.id);
     }).catch(() => {
       if (!controller.signal.aborted) setLoadFailed(true);
@@ -470,9 +477,9 @@ export function ReplayWritingPanel({
     }
   }
 
-  // A second request for the same summary creates a separate write, preserving the first.
+  // A suggestion ID may already belong to a superseded edition. Publish only after generation succeeds.
   function newWriteId(id: string, type?: WritingType) {
-    return isSummaryLevel(type) && writings.some(item => item.id === id && item.status !== 'FAILED')
+    return isSummaryLevel(type)
       ? crypto.randomUUID() : id;
   }
 
@@ -563,7 +570,7 @@ export function ReplayWritingPanel({
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
       setWritings(saved);
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
-      selectWrite(deleting ? (saved.find(item => item.status === 'READY') ?? saved[0])?.id ?? (legacy && !canCreate ? 'legacy' : '') : selectedId ?? entry.id);
+      selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? (legacy && !canCreate ? 'legacy' : '') : selectedId ?? entry.id);
     } catch {
       setRequestFailed(true);
     } finally {
@@ -946,6 +953,11 @@ export function ReplayWritingPanel({
 
   const writeName = (item: ReplayWriting) => item.name || t(item.id.startsWith('legacy-') ? 'replay.write.legacyName' : 'replay.write.newTitle', { n: item.minutes });
 
+  const pickerName = (item: ReplayWriting) => isSummaryLevel(item.type) ? t('replay.write.group.summary') :
+    item.type==='coding' || item.suggestedTopic ? t(item.suggestedTopic?'replay.write.group.engineering':'replay.write.type.coding') : writeName(item);
+  const pickerMeta = (item:ReplayWriting) => isSummaryLevel(item.type) ? t('replay.write.kind.'+item.type) :
+    item.type==='coding' || item.suggestedTopic ? writeName(item) : t('replay.write.type.'+item.type);
+  const languageLabel=(item:ReplayWriting)=>t('replay.write.language.'+editionLanguage(item));
   const canReviewProduct = canCreate && current?.presentation && (current.type === 'coding' || current.type === 'testing') &&
     current.product && /^si\s*meet$/i.test(current.product.name.trim());
   function reviewCurrent(entry?:Draft) {
@@ -958,7 +970,7 @@ export function ReplayWritingPanel({
     setChooser(true);
   }
 
-  const repairOriginal = draft?.mode === 'apply' ? writings.find(item => item.id === current?.sourceId) : undefined;
+  const repairOriginal = draft?.mode === 'apply' ? current?.repairOriginal ?? writings.find(item => item.id === current?.sourceId) : undefined;
   const repairSpeakers = draft?.mode === 'apply'
     ? [...new Map(current?.presentation?.slides.flatMap(slide =>
       slide.attribution ? [[slide.attribution.key, slide.attribution.name] as const] : [])).values()]
@@ -1005,20 +1017,20 @@ export function ReplayWritingPanel({
             <summary className={s.writingSavedTrigger} aria-labelledby="ai-write-picker-label ai-write-picker-value">
               <span id="ai-write-picker-value">
                 <span className={s.writingPickerTitle}>
-                  {current ? writeName(current) : t(selected === 'legacy' ? 'replay.write.meetingNotes' : 'replay.write.selectPlaceholder')}
+                  {current ? pickerName(current) : t(selected === 'legacy' ? 'replay.write.meetingNotes' : 'replay.write.selectPlaceholder')}
                 </span>
                 {current?.type && <span className={s.writingPickerMeta}>
-                  {t(current.suggestedTopic ? 'replay.write.group.engineering' : `replay.write.type.${current.type}`)}{current.product && ` · ${current.product.name}`}
+                  {pickerMeta(current)}{current.product && ` · ${current.product.name}`}
                 </span>}
               </span>
               <ChevronDown aria-hidden="true" />
             </summary>
             <div className={s.writingMenu}>
-              {writings.map(item => (
+              {groups.entries.map(item => (
                 <button key={item.id} type="button" aria-current={selected === item.id ? 'true' : undefined}
                   onClick={() => { selectWrite(item.id); picker.current?.querySelector('summary')?.focus(); }}>
-                  <span>{writeName(item)}{item.type && <small className={s.writingChoiceMeta}>
-                    {t(item.suggestedTopic ? 'replay.write.group.engineering' : `replay.write.type.${item.type}`)}{item.product && ` · ${item.product.name}`}
+                  <span>{pickerName(item)}{item.type && <small className={s.writingChoiceMeta}>
+                    {isSummaryLevel(item.type) ? groups.editions.map(languageLabel).join(' · ') || pickerMeta(item) : pickerMeta(item)}{item.product && ` · ${item.product.name}`}
                   </small>}</span>
                   {item.pdf && <Paperclip role="img" aria-label={t('replay.write.pdfAttachment')} />}
                   {selected === item.id && <Check aria-hidden="true" />}
@@ -1031,6 +1043,19 @@ export function ReplayWritingPanel({
               </button>}
             </div>
           </details>
+          {current && isSummaryLevel(current.type) && <div className={s.editionTags} role="group" aria-label={t('replay.write.language')}>
+            {groups.editions.map(item=><button key={item.id} type="button" lang={editionLanguage(item)}
+              aria-pressed={item.id===selected} onClick={()=>{if(item.id!==selected){if(activeWriting) onReturn();selectWrite(item.id);}}}>
+              {languageLabel(item)}
+            </button>)}
+            {groups.jobs.map(item=><button key={item.id} type="button" aria-pressed={item.id===selected}
+              onClick={()=>selectWrite(item.id)}>{t(item.status==='FAILED'?'replay.write.retry':'replay.write.saving')}</button>)}
+          </div>}
+          {current && groups.spec?.id===selected && groups.specs.length>1 &&
+            <select className={s.specEdition} aria-label={t('replay.write.group.engineering')} value={selected}
+              onChange={e=>{if(activeWriting) onReturn();selectWrite(e.target.value);}}>
+              {groups.specs.map(item=><option key={item.id} value={item.id}>{writeName(item)} · {languageLabel(item)}</option>)}
+            </select>}
           </div>
         ) : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
         <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
@@ -1399,7 +1424,7 @@ export function ReplayWritingPanel({
             </button>
           </div>}
           {canManage && current.canApplyRepair && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
-            disabled={!writings.some(item => item.id === current.sourceId && item.presentation)}
+            disabled={!current.repairOriginal && !writings.some(item => item.id === current.sourceId && item.presentation)}
             onClick={() => openDraft(current, current, 'apply')}>
             <Check aria-hidden="true" /><span>{t('replay.write.applyRepair')}</span>
           </button>}

@@ -4598,3 +4598,33 @@
 .workflowVisual span[data-active=true] { background: #4840af; border-color: #a5afff; }
 .workflowVisual span + span::before { position: absolute; top: 42%; left: -3cqw; width: 3cqw; content: '→'; color: #b7b7ff; }
 .workflowVisual b { display: block; color: #c5cbff; font-size: 1.5cqw; margin-bottom: 1cqw; }
+
+.editionTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 3px;
+}
+.editionTags button {
+  padding: 4px 10px;
+  color: var(--km-text-muted);
+  background: transparent;
+  border: 1px solid var(--km-border);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.editionTags button[aria-pressed=true] {
+  color: var(--km-text);
+  border-color: var(--km-primary);
+  background: color-mix(in srgb, var(--km-primary) 22%, transparent);
+}
+.specEdition {
+  width: 100%;
+  padding: 5px;
+  background: var(--km-surface);
+  color: var(--km-text);
+  border: 1px solid var(--km-border);
+  border-radius: 6px;
+}

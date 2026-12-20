@@ -224,12 +224,14 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
         return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
       }
-      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product, suggestedTopic });
+      const newEdition = regenerating && isSummaryLevel(existing?.type) && language !== existing?.language;
+      if (newEdition) writing.id = randomUUID();
+      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic });
       if (startedAt) after(async () => {
         if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
-      return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
+      return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
       return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });
     }
@@ -267,14 +269,16 @@ async function applyRepair(recordingId: number, repairId: string) {
     if (!repair || !draft || !provenance || !isWritingId(provenance.sourceId) ||
       provenance.sourceId === repairId || typeof provenance.sourceRevision !== 'string') return null;
     const original = await tx.recordingWriting.findUnique({ where: key(provenance.sourceId) });
-    const prior = original && writingState(original);
+    const prior = original && writingState(original.status==='SUPERSEDED' ? {...original,status:'READY'} : original);
+    const summary = isSummaryLevel(prior?.type);
+    if (summary && prior?.presentation?.language !== draft.language) return null;
     if (!original || !prior?.presentation || writingRevision(prior) !== provenance.sourceRevision) return null;
 
     const backupName = `${prior.name.slice(0, WRITING_NAME_LIMIT - 20)} (before repair)`;
     await tx.recordingWriting.create({
       data: {
         recordingId, id: randomUUID(), name: backupName, description: original.description,
-        minutes: original.minutes, voice: original.voice, status: 'READY',
+        minutes: original.minutes, voice: original.voice, status: summary ? 'SUPERSEDED' : 'READY',
         content: repairedContent(prior.presentation, backupName, prior) as unknown as Prisma.InputJsonValue,
       },
     });
@@ -282,11 +286,11 @@ async function applyRepair(recordingId: number, repairId: string) {
     const repaired = repairedContent(draft, prior.name, prior);
     await tx.recordingWriting.update({
       where: key(original.id),
-      data: { content: repaired as unknown as Prisma.InputJsonValue },
+      data: { ...(summary ? {status:'READY', startedAt:new Date()} : {}), content: repaired as unknown as Prisma.InputJsonValue },
     });
     await tx.recordingWriting.update({
       where: key(repairId),
-      data: { content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
+      data: { ...(summary ? {status:'SUPERSEDED'} : {}), content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
     });
     return { id: original.id, presentation: repaired, voice: prior.voice };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -331,15 +335,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         if (quota) return quota;
         const lines = await loadWritingTranscript(recording, loaded.memberId);
         if (!lines.length) return apiJson({ error: 'A transcript is required to change the AI Write language' }, { status: 409, headers });
-        const writing = { id, ...details, description: existing.prompt || details.description, voice, minutes: existing.minutes };
-        const startedAt = await claimWriting(recording.id, writing, undefined, true, requestedLanguage);
+        const edition = isSummaryLevel(existing.type);
+        const writing = { id:edition ? randomUUID() : id, ...details, description: existing.prompt || details.description, voice, minutes: existing.minutes };
+        const startedAt = await claimWriting(recording.id, writing, undefined, !edition, requestedLanguage, {type:existing.type});
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: true, language: requestedLanguage, type: existing.type, product: existing.product,
-          edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: existing.sourceId,
-            sourceRevision: typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
+          auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
+          edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: edition ? undefined : existing.sourceId,
+            sourceRevision: !edition && typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));
-        return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
+        return apiJson({ writings: await loadWritings(recording.id), selectedId:writing.id }, { status: startedAt ? 202 : 200, headers });
       }
       const metadata = row.content as Prisma.InputJsonObject;
       const updated = await prisma.recordingWriting.updateMany({
@@ -371,12 +376,21 @@ export async function DELETE(req: NextRequest, { params }: Params) {
 
     try {
       const where = { recordingId: recording.id, id: body.id };
-      const deleted = await prisma.recordingWriting.deleteMany({
+      const deleted = await prisma.$transaction(async tx=>{
+        const row=await tx.recordingWriting.findUnique({where:{recordingId_id:where}});
+        const active=row && writingState(row);
+        const result=await tx.recordingWriting.deleteMany({
         where: { ...where, OR: [
-          { status: { not: 'GENERATING' } },
+          { status: { notIn: ['GENERATING','SUPERSEDED'] } },
           { status: 'GENERATING', startedAt: { lte: new Date(Date.now() - WRITING_STALE_MS) } },
         ] },
       });
+        // Discarding a proposed revision brings back the untouched original.
+        if (result.count && active?.canApplyRepair && active.sourceId && isSummaryLevel(active.type)) {
+          await tx.recordingWriting.updateMany({where:{recordingId:recording.id,id:active.sourceId,status:'SUPERSEDED'},data:{status:'READY'}});
+        }
+        return result;
+      },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
       if (!deleted.count && await prisma.recordingWriting.findUnique({ where: { recordingId_id: where } })) {
         return apiJson({ error: 'AI Write is still being generated' }, { status: 409, headers });
       }

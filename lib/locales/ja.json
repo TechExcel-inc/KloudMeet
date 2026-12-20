@@ -1155,7 +1155,7 @@
   "replay.notesStage.backToPresentation": "AI プレゼンに戻る",
   "replay.write.tab": "AI ライティング",
   "replay.write.versions": "振り返りのバージョン",
-  "replay.write.meetingNotes": "会議メモ",
+  "replay.write.meetingNotes": "会議の文字起こし",
   "replay.write.new": "新しい振り返り",
   "replay.write.loadFailed": "AI の振り返りを読み込めませんでした。",
   "replay.write.smartPlay": "スマート再生",
