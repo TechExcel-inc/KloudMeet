@@ -48,7 +48,7 @@ function glide(scroller: HTMLElement, top: number, reduced: boolean, frame: { cu
  * it aloud in document order and highlights the sentence being read. Playing lives in the page
  * only: the file stays plain Markdown.
  */
-export function MarkdownWritingPage({ recordingKey, writing, presentation, shots, regenerating, notice, onEdit, origin }: {
+export function MarkdownWritingPage({ languagePicker, recordingKey, writing, presentation, shots, regenerating, notice, onEdit, origin }: {
   recordingKey: string;
   writing: ReplayWriting;
   presentation: MeetingPresentation;
@@ -58,6 +58,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
   /** Something to tell about the last change */
   notice?: { text: string; alert: boolean };
   /** Set for whoever manages the recording */
+  languagePicker?: React.ReactNode;
   onEdit?: () => void;
   /** Meeting this write came from, shown beside LiveDoc Annotations */
   origin?: { href: string; meetingId: number | null; length: number };
@@ -449,6 +450,7 @@ export function MarkdownWritingPage({ recordingKey, writing, presentation, shots
         </button>
         <span className={s.docPlayTime}>{clock(elapsed)} / {clock(total)}</span>
       </>}
+      {languagePicker}
       {onEdit && <button type="button" className={s.iconBtn + ' ' + s.docPlayEdit} disabled={regenerating} title={t('replay.write.editTitle')}
         aria-label={t('replay.write.editTitle')} onClick={() => {
           audio.current?.pause();

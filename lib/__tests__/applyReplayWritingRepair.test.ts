@@ -32,7 +32,11 @@ vi.mock('@/lib/db', () => {
       const id = where.recordingId_id.id;
       rows.set(id, { ...rows.get(id)!, ...data });
     },
-    updateMany: async ({ where, data }: { where: { id: string; status?: string; startedAt?: Date }; data: Partial<RecordingWriting> }) => {
+    updateMany: async ({ where, data }: { where: { id: string | { in: string[] }; status?: string; startedAt?: Date }; data: Partial<RecordingWriting> }) => {
+      if (typeof where.id !== 'string') {
+        for (const id of where.id.in) rows.set(id, { ...rows.get(id)!, ...data });
+        return { count: where.id.in.length };
+      }
       const row = rows.get(where.id);
       if (!row || (where.status && row.status !== where.status) || (where.startedAt && row.startedAt !== where.startedAt)) return { count: 0 };
       rows.set(row.id, { ...row, ...data });
@@ -43,8 +47,8 @@ vi.mock('@/lib/db', () => {
     meeting: { findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
     meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
     meetingParticipant: { findMany: async () => [] },
-    $transaction: (run: (tx: { recordingWriting: typeof recordingWriting }) => unknown) =>
-    run({ recordingWriting }) } };
+    $transaction: (run: (tx: { recordingWriting: typeof recordingWriting; $queryRaw: () => void }) => unknown) =>
+    run({ recordingWriting, $queryRaw: vi.fn() }) } };
 });
 
 const originalId = 'legacy-5';
@@ -140,5 +144,22 @@ describe('Apply speaker repair to the original AI Write', () => {
       presentation: { language: 'en', slides: [{ narration: 'The system needs to be shut down.' }] },
     }));
     expect(write).toHaveBeenCalledWith(expect.stringContaining('narration in English'), expect.any(String), expect.any(Number));
+  });
+
+  it.each([true, false])('activates an English translation only after successful generation (%s)', async success => {
+    if (success) write.mockResolvedValueOnce({ raw: { sections: [{ title: 'Shutdown', text: 'Shut down the system.', startSec: 10, endSec: 10 }] } });
+    else write.mockRejectedValueOnce(new Error('translation unavailable'));
+    const request = new Request('https://example.test/recording', {
+      method: 'PATCH', body: JSON.stringify({ id: originalId, name: 'Standup', description: '', voice: 'marin', languages: ['en'] }),
+    });
+    const response = await PATCH(request as Parameters<typeof PATCH>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => {
+      const translation = [...rows.values()].find(row => row.id !== originalId && row.id !== repairId);
+      expect(translation?.status).toBe(success ? 'READY' : 'FAILED');
+      expect(writingState(translation!)?.editionOf).toBe(originalId);
+      expect(rows.get(originalId)?.status).toBe(success ? 'LANGUAGE_OFF' : 'READY');
+      expect(rows.get(repairId)?.status).toBe('READY');
+    });
   });
 });

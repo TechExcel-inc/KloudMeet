@@ -39,9 +39,9 @@ it('groups brief and detailed by actual narration language and keeps different s
     ],
     'cn',
   );
-  expect(groups.entries.map((e) => e.id)).toEqual(['cn', 'b', 'c', 'd']);
+  expect(groups.entries.map((e) => e.id)).toEqual(['cn', 'c', 'd', 'a', 'b']);
   expect(groups.editions.map((e) => e.id)).toEqual(['new', 'cn']);
-  expect(groups.specs.map((e) => e.id)).toEqual(['a', 'b']);
+  expect(groups.sections.specs.map((e) => e.id)).toEqual(['a', 'b']);
 });
 it('keeps the playable edition and retry controls during a failed or pending generation', () => {
   const groups = writingEditions([
@@ -70,4 +70,15 @@ it('retires only older playable summaries from the same recording and output lan
   await retireSummaryEditions(tx, 7, 'zh');
   await retireSummaryEditions(tx, 7, 'auto');
   expect(updateMany).toHaveBeenCalledTimes(1);
+});
+
+it('keeps translations attached to their own topic and separates testing specs', () => {
+  const original = entry('topic', 'recap');
+  const translated = { ...entry('translation', 'recap', 'ja'), editionOf: original.id };
+  const items = [original, translated, entry('other', 'recap'), entry('spec', 'testing')];
+  const groups = writingEditions(items, original.id);
+  expect(groups.sections.topics.map(item => item.id)).toEqual(['topic', 'other']);
+  expect(groups.sections.specs.map(item => item.id)).toEqual(['spec']);
+  expect(groups.editions.map(item => item.id)).toEqual(['translation', 'topic']);
+  expect(writingEditions(items, translated.id).entries).toHaveLength(3);
 });

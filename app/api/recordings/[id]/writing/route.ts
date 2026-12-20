@@ -1,3 +1,4 @@
+import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
@@ -224,12 +225,13 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
         return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
       }
-      const newEdition = regenerating && isSummaryLevel(existing?.type) && language !== existing?.language;
+      const newEdition = regenerating && language !== existing?.language;
       if (newEdition) writing.id = randomUUID();
-      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic });
+      const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
+      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       if (startedAt) after(async () => {
         if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -253,6 +255,7 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   else delete content.originalPrompt;
   return { ...content,
     ...writingDurationMetadata(writing.minutes),
+    ...(writing.editionOf ? { editionOf: writing.editionOf } : {}),
     ...(writing.suggestedTopic ? { suggestedTopic: true } : {}),
     ...(writing.type ? { writingType: writing.type } : {}),
     ...(writing.product ? { writingProduct: writing.product } : {}),
@@ -328,6 +331,17 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: key } });
       const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
       if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
+      if (body.languages !== undefined) {
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages);
+        if (result instanceof Response) return result;
+        if (row.voice !== voice) after(async () => {
+          const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
+          await prepareSmartPlayVoice(recording.id, presentation, voice, speak);
+        });
+        return apiJson({ writings: await loadWritings(recording.id), selectedId: result.selectedId },
+          { status: result.pending ? 202 : 200, headers });
+      }
+      // Older clients send one language for an in-place edit instead of a playback language set.
       if (isWritingLanguage(requestedLanguage) && requestedLanguage !== writingLanguageOf(row.content)) {
         const existing = writingState(row);
         if (!existing) return apiJson({ error: 'AI Write has invalid settings' }, { status: 409, headers });
@@ -340,7 +354,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, !edition, requestedLanguage, {type:existing.type});
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
+          editionOf: existing.editionOf, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: edition ? undefined : existing.sourceId,
             sourceRevision: !edition && typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));

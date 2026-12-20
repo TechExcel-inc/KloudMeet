@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
-import { WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
+import { PlaybackLanguages } from '@/lib/WritingLanguageSelect';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import {
@@ -17,9 +17,10 @@ import s from '@/styles/Replay.module.css';
  * A new voice alone keeps the text. The other settings take effect by writing the text again.
  * An improved copy is tied to the write it came from, so only its voice and language can change.
  */
-export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegenerate, onSaved, onClose }: {
+export function WritingEditDialog({ endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, onSaved, onClose }: {
   endpoint: string;
   writing: ReplayWriting;
+  availableLanguages: string[];
   meetingSeconds: number;
   /** False without a transcript to write from */
   canRegenerate: boolean;
@@ -31,7 +32,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
   const savedLanguage = writing.language ?? DEFAULT_WRITING_LANGUAGE;
   const savedPrompt = writing.prompt || writing.description;
   const [voice, setVoice] = useState(writing.voice);
-  const [language, setLanguage] = useState(savedLanguage);
+  const [languages, setLanguages] = useState(availableLanguages);
+  const languageChanged = languages.length !== availableLanguages.length || languages.some(l => !availableLanguages.includes(l));
   const spoken = writing.presentation?.slides.reduce((sum, slide) => sum + slide.seconds, 0) ?? 0;
   const choices = writingLengthChoices(Math.min(meetingSeconds || Infinity, Math.max(spoken * 2, writing.minutes * 60)), writing.minutes);
   const initialMinutes = choices.includes(writing.minutes) ? writing.minutes : 'auto';
@@ -40,8 +42,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
   const [submitting, setSubmitting] = useState(false);
   const [failed, setFailed] = useState<'saveFailed' | 'startFailed' | null>(null);
   const improved = !!writing.sourceId;
-  const textChanged = language !== savedLanguage || minutes !== initialMinutes || prompt.trim() !== savedPrompt.trim();
-  const canRewrite = canRegenerate && (improved ? language !== savedLanguage : !!prompt.trim());
+  const textChanged = minutes !== initialMinutes || prompt.trim() !== savedPrompt.trim();
+  const canRewrite = canRegenerate && !improved && !languageChanged && !!prompt.trim();
 
   useEffect(() => {
     const element = dialog.current;
@@ -61,8 +63,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
         method: patch ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch
-          ? { id, name, description: writing.description, voice, language: regenerate ? language : savedLanguage }
-          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, language, type: writing.type, regenerate: true }),
+          ? { id, name, description: writing.description, voice, languages }
+          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, language: savedLanguage, type: writing.type, regenerate: true }),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
@@ -93,15 +95,10 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
-        <label>{t('replay.write.language')}
-          <span className={s.writingSelect}>
-            <WritingLanguageSelect value={language} onChange={setLanguage} />
-            <ChevronDown aria-hidden="true" />
-          </span>
-        </label>
+        <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>
-            <select disabled={improved} value={minutes} onChange={event => {
+            <select disabled={improved || languageChanged} value={minutes} onChange={event => {
               const value = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
               if (value === 'auto' || isWritingLength(value)) setMinutes(value);
             }}>
@@ -112,7 +109,7 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
           </span>
         </label>
         <label>{t('replay.write.prompt')}
-          <textarea rows={4} disabled={improved} maxLength={WRITING_DESCRIPTION_LIMIT} value={prompt}
+          <textarea rows={4} disabled={improved || languageChanged} maxLength={WRITING_DESCRIPTION_LIMIT} value={prompt}
             onChange={event => setPrompt(event.target.value)} />
         </label>
         <p className={s.muted}>{t(!canRegenerate ? 'replay.write.regenerateNoTranscript'
@@ -121,8 +118,8 @@ export function WritingEditDialog({ endpoint, writing, meetingSeconds, canRegene
       {failed && <p className={s.writingDialogError} role="alert">{t(`replay.write.${failed}`)}</p>}
       <div className={s.writingActions}>
         <button type="button" className={s.replayBtn} disabled={submitting} onClick={onClose}>{t('replay.write.cancel')}</button>
-        <button type="button" className={s.replayBtn} disabled={submitting || textChanged || voice === writing.voice}
-          onClick={() => void submit(false)}>{t('replay.write.saveVoice')}</button>
+        <button type="button" className={s.replayBtn} disabled={submitting || textChanged || !languages.length || (!languageChanged && voice === writing.voice)}
+          onClick={() => void submit(false)}>{t('replay.write.save')}</button>
         <button type="button" className={s.primaryBtn} disabled={submitting || !canRewrite}
           onClick={() => void submit(true)}>{t(submitting ? 'replay.write.saving' : 'replay.write.regenerateAll')}</button>
       </div>

@@ -1,0 +1,158 @@
+import { randomUUID } from 'node:crypto';
+import { after } from 'next/server';
+import type { Recording, RecordingWriting } from '@prisma/client';
+import { prisma } from './db';
+import { checkAiSummaryQuota } from './billing/limits';
+import { generateReplayWriting, loadWritingTranscript, writingState } from './replayWriting.server';
+import {
+  isWritingLanguage,
+  writingDurationMetadata,
+  type WritingLanguage,
+  type WritingVoice,
+} from './replayWriting';
+import { editionLanguage, writingFamily } from './writingEditions';
+
+export async function editLanguages(
+  recording: Recording,
+  memberId: number,
+  row: RecordingWriting,
+  details: { name: string; description: string },
+  voice: WritingVoice,
+  requested: unknown,
+) {
+  if (
+    !Array.isArray(requested) ||
+    !requested.length ||
+    requested.length > 4 ||
+    requested.some((l) => !isWritingLanguage(l) || l === 'auto') ||
+    new Set(requested).size !== requested.length
+  )
+    return new Response(null, { status: 400 });
+  const languages: WritingLanguage[] = requested;
+  const source = writingState(row);
+  if (!source?.presentation) return new Response(null, { status: 409 });
+  const presentation = source.presentation;
+  const recordingId = recording.id;
+  const editionOf = source.editionOf ?? row.id;
+  const read = async () =>
+    prisma.recordingWriting.findMany({
+      where: {
+        recordingId,
+        minutes: { gt: 0 },
+        status: { in: ['READY', 'LANGUAGE_OFF', 'GENERATING', 'FAILED'] },
+      },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    });
+  function family(rows: RecordingWriting[]) {
+    return rows.flatMap((r) => {
+      const item = writingState(r.status === 'LANGUAGE_OFF' ? { ...r, status: 'READY' } : r);
+      return item && writingFamily(item) === writingFamily(source!)
+        ? [{ row: r, item, lang: editionLanguage(item) }]
+        : [];
+    });
+  }
+  const prior = family(await read());
+  if (prior.some((x) => x.item.status === 'GENERATING')) return new Response(null, { status: 409 });
+  const chosen = languages.map(
+    (lang) =>
+      prior.find((x) => x.lang === lang && x.row.status === 'READY') ??
+      prior.find((x) => x.lang === lang && x.row.status === 'LANGUAGE_OFF' && x.item.presentation),
+  );
+  const enabled = chosen.flatMap((x) => (x ? [x.row.id] : []));
+  const disabled = prior
+    .filter((x) => x.row.status === 'READY' && !enabled.includes(x.row.id))
+    .map((x) => x.row.id);
+  const jobs = languages.flatMap((language, i) =>
+    chosen[i] ? [] : [{ language, id: randomUUID(), startedAt: new Date() }],
+  );
+  const lines = jobs.length ? await loadWritingTranscript(recording, memberId) : [];
+  if (jobs.length) {
+    if (!lines.length) return new Response(null, { status: 409 });
+    const quota = await checkAiSummaryQuota(memberId);
+    if (quota) return quota;
+  }
+  const snapshot = (items: typeof prior) =>
+    JSON.stringify(items.map((x) => [x.row.id, x.row.status, x.row.startedAt]));
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM Recording WHERE id = ${recordingId} FOR UPDATE`;
+    const now = await tx.recordingWriting.findMany({
+      where: {
+        recordingId,
+        minutes: { gt: 0 },
+        status: { in: ['READY', 'LANGUAGE_OFF', 'GENERATING', 'FAILED'] },
+      },
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    });
+    if (snapshot(family(now)) !== snapshot(prior)) throw Error('Language selection changed');
+    const changed = await tx.recordingWriting.updateMany({
+      where: { recordingId, id: row.id, status: 'READY', content: { equals: row.content! } },
+      data: { ...details, voice, content: { ...(row.content as object), title: details.name } },
+    });
+    if (!changed.count) throw Error('AI Write changed');
+    const setStatus = (ids: string[], status: string) =>
+      tx.recordingWriting.updateMany({
+        where: { recordingId, id: { in: ids } },
+        data: { status },
+      });
+    if (enabled.length) {
+      await setStatus(enabled, 'READY');
+      await setStatus(disabled, 'LANGUAGE_OFF');
+    }
+    const retries = prior
+      .filter((x) => x.item.status === 'FAILED' && jobs.some((j) => j.language === x.lang))
+      .map((x) => x.row.id);
+    if (retries.length) await setStatus(retries, 'SUPERSEDED');
+    for (const { language, id, startedAt } of jobs)
+      await tx.recordingWriting.create({
+        data: {
+          recordingId,
+          id,
+          startedAt,
+          ...details,
+          voice,
+          minutes: Math.ceil(source.minutes),
+          status: 'GENERATING',
+          content: {
+            editionOf,
+            languagePreference: language,
+            ...writingDurationMetadata(source.minutes),
+            ...(source.type ? { writingType: source.type } : {}),
+            ...(source.product ? { writingProduct: source.product } : {}),
+          },
+        },
+      });
+  });
+  if (jobs.length)
+    after(async () => {
+      await Promise.all(
+        jobs.map(({ id, language, startedAt }) =>
+          generateReplayWriting(
+            recording,
+            { id, ...details, voice, minutes: source.minutes },
+            startedAt,
+            memberId,
+            lines,
+            {
+              editionOf,
+              disableAfterSuccess: enabled.length ? undefined : disabled,
+              auto: false,
+              fromPrompt: false,
+              language,
+              type: source.type,
+              product: source.product,
+              suggestedTopic: source.suggestedTopic,
+              edit: {
+                presentation,
+                description: details.description,
+                originalPrompt: source.prompt,
+              },
+            },
+          ),
+        ),
+      );
+    });
+  return {
+    selectedId: enabled.includes(row.id) || !enabled.length ? row.id : enabled[0],
+    pending: !!jobs.length,
+  };
+}

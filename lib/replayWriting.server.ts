@@ -66,7 +66,7 @@ function writingClassification(content: Prisma.JsonValue): Pick<ReplayWriting, '
 }
 
 export function writingState(row: RecordingWriting): ReplayWriting | null {
-  if (row.status === 'SUPERSEDED') return null;
+  if (row.status === 'SUPERSEDED' || row.status === 'LANGUAGE_OFF') return null;
   if (!isWritingLength(row.minutes)) return null;
   const seconds = row.content && typeof row.content === 'object' && 'writingSeconds' in row.content
     ? row.content.writingSeconds : undefined;
@@ -78,6 +78,8 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     id: row.id,
     code: aiWriterCode(row.recordingId, row.id),
     ...writingClassification(row.content),
+    editionOf: row.content && typeof row.content === 'object' && 'editionOf' in row.content &&
+      isWritingId(row.content.editionOf) ? row.content.editionOf : undefined,
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
     pdf: presentation ? readWritingPdf(row.content) ?? undefined : undefined,
     markdownDoc: presentation ? readWritingAttachment(row.content, 'markdownDoc') ?? undefined : undefined,
@@ -130,7 +132,7 @@ export async function loadWritingTranscript(recording: Recording, memberId: numb
   return withMeetingEvidence(recording, memberId, speech);
 }
 
-export async function claimWriting(recordingId: number, writing: Pick<ReplayWriting, 'id' | 'name' | 'description' | 'voice' | 'minutes'>, sourceId?: string, regenerate = false, language = DEFAULT_WRITING_LANGUAGE, classification?: Pick<ReplayWriting, 'type' | 'product' | 'suggestedTopic'>): Promise<Date | null> {
+export async function claimWriting(recordingId: number, writing: Pick<ReplayWriting, 'id' | 'name' | 'description' | 'voice' | 'minutes'>, sourceId?: string, regenerate = false, language = DEFAULT_WRITING_LANGUAGE, classification?: Pick<ReplayWriting, 'type' | 'product' | 'suggestedTopic' | 'editionOf'>): Promise<Date | null> {
   const startedAt = new Date();
   const key = { recordingId, id: writing.id };
   if (regenerate) {
@@ -145,6 +147,7 @@ export async function claimWriting(recordingId: number, writing: Pick<ReplayWrit
   }
   const data = { ...writing, minutes: Math.ceil(writing.minutes), status: 'GENERATING', startedAt, content: { languagePreference: language,
     ...writingDurationMetadata(writing.minutes),
+    ...(classification?.editionOf ? { editionOf: classification.editionOf } : {}),
     ...(classification?.suggestedTopic ? { suggestedTopic: true } : {}),
     ...(classification?.type ? { writingType: classification.type } : {}),
     ...(classification?.product ? { writingProduct: classification.product } : {}), ...(sourceId ? { sourceId } : {}) } };
@@ -241,6 +244,8 @@ export async function generateReplayWriting(
   memberId: number,
   lines: Awaited<ReturnType<typeof loadWritingTranscript>>,
   options: {
+    editionOf?: string;
+    disableAfterSuccess?: string[];
     pilotDraft?: unknown;
     suggestedTopic?: boolean;
     suggested?: boolean;
@@ -280,7 +285,7 @@ export async function generateReplayWriting(
     const prior = previous
       ? `\nExisting AI Write (draft to revise, not a source of facts):\n${JSON.stringify(previous.slides.map(({ title, narration }) => ({ title, narration }))).slice(0, 20000)}`
       : options.edit ? 'Keep the existing draft’s focus and organization while rewriting it in the requested output language.' : '';
-    const revision = options.source
+    const revision = options.editionOf && options.edit ? 'Translate the supplied AI Write faithfully into the requested language. Preserve its scope, decisions, facts, speaker attribution and sequence. Use the transcript to resolve uncertainty.' : options.source
       ? 'Revise the existing draft according to the writing brief. Preserve its focus and supported facts. Verify names and terms against the transcript. Avoid guessing. Always list unresolved personal names in a JSON "reviewTerms" array of strings without reading them aloud. Include other uncertain terms if asked. Distinguish proposed actions from completed actions. If someone is asked to notify an unverified contact, preserve the action and describe the contact neutrally.'
       : '';
     const roster = writingAttendeeRoster(lines);
@@ -338,6 +343,7 @@ export async function generateReplayWriting(
       : options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
     const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
+      ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
       ...(options.suggestedTopic ? { suggestedTopic: true } : {}),
       ...(options.type ? { writingType: options.type } : {}),
@@ -356,13 +362,19 @@ export async function generateReplayWriting(
       await options.prepare(presentation);
     }
     const publish = { where:held, data:{...written,status:'READY'} };
-    const saved = isSummaryLevel(options.type) ? await prisma.$transaction(async tx=>{
+    const saved = isSummaryLevel(options.type) || options.editionOf ? await prisma.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM Recording WHERE id = ${recording.id} FOR UPDATE`;
       const result=await tx.recordingWriting.updateMany(publish);
-      if(result.count) await retireSummaryEditions(tx, recording.id, presentation.language);
+      if (result.count && options.disableAfterSuccess?.length) {
+        await tx.recordingWriting.updateMany({
+          where: { recordingId: recording.id, id: { in: options.disableAfterSuccess }, status: 'READY' },
+          data: { status: 'LANGUAGE_OFF' },
+        });
+      }
+      if(result.count && isSummaryLevel(options.type)) await retireSummaryEditions(tx, recording.id, presentation.language);
       return result;
     }) : await prisma.recordingWriting.updateMany(publish);
-    if (saved.count && !options.source && isSummaryLevel(options.type)) {
+    if (saved.count && !options.editionOf && !options.source && isSummaryLevel(options.type)) {
       const stored = await storedSuggestionTitle(recording.id).catch(() => undefined);
       const title = summaryMeetingTitle([{ type: options.type, name: savedName }], stored);
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);

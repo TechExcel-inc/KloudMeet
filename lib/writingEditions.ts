@@ -5,33 +5,48 @@ export function editionLanguage(item: ReplayWriting) {
   return language?.toLowerCase().split(/[-_]/)[0] || 'auto';
 }
 
-// The API orders by generation start time, then ID. A failed job never replaces a playable edition.
+export function writingFamily(item: ReplayWriting) {
+  return isSummaryLevel(item.type) ? 'summary' : (item.editionOf ?? item.id);
+}
+
+export function editionSeconds(item: ReplayWriting) {
+  return item.presentation?.slides.reduce((sum, slide) => sum + slide.seconds, 0) ?? 0;
+}
+
+// Translation IDs are explicit. Similar titles or shared products do not imply the same write.
 export function writingEditions(items: ReplayWriting[], selected = '') {
-  const summaries = new Map<string, ReplayWriting>();
-  const specs: ReplayWriting[] = [];
-  const other: ReplayWriting[] = [];
-  const jobs: ReplayWriting[] = [];
+  const families = new Map<string, ReplayWriting[]>();
   for (const item of items) {
-    if (isSummaryLevel(item.type)) {
-      if (item.status !== 'READY' || !item.presentation) {
-        jobs.push(item);
-        continue;
-      }
-      const lang = editionLanguage(item);
-      summaries.delete(lang);
-      summaries.set(lang, item);
-    } else if (item.type === 'coding' || item.suggestedTopic) specs.push(item);
-    else other.push(item);
+    const key = writingFamily(item);
+    const family = families.get(key) ?? [];
+    family.push(item);
+    families.set(key, family);
   }
-  const editions = [...summaries.values()].reverse();
-  const summary = editions.find((w) => w.id === selected) ?? editions[0] ?? jobs[jobs.length - 1];
-  const spec = specs.find((w) => w.id === selected) ?? specs[specs.length - 1];
-  return {
-    editions,
-    specs,
-    jobs,
-    summary,
-    spec,
-    entries: [...(summary ? [summary] : []), ...(spec ? [spec] : []), ...other],
+  const sections: Record<'overview' | 'topics' | 'specs', ReplayWriting[]> = {
+    overview: [],
+    topics: [],
+    specs: [],
   };
+  let editions: ReplayWriting[] = [];
+  let jobs: ReplayWriting[] = [];
+  for (const [key, family] of families) {
+    const ready = new Map<string, ReplayWriting>();
+    const pending: ReplayWriting[] = [];
+    for (const item of [...family].reverse()) {
+      const lang = editionLanguage(item);
+      if (item.status !== 'READY' || !item.presentation) pending.push(item);
+      else if (!ready.has(lang)) ready.set(lang, item);
+    }
+    const available = [...ready.values()];
+    const current = family.find((item) => item.id === selected);
+    const entry = current ?? available[0] ?? pending[0];
+    if (current || (!selected && key === 'summary')) {
+      editions = available;
+      jobs = pending;
+    }
+    if (key === 'summary') sections.overview.push(entry);
+    else if (entry.type === 'coding' || entry.type === 'testing') sections.specs.push(entry);
+    else sections.topics.push(entry);
+  }
+  return { sections, entries: Object.values(sections).flat(), editions, jobs };
 }

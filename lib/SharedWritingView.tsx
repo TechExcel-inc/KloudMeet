@@ -5,6 +5,8 @@ import { Download, ExternalLink, Link2, PanelRightClose, PanelRightOpen, Share2 
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
+import { writingEditions, writingFamily, editionLanguage, editionSeconds } from './writingEditions';
+import { formatClock } from './notesReplay/captions';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import type { ReplayWriting, WritingTranscriptLine } from '@/lib/replayWriting';
@@ -32,6 +34,8 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   const { t } = useI18n();
   const [writingId, setWritingId] = useState(initialId);
   useEffect(() => setWritingId(initialId), [initialId]);
+  const [items, setItems] = useState<ReplayWriting[]>([]);
+  const { editions, jobs } = writingEditions(items, writingId);
   const [latest, setLatest] = useState<ReplayWriting | null>();
   /** The last version with text: stays on the page while a new one is written. `version` changes with its content. */
   const [shown, setShown] = useState<{ writing: ReplayWriting; content: string; version: number }>();
@@ -90,7 +94,10 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
     void authFetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
       if (!response.ok) throw new Error('Could not load AI Write');
       const { writings }: { writings: ReplayWriting[] } = await response.json();
-      if (!controller.signal.aborted) apply(writings.find(item => item.id === writingId) ?? null);
+      if (!controller.signal.aborted) {
+        setItems(writings);
+        apply(writings.find(item => item.id === writingId) ?? null);
+      }
     }).catch(() => {
       if (!controller.signal.aborted) apply(null);
     });
@@ -104,21 +111,29 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   }, [notice]);
 
   const generating = latest?.status === 'GENERATING';
+  const polling = generating || jobs.some(item => item.status === 'GENERATING');
+  const family = latest && writingFamily(latest);
   useEffect(() => {
-    if (!generating) return;
+    if (!polling) return;
     const controller = new AbortController();
     let timer: number;
     const poll = async () => {
       await authFetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async response => {
         if (!response.ok) return;
         const { writings }: { writings: ReplayWriting[] } = await response.json();
-        if (!controller.signal.aborted) apply(writings.find(item => item.id === writingId) ?? null);
+        if (!controller.signal.aborted) {
+          setItems(writings);
+          const item = writings.find(item => item.id === writingId) ??
+            writings.find(item => item.status === 'READY' && writingFamily(item) === family);
+          if (item && item.id !== writingId) setWritingId(item.id);
+          apply(item ?? null);
+        }
       }).catch(() => undefined);
       if (!controller.signal.aborted) timer = window.setTimeout(poll, 3500);
     };
     timer = window.setTimeout(poll, 3500);
     return () => { controller.abort(); window.clearTimeout(timer); };
-  }, [generating, endpoint, writingId, apply]);
+  }, [polling, family, endpoint, writingId, apply]);
 
   async function downloadPdf(name: string) {
     if (downloading) return;
@@ -150,14 +165,25 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
 
   const title = writing.name || writing.presentation.title;
   const origin = { href: `/recordings/${encodeURIComponent(recordingKey)}`, meetingId, length: meetingSeconds };
+  const languagePicker = editions.length > 1 && <select className={s.playbackLanguage}
+    aria-label={t('replay.write.saved.playback')} value={writingId}
+    onChange={event => {
+      const target = editions.find(item => item.id === event.target.value);
+      if (target?.code) window.location.assign(aiWriterPath(target.code, view));
+    }}>
+    {editions.map(item => <option key={item.id} value={item.id}>
+      {t('replay.write.language.' + editionLanguage(item))} · ≈ {formatClock(editionSeconds(item))}
+    </option>)}
+  </select>;
   if (view === 'md') {
     return <div className={s.writerFrame}>
-      <MarkdownWritingPage key={`${writingId}:${shown?.version}`} recordingKey={recordingKey} writing={writing} origin={origin}
+      <MarkdownWritingPage languagePicker={languagePicker} key={`${writingId}:${shown?.version}`} recordingKey={recordingKey} writing={writing} origin={origin}
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
-      {editing && <WritingEditDialog endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
+      {editing && <WritingEditDialog availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
         onClose={() => setEditing(false)} onSaved={(writings, regenerating, selectedId) => {
+          setItems(writings);
           if (selectedId) setWritingId(selectedId);
           setEditing(false);
           const item = writings.find(entry => entry.id === (selectedId ?? writingId)) ?? null;
@@ -211,6 +237,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   return <div className={s.page}>
     <header className={s.header}>
       <div className={s.titleBlock}><h1 className={s.title} title={title}>{title}</h1></div>
+      {languagePicker}
       <div className={s.annotationHost} ref={setAnnotationHost} />
       <button type="button" className={s.iconBtn} title={toggleScript} aria-label={toggleScript}
         aria-expanded={scriptVisible} aria-controls="shared-writing-script"

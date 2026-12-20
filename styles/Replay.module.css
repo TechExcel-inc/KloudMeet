@@ -4620,11 +4620,33 @@
   border-color: var(--km-primary);
   background: color-mix(in srgb, var(--km-primary) 22%, transparent);
 }
-.specEdition {
-  width: 100%;
-  padding: 5px;
+.savedGroup + .savedGroup {
+  border-top: 1px solid var(--km-border);
+  margin-top: 5px;
+}
+.savedHeading {
+  padding: 10px 10px 4px;
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--accent);
+}
+.writingSavedPicker .writingMenu {
+  max-height: min(440px, 48vh);
+  overscroll-behavior: contain;
+}
+.writingSavedPicker .writingMenu button svg { flex: none; }
+.writingSavedPicker .writingChoiceMeta { margin-top: 3px; line-height: 1.35; }
+.editionTags { align-items: center; font-size: 12px; color: var(--km-text-muted); }
+.languageGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.writingFields .languageGrid input[type=checkbox] { appearance: auto; }
+
+.languageFields { padding: 0; margin: 0; border: 0; min-width: 0; }
+.playbackLanguage {
+  max-width: 38vw;
   background: var(--km-surface);
   color: var(--km-text);
   border: 1px solid var(--km-border);
   border-radius: 6px;
+  padding: 5px;
+  font-size: 12px;
 }
