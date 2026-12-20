@@ -4564,3 +4564,37 @@
   .pdfActions strong { flex-basis: 100%; order: -1; }
   .pdfActions { padding: 6px; gap: 4px; max-height: 40dvh; overflow: auto; }
 }
+
+.writingDialog[data-improve] { width: min(600px, calc(100% - 24px)); }
+.writingDialog[data-improve] .writingActions {
+  position: sticky; bottom: 0; padding: 12px 0; background: var(--km-surface); z-index: 1;
+}
+.improveSubject { font-size: 14px; overflow-wrap: anywhere; }
+.writingChecks .improveCard, .improveCard {
+  border: 1px solid var(--km-border); border-radius: 10px;
+  padding: 8px 12px; font-size: 14px; min-width: 0;
+}
+.improveCard[data-selected=true] {
+  border-color: var(--km-primary); background: color-mix(in srgb,var(--km-primary) 8%,transparent);
+}
+.improveCard small { display: block; color: var(--km-text-muted); line-height: 1.45; margin: 2px 0 4px 25px; }
+.improveCard label small { margin: 0 0 0 auto; font-size: 12px; }
+.writingFields .improveCard textarea { margin: 6px 0; line-height: 1.45; font-size: 14px; }
+.writingFields .improveCard .writingComingSoon { font-size: 12px; margin-left: 24px; }
+.writingFields .improveCard input[type=checkbox] { appearance: auto; border-radius: 4px; }
+.workflowVisual {
+  width: 100%; height: 100%; display: grid; align-content: center; justify-items: center;
+  gap: 3cqw; padding: 4% 5% 11%; box-sizing: border-box;
+  background: radial-gradient(ellipse at top,#282852,#0b1022 80%); text-align: center;
+}
+.smartVisual { container-type: inline-size; }
+.workflowVisual small { color: #b7b7ff; font-size: 1.7cqw; letter-spacing: .06em; }
+.workflowVisual strong { font-size: 3cqw; line-height: 1.25; overflow-wrap: anywhere; }
+.workflowVisual > div { display: flex; width: 100%; gap: 3cqw; justify-content: center; }
+.workflowVisual span {
+  flex: 1; max-width: 32%; min-width: 0; position: relative; border: 1px solid #555883; border-radius: 1.6cqw;
+  padding: 2cqw 1cqw; background: #1e2341; font-size: 2cqw; overflow-wrap: anywhere; transition: background .3s;
+}
+.workflowVisual span[data-active=true] { background: #4840af; border-color: #a5afff; }
+.workflowVisual span + span::before { position: absolute; top: 42%; left: -3cqw; width: 3cqw; content: '→'; color: #b7b7ff; }
+.workflowVisual b { display: block; color: #c5cbff; font-size: 1.5cqw; margin-bottom: 1cqw; }

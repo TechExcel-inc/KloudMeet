@@ -1,7 +1,7 @@
 import type { RecordingWriting } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PATCH } from '@/app/api/recordings/[id]/writing/route';
-import { writingRevision, writingState } from '@/lib/replayWriting.server';
+import { generateReplayWriting, writingRevision, writingState } from '@/lib/replayWriting.server';
 import { buildReplayWriting } from '@/lib/replayWriting';
 
 const { rows, prepare, write } = vi.hoisted(() => ({
@@ -79,6 +79,22 @@ describe('Apply speaker repair to the original AI Write', () => {
       ...row, id: repairId, name: 'Repaired', voice: 'cedar',
       content: JSON.parse(JSON.stringify({ ...repaired, sourceId: originalId, sourceRevision: writingRevision(writingState(row)!) })),
     });
+  });
+
+  it('keeps the source revision and validated corrections on an actual generated copy', async () => {
+    const original = writingState(rows.get(originalId)!)!;
+    const row = rows.get(repairId)!;
+    row.status = 'GENERATING';
+    await generateReplayWriting({ id: 1, meetingId: 5 },
+      { id: repairId, name: 'Copy', description: 'Fix terms', minutes: 5, voice: 'marin' },
+      row.startedAt, 7, lines, { auto:false, fromPrompt:true, correctTerms:true,
+        source:{ id: originalId, revision: writingRevision(original), presentation: original.presentation! },
+        pilotDraft:{ sections:[{title:'确认', text:'guifu 确认关机。',sourceLineIds:[2]}],
+          termCorrections:[{before:'贵妇',after:'guifu'}] } });
+    const copy = writingState(rows.get(repairId)!)!;
+    expect(copy.canApplyRepair).toBe(true);
+    expect(copy.presentation?.termCorrections).toEqual([{before:'贵妇',after:'guifu'}]);
+    expect(writingState(rows.get(originalId)!)).toEqual(original);
   });
 
   it('keeps the revision when caches are saved on the write', () => {

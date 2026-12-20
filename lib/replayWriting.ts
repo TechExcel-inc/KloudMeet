@@ -1,3 +1,4 @@
+import { workflow } from './writingImprovements';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
 import { isAttendeeSpeakerKey } from '@/lib/replaySpeakerIdentity';
 import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide } from '@/lib/meetingPresentation';
@@ -527,7 +528,7 @@ export function resolveWritingNames(text: string, roster: ReadonlyMap<string, st
   return renderWritingNames(text, roster, language).text;
 }
 
-export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[], meetingTitle: string, requireAttribution = false, language = meetingLanguage(lines)): MeetingPresentation | null {
+export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[], meetingTitle: string, requireAttribution = false, language = meetingLanguage(lines), improveVisuals = false): MeetingPresentation | null {
   if (!raw || typeof raw !== 'object' || !('sections' in raw) || !Array.isArray(raw.sections)) return null;
   const roster = writingAttendeeRoster(lines);
   const clean = (value: unknown, limit: number) => typeof value === 'string'
@@ -560,6 +561,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),
       ...(requireAttribution || 'speakerKey' in section ? { attribution } : {}),
+      ...(improveVisuals ? { workflow: workflow(section.workflow)?.map(step=>clean(step,48)), preferRecording: section.visual === 'recording' } : {}),
       ...(isWritingPart(section.part) ? { part: section.part } : {}),
       startSec, endSec: startSec !== null && endSec !== null && endSec >= startSec ? endSec : startSec,
       importance: 3,

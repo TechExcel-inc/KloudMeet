@@ -28,7 +28,7 @@ export function SpecReview({
   recordingKey,
   onCancel,
   onSave,
-  revise = false, initialRoute, ready,
+  revise = false, initialRoute, ready, initialPrompt, initialLanguage,
 }: {
   endpoint: string;
   id: string;
@@ -36,6 +36,7 @@ export function SpecReview({
   minutes: number;
   recordingKey: string;
   onCancel: () => void;
+  initialPrompt?: string; initialLanguage?: WritingLanguage;
   revise?: boolean; initialRoute?: Assistant; ready?: Ready[];
   onSave: (items: ReplayWriting[], outputId: string) => void;
 }) {
@@ -193,10 +194,10 @@ export function SpecReview({
       if (!abort.current || abort.current.signal.aborted) return;
       setBrief(evidence);
       if (revise) {
-        setPrompt(prompt || '');
-        setLanguage(language || 'auto');
+        setPrompt(initialPrompt || prompt || '');
+        setLanguage(initialLanguage || language || 'auto');
         setLinked(linked);
-        if (!prompt)
+        if (!initialPrompt && !prompt)
           setError(
             tr(
               'AI could not suggest a prompt. Enter your own or reopen to retry.',
@@ -210,7 +211,7 @@ export function SpecReview({
       abort.current = null;
       if (session.current) void local('cancel').catch(() => {});
     };
-  }, [id]);
+  }, [id, initialLanguage, initialPrompt]);
   async function inspect(initial: string) {
     setBusy('explore');
     setInvestigate(false);
@@ -580,7 +581,7 @@ export function SpecReview({
                         source: brief.source,
                         scope,
                       });
-                      setDraft(validateDraft(data.draft, brief.lines, shots.length));
+                      setDraft(validateDraft(data.draft, brief.lines, shots.length, brief.existingSpec));
                     })
                   }
                 >
@@ -589,6 +590,10 @@ export function SpecReview({
               </>
             ) : (
               <>
+                {draft.termCorrections && <details>
+                  <summary>{t('replay.write.corrected',{n:draft.termCorrections.length})}</summary>
+                  {draft.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
+                </details>}
                 {draft.scenes.map((scene, i) => (
                   <article key={i}>
                     <strong>

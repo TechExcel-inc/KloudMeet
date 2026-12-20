@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { authFetch } from '../kloudSession';
-import { composeWithPilot, preferredAssistant, refineSummaryTiming } from '../pilotSummaryTiming';
+import { analyzeImprovements, composeWithPilot, preferredAssistant, refineSummaryTiming } from '../pilotSummaryTiming';
 
 vi.mock('../kloudSession', () => ({ authFetch: vi.fn() }));
 afterEach(() => {
@@ -64,4 +64,16 @@ it('keeps local catalog entries out of the hosted catalog when linking is unavai
   const result = await refineSummaryTiming('/writing', 'old', new AbortController().signal, vi.fn());
   expect(result.suggestions[0].productId).toBe(-4);
   expect(String(vi.mocked(authFetch).mock.calls[1][1]?.body)).not.toContain('Private workspace product');
+});
+
+it('tailors selected areas with an authorized Pilot without creating a draft',async()=>{
+  vi.stubGlobal('localStorage',{getItem:()=> 'grant'});
+  const prompts={terms:'Check the P1 product name'};
+  const local=vi.fn().mockResolvedValueOnce(Response.json({connected:true})).mockResolvedValueOnce(Response.json({prompts}));
+  vi.stubGlobal('fetch',local);
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({...input,brief:{areas:['terms'],original:'The P1 review'}}));
+  const result=await analyzeImprovements('/writing',{areas:['terms']},'pilot',new AbortController().signal,vi.fn());
+  expect(result.prompts).toEqual(prompts);
+  expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({action:'improvementPlan',brief:{areas:['terms']}});
+  expect(authFetch).toHaveBeenCalledTimes(1);
 });

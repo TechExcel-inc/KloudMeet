@@ -92,3 +92,14 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
   return draft;
 }
+
+export async function analyzeImprovements(endpoint:string, settings:object, route:Assistant, signal:AbortSignal, showApproval:(url:string)=>void) {
+  const {pilotAccount,transcript,brief} = await authFetch(endpoint,{
+    method:'POST',headers:{'Content-Type':'application/json'},signal,
+    body:JSON.stringify({...settings,pilotPrepare:true}),
+  }).then(read);
+  const send=await authorizedPilot(pilotAccount,signal,showApproval);
+  const result=await send('improvementPlan',{route,transcript,brief});
+  if (!result?.prompts || typeof result.prompts!=='object') throw Error('Missing improvement prompts');
+  return {prompts:result.prompts,terms:result.termCorrections,source:brief.original+'\n'+transcript};
+}

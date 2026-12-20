@@ -40,6 +40,8 @@ export interface SlideQuote {
 export interface PresentationSlide {
   /** Approved product evidence, separate from meeting captures. */
   specShotId?: number;
+  workflow?: string[];
+  preferRecording?: boolean;
   kind: SlideKind;
   title: string;
   /** What the presenter says while the slide shows (also read aloud when the voice is on) */
@@ -56,7 +58,7 @@ export interface PresentationSlide {
   /** One attendee whose remarks this narration passage represents, or null for AI transitions. */
   attribution?: { key: string; name: string } | null;
   /** Username spans in the displayed narration, linked to verified attendees. */
-  nameMentions?: { key: string; start: number; end: number }[];
+  nameMentions?: { key: string; start: number; end: number; spoken?: string }[];
   /** Coding and Testing Specs: which fixed part of the spec this section belongs to (lib/writingDocument.ts). */
   part?: string;
   /** Set by the writing service that actually authored the section. */
@@ -80,6 +82,7 @@ export interface MeetingPresentation {
   meetingSeconds: number;
   slides: PresentationSlide[];
   reviewTerms?: string[];
+  termCorrections?: import('./writingImprovements').Correction[];
 }
 
 /** What the replay page gets about a meeting's presentation. */

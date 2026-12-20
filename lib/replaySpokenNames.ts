@@ -28,11 +28,11 @@ export function createReplaySpokenNames(attendees: readonly ReplayAttendee[], la
     if (Array.isArray(nameMentions)) {
       let output = '';
       let cursor = 0;
-      for (const { key, start, end } of nameMentions) {
+      for (const { key, start, end, spoken } of nameMentions) {
         const name = names.get(key);
         if (!name || !Number.isInteger(start) || !Number.isInteger(end) ||
           start < cursor || end <= start || narration.slice(start, end) !== name.username) continue;
-        output += narration.slice(cursor, start) + name.spoken;
+        output += narration.slice(cursor, start) + (spoken || name.spoken);
         cursor = end;
       }
       return output + narration.slice(cursor);

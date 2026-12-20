@@ -243,7 +243,9 @@ export function SmartPlay({
   const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
   const shows = marks?.sections[String(selection.index)];
   const chosen = shows?.[line]?.shot;
-  const shot = slide.specShotId ? viewed.find(item => item.id === slide.specShotId) : (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
+  const useRecording = !!(slide.preferRecording && visualVideoUrl && !videoFailed && sourceSeconds !== null && !availableLiveDoc);
+  const diagram = useRecording ? undefined : slide.workflow;
+  const shot = diagram || useRecording ? undefined : slide.specShotId ? viewed.find(item => item.id === slide.specShotId) : (chosen ? viewed.find(item => item.key === chosen) : undefined) ?? writingShot(shots, slide, progress);
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
   const upcomingSmartShotUrls = useMemo(
     () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3).map((item) => item.url),
@@ -268,7 +270,7 @@ export function SmartPlay({
   const matched = shot && readyShotUrl === shot.url && decoded === shot.url;
   const [viewport, setViewport] = useState<ReplayViewport | null>(null);
   const docMs = (sourceSeconds ?? 0) * 1000 + (availableLiveDoc?.offsetMs ?? 0);
-  const page = !shot && availableLiveDoc && viewport &&
+  const page = !diagram && !shot && availableLiveDoc && viewport &&
     Math.abs(viewport.ms - docMs) <= (playing ? 350 : 1) &&
     !availableLiveDoc.screens.some(sc => docMs >= sc.startMs && (sc.endMs === null || docMs < sc.endMs))
     ? viewport : null;
@@ -324,7 +326,7 @@ export function SmartPlay({
     activePhrase.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [phraseIndex, selection.index, scriptHost]);
 
-  const showReplayVisual = Boolean(visualVideoUrl && !videoFailed && !shot && !availableLiveDoc && sourceSeconds !== null);
+  const showReplayVisual = Boolean(!diagram && visualVideoUrl && !videoFailed && !shot && !availableLiveDoc && sourceSeconds !== null);
   const visualRate = Math.max(0.1, Math.min(4, sourceSpan * rate / sectionSeconds));
   const syncReplayVisual = useCallback(() => {
     const video = replayVisual.current;
@@ -420,11 +422,11 @@ export function SmartPlay({
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
       <div className={s.smartVisual}>
         {availableLiveDoc && (
-          <div className={s.smartLiveDoc} hidden={sourceSeconds === null || !!shot}>
+          <div className={s.smartLiveDoc} hidden={sourceSeconds === null || !!shot || !!diagram}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} speaker={null} fill fillClass={s.smartLiveDocFrame}
               onFailure={onLiveDocFailure} onViewport={setViewport}
               clock={{
-                seconds: sourceSeconds ?? 0, playing: playing && !buffering && !shot && sourceSpan > 0,
+                seconds: sourceSeconds ?? 0, playing: playing && !buffering && !diagram && !shot && sourceSpan > 0,
                 rate: visualRate,
                 seekId,
               }} />
@@ -436,7 +438,13 @@ export function SmartPlay({
           <video ref={replayVisual} src={visualVideoUrl} muted playsInline hidden={!showReplayVisual}
             onLoadedMetadata={syncReplayVisual} onError={() => setVideoFailed(true)} />
         )}
-        {shot && readyShotUrl ? (
+        {diagram ? <div className={s.workflowVisual} role="img" aria-label={t('replay.write.workflow')+' · '+diagram.join(' → ')}>
+          <small>{t('replay.write.workflow')}</small>
+          <strong>{slide.title}</strong>
+          <div>{diagram.map((step,i)=><span key={i} data-active={i===Math.min(diagram.length-1,Math.floor(progress*diagram.length))}>
+            <b>{String(i+1).padStart(2,'0')}</b>{step}
+          </span>)}</div>
+        </div> : shot && readyShotUrl ? (
           <SmartShotStage key={`${selection.index}:${shotKey}`} src={readyShotUrl} alt={t('replay.write.screenshot')}
             onDecoded={setDecoded} overlay={drawing.layer} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />

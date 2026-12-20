@@ -13,7 +13,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
-import { summaryBudget, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { writingAttendeeRoster, summaryBudget, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 import { SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
@@ -209,12 +209,14 @@ export async function POST(req: NextRequest, { params }: Params) {
         product = { id: selected.id, name: selected.name };
       }
       const detailed = type === 'detail' || (!isSummaryLevel(type) && (minutes === 'auto' || minutes >= (suggestion?.minutes ?? 5)));
+      const areas = source && Array.isArray(body.areas) ? body.areas.filter((a:unknown)=>['terms','speakers','visuals','other','product'].includes(String(a))).slice(0,5) : [];
       if (body.pilotPrepare === true) {
         await readMeetingScreens(recording, evidence, detailed);
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript: writingTranscript(evidence, 35000, true),
-          brief: { name: writing.name, description: writing.description, minutes, language, type, product: product?.name },
+          brief: { ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
+            original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, product: product?.name },
         }, { headers });
       }
       const pilotDraft = body.pilotDraft;
@@ -225,7 +227,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating, language, { type, product, suggestedTopic });
       if (startedAt) after(async () => {
         if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id) }, { status: startedAt ? 202 : 200, headers });
     } catch {

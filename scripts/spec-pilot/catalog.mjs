@@ -30,10 +30,11 @@ export async function productFunctions(product, signal) {
   if (!map || (map.productId != null && map.productId !== match.id)) return [];
   const titles = [];
   function visit(node) {
-    if (!node || titles.length >= 100) return;
-    if (typeof node.title === 'string') titles.push(node.title.slice(0, 120));
+    if (!node || node.isActive === false || titles.length >= 100) return;
+    const label = node.title ?? node.nodeName;
+    if (typeof label === 'string') titles.push(label.slice(0, 120));
     if (Array.isArray(node.children)) node.children.forEach(visit);
   }
-  for (const node of map.rootNodes ?? map.nodes ?? []) visit(node);
+  for (const node of map.rootNodes ?? map.nodes ?? (map.rootNode ? [map.rootNode] : [])) visit(node);
   return titles;
 }

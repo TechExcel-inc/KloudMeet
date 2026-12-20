@@ -1,3 +1,4 @@
+import { corrections, type Correction } from './writingImprovements';
 import {
   slideSeconds,
   type MeetingPresentation,
@@ -17,7 +18,7 @@ export type SpecScene = {
   test: string;
   marks: WritingMark[];
 };
-export type SpecDraft = { language: 'en' | 'zh' | 'ja' | 'ko'; scenes: SpecScene[] };
+export type SpecDraft = { termCorrections?: Correction[]; language: 'en' | 'zh' | 'ja' | 'ko'; scenes: SpecScene[] };
 export type ReviewBrief = {
   topic: string;
   description: string;
@@ -36,7 +37,7 @@ function field(value: unknown, limit = 600) {
     throw Error('Review the scene text.');
   return value.trim().replace(/\s+/g, ' ');
 }
-export function validateDraft(raw: unknown, lines: EvidenceLine[], count: number): SpecDraft {
+export function validateDraft(raw: unknown, lines: EvidenceLine[], count: number, prior = ''): SpecDraft {
   const draft = raw as SpecDraft;
   if (
     !draft ||
@@ -48,6 +49,8 @@ export function validateDraft(raw: unknown, lines: EvidenceLine[], count: number
     throw Error('Invalid scene list.');
   return {
     language: draft.language,
+    ...(Array.isArray(draft.termCorrections) ? {termCorrections: corrections(draft.termCorrections,
+      [prior,...lines.map(l=>l.text)].join('\n'),draft.scenes.map(s=>[s?.title,s?.observation,s?.change,s?.test].join(' ')).join('\n'))} : {}),
     scenes: draft.scenes.map((s) => {
       if (
         !s ||
@@ -126,6 +129,7 @@ export function specPresentation(
     language: draft.language,
     speakers: [],
     meetingSeconds,
+    ...(draft.termCorrections ? {termCorrections:draft.termCorrections} : {}),
     slides,
   };
   return { presentation, aiMarks };

@@ -203,7 +203,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return fail('Review expired or evidence changed. Confirm again.', 409);
   let draft;
   try {
-    draft = validateDraft(body.draft, lines, images.length);
+    draft = validateDraft(body.draft, lines, images.length, prior?.presentation?.slides.map(s=>s.title+' '+s.narration).join('\n'));
   } catch {
     return fail('Check scene text, citations and screenshots.');
   }
