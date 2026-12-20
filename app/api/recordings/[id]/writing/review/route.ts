@@ -57,7 +57,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   ]);
   const cache = suggestionCacheKey(products, transcript);
   const prior =
-    body.revise === true ? (await loadWritings(recording.id)).find((w) => w.id === id) : undefined;
+    body.revise === true ? (await loadWritings(recording.id, false)).find((w) => w.id === id) : undefined;
   if (
     body.revise === true &&
     (!prior?.presentation ||

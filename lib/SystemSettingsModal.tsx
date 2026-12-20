@@ -34,6 +34,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
   const [isLoading, setIsLoading] = useState(true);
 
   // General Settings
+  const [notesTranscript, setNotesTranscript] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [liveDocDebugEnabled, setLiveDocDebugEnabled] = useState(false);
   const [liveDocDebugUrl, setLiveDocDebugUrl] = useState('');
@@ -68,6 +69,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
       })
       .then((data) => {
         if (data && typeof data === 'object' && !data.error) {
+          setNotesTranscript(data.notes_transcript_default === '1');
           setOrgName(data.org_name || '');
           if (process.env.NODE_ENV === 'development') {
             const debugRaw = data.livedoc_debug_enabled;
@@ -104,6 +106,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           org_name: orgName,
+          notes_transcript_default: notesTranscript ? '1' : '0',
           ...(process.env.NODE_ENV === 'development'
             ? {
                 livedoc_debug_enabled: liveDocDebugEnabled ? '1' : '0',
@@ -225,6 +228,14 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
                         placeholder={t('settings.orgNamePlaceholder')} 
                       />
                       <p className={styles.helperText}>{t('settings.orgNameHelper')}</p>
+                    </div>
+                    <div className={styles.inputRow}>
+                      <label className={styles.checkboxRow}>
+                        <input type="checkbox" checked={notesTranscript}
+                          onChange={e => setNotesTranscript(e.target.checked)} />
+                        <span>{t('settings.notesTranscript')}</span>
+                      </label>
+                      <p className={styles.helperText}>{t('settings.notesTranscriptHint')}</p>
                     </div>
                     {process.env.NODE_ENV === 'development' && (
                       <>

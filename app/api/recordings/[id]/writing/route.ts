@@ -79,7 +79,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
 
     try {
-      const current = await loadWritings(recording.id);
+      const current = await loadWritings(recording.id, false);
       // Suggestions are reused only when made with the current rules and this user's EAD Pilot products, unless
       // someone asked to refresh; otherwise they are made again (and shown in progress).
       const products = recommending || body?.fromSuggestion === true ? await loadEadPilotProducts(req).catch(() => null) : null;

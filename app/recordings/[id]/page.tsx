@@ -2,7 +2,7 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, ChevronDown, Globe, Layers3, Settings2 } from 'lucide-react';
+import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2 } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
@@ -127,6 +127,7 @@ interface ReplayData {
     streamUrl: string | null;
     /** AI Notes Only：回放不放声音，只留进度 */
     notesOnly?: boolean;
+    transcriptTab?: boolean;
     /** False for AI Taking Notes: no audio was kept, and streamUrl is a silent playback clock */
     hasMedia?: boolean;
     /** AI Taking Notes: the AI presentation of the meeting (made when the session ended) */
@@ -664,6 +665,125 @@ function SummaryPanel({
   }
 }
 
+function TranscriptPanel({
+  transcripts,
+  currentTime,
+  onSeek,
+}: {
+  transcripts: Transcript[];
+  currentTime: number;
+  onSeek: (secs: number) => void;
+}) {
+  const { t } = useI18n();
+  const [search, setSearch] = useState('');
+  const activeRef = useRef<HTMLElement | null>(null);
+
+  const filtered = search
+    ? transcripts.filter((row) => row.content.toLowerCase().includes(search.toLowerCase()))
+    : transcripts;
+
+  // 当前正在播放的字幕
+  const activeId = transcripts.reduce((acc, row) => {
+    if (row.offsetSeconds !== null && row.offsetSeconds <= currentTime) return row.id;
+    return acc;
+  }, -1);
+
+  // 自动滚动
+  useEffect(() => {
+    if (activeRef.current) {
+      activeRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [activeId]);
+
+  // 按说话人分组（连续同一人合并）
+  type Group = { speaker: string; items: Transcript[] };
+  const groups: Group[] = [];
+  for (const row of filtered) {
+    if (!groups.length || groups[groups.length - 1].speaker !== row.speakerName) {
+      groups.push({ speaker: row.speakerName, items: [row] });
+    } else {
+      groups[groups.length - 1].items.push(row);
+    }
+  }
+
+  return (
+    <div className={s.tabBody}>
+      <label className={s.search}>
+        <Search size={15} aria-hidden />
+        <input
+          placeholder={t('replay.searchPlaceholder')}
+          aria-label={t('replay.searchPlaceholder')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        {search && (
+          <button
+            type="button"
+            className={s.clearBtn}
+            onClick={() => setSearch('')}
+            aria-label={t('replay.clearSearch')}
+            title={t('replay.clearSearch')}
+          >
+            <X size={12} aria-hidden />
+          </button>
+        )}
+      </label>
+
+      <div className={s.scroll}>
+        {!filtered.length && (
+          <div className={s.empty}>
+            <p className={s.muted}>{search ? t('replay.noMatch') : t('replay.noTranscript')}</p>
+          </div>
+        )}
+        {groups.map((group, gi) => (
+          <div key={gi} className={s.group}>
+            <div className={s.groupHead}>
+              <Avatar name={group.speaker} className={s.dot} />
+              <span className={s.groupName}>{group.speaker}</span>
+              {group.items[0].offsetSeconds !== null && (
+                <span className={s.groupTime}>{fmtTime(group.items[0].offsetSeconds)}</span>
+              )}
+            </div>
+            {/* One paragraph per speaker turn; each sentence jumps to its moment */}
+            <p className={s.groupText}>
+              {group.items.map((row) => {
+                const isActive = row.id === activeId;
+                const seekable = row.offsetSeconds !== null;
+                const gap = /[　-〿一-鿿＀-￯]$/.test(row.content.trim()) ? '' : ' ';
+                return (
+                  <React.Fragment key={row.id}>
+                    <span
+                      ref={isActive ? (el) => { activeRef.current = el; } : undefined}
+                      className={`${isActive ? s.sentOn : s.sent}${seekable ? ` ${s.sentLink}` : ''}`}
+                      role={seekable ? 'button' : undefined}
+                      tabIndex={seekable ? 0 : undefined}
+                      onClick={seekable ? () => onSeek(row.offsetSeconds as number) : undefined}
+                      onKeyDown={
+                        seekable
+                          ? (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                onSeek(row.offsetSeconds as number);
+                              }
+                            }
+                          : undefined
+                      }
+                    >
+                      {row.content}
+                    </span>
+                    {gap}
+                  </React.Fragment>
+                );
+              })}
+            </p>
+          </div>
+        ))}
+      </div>
+      <p className={s.panelFoot}>{t('replay.machineNote')}</p>
+    </div>
+  );
+}
+
 /** 参与者信息面板 */
 function InfoPanel({
   meeting,
@@ -752,7 +872,9 @@ export default function ReplayPage() {
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   // null = 还没手动选过：有纪要时先看纪要，否则看转写
-  const [tab, setActiveTab] = useState<'summary' | 'info'>('summary');
+  const [selectedTab, setActiveTab] = useState<'summary' | 'info' | 'transcript' | 'notes'>('summary');
+  const [pendingTab, setPendingTab] = useState<boolean>();
+  const [tabError, setTabError] = useState(false);
   const [sharedWritingId, setSharedWritingId] = useState<string | undefined>(link?.writingId);
   const [sharedWritingView, setSharedWritingView] = useState<WritingReplayView | undefined>(link?.view);
   useEffect(() => {
@@ -1112,11 +1234,32 @@ export default function ReplayPage() {
   const notesReplay = recording.hasMedia === false;
   const notesPlayback = notesOnly || notesReplay;
   const showReplayPeople = !notesPlayback && !!recording.presence?.length;
+  const showTranscript = !notesOnly || recording.transcriptTab === true;
+  const tab = selectedTab === 'transcript' && !showTranscript ? 'summary' : selectedTab;
   const tabs = [
+    ...(showTranscript ? [{ key: 'transcript' as const, label: t('replay.tabTranscript') }] : []),
     { key: 'summary', label: t('replay.write.tab') },
     { key: 'info', label: t('replay.tabInfo') },
   ] as const;
   const canManage = recording.canManage === true;
+
+  async function changeTranscriptTab(enabled: boolean) {
+    setPendingTab(enabled);
+    setTabError(false);
+    try {
+      const response = await fetch(`/api/recordings/${encodeURIComponent(id)}`, {
+        method: 'PATCH', headers: authHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ action: 'transcript-tab', enabled }),
+      });
+      if (!response.ok) throw new Error();
+      setData(previous => previous && previous.recording.id === recording.id
+        ? { ...previous, recording: { ...previous.recording, transcriptTab: enabled } } : previous);
+    } catch {
+      setTabError(true);
+    } finally {
+      setPendingTab(undefined);
+    }
+  }
 
   const avatarPhotos: Record<string, string> = Object.fromEntries(
     participants
@@ -1490,10 +1633,17 @@ export default function ReplayPage() {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={tab === tabItem.key}
+                  aria-selected={tab === tabItem.key || (tab === 'notes' && tabItem.key === 'info')}
                   key={tabItem.key}
-                  className={tab === tabItem.key ? s.tabOn : s.tab}
-                  onClick={() => setActiveTab(tabItem.key)}
+                  className={tab === tabItem.key || (tab === 'notes' && tabItem.key === 'info') ? s.tabOn : s.tab}
+                  onClick={() => {
+                    if (tabItem.key === 'transcript') {
+                      selectedWriteId.current = null;
+                      setSmartPlay(null);
+                      setStageMode('timeline');
+                    }
+                    setActiveTab(tabItem.key);
+                  }}
                 >
                   {tabItem.label}
                 </button>
@@ -1502,6 +1652,13 @@ export default function ReplayPage() {
             </div>
 
             <div className={s.tabBody} role="tabpanel">
+              {tab === 'transcript' && <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} />}
+              {tab === 'notes' && <>
+                <button className={s.writingSwitch} type="button" onClick={() => setActiveTab('info')}>← {t('replay.tabInfo')}</button>
+                <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
+                  meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
+                  canManage={canManage} head={meeting?.summary ?? null} />
+              </>}
               {tab === 'summary' && (
                 <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
                   recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
@@ -1514,18 +1671,21 @@ export default function ReplayPage() {
                     else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
                   }}
                   onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
-                  notesOnly={notesOnly} shots={recording.shots ?? []} onSeek={seekTo}
+                  shots={recording.shots ?? []} onSeek={seekTo}
                   onMeetingTitle={title => setData(current => current?.meeting && current.meeting.title !== title
                     ? { ...current, meeting: { ...current.meeting, title } } : current)}
-                  legacy={summaryItems.length > 0 ? (
-                    <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
-                      meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-                      canManage={canManage} head={meeting?.summary ?? null} />
-                  ) : undefined}
                 />
               )}
               {tab === 'info' && <InfoPanel meeting={meeting} recording={recording} actions={<>
                 <button type="button" className={s.replayBtn} onClick={() => setMeetingDialog('link')}>{t('replay.accessUrl')}</button>
+                {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
+                  onClick={() => setActiveTab('notes')}>{t('replay.structuredNotes')}</button>}
+                {notesOnly && canManage && <label className={s.transcriptControl}>
+                  <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
+                    onChange={e => void changeTranscriptTab(e.target.checked)} />
+                  {t('replay.showTranscriptTab')}
+                </label>}
+                {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
                 {regenerateAction}
                 {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
                   <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}

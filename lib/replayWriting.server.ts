@@ -1,3 +1,4 @@
+import { reuseEditionVisuals, withEditionVisuals } from './editionVisuals';
 import { retireSummaryEditions } from './summaryEditions.server';
 import { applySpokenHints, corrections } from './writingImprovements';
 import { withMeetingEvidence } from './meetingEvidence.server';
@@ -100,9 +101,9 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
   };
 }
 
-export async function loadWritings(recordingId: number): Promise<ReplayWriting[]> {
+export async function loadWritings(recordingId: number, forPlayback = true): Promise<ReplayWriting[]> {
   const rows = await prisma.recordingWriting.findMany({ where: { recordingId, minutes: { gt: 0 }, id: { notIn: [NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID] } }, orderBy: [{ startedAt: 'asc' }, { id: 'asc' }] });
-  return rows.flatMap((row) => {
+  const writings = rows.flatMap((row) => {
     const entry = writingState(row);
     if (entry?.canApplyRepair && entry.sourceId) {
       const prior=rows.find(r=>r.id===entry.sourceId && r.status==='SUPERSEDED');
@@ -110,6 +111,11 @@ export async function loadWritings(recordingId: number): Promise<ReplayWriting[]
     }
     return entry ? [entry] : [];
   });
+  // Revision checks must see exactly the stored content. Only playback inherits visuals.
+  if (!forPlayback) return writings;
+  const hidden = rows.flatMap(row => row.status === 'LANGUAGE_OFF'
+    ? [writingState({ ...row, status: 'READY' })].filter((item): item is ReplayWriting => !!item) : []);
+  return withEditionVisuals(writings, hidden);
 }
 
 export async function loadWritingTranscript(recording: Recording, memberId: number) {
@@ -283,9 +289,9 @@ export async function generateReplayWriting(
       : '';
     const previous = options.source?.presentation ?? options.edit?.presentation;
     const prior = previous
-      ? `\nExisting AI Write (draft to revise, not a source of facts):\n${JSON.stringify(previous.slides.map(({ title, narration }) => ({ title, narration }))).slice(0, 20000)}`
+      ? `\nExisting AI Write (draft to revise, not a source of facts):\n${JSON.stringify(previous.slides.map(({ title, narration, sourceLineIds, startSec, endSec, part }) => ({ title, narration, ...(options.editionOf ? { sourceLineIds, startSec, endSec, part } : {}) }))).slice(0, 20000)}`
       : options.edit ? 'Keep the existing draft’s focus and organization while rewriting it in the requested output language.' : '';
-    const revision = options.editionOf && options.edit ? 'Translate the supplied AI Write faithfully into the requested language. Preserve its scope, decisions, facts, speaker attribution and sequence. Use the transcript to resolve uncertainty.' : options.source
+    const revision = options.editionOf && options.edit ? 'Translate the supplied AI Write faithfully into the requested language. Return one translated section for each original section in the same order. Preserve its scope, decisions, facts, speaker attribution, source line IDs, parts and meeting timestamps. Use the transcript to resolve uncertainty.' : options.source
       ? 'Revise the existing draft according to the writing brief. Preserve its focus and supported facts. Verify names and terms against the transcript. Avoid guessing. Always list unresolved personal names in a JSON "reviewTerms" array of strings without reading them aloud. Include other uncertain terms if asked. Distinguish proposed actions from completed actions. If someone is asked to notify an unverified contact, preserve the action and describe the contact neutrally.'
       : '';
     const roster = writingAttendeeRoster(lines);
@@ -316,8 +322,11 @@ export async function generateReplayWriting(
       ? await writeInParts(system, lines, parts, minutes, (partLines, note) =>
         `Verified attendee roster: ${JSON.stringify(attendeeTokens)}\nMeeting: ${JSON.stringify(title)}\nWriting brief: ${JSON.stringify({ name, description })}\n${note}\nTranscript:\n${writingTranscript(partLines, 55_000, true)}`)
       : await callSummaryAI(system, prompt, options.auto ? 8100 : tokenBudget);
-    const presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
+    let presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
     if (!presentation) throw new Error('AI returned no usable recap');
+    if (options.editionOf && options.edit) {
+      presentation = reuseEditionVisuals(options.edit.presentation, presentation);
+    }
     const fields = draft.raw as { seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
     if (options.source && options.identifySpeakers) {
       applySpokenHints(presentation, (draft.raw as {pronunciations?:unknown}).pronunciations, lines);

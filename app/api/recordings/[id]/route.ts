@@ -1,3 +1,5 @@
+import { setNotesTranscript } from '@/lib/replayTranscriptSetting.server';
+import { recordingModeOf } from '@/lib/recordingControls';
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import {
@@ -20,6 +22,13 @@ export async function PATCH(
     if (isRecordingResponse(loaded)) return loaded;
 
     const body = await req.json().catch(() => null);
+    if (body?.action === 'transcript-tab') {
+      if (recordingModeOf(loaded.recording.mode) !== 'ai_notes' || typeof body.enabled !== 'boolean') {
+        return apiJson({ error: 'Invalid transcript setting' }, { status: 400 });
+      }
+      await setNotesTranscript(loaded.recording.id, body.enabled);
+      return apiJson({ transcriptTab: body.enabled });
+    }
     if (body?.action === 'edit-meeting') {
       const title = typeof body.title === 'string' ? body.title.trim() : '';
       const description = typeof body.description === 'string' ? body.description.trim() : null;

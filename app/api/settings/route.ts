@@ -1,3 +1,4 @@
+import { ensureSystemSettingTable } from '@/lib/systemSettingTable.server';
 import { prisma } from '@/lib/db';
 import { Prisma } from '@prisma/client';
 import { NextRequest } from 'next/server';
@@ -7,6 +8,7 @@ import { apiJson, runWithLocale } from '@/lib/apiMsg';
 // All setting keys managed by the System Settings modal
 const SETTING_KEYS = [
   'org_name',
+  'notes_transcript_default',
   'livedoc_debug_enabled',
   'livedoc_debug_url',
   'aws_access_key',
@@ -18,20 +20,6 @@ const SETTING_KEYS = [
   'livekit_api_secret',
   'telnyx_app_key',
 ];
-
-async function ensureSystemSettingTable() {
-  await prisma.$executeRawUnsafe(`
-    CREATE TABLE IF NOT EXISTS \`SystemSetting\` (
-      \`id\` INT NOT NULL AUTO_INCREMENT,
-      \`key\` VARCHAR(191) NOT NULL,
-      \`value\` LONGTEXT NOT NULL,
-      \`createdAt\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
-      \`modifiedAt\` DATETIME(3) NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
-      PRIMARY KEY (\`id\`),
-      UNIQUE KEY \`SystemSetting_key_key\` (\`key\`)
-    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-  `);
-}
 
 async function loadSettings(keys: string[]) {
   await ensureSystemSettingTable();

@@ -1,3 +1,4 @@
+import { notesTranscriptEnabled } from '@/lib/replayTranscriptSetting.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
 import { sectionContent } from '@/lib/meetingSummary';
 import { secsToHMS } from '@/lib/meetingSummaryServer';
@@ -232,6 +233,7 @@ export async function GET(
         createdAt: recording.createdAt,
         streamUrl,
         notesOnly,
+        transcriptTab: !notesOnly || await notesTranscriptEnabled(recording.id),
         recordedBy: recording.teamMember,
         transcribe: transcribeStateOf(recording),
         livedoc,

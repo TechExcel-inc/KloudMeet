@@ -5,7 +5,7 @@ import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, writingFamily } from './writingEditions';
 import { SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronDown, Pencil, Play, BookOpen, Plus, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { writingPlayPath } from './writingPlayPath';
@@ -109,7 +109,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 export function ReplayWritingPanel({
-  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, legacy, legacyFocus, notesOnly, shots, onSeek, onMeetingTitle,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
@@ -127,9 +127,6 @@ export function ReplayWritingPanel({
   onMeetingTitle?: (title: string) => void;
   scriptHostRef: (element: HTMLDivElement | null) => void;
   playbackHostRef: (element: HTMLDivElement | null) => void;
-  legacy?: ReactNode;
-  legacyFocus?: number;
-  notesOnly?: boolean;
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
 }) {
@@ -169,7 +166,7 @@ export function ReplayWritingPanel({
     if (shareOpen && !shareDialog.current?.open) shareDialog.current?.showModal();
   }, [shareOpen]);
   const [sharedWriteMissing, setSharedWriteMissing] = useState(false);
-  const [selected, setSelected] = useState(sharedWritingId ?? activeWriting ?? (legacy && (legacyFocus || !canManage) ? 'legacy' : ''));
+  const [selected, setSelected] = useState(sharedWritingId ?? activeWriting ?? '');
   const [draft, setDraft] = useState<Draft>();
   const [chooser, setChooser] = useState(false);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
@@ -265,13 +262,13 @@ export function ReplayWritingPanel({
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
-    if (loading || selected==='legacy' || !selected) return;
+    if (loading || !selected) return;
     const prior = lastSelection.current;
     const replacement = prior?.id === selected && groups.entries.find(item => writingFamily(item) === writingFamily(prior));
     if (replacement) { setSelected(replacement.id); return; }
     if (sharedWritingId) return;
-    setSelected(groups.entries[0]?.id ?? (legacy ? 'legacy' : ''));
-  },[current,selected,loading,sharedWritingId,groups.entries,legacy]);
+    setSelected(groups.entries[0]?.id ?? '');
+  },[current,selected,loading,sharedWritingId,groups.entries]);
   const presenting = Boolean(current && activeWriting === current.id);
 
   const p1Pending = current?.presentation && current.product && (current.type === 'coding' || current.type === 'testing') &&
@@ -293,8 +290,8 @@ export function ReplayWritingPanel({
   const selectedPresentation = current?.presentation ?? null;
   // The write as its document: text with each screenshot at the sentence it belongs to.
   const currentDocument = useMemo(
-    () => current?.presentation ? writingDocument(current, current.presentation, viewShots(reviewShots(current.presentation, recordingKey, notesOnly ? shots : undefined))) : null,
-    [current, shots, notesOnly, recordingKey],
+    () => current?.presentation ? writingDocument(current, current.presentation, viewShots(reviewShots(current.presentation, recordingKey, shots))) : null,
+    [current, shots, recordingKey],
   );
   useEffect(() => {
     onSelectionChange(selectedPresentation ? selected : null, selectedPresentation);
@@ -342,14 +339,6 @@ export function ReplayWritingPanel({
     });
     return () => controller.abort();
   }, [load, sharedWritingId]);
-
-  useEffect(() => {
-    if (legacyFocus) {
-      setChooser(false);
-      setDraft(undefined);
-      setSelected('legacy');
-    }
-  }, [legacyFocus]);
 
   const hasSummary = writings.some(item => isSummaryLevel(item.type) && item.status !== 'FAILED');
   const shouldSuggest = !review && canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
@@ -583,7 +572,7 @@ export function ReplayWritingPanel({
       setWritings(saved);
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
-      selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? (legacy && !canCreate ? 'legacy' : '') : selectedId ?? entry.id);
+      selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
     } catch {
       setRequestFailed(true);
     } finally {
@@ -982,7 +971,6 @@ export function ReplayWritingPanel({
   if (loadFailed) return (
     <div className={s.tabBody}>
       <p className={s.writingNotice} role="alert">{t('replay.write.loadFailed')}</p>
-      {legacy}
     </div>
   );
 
@@ -1049,7 +1037,7 @@ export function ReplayWritingPanel({
       </dialog>}
 
       {!loading && <div className={s.writingToolbar} data-current-write={current?.id}>
-        {writings.length || legacy ? (
+        {writings.length ? (
           <div className={s.writingPickerField}>
           <span id="ai-write-picker-label" className={s.writingPickerLabel}>{t('replay.write.select')}</span>
           <details ref={picker} className={s.writingPicker + ' ' + s.writingSavedPicker} onKeyDown={event => {
@@ -1061,7 +1049,7 @@ export function ReplayWritingPanel({
             <summary className={s.writingSavedTrigger} aria-labelledby="ai-write-picker-label ai-write-picker-value">
               <span id="ai-write-picker-value">
                 <span className={s.writingPickerTitle}>
-                  {current ? pickerName(current) : t(selected === 'legacy' ? 'replay.write.meetingNotes' : 'replay.write.selectPlaceholder')}
+                  {current ? pickerName(current) : t('replay.write.selectPlaceholder')}
                 </span>
                 {current && <span className={s.writingPickerMeta}>
                   {pickerMeta(current)}
@@ -1072,11 +1060,12 @@ export function ReplayWritingPanel({
             <div className={s.writingMenu}>
               {(['overview', 'topics', 'specs'] as const).map(key => {
                 const items = groups.sections[key];
-                const transcript = key === 'overview' && legacy;
-                if (!items.length && !transcript) return null;
+                if (!items.length) return null;
                 const heading = t('replay.write.saved.' + key);
                 return <div key={key} role="group" aria-label={heading} className={s.savedGroup}>
-                  <div className={s.savedHeading}>{heading}</div>
+                  {key !== 'overview' && <div className={s.savedHeading}>
+                    <span>{heading}</span><span className={s.savedCount}>{items.length}</span>
+                  </div>}
                   {items.map(item => (
                     <button key={item.id} type="button" aria-current={selected === item.id || undefined}
                       onClick={() => chooseItem(item.id)}>
@@ -1085,11 +1074,6 @@ export function ReplayWritingPanel({
                       {selected === item.id && <Check aria-hidden="true" />}
                     </button>
                   ))}
-                  {transcript && <button type="button" aria-current={selected === 'legacy' || undefined}
-                    onClick={() => chooseItem('legacy')}>
-                    <span>{t('replay.write.meetingNotes')}</span>
-                    {selected === 'legacy' && <Check aria-hidden="true" />}
-                  </button>}
                 </div>;
               })}
             </div>
@@ -1434,12 +1418,7 @@ export function ReplayWritingPanel({
         </form>}
       </dialog>}
 
-      {selected === 'legacy' ? <>
-        {!hasSavedWrite && canCreate && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('')}>
-          {t('replay.write.suggestions')}
-        </button>}
-        {legacy}
-      </> : current?.presentation ? (
+      {current?.presentation ? (
         <div className={s.scroll + ' ' + s.writingContent}>
           <div className={s.writingHeading}>
             <h2>{writeName(current)}</h2>
@@ -1510,11 +1489,8 @@ export function ReplayWritingPanel({
             <>
               {suggestions !== undefined && <h2>{t('replay.write.suggestions')}</h2>}
               {!chooser && !draft && suggestionList()}
-              {legacy && !loading && <button type="button" className={s.writingSwitch} onClick={() => selectWrite('legacy')}>
-                {t('replay.write.meetingNotes')}
-              </button>}
             </>
-          ) : !current && (legacy ?? <p>{t(hasTranscript ? 'replay.write.emptyViewer' : 'replay.write.noTranscript')}</p>)}
+          ) : !current && (<p>{t(hasTranscript ? 'replay.write.emptyViewer' : 'replay.write.noTranscript')}</p>)}
         </div>
       )}
     </div>
