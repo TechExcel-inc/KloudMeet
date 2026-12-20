@@ -72,3 +72,17 @@ it('limits per-topic estimates independently of a long meeting and validates pro
   expect(make(480, 999).productId).toBeUndefined();
   expect(make(480, 999).productReason).toBeUndefined();
 });
+
+it('combines separate changes and tests per product, keeping distinct products separate', () => {
+  const products = [1, 2].map(id => ({ id, name: 'Product ' + id, coding: true, testing: true }));
+  const lines = ['Fix playback', 'Add export', 'Test export', 'Test playback'].map((content,i) => ({ id: i + 10, content }));
+  const suggestions = lines.map(({ content }, i) => ({
+    name: content, description: content, type: i < 2 ? 'coding' : 'testing',
+    lineRanges: [[i + 1, i + 1]], productId: i === 3 ? 2 : 1,
+  }));
+  const specs = shapeWritingSuggestions({ suggestions }, products, 300, lines, fallback)
+    .suggestions.filter(item => item.type === 'coding' || item.type === 'testing');
+  expect(specs).toHaveLength(2);
+  expect(specs[0]).toMatchObject({ productId: 1, sourceIds: [10,11,12], description: 'Fix playback Add export Test export' });
+  expect(specs[1]).toMatchObject({ productId: 2, sourceIds: [13] });
+});

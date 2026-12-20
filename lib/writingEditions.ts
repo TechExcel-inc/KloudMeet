@@ -37,7 +37,8 @@ export function writingEditions(items: ReplayWriting[], selected = '') {
       if (item.status !== 'READY' || !item.presentation) pending.push(item);
       else if (!ready.has(lang)) ready.set(lang, item);
     }
-    const available = [...ready.values()];
+    // Keep the original first even when a translation was generated more recently.
+    const available = [...ready.values()].sort((a, b) => Number(!!a.editionOf) - Number(!!b.editionOf));
     const current = family.find((item) => item.id === selected);
     const entry = current ?? available[0] ?? pending[0];
     if (current || (!selected && key === 'summary')) {

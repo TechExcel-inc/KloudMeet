@@ -121,7 +121,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         // Preserve existing selections only for unchanged writes. Only use matches validated against the member catalog.
         const suggestions = refined.suggestions.map(item => {
           const prior = saved.suggestions.find(row => row.type === item.type &&
-            (isSummaryLevel(item.type) || (row.name === item.name && row.description === item.description)));
+            (isSummaryLevel(item.type) || (row.productId === item.productId && row.localProductRef === item.localProductRef && row.name === item.name && row.description === item.description)));
           return { ...item, id: prior?.id ?? randomUUID() };
         });
         // Never overwrite a concurrent refresh.

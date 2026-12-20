@@ -56,12 +56,12 @@ export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
-type Match = { productReason?: string; relatedProductIds?: number[] };
+type Match = { localProductRef?: number; productReason?: string; relatedProductIds?: number[] };
 export type WritingSuggestion = WritingBrief & Match & { id: string; type?: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
 export type SuggestedWriting = WritingBrief & Match & { type: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 
-export const SUGGESTED_TOPIC_LIMIT = 5;
+export const SUGGESTED_TOPIC_LIMIT = 3;
 
 /**
  * meetingLengthSeconds — 建议用的会议时长。
@@ -323,6 +323,7 @@ export function shapeWritingSuggestions(
     : undefined;
   const timing = summaryLengthChoices(meetingSeconds, lines, body.timing);
   const independent = new Set<SuggestedWriting>();
+  const productNames = new Map<SuggestedWriting, string>();
   const parsed = items.flatMap((item): SuggestedWriting[] => {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, WRITING_NAME_LIMIT) : '';
     const description = typeof item?.description === 'string' ? item.description.trim().slice(0, WRITING_DESCRIPTION_LIMIT) : '';
@@ -343,6 +344,9 @@ export function shapeWritingSuggestions(
     const productReason = typeof item.productReason === 'string' && isEngineeringType(type) &&
       products?.some(p => p.id === productId && p[type]) ? item.productReason.trim().slice(0, 200) : undefined;
     const topic = { ...suggestion, sourceIds, productReason, relatedProductIds, ...suggestionMenu(limit, Number.isFinite(minutes) ? minutes : undefined) };
+    if (isEngineeringType(type) && typeof item.productName === 'string') {
+      productNames.set(topic, item.productName.trim().normalize('NFKC').toLowerCase().slice(0, 120));
+    }
     if (item.independent === true) independent.add(topic);
     return [topic];
   });
@@ -352,16 +356,22 @@ export function shapeWritingSuggestions(
     return { name, description: found?.description ?? fallback[level].description, type: level,
       choices: timing[level], minutes: timing[level][Math.floor(timing[level].length / 2)] };
   });
-  const fitting = parsed.flatMap(item => {
+  const specs = new Map<string, SuggestedWriting[]>();
+  for (const item of parsed) {
     const type = item.type;
-    if (!isEngineeringType(type)) return [];
+    if (!isEngineeringType(type)) continue;
     const eligible = products?.some(product => product.id === item.productId && product[type]);
     const product = products?.find(p => p.id === item.productId);
     const name = product && product.name.toLowerCase() === item.name.toLowerCase()
       ? item.description.split(/[。.!?，,]/)[0].trim().slice(0, 55) || item.name : item.name;
-    return [{ ...item, name, productId: eligible ? item.productId : undefined }];
-  });
-  const engineering = collapseEngineeringSuggestions(fitting);
+    // Unmatched product names only separate meeting evidence. They grant no catalog access.
+    const localProductRef = item.productId && item.productId < 0 ? item.productId : undefined;
+    const key = eligible || localProductRef ? 'id:' + item.productId : 'meeting:' + (productNames.get(item) || '');
+    const group = specs.get(key) ?? [];
+    group.push({ ...item, name, productId: eligible ? item.productId : undefined, ...(localProductRef ? {localProductRef} : {}) });
+    specs.set(key, group);
+  }
+  const engineering = [...specs.values()].map(mergeProductSpec);
   const primary = body.engineeringPrimary === true || (engineering.length > 0 && body.engineeringPrimary !== false);
   const covered = new Set(engineering.flatMap(item => item.sourceIds ?? []));
   const topics = parsed.filter(item => item.type === 'recap' && (!primary ||
@@ -375,15 +385,8 @@ function isEngineeringType(type: WritingType | undefined): type is 'coding' | 't
   return type === 'coding' || type === 'testing';
 }
 
-/**
- * AI Coding and Testing is one suggestion. A list that still has a separate coding item and testing item
- * (including a saved list from before they were combined) is folded into that one item.
- */
-export function collapseEngineeringSuggestions<T extends WritingBrief & { type?: WritingType; sourceIds?: number[]; choices: WritingLength[]; productId?: number; id?: string }>(
-  items: readonly T[],
-): T[] {
-  const specs = items.filter((item): item is T & { type: 'coding' | 'testing' } => isEngineeringType(item.type));
-  if (!specs.length) return [...items];
+// Collect all requested changes and checks for one product, even from separate discussions.
+function mergeProductSpec(specs: SuggestedWriting[]): SuggestedWriting {
   const coding = specs.find(item => item.type === 'coding');
   const testing = specs.find(item => item.type === 'testing');
   const type = coding ? 'coding' as const : 'testing' as const;
@@ -391,7 +394,7 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
   const description = [...new Set(specs.map(item => item.description))].join(' ').slice(0, WRITING_DESCRIPTION_LIMIT);
   const longest = Math.max(...specs.map(item => item.minutes));
   const choices = specs.length === 1 ? lead.choices : writingLengthChoices(Math.max(...specs.flatMap(item => item.choices)) * 60, longest);
-  const merged: T = {
+  return {
     ...lead,
     name: conciseTitle(lead.name),
     description,
@@ -401,19 +404,6 @@ export function collapseEngineeringSuggestions<T extends WritingBrief & { type?:
     type,
     ...(lead.productId !== undefined ? { productId: lead.productId } : {}),
   };
-  let placed = false;
-  const next: T[] = [];
-  for (const item of items) {
-    if (!isEngineeringType(item.type)) {
-      next.push(item);
-      continue;
-    }
-    if (!placed) {
-      next.push(merged);
-      placed = true;
-    }
-  }
-  return next;
 }
 
 /** The title a personal room gives its meetings ("Ann's Room"), which an AI summary may replace. */
@@ -484,6 +474,9 @@ export function availableWritingSuggestions(suggestions: readonly WritingSuggest
     // Each level can be requested again with a different duration.
     if (isSummaryLevel(item.type)) return true;
     if (ids.has(item.id)) return false;
+    if (isEngineeringType(item.type) && item.productId !== undefined) {
+      return !writings.some(write => isEngineeringType(write.type) && write.product?.id === item.productId);
+    }
     return !names.has(normalize(item.name)) && !prompts.has(normalize(item.description));
   });
 }

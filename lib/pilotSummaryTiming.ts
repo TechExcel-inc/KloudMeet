@@ -70,7 +70,8 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
   if (Array.isArray(localProducts) && localProducts.length) {
     result.localProducts = localProducts;
     for (const item of result.suggestions) {
-      const match = timing.suggestions.find((row: WritingSuggestion) => row.type === item.type &&
+      const match = !item.productId && timing.suggestions.find((row: WritingSuggestion) => row.type === item.type &&
+        (item.localProductRef !== undefined ? row.productId === item.localProductRef : row.name === item.name) &&
         localProducts.some((p: WritingProduct) => p.id < 0 && p.id === row.productId));
       if (match && (item.type === 'coding' || item.type === 'testing')) {
         item.productId = match.productId;

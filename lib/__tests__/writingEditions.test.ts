@@ -79,6 +79,7 @@ it('keeps translations attached to their own topic and separates testing specs',
   const groups = writingEditions(items, original.id);
   expect(groups.sections.topics.map(item => item.id)).toEqual(['topic', 'other']);
   expect(groups.sections.specs.map(item => item.id)).toEqual(['spec']);
-  expect(groups.editions.map(item => item.id)).toEqual(['translation', 'topic']);
+  expect(groups.editions.map(item => item.id)).toEqual(['topic', 'translation']);
   expect(writingEditions(items, translated.id).entries).toHaveLength(3);
+  expect(writingEditions(items).sections.topics[0]).toBe(original);
 });
