@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWritingLength, shapeWritingSuggestions, summaryLengthChoices, writingSeconds } from '../replayWriting';
+import { isWritingLength, shapeWritingSuggestions, summaryLengthChoices, summaryLimits, writingSeconds, writingDurationMetadata } from '../replayWriting';
 
 const dense = [{ id: 1, content: 'We agreed to test the new flow. '.repeat(480) }];
 const sparse = Array(100).fill({ content: 'We agreed to test the new flow.' });
@@ -8,8 +8,8 @@ const fallback = { brief: { name: 'Meeting', description: 'Highlights' }, detail
 describe('summary playback choices', () => {
   it('uses evidence and recording length together', () => {
     const groups = summaryLengthChoices(1189, dense);
-    expect(groups.brief.map(writingSeconds)).toEqual([30, 60]);
-    expect(groups.detail.map(writingSeconds)).toEqual([300]);
+    expect(groups.brief.map(writingSeconds)).toEqual([150, 300, 570]);
+    expect(groups.detail.map(writingSeconds)).toEqual([690, 930]);
     expect(summaryLengthChoices(1189, sparse).detail).toEqual([]);
     expect(summaryLengthChoices(60, dense).detail).toEqual([]);
     expect(summaryLengthChoices(1189, dense, { briefOnly: true }).detail).toEqual([]);
@@ -19,7 +19,8 @@ describe('summary playback choices', () => {
     const lines = [{ content: '验证新功能并明确验收条件。'.repeat(500) }];
     const groups = summaryLengthChoices(1200, lines, { briefSeconds: 90, detailSeconds: 420 });
     expect(groups.brief[1]).toBe(1.5);
-    expect(groups.detail[0]).toBe(7);
+    expect(groups.detail[0]).toBeGreaterThan(groups.brief[2]);
+    expect(groups.detail.length).toBeLessThanOrEqual(3);
   });
 
   it('keeps ordered, valid, non-overlapping choices even with malformed estimates', () => {
@@ -27,19 +28,49 @@ describe('summary playback choices', () => {
       const { brief, detail } = summaryLengthChoices(clock, dense, { briefSeconds: -10, detailSeconds: 1e20 });
       expect(brief.length).toBeGreaterThan(0);
       expect(brief.length).toBeLessThanOrEqual(3);
-      expect(detail.length).toBe(clock < 120 ? 0 : 1);
+      expect(detail.length).toBeLessThanOrEqual(3);
+      if (clock < 120) expect(detail).toEqual([]);
       const all = [...brief, ...detail];
       expect(all.every(n => isWritingLength(n) && writingSeconds(n) <= clock)).toBe(true);
       expect(all).toEqual([...new Set(all)].sort((a,b) => a-b));
     }
   });
 
-  it('uses the maximum useful coverage across both levels, including the 20-minute boundary', () => {
-    const long = [{ content: 'A customer needs predictable playback after reopening. '.repeat(1800) }];
-    for (const [maxCoverageSeconds, count] of [[1200, 3], [1800, 5]]) {
-      const { brief, detail } = summaryLengthChoices(6000, long, { maxCoverageSeconds });
-      expect([...brief, ...detail]).toHaveLength(count);
+  it('offers full coverage for a rich 8:21 meeting', () => {
+    const { brief, detail } = summaryLengthChoices(501, dense);
+    expect(brief).toEqual([1, 2, 4]);
+    expect(detail.map(writingSeconds)).toEqual([390, 501]);
+    expect(writingDurationMetadata(detail[1])).toEqual({ writingSeconds: 501 });
+  });
+
+  it('extends only evidence-backed short summaries and collapses similar choices', () => {
+    const timing = { maxCoverageSeconds: 660, detailSeconds: 600 };
+    expect(summaryLengthChoices(599, dense, timing).detail.slice(-1)[0]).toBe(11);
+    expect(summaryLengthChoices(600, dense, timing).detail.slice(-1)[0]).toBe(8);
+    expect(summaryLengthChoices(501, sparse, timing).detail).toEqual([]);
+    expect(summaryLengthChoices(501, dense, { detailSeconds: 660 }).detail.slice(-1)[0]).toBe(11);
+    expect(summaryLengthChoices(10000, dense, { detailSeconds: 2400 }).detail.length).toBeLessThanOrEqual(2);
+    expect(summaryLengthChoices(9000, [{content:'Rich evidence. '.repeat(12000)}]).detail).toEqual([40]);
+  });
+
+  it('scales the ceilings between 20 and 30 minutes and respects the 40-minute writing limit', () => {
+    const rich = [{ content: 'A customer needs predictable playback after reopening. '.repeat(4000) }];
+    for (const [minutes, briefMax, detailMax] of [[10,5,8],[20,10,16],[25,9.375,16.25],[30,7.5,15],[40,10,20],[60,15,30],[100,25,40],[120,30,40]]) {
+      const clock = minutes * 60;
+      expect(summaryLimits(clock, clock)).toEqual({brief:Math.floor(briefMax*60), detail:detailMax*60});
+      const { brief, detail } = summaryLengthChoices(clock, rich);
+      expect(brief).toHaveLength(3);
+      expect(detail.length).toBeLessThanOrEqual(3);
+      expect(detail.every((n, i) => !i || n >= detail[i - 1] * 1.2)).toBe(true);
+      expect(brief[2]).toBe(Math.floor(briefMax*2)/2);
+      expect(detail.slice(-1)[0]).toBe(Math.floor(detailMax*2)/2);
     }
+  });
+
+  it('honors a smaller content budget without losing the two groups', () => {
+    const { brief, detail } = summaryLengthChoices(1200, dense, { maxCoverageSeconds: 300 });
+    expect(brief[2]).toBeLessThan(detail[0]);
+    expect(detail.slice(-1)[0]).toBe(5);
   });
 
   it('allows the model to return only a summary and drops unsupported suggestions', () => {

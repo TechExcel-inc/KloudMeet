@@ -132,38 +132,62 @@ export function summaryBudget(clock: number, lines: readonly ({ content: string 
   }
   const speech = speakSeconds([...unique].join(' '));
   // Allow pauses in narration and enough time for one short spoken sentence.
-  const usable = Math.max(1, Math.min(clock > 0 ? clock : Infinity, Math.max(10, Math.ceil(speech * 1.3))));
-  return { usable, allowDetail: clock >= 120 && usable >= 90 };
+  const evidenceSeconds = Math.max(10, Math.ceil(speech * 1.3));
+  const usable = Math.max(1, Math.min(clock > 0 ? clock : Infinity, evidenceSeconds));
+  return { usable, evidenceSeconds, allowDetail: clock >= 120 && usable >= 90 };
 }
 
-/** The model proposes a central playback time. Bound it to the evidence and offer shorter/longer variants. */
+export function canExtendDetail(clock: number, type: unknown) {
+  return type === 'detail' && clock > 0 && clock < 600;
+}
+
+// The meeting clock determines the ratios. Only substantive content earns the full range.
+export function summaryLimits(clock: number, usable: number) {
+  const transition = Math.max(0, Math.min(1, (clock - 1200) / 600));
+  const basis = Math.min(clock > 0 ? clock : usable, usable);
+  return {
+    brief: Math.min(2400, Math.floor(basis * (0.5 - 0.25 * transition))),
+    detail: Math.min(2400, Math.floor(basis * (canExtendDetail(clock, 'detail') ? 1 : 0.8 - 0.3 * transition))),
+  };
+}
+
 export function summaryLengthChoices(clock: number, lines: readonly { content: string }[], proposal: unknown = {}) {
-  const { usable, allowDetail } = summaryBudget(clock, lines);
+  const { usable, evidenceSeconds, allowDetail } = summaryBudget(clock, lines);
   const timing = proposal && typeof proposal === 'object' ? proposal as Record<string, unknown> : {};
-  const steps = [0.5, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 90, 120, 150,
-    ...Array.from({ length: 38 }, (_, i) => (i + 3) * 60)];
-  function group(allowed: number[], asked: unknown, target: number, ratios: number[]) {
-    if (!allowed.length) return [];
-    const center = typeof asked === 'number' && Number.isFinite(asked) && asked > 0
-      ? Math.min(target * 1.5, Math.max(target * 0.6, asked)) : target;
-    const count = Math.min(3, allowed.length);
-    let start = 0;
-    return ratios.slice(0, count).map((ratio, i) => {
-      const choice = nearestLength(center * ratio, allowed.slice(start, allowed.length - count + i + 1));
-      start = allowed.indexOf(choice) + 1;
-      return choice / 60;
-    });
+  const limits = summaryLimits(clock, usable);
+  const steps = [0.5, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165,
+    ...Array.from({ length: 75 }, (_, i) => 180 + i * 30)];
+  const detailed = allowDetail && timing.briefOnly !== true;
+  // Longer narration needs both a concrete model estimate and enough supporting material.
+  const estimate = timing.maxCoverageSeconds ?? timing.detailSeconds;
+  const extended = canExtendDetail(clock, 'detail') && typeof estimate === 'number'
+    && estimate > clock && estimate <= 2400;
+  const maximum = extended ? Math.min(estimate, evidenceSeconds) :
+    coverage(timing.maxCoverageSeconds, limits.detail, limits.detail);
+  if (maximum === clock && clock < 600 && clock >= 120 && !steps.includes(Math.floor(clock))) {
+    steps.push(Math.floor(clock));
+    steps.sort((a, b) => a - b);
   }
-  const maximum = Math.max(Math.min(usable, 10), coverage(timing.maxCoverageSeconds, usable, usable * 0.5));
-  const extended = maximum > 1200;
-  const split = Math.min(600, Math.max(15, Math.round(usable / 100) * 10));
-  const brief = group(steps.filter(n => n <= Math.min(usable, Math.max(1, maximum), split) && n >= (usable === 1 ? 0.5 : usable < 10 ? 1 : usable < 15 ? 3 : 5)),
-    timing.briefSeconds, Math.min(300, Math.max(5, usable * 0.05)), [0.5, 1, 2]);
-  const detail = allowDetail && timing.briefOnly !== true
-    ? group(steps.filter(n => n > split && n <= maximum), timing.detailSeconds, Math.min(1200, usable * 0.25), [0.6, 1, 1.6])
-    : [];
-  return { brief: detail.length ? brief.slice(0, 2) : brief,
-    detail: extended ? detail : [detail[Math.floor(detail.length / 2)]].filter(Boolean) };
+  // Reserve room for distinct detailed choices even when content or the 40-minute limit is binding.
+  const boundary = maximum < limits.detail ? maximum * 0.625 : maximum - Math.min(90, maximum * 0.375);
+  const split = Math.max(0.5, Math.min(limits.brief, detailed ? boundary : maximum));
+  function group(low: number, high: number, asked: unknown, fallback: number) {
+    const allowed = steps.filter(seconds => seconds > low && seconds <= high);
+    if (!allowed.length) return [];
+    const target = typeof asked === 'number' && Number.isFinite(asked) && asked > 0 ? asked : fallback;
+    const center = nearestLength(target, allowed);
+    const shorter = nearestLength((low + center) / 2, allowed);
+    const distinct = [allowed[allowed.length - 1]];
+    for (const candidate of [center, shorter]) {
+      if (distinct[0] >= candidate * 1.2) distinct.unshift(candidate);
+    }
+    return distinct.map(seconds => seconds / 60);
+  }
+  const brief = group(split >= 10 ? 4 : split >= 3 ? 0.5 : 0, split, timing.briefSeconds, split * 0.5);
+  const detail = detailed ? group(split, maximum, timing.detailSeconds, (split + maximum) / 2) : [];
+  // Keep adjacent groups distinct too, even when the model asks for a very short detail.
+  while (detail.length > 1 && detail[0] < brief[brief.length - 1] * 1.2) detail.shift();
+  return { brief, detail };
 }
 
 /** Keep a half-second step for a one-second recording. */
@@ -353,8 +377,10 @@ export function shapeWritingSuggestions(
   const summaries = SUMMARY_LEVELS.filter(level => timing[level].length).map((level): SuggestedWriting => {
     const found = parsed.find(item => item.type === level);
     const name = summaryCardTitle(found?.name, meetingTitle || fallback[level].name) || fallback[level].name;
+    const requested = (body.timing as Record<string, unknown> | undefined)?.[level + 'Seconds'];
     return { name, description: found?.description ?? fallback[level].description, type: level,
-      choices: timing[level], minutes: timing[level][Math.floor(timing[level].length / 2)] };
+      choices: timing[level], minutes: typeof requested === 'number' && Number.isFinite(requested) && requested > 0
+        ? nearestLength(requested / 60, timing[level]) : timing[level][Math.floor(timing[level].length / 2)] };
   });
   const specs = new Map<string, SuggestedWriting[]>();
   for (const item of parsed) {
@@ -483,8 +509,8 @@ export function availableWritingSuggestions(suggestions: readonly WritingSuggest
 
 export function isWritingLength(value: unknown): value is WritingLength {
   if (typeof value !== 'number' || !(value > 0 && value <= 40)) return false;
-  if (Number.isInteger(value)) return true;
-  return value === 0.5 / 60 || (value < 3 && Math.round(value * 60) / 60 === value);
+  if (Number.isInteger(value * 2)) return true;
+  return value === 0.5 / 60 || (value < 10 && Math.round(value * 60) / 60 === value);
 }
 
 export type WritingTranscriptLine = SummaryTranscriptLine & EvidenceLine & { id?: number; speakerKey?: string; verifiedAttendee?: boolean };

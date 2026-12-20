@@ -14,7 +14,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
-import { writingAttendeeRoster, summaryBudget, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
+import { writingAttendeeRoster, summaryBudget, canExtendDetail, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 import { SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
@@ -172,8 +172,6 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (minutes === 'auto') {
         const choices = writingLengthChoices(summaryBudget(clock, lines).usable);
         writing.minutes = choices.find(length => length >= 3) ?? choices[choices.length - 1];
-      } else if (clock > 0 && writingSeconds(writing.minutes) > clock) {
-        return apiJson({ error: 'Writing duration exceeds meeting length' }, { status: 400, headers });
       }
       const source = sourceId === undefined ? undefined :
         current.find(item => item.id === sourceId && item.id !== id);
@@ -188,6 +186,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       const suggestion = suggested ? (await loadWritingSuggestions(recording.id, cacheKey, clock))?.suggestions.find(item => item.id === suggestionId) : undefined;
       if (suggested && (!suggestion || suggestion.type !== type || !suggestion.choices.includes(minutes))) {
         return apiJson({ error: 'Refresh AI Write suggestions' }, { status: 409, headers });
+      }
+      const seconds = writingSeconds(writing.minutes);
+      if (clock > 0 && seconds > clock && !(canExtendDetail(clock, type) &&
+        (suggestion || seconds <= summaryBudget(clock, lines).evidenceSeconds))) {
+        return apiJson({ error: 'Writing duration exceeds meeting length' }, { status: 400, headers });
       }
       let evidence = lines;
       if (suggestion) {

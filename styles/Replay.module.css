@@ -3845,54 +3845,6 @@
   pointer-events: none;
 }
 
-.summaryTimes {
-  display: grid;
-  grid-template-columns: minmax(4.2rem, 1.15fr) repeat(3, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 5px;
-  margin: 8px 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.summaryTimes strong {
-  align-self: center;
-}
-
-.depthChoices {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 1 / -1;
-  gap: 6px;
-}
-
-.depthChoices button { flex: 1 0 70px; }
-
-.depthChoices button,
-.summaryTimes button {
-  padding: 7px 2px;
-  min-height: 36px;
-  background: transparent;
-  color: var(--km-text);
-  border: 1px solid var(--km-border);
-  border-radius: 8px;
-  font: inherit;
-  cursor: pointer;
-}
-
-.summaryTimes button:hover,
-.depthChoices button[aria-pressed="true"],
-.summaryTimes button[aria-pressed="true"] {
-  border-color: var(--km-primary);
-  background: color-mix(in srgb, var(--km-primary) 15%, transparent);
-}
-
-.depthChoices button[aria-pressed="true"],
-.summaryTimes button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px var(--km-primary);
-  font-weight: 700;
-}
-
 .summaryPilot {
   margin: 10px 0;
   font-size: 13px;
@@ -4651,25 +4603,49 @@
   font-size: 12px;
 }
 
-.summaryDepth {
-  border-top: 1px solid var(--km-border);
-  padding-top: 8px;
-}
-.summaryDepth .summaryTimes {
+.summaryHeader {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
+  gap: 6px;
+  margin: 14px 0 8px;
+}
+.writingChooser .summaryHeader h3, .writingContent .summaryHeader h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.durationPicker {
+  position: relative;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
-}
-.summaryDepth .summaryTimes + .summaryTimes { margin-top: 8px; }
-.summaryDepth strong { min-width: 4.8em; font-size: 12px; }
-.summaryDepth button, .depthChoices button {
-  min-height: 30px;
-  border-radius: 999px;
-  padding: 4px 10px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--km-border);
+  background: color-mix(in srgb, var(--km-text) 4%, var(--km-surface));
+  color: var(--km-text);
   font-size: 12px;
+  font-weight: 500;
+  border-radius: 7px;
 }
+.writingSuggestions .durationPicker, .writingSuggestions .durationPicker > span {
+  font-size: 12px;
+  color: var(--km-text);
+}
+.durationPicker svg { width: 14px; height: 14px; flex: none; }
+.durationPicker:focus-within { box-shadow: var(--km-focus-ring); }
+.durationPicker:hover { border-color: var(--km-primary); }
+.durationPicker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.writingSuggestionSide { max-width: 145px; overflow-wrap: anywhere; }
 .writerSettings {
   margin-top: 14px;
   padding-top: 12px;
