@@ -14,6 +14,7 @@ export type ReplayMark = {
   shape: DrawingTool | WritingMark['shape'];
   points: WritingMark['points'];
   path?: number[];
+  breaks?: number[];
   text?: string;
   color: string;
   // A reviewed AI mark supersedes its generated counterpart, including after deletion.
@@ -59,6 +60,99 @@ export function strokeProgress(t: NonNullable<ReplayMark['timing']>, elapsedMs: 
   return t.drawMs ? Math.min(1, age / t.drawMs) : 1;
 }
 
+// Offsets into the flat coordinate array keep transforms shared with single strokes.
+export function penStrokes(mark: ReplayMark) {
+  const path = mark.path!;
+  if (!mark.breaks) return [path];
+  const starts = [0, ...mark.breaks];
+  return starts.map((start, i) => path.slice(start, starts[i + 1]));
+}
+
+function validPen(path: number[], breaks?: number[]) {
+  if (!breaks)
+    return breaks === undefined && path.length >= 4 && path.length <= 1024 && !(path.length % 2);
+  if (!Array.isArray(breaks) || !breaks.length || breaks.length >= 200) return false;
+  let start = 0;
+  for (const end of [...breaks, path.length]) {
+    if (!Number.isSafeInteger(end) || end % 2 || end - start < 4 || end - start > 1024)
+      return false;
+    start = end;
+  }
+  return true;
+}
+
+export function joinPen(group: ReplayMark, stroke: ReplayMark): ReplayMark | null {
+  if (
+    group.shape !== 'pen' ||
+    stroke.shape !== 'pen' ||
+    group.ai ||
+    stroke.ai ||
+    group.frame !== stroke.frame ||
+    group.section !== stroke.section ||
+    group.timing?.pointMs !== stroke.timing?.pointMs ||
+    group.color !== stroke.color ||
+    (group.breaks?.length ?? 0) >= 199 ||
+    group.path!.length + stroke.path!.length > 32768
+  )
+    return null;
+  // Compare each stroke separately so empty space inside a large group stays free.
+  const [[left, top], , [right, bottom]] = resizeHandles(stroke);
+  const nearby = penStrokes(group).some((path) => {
+    const [[x, y], , [u, v]] = resizeHandles({ ...group, path });
+    // Normalized 16:9 canvas, allowing roughly half a handwritten character of space.
+    return (
+      Math.hypot(Math.max(0, left - u, x - right), (Math.max(0, top - v, y - bottom) * 9) / 16) <=
+      0.05
+    );
+  });
+  if (!nearby) return null;
+  const breaks = [...(group.breaks ?? []), group.path!.length];
+  const timing = group.timing;
+  return {
+    ...group,
+    breaks,
+    path: [...group.path!, ...stroke.path!],
+    points: [group.points[0], group.points[1], stroke.points[2], stroke.points[3]],
+    ...(timing && {
+      timing: { ...timing, drawMs: Math.min(timing.durationMs, timing.drawMs + 500) },
+    }),
+  };
+}
+
+export function ungroupPen(group: ReplayMark): ReplayMark[] {
+  if (!group.breaks) return [group];
+  const paths = penStrokes(group);
+  return paths.map((path, i) => {
+    const timing = group.timing;
+    const start = timing
+      ? Math.min(
+          timing.durationMs - 1,
+          86400000 - timing.delayMs,
+          Math.round((timing.drawMs * i) / paths.length),
+        )
+      : 0;
+    return {
+      ...group,
+      id: i ? crypto.randomUUID() : group.id,
+      breaks: undefined,
+      path,
+      points: [path[0], path[1], path[path.length - 2], path[path.length - 1]],
+      ...(timing && {
+        timing: {
+          ...timing,
+          delayMs: timing.delayMs + start,
+          durationMs: timing.durationMs - start,
+          drawMs: Math.round((timing.drawMs * (i + 1)) / paths.length) - start,
+        },
+      }),
+    };
+  });
+}
+
+export function penProgress(progress: number, index: number, count: number) {
+  return Math.max(0, Math.min(1, progress * count - index));
+}
+
 export function cleanMarks(value: unknown, sections: number): ReplayMark[] | null {
   if (!Array.isArray(value) || value.length > 200) return null;
   const ids = new Set<string>();
@@ -83,7 +177,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       m.until > 10000 ||
       typeof m.frame !== 'string' ||
       (!/^(shot|video|doc):[\w.:-]{1,128}$/.test(m.frame) &&
-        !['title', 'workflow', 'video'].some(kind => m.frame === `stage:${kind}:${m.section}`)) ||
+        !['title', 'workflow', 'video'].some((kind) => m.frame === `stage:${kind}:${m.section}`)) ||
       (!drawingTools.includes(m.shape) && !(m.ai && MARK_SHAPES.includes(m.shape))) ||
       !coords(m.points) ||
       m.points.length !== 4 ||
@@ -95,7 +189,8 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
           m.text.length > 240 ||
           m.ai !== undefined)) ||
       (m.shape === 'pen' &&
-        (!coords(m.path) || m.path.length < 4 || m.path.length > 1024 || m.path.length % 2)) ||
+        (!coords(m.path) || m.path.length > 32768 || !validPen(m.path, m.breaks))) ||
+      (m.breaks !== undefined && (m.shape !== 'pen' || m.ai !== undefined)) ||
       (m.ai !== undefined && (typeof m.ai !== 'string' || !/^m\d+$/.test(m.ai)))
     )
       return null;
@@ -121,6 +216,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       color: m.color,
       ...(m.shape === 'text' ? { text: m.text } : {}),
       ...(m.shape === 'pen' ? { path: m.path } : {}),
+      ...(m.breaks ? { breaks: m.breaks } : {}),
       ...(m.ai ? { ai: m.ai, hidden: m.hidden === true } : {}),
     });
   }

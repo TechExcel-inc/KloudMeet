@@ -12,18 +12,22 @@ import {
   Circle,
   Square,
   Pencil,
+  Ungroup,
   Undo2,
   Redo2,
   Trash2,
   Check,
   X,
   MousePointer2,
-  Sparkles,
 } from 'lucide-react';
 import { authFetch } from './kloudSession';
 import { clock } from './writingDocument';
 import { useI18n } from './i18n';
 import {
+  joinPen,
+  ungroupPen,
+  penStrokes,
+  penProgress,
   resizeElement,
   resizeHandles,
   defaultTiming,
@@ -172,12 +176,15 @@ export function useReplayDrawing({
         ? (editing && inFrame(m)) || strokeProgress(m.timing, clockMs - offset(m)) !== null
         : m.section === section && m.line <= line && m.until >= line),
   );
-  // Pen clears selection on pointer-down and remembers the last committed stroke
-  // on release. Only expose it for editing once the user returns to Pointer.
+  const penSession = useRef(new Set<string>());
+  useEffect(() => {
+    penSession.current.clear();
+  }, [tool, editing, position, frame, url]);
+  // Keep the last stroke through an empty click or canceled drag, but hide handles until Pointer.
+  const [penDown, setPenDown] = useState(false);
   const selectedMark = active.find((m) => m.id === selected);
   const picked = tool === 'pen' ? undefined : selectedMark;
-  const lastStroke =
-    editing && tool === 'pen' && selectedMark?.shape === 'pen' ? selectedMark.id : '';
+  const lastStroke = editing && tool === 'pen' && !penDown ? selected : '';
   useEffect(() => {
     if (!lastStroke) return;
     const timer = window.setTimeout(() => setTool('move'), 5000);
@@ -219,6 +226,7 @@ export function useReplayDrawing({
     if (!paused) setTool('move');
     setSeparateAt('');
     setReviewing(false);
+    setPenDown(false);
     select('');
     setPopup(null);
     setPending(null);
@@ -247,6 +255,17 @@ export function useReplayDrawing({
     setDirty(true);
   }
   function commitNew(mark: ReplayMark) {
+    if (mark.shape === 'pen' && !mark.ai) {
+      for (const id of Array.from(penSession.current).reverse()) {
+        const previous = marks.find((m) => m.id === id);
+        const joined = previous && joinPen(previous, mark);
+        if (!joined) continue;
+        change(marks.map((m) => (m === previous ? joined : m)));
+        select(id);
+        return;
+      }
+      penSession.current.add(mark.id);
+    }
     change([...marks, mark]);
     if (mark.hidden) return;
     select(mark.id);
@@ -595,6 +614,7 @@ export function useReplayDrawing({
                       k,
                       <Icon />,
                       () => {
+                        penSession.current.clear();
                         setTool(k);
                         if (k !== 'move' || tool !== 'pen') select('');
                       },
@@ -633,6 +653,10 @@ export function useReplayDrawing({
                     },
                     !redo.length,
                   )}
+                  {picked?.breaks &&
+                    btn('ungroup', <Ungroup />, () => {
+                      change(marks.flatMap((m) => (m === picked ? ungroupPen(m) : [m])));
+                    })}
                   {picked?.shape === 'text' &&
                     btn('editText', label('editText'), () => startText(picked))}
                   {btn('delete', <Trash2 />, deleteSelected, !picked)}
@@ -691,7 +715,11 @@ export function useReplayDrawing({
               </div>
             )}
             {popup === 'list' && (
-              <div className={s.popup} role="group" aria-label={label('frames')}>
+              <div
+                className={`${s.popup} ${s.themeMenu}`}
+                role="group"
+                aria-label={label('frames')}
+              >
                 <strong>{label(target ? 'current' : 'empty')}</strong>
                 {target && (
                   <button type="button" aria-pressed onClick={() => visit(target)}>
@@ -712,7 +740,6 @@ export function useReplayDrawing({
                         if (!proposal) requestAI?.();
                       }}
                     >
-                      <Sparkles />
                       {busy ? t('replay.write.marksPreparing') : label('suggest')}
                     </button>
                     {target && target.time < clockMs && (
@@ -734,7 +761,6 @@ export function useReplayDrawing({
                       disabled={!target}
                       onClick={() => setPopup('deleteFrame')}
                     >
-                      <Trash2 />
                       {label('deleteFrame')}
                     </button>
                   </>
@@ -843,7 +869,7 @@ export function useReplayDrawing({
   const layer = frame ? (
     <DrawingLayer
       key={frame + ':' + section + ':' + line}
-      {...{ tool, color, frame, section, line, update, startText }}
+      {...{ tool, color, frame, section, line, update, startText, setPenDown }}
       selected={tool === 'pen' ? '' : selected}
       audio={audio}
       starts={starts}
@@ -892,6 +918,7 @@ function DrawingLayer({
   update,
   editing,
   selected,
+  setPenDown,
   select,
 }: {
   startText: (m: ReplayMark) => void;
@@ -907,6 +934,7 @@ function DrawingLayer({
   update: (m: ReplayMark) => void;
   editing: boolean;
   selected: string;
+  setPenDown: (down: boolean) => void;
   select: (id: string) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -927,19 +955,21 @@ function DrawingLayer({
   }, []);
   useEffect(() => {
     if (!editing) {
+      setPenDown(false);
       drag.current = null;
       preview(null);
       return;
     }
     const cancel = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setPenDown(false);
         drag.current = null;
         preview(null);
       }
     };
     window.addEventListener('keydown', cancel);
     return () => window.removeEventListener('keydown', cancel);
-  }, [editing]);
+  }, [editing, setPenDown]);
   const [time, tick] = useState(seconds);
   const timed = active.some((m) => m.timing);
   useEffect(() => {
@@ -985,7 +1015,8 @@ function DrawingLayer({
             points: [x, y, x, y],
             ...(tool === 'pen' ? { path: [x, y] } : {}),
           };
-    select(tool === 'pen' && handle === null ? '' : (initial?.id ?? ''));
+    if (tool === 'pen') setPenDown(true);
+    else select(initial?.id ?? '');
     if (!initial) return;
     if (handle === null && tool === 'text') {
       const left = Math.min(x, 0.74),
@@ -1038,6 +1069,7 @@ function DrawingLayer({
       return;
     }
     drag.current = null;
+    setPenDown(false);
     preview(null);
     if (
       Math.hypot((x - d.start[0]) * w, (y - d.start[1]) * h) > 2 ||
@@ -1061,6 +1093,7 @@ function DrawingLayer({
       onPointerMove={(e) => draw(e)}
       onPointerUp={(e) => draw(e, true)}
       onPointerCancel={() => {
+        setPenDown(false);
         drag.current = null;
         preview(null);
       }}
@@ -1074,12 +1107,14 @@ function DrawingLayer({
         // At the exact start, Done should leave a visible preview until playback resumes.
         const progress = drawn === 0 && audio.current?.paused ? 1 : drawn;
         if (progress === null || progress === 0) return null;
-        const path =
+        const paths =
           m.shape === 'text'
-            ? ''
+            ? []
             : m.shape === 'pen'
-              ? m.path!.map((v, i) => (i % 2 ? v * h : (i ? ' L' : 'M') + v * w + ' ')).join('')
-              : markPath({ shape: m.shape, points: m.points }, w, h);
+              ? penStrokes(m).map((path) =>
+                  path.map((v, i) => (i % 2 ? v * h : (i ? ' L' : 'M') + v * w + ' ')).join(''),
+                )
+              : [markPath({ shape: m.shape, points: m.points }, w, h)];
         return (
           <g
             key={m.id}
@@ -1119,13 +1154,22 @@ function DrawingLayer({
               </svg>
             ) : (
               <>
-                <path d={path} stroke="transparent" strokeWidth={16} />
-                <path
-                  d={path}
-                  pathLength={1}
-                  strokeDasharray="1 1"
-                  strokeDashoffset={1 - progress}
-                />
+                {paths.map((path, i) => {
+                  const fraction = penProgress(progress, i, paths.length);
+                  return (
+                    fraction > 0 && (
+                      <g key={i}>
+                        {editing && <path d={path} stroke="transparent" strokeWidth={16} />}
+                        <path
+                          d={path}
+                          pathLength={1}
+                          strokeDasharray="1 1"
+                          strokeDashoffset={1 - fraction}
+                        />
+                      </g>
+                    )
+                  );
+                })}
                 {m.shape === 'arrow' && progress === 1 && <path d={arrowHead(m, w, h)} />}
               </>
             )}

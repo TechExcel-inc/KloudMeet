@@ -14,6 +14,7 @@
   "replay.ink.cross": "バツ印",
   "replay.ink.tick": "チェックマーク",
   "replay.ink.text": "テキスト",
+  "replay.ink.ungroup": "ストロークのグループ解除",
   "replay.ink.editText": "テキストを編集",
   "replay.ink.apply": "適用",
   "replay.ink.confirmLast": "最後のオブジェクトです。注釈テーマごと削除しますか？",

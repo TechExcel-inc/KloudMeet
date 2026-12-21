@@ -14,6 +14,7 @@
   "replay.ink.cross": "엑스 표시",
   "replay.ink.tick": "체크 표시",
   "replay.ink.text": "텍스트",
+  "replay.ink.ungroup": "획 그룹 해제",
   "replay.ink.editText": "텍스트 편집",
   "replay.ink.apply": "적용",
   "replay.ink.confirmLast": "마지막 개체입니다. 이 개체와 주석 테마 전체를 삭제하시겠습니까?",

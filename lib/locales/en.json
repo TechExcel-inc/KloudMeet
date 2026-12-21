@@ -14,6 +14,7 @@
   "replay.ink.cross": "Cross",
   "replay.ink.tick": "Check mark",
   "replay.ink.text": "Text",
+  "replay.ink.ungroup": "Ungroup strokes",
   "replay.ink.editText": "Edit text",
   "replay.ink.apply": "Apply",
   "replay.ink.confirmLast": "This is the last object. Delete it and the entire annotation theme?",

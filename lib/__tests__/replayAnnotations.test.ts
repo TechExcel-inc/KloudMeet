@@ -1,5 +1,10 @@
 import { expect, it } from 'vitest';
 import {
+  joinPen,
+  penStrokes,
+  penProgress,
+  ungroupPen,
+  type ReplayMark,
   resizeElement,
   resizeHandles,
   defaultTiming,
@@ -183,10 +188,10 @@ it('resizes endpoints, corners and pen strokes without changing timing', () => {
   expect(resizeElement(a, 1, 0.6, 0.7).points).toEqual([0, 0.1, 0.6, 0.7]);
   expect(resizeHandles(box)).toHaveLength(4);
   const resized = resizeElement(box, 2, 0.7, 0.85);
-  resized.points.forEach((v,i)=>expect(v).toBeCloseTo([0,0.1,0.7,0.85][i]));
+  resized.points.forEach((v, i) => expect(v).toBeCloseTo([0, 0.1, 0.7, 0.85][i]));
   expect(resized.timing).toEqual(timing);
   const stroke = resizeElement(pen, 2, 0.8, 1);
-  stroke.path!.forEach((v,i)=>expect(v).toBeCloseTo([0,0.1,0.4,0.4,0.8,1][i]));
+  stroke.path!.forEach((v, i) => expect(v).toBeCloseTo([0, 0.1, 0.4, 0.4, 0.8, 1][i]));
   expect(pen.path![2]).toBe(0.2);
 });
 it('round trips Unicode labels and rejects blank or oversized text', () => {
@@ -202,10 +207,55 @@ it('saves an opening theme at zero and keeps it on its own player surface', () =
   expect(saved).toEqual([mark]);
   const themes = annotationFrames(saved!, [0, 15]);
   expect(activeAnnotationFrame(themes, 0, mark.frame)).toMatchObject({
-    time: 0, duration: 10000, elements: [mark],
+    time: 0,
+    duration: 10000,
+    elements: [mark],
   });
   for (const surface of ['stage:title:1', 'stage:workflow:0', 'stage:video:0', 'shot:1', 'doc:1']) {
     expect(activeAnnotationFrame(themes, 0, surface)).toBeUndefined();
   }
   expect(cleanMarks([{ ...mark, frame: 'stage:title:1' }], 2)).toBeNull();
+});
+
+it('groups nearby handwriting as one timed element with individually animated strokes', () => {
+  const first: ReplayMark = {
+    ...arrow,
+    shape: 'pen',
+    points: [0, 0, 0.1, 0.1],
+    path: [0, 0, 0.1, 0.1],
+    timing: defaultTiming(0),
+  };
+  const next: ReplayMark = {
+    ...first,
+    id: 'two',
+    points: [0.13, 0, 0.2, 0.1],
+    path: [0.13, 0, 0.2, 0.1],
+  };
+  const group = joinPen(first, next)!;
+  expect(cleanMarks([group], 1)).toEqual([group]);
+  expect(annotationFrames([group], [0])[0].elements).toHaveLength(1);
+  expect(penStrokes(group)).toEqual([first.path, next.path]);
+  expect(first.path).toHaveLength(4);
+  expect(penProgress(0.25, 0, 2)).toBe(0.5);
+  expect(penProgress(0.25, 1, 2)).toBe(0);
+  expect(penProgress(0.75, 1, 2)).toBe(0.5);
+  const resized = resizeElement(group, 2, 0.4, 0.2);
+  expect(penStrokes(resized).map((path) => path.map((n) => Number(n.toFixed(6))))).toEqual([
+    [0, 0, 0.2, 0.2],
+    [0.26, 0, 0.4, 0.2],
+  ]);
+  const split = ungroupPen(resized);
+  expect(split.map((m) => m.path)).toEqual(penStrokes(resized));
+  expect(split[1].timing).toEqual({ ...defaultTiming(0), delayMs: 500, durationMs: 9500 });
+  expect(cleanMarks(split, 1)).toEqual(split);
+  for (const patch of [
+    { path: [0.6, 0.6, 0.7, 0.7] },
+    { frame: 'shot:2' },
+    { color: '#ffffff' },
+    { timing: defaultTiming(50) },
+  ]) {
+    expect(joinPen({ ...first, ...patch }, next)).toBeNull();
+  }
+  for (const breaks of [[], [0], [3], [6], [4, 4], [4, 8], ['4'], null])
+    expect(cleanMarks([{ ...group, breaks }], 1)).toBeNull();
 });
