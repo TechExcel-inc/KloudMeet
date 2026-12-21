@@ -347,6 +347,24 @@ export function ReplayWritingPanel({
     () => availableWritingSuggestions(suggestions ?? [], writings),
     [suggestions, writings],
   );
+  const summaries = (['brief', 'detail'] as const).flatMap(level => {
+    const item = availableSuggestions.find(entry => entry.type === level);
+    return item ? [item] : [];
+  });
+  function summaryOptions(editor: boolean) {
+    return summaries.map(item => (
+      <optgroup key={item.id} label={t('replay.write.kind.' + item.type)}>
+        {editor && <option value={item.type + ':auto'}>
+          {t('replay.write.kind.' + item.type)} · {t('replay.write.autoLength')}
+        </option>}
+        {item.choices.map(minutes => (
+          <option key={minutes} value={item.type + ':' + minutes}>
+            {minutes === item.minutes ? '★ ' : ''}{editor ? t('replay.write.kind.' + item.type) + ' · ' : ''}{writingLengthLabel(minutes, t, !editor)}
+          </option>
+        ))}
+      </optgroup>
+    ));
+  }
   const pickedSuggestions = availableSuggestions.filter(item => pickedIds.includes(item.id));
   const needsCatalog = canCreate && (chooser || draft?.mode === 'new' ||
     availableSuggestions.some(item => item.type === 'coding' || item.type === 'testing'));
@@ -566,7 +584,7 @@ export function ReplayWritingPanel({
         body: JSON.stringify(applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
           ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, languages: entry.languages }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
-              voice: entry.voice, language: entry.language, type: entry.type,
+              voice: entry.voice, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
               combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode === 'new' || entry.mode === 'improve')),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
@@ -715,10 +733,6 @@ export function ReplayWritingPanel({
           const group = availableSuggestions.filter(suggestion => (types as readonly WritingType[]).includes(suggestion.type ?? 'recap'));
           if (!group.length) return null;
           if (key === 'summary') {
-            const summaries = (['brief', 'detail'] as const).flatMap(level => {
-              const item = group.find(entry => entry.type === level);
-              return item ? [item] : [];
-            });
             const active = summaries.find(item => item.type === summaryLevel) ?? summaries[0];
             if (!active || !isSummaryLevel(active.type)) return null;
             return <section key={key}>
@@ -755,15 +769,7 @@ export function ReplayWritingPanel({
                           pickMinutes(item, Number(value));
                           setPickedIds(ids => [...ids.filter(id => !summaries.some(row => row.id === id)), item.id]);
                         }}>
-                        {summaries.map(item => (
-                          <optgroup key={item.id} label={t('replay.write.kind.' + item.type)}>
-                            {item.choices.map(minutes => (
-                              <option key={minutes} value={item.type + ':' + minutes}>
-                                {minutes === item.minutes ? '★ ' : ''}{writingLengthLabel(minutes, t, true)}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
+                        {summaryOptions(false)}
                       </select>
                     </span>
                   </div>
@@ -1379,7 +1385,6 @@ export function ReplayWritingPanel({
                 </label> : <>
                   <strong>{t(isSummaryLevel(draft.type) ? 'replay.write.group.summary' :
                     draft.type === 'recap' ? 'replay.write.meetingTopic' : 'replay.write.group.engineering')}
-                    {isSummaryLevel(draft.type) && ' · ' + t('replay.write.kind.' + draft.type)}
                   </strong>
                   <label>{t('replay.write.name')}
                     <input required maxLength={WRITING_NAME_LIMIT} value={draft.name}
@@ -1398,13 +1403,26 @@ export function ReplayWritingPanel({
               <div className={s.writingSettings}>
                 <label>{t('replay.write.length')}
                   <span className={s.writingSelect}>
-                    <select value={draft.minutes} onChange={event => {
+                    {draft.mode === 'new' && isSummaryLevel(draft.type) && summaries.length ? (
+                      <select value={draft.type + ':' + draft.minutes} onChange={event => {
+                        const [level, value] = event.currentTarget.value.split(':');
+                        const item = summaries.find(row => row.type === level);
+                        const minutes = value === 'auto' ? 'auto' : Number(value);
+                        if (!item || !isSummaryLevel(level) || (minutes !== 'auto' && !item.choices.includes(minutes))) return;
+                        const previous = summaries.find(row => row.type === draft.type);
+                        setDraft({ ...draft, type: level, minutes, choices: item.choices,
+                          name: draft.name === previous?.name ? item.name : draft.name,
+                          description: draft.description === previous?.description ? item.description : draft.description });
+                      }}>
+                        {summaryOptions(true)}
+                      </select>
+                    ) : <select value={draft.minutes} onChange={event => {
                       const minutes = event.target.value === 'auto' ? 'auto' : Number(event.target.value);
                       if (minutes === 'auto' || isWritingLength(minutes)) setDraft({ ...draft, minutes });
                     }}>
                       <option value="auto">{t('replay.write.autoLength')}</option>
                       {(draft.choices ?? writingLengthChoices(maxCoverage)).map(minutes => <option key={minutes} value={minutes}>{writingLengthLabel(minutes, t)}</option>)}
-                    </select>
+                    </select>}
                     <ChevronDown aria-hidden="true" />
                   </span>
                 </label>
@@ -1414,10 +1432,11 @@ export function ReplayWritingPanel({
             {draft.mode === 'edit' ? <PlaybackLanguages languages={draft.languages ?? []}
               onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode !== 'delete' && draft.mode !== 'apply' && (
               <label>{t('replay.write.language')}
+                {draft.mode === 'new' ? <input readOnly value={t('replay.write.language.auto')} /> :
                 <span className={s.writingSelect}>
                   <WritingLanguageSelect value={draft.language} onChange={language => setDraft({ ...draft, language })} />
                   <ChevronDown aria-hidden="true" />
-                </span>
+                </span>}
               </label>
             )}
           </fieldset>

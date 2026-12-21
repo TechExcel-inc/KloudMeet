@@ -178,7 +178,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (sourceId !== undefined && !source?.presentation) {
         return apiJson({ error: 'AI Write to improve not found' }, { status: 404, headers });
       }
-      const language = isWritingLanguage(requestedLanguage) ? requestedLanguage : existing?.language ?? source?.language ?? DEFAULT_WRITING_LANGUAGE;
+      const language = !source && !existing?.presentation ? DEFAULT_WRITING_LANGUAGE
+        : isWritingLanguage(requestedLanguage) ? requestedLanguage : existing?.language ?? source?.language ?? DEFAULT_WRITING_LANGUAGE;
       const requestedType: unknown = body?.type;
       const type = isWritingType(requestedType) ? requestedType : existing?.type ?? source?.type;
       const suggested = body?.fromSuggestion === true;
