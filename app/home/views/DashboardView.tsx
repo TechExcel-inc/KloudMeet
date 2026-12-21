@@ -1468,6 +1468,7 @@ export function DashboardView({
         {expanded && (multiple || isLive) && segments.length > 0 && (
           <div className={styles.recordingList} onDoubleClick={event => event.stopPropagation()}>
             {segments.map((row, index) => {
+              const title = row.title || (multiple ? t('dash.segmentTitle', { n: index + 1 }) : displayTitle);
               const notes = row.storageProvider === 'NONE' || recordingModeOf(row.mode) === 'ai_notes';
               const start = new Date(row.mediaStartedAt || row.createdAt);
               const ready = row.status === 'READY';
@@ -1476,7 +1477,7 @@ export function DashboardView({
                   onClick={() => play(row)}>
                   <span>{String(index + 1).padStart(2, '0')}</span>
                   <span className={styles.recordingLabel}>
-                    <strong title={row.title || displayTitle}>{row.title || displayTitle}</strong>
+                    <strong title={title}>{title}</strong>
                     <span>{t(notes ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</span>
                   </span>
                   <time>{start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: userTZ })}</time>

@@ -9,7 +9,7 @@ import {
 } from '@/lib/meetingRejoin';
 import { parsePauseSpans, pausedSeconds, playableSeconds } from '@/lib/recordingControls';
 import { fillShareKeys } from '@/lib/recordingShare';
-import { WRITING_SUGGESTIONS_ID, summaryMeetingTitle } from '@/lib/replayWriting';
+import { recordingTitles } from '@/lib/recordingTitles.server';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
 import { attendanceOverlapsRecording } from '@/lib/recordingAttendance';
 import { attendeePreview, ROW_ATTENDEE_NAMES } from '@/lib/meetingAttendees';
@@ -44,26 +44,7 @@ async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
   // Only fetch saved suggestions for visible segments. Never generate AI content on a list refresh.
   const ids = visible.flatMap(({ rows }) => rows.length > 1
     ? rows.filter(r => r.status === 'READY').map(r => r.id) : []);
-  const titles = new Map<number, string>();
-  if (ids.length) {
-    try {
-      const suggestions = await prisma.recordingWriting.findMany({
-        where: { recordingId: { in: ids }, id: WRITING_SUGGESTIONS_ID },
-        select: { recordingId: true, content: true },
-      });
-      for (const { recordingId, content } of suggestions) {
-        if (!content || typeof content !== 'object' || Array.isArray(content)) continue;
-        const cards = Array.isArray(content.suggestions) ? content.suggestions.flatMap(item =>
-          item && typeof item === 'object' && !Array.isArray(item) &&
-          typeof item.type === 'string' && typeof item.name === 'string'
-            ? [{ type: item.type, name: item.name }] : []) : [];
-        const title = summaryMeetingTitle(cards, typeof content.meetingTitle === 'string' ? content.meetingTitle : undefined);
-        if (title) titles.set(recordingId, title);
-      }
-    } catch (error) {
-      console.warn('Could not load recording titles', error);
-    }
-  }
+  const titles = await recordingTitles(ids);
   return new Map(await Promise.all(visible.map(async m => {
     const linked = await fillShareKeys(m.rows);
     return [m.id, linked.map(({ pauseSpans, pausedAt, ...row }) => ({

@@ -119,6 +119,8 @@ interface Transcript {
 
 interface ReplayData {
   recording: {
+    segmentTitle?: string;
+    segmentNumber?: number;
     id: number;
     fileName: string;
     durationSeconds: number | null;
@@ -1185,6 +1187,8 @@ export default function ReplayPage() {
   const summaryItems = meeting?.summaryItems || [];
   const transcripts = meeting?.transcripts || [];
   const participants = meeting?.participants || [];
+  const replayTitle = recording.segmentNumber
+    ? recording.segmentTitle || t('dash.segmentTitle', { n: recording.segmentNumber }) : undefined;
   const meetingTitle = meeting?.title || meeting?.roomName || t('replay.loading');
 
   const hasTranscripts = transcripts.some((tr) => (tr.content || '').trim().length > 0);
@@ -1376,7 +1380,7 @@ export default function ReplayPage() {
           <Chevron dir="left" />
         </Link>
         <div className={s.titleBlock}>
-          <h1 className={s.title} title={meetingTitle}>{meetingTitle}</h1>
+          <h1 className={s.title} title={replayTitle || meetingTitle}>{replayTitle || meetingTitle}</h1>
           <span className={s.recordingType}>{recordingType}</span>
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
@@ -1644,7 +1648,9 @@ export default function ReplayPage() {
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
               shots={recording.shots ?? []} onSeek={seekTo}
-              onMeetingTitle={title => setData(current => current?.meeting && current.meeting.title !== title
+              onMeetingTitle={title => setData(current => current?.recording.segmentNumber
+                ? current.recording.segmentTitle ? current : { ...current, recording: { ...current.recording, segmentTitle: title } }
+                : current?.meeting && current.meeting.title !== title
                 ? { ...current, meeting: { ...current.meeting, title } } : current)}
             />
           </aside>

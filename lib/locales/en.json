@@ -612,6 +612,7 @@
   "toolbar.segmentBody": "This recording will be saved separately. The meeting will continue, and you can start another recording at any time.",
   "toolbar.segmentStop": "Stop & Save",
   "toolbar.segmentSaving": "Recording stopped. Saving this segment…",
+  "dash.segmentTitle": "Recording {n}",
   "dash.segments": "Recordings ({n})",
   "toolbar.stopRecording": "Stop Recording",
   "toolbar.peopleAttendees": "People & Attendees",
