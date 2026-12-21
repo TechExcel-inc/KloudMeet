@@ -5,8 +5,6 @@ import Link from 'next/link';
 import {
   ArrowUpRight,
   Type,
-  Eye,
-  EyeOff,
   List,
   Timer,
   Minus,
@@ -97,7 +95,7 @@ export function useReplayDrawing({
   proposals: PlannedMark[];
   requestAI?: () => void;
   busy: boolean;
-  /** Meeting this write came from. Shown just left of LiveDoc Annotations; the arrow and the id return there. */
+  /** Meeting this write came from. Shown just left of the annotation checkbox; the arrow and the id return there. */
   origin?: { href: string; meetingId: number | null; length: number };
 }) {
   const { t } = useI18n();
@@ -114,7 +112,8 @@ export function useReplayDrawing({
   const [tool, setTool] = useState<Tool>('move');
   const [color, setColor] = useState('#ff5449');
   const [selected, select] = useState('');
-  const [enabled, setEnabled] = useState(false);
+  // An explicit dismissal lasts until the next seek or playback pause.
+  const [enabled, setEnabled] = useState<boolean | null>(null);
   const [separateAt, setSeparateAt] = useState('');
   const [reviewing, setReviewing] = useState(false);
   const [popup, setPopup] = useState<'list' | 'timing' | 'text' | 'last' | 'deleteFrame' | null>(
@@ -129,7 +128,6 @@ export function useReplayDrawing({
   const tools = useRef<HTMLDivElement>(null);
   const [reload, refresh] = useState(0);
 
-  const [visible, show] = useState(true);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -144,7 +142,8 @@ export function useReplayDrawing({
   const activeFrame = activeAnnotationFrame(frames, clockMs, frame);
   const target = separateAt === position && activeFrame?.time !== clockMs ? undefined : activeFrame;
   const otherFrames = frames.filter((f) => f !== target);
-  const editing = !!(editable && visible && paused && frame && enabled);
+  const toolbarOpen = !!(editable && paused && (enabled ?? !!activeFrame));
+  const editing = toolbarOpen && !!frame;
   const inFrame = (m: ReplayMark) => !!target?.elements.includes(m);
   function close() {
     setPopup(null);
@@ -182,7 +181,7 @@ export function useReplayDrawing({
     setState(null);
     setMarks([]);
     setNotice('');
-    setEnabled(false);
+    setEnabled(null);
     setDirty(false);
     setSaving(false);
     const c = new AbortController();
@@ -203,7 +202,8 @@ export function useReplayDrawing({
     return () => c.abort();
   }, [url, reload]);
   useEffect(() => {
-    if (!paused) setEnabled(false);
+    setEnabled(previous => paused && previous ? true : null);
+    if (!paused) setTool('move');
     setSeparateAt('');
     setReviewing(false);
     select('');
@@ -314,7 +314,7 @@ export function useReplayDrawing({
         setUndo([]);
         setRedo([]);
         select('');
-        setEnabled(false);
+        setEnabled(null);
         setPopup(null);
       } catch {
         /* Keep the current replay usable while offline. */
@@ -439,7 +439,7 @@ export function useReplayDrawing({
     ].join(' · ');
   }
   function visit(p: AnnotationFrame) {
-    show(true);
+    setEnabled(null);
     setPopup(null);
     setSeparateAt('');
     setTool('move');
@@ -447,7 +447,7 @@ export function useReplayDrawing({
     jump(p.section, p.ms / 1000);
   }
   function timeline(total: number) {
-    if (!visible || !frames.length || !(total > 0)) return null;
+    if (!frames.length || !(total > 0)) return null;
     return (
       <div className={s.timeline} role="group" aria-label={label('frames')}>
         {frames.map((p) => (
@@ -502,41 +502,25 @@ export function useReplayDrawing({
           </span>
         )}
         {editable && (
-          <button
-            type="button"
-            className={s.toggle}
-            aria-label={label('enable')}
-            aria-pressed={editing}
-            title={label(!paused ? 'pause' : !frame ? 'noSurface' : 'enable')}
-            disabled={!paused || !frame}
-            onClick={() => {
-              if (editing) close();
-              else {
-                show(true);
-                setEnabled(true);
-                setTool(target ? 'move' : 'arrow');
-              }
-            }}
-          >
-            <Pencil size={17} />
+          <label className={s.toggle} title={label(paused ? 'enable' : 'pause')}>
+            <input
+              type="checkbox"
+              aria-label={label('enable')}
+              checked={toolbarOpen}
+              disabled={!paused}
+              onChange={event => {
+                if (!event.currentTarget.checked) close();
+                else {
+                  setEnabled(true);
+                  setTool(target ? 'move' : 'arrow');
+                }
+              }}
+            />
             <span>{label('enable')}</span>
-          </button>
+          </label>
         )}
-        <button
-          type="button"
-          className={s.toggle}
-          title={label('visibility')}
-          aria-label={label('visibility')}
-          aria-pressed={visible}
-          onClick={() => {
-            close();
-            show(!visible);
-          }}
-        >
-          {visible ? <Eye size={17} /> : <EyeOff size={17} />}
-        </button>
       </div>
-      {paused && visible && (editing || (!editable && frames.length > 0)) && (
+      {(toolbarOpen || (paused && !editable && frames.length > 0)) && (
         <div className={s.secondary} data-ink-row="">
           <div
             ref={bar}
@@ -551,6 +535,7 @@ export function useReplayDrawing({
               }
             }}
           >
+            {toolbarOpen && !frame && <span role="status">{label('noSurface')}</span>}
             {editing && (
               <>
                 <div ref={tools} className={s.tools}>
@@ -796,7 +781,7 @@ export function useReplayDrawing({
     </>
   );
   const layer =
-    visible && frame ? (
+    frame ? (
       <DrawingLayer
         key={frame + ':' + section + ':' + line}
         {...{ tool, color, frame, section, line, update, selected, startText }}
@@ -817,7 +802,7 @@ export function useReplayDrawing({
         select={select}
       />
     ) : null;
-  return { toolbar, timeline, layer, editing, visible, excluded, active, proposal };
+  return { toolbar, timeline, layer, editing, excluded, active, proposal };
 }
 
 function stamp(ms: number) {
@@ -1124,7 +1109,7 @@ export function replayPlan(
           },
         ];
       });
-  return drawing.visible && (rawPlan || accepted.length)
+  return rawPlan || accepted.length
     ? {
         ink: rawPlan?.ink ?? [],
         inkSeconds: rawPlan?.inkSeconds ?? 0,

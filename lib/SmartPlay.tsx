@@ -302,7 +302,7 @@ export function SmartPlay({
     audio, start: (ends[line-1] ?? 0) * clip.seconds, end: (ends[line] ?? 1) * clip.seconds,
   } : undefined, [clip, ends, line]);
   const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
-  const focus = drawing.editing || drawing.active.length || !drawing.visible ? null : (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
+  const focus = drawing.editing || drawing.active.length ? null : (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const totalSeconds = timestamps[slides.length];
   const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
