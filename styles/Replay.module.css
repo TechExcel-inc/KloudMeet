@@ -2633,6 +2633,11 @@
   margin-top: 20px;
 }
 
+.writingDialog.pilotApproval { width: min(430px, calc(100% - 24px)); padding: 18px; }
+.pilotApproval p { margin: 0; font-size: 15px; line-height: 1.5; }
+.pilotApproval .writingActions { gap: 8px; }
+.pilotApproval a { padding-inline: 12px; }
+
 .writingSuggestActions .writingSwitch {
   margin: 0;
 }

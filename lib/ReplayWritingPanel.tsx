@@ -1,7 +1,7 @@
 'use client';
 
 import { originalFor, type TopicPlan } from './writingTopicPlan';
-import { analyzeImprovements, refineSummaryTiming, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
+import { PilotApprovalError, analyzeImprovements, refineSummaryTiming, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { SpecReview } from './SpecReviewPanel';
@@ -214,6 +214,15 @@ export function ReplayWritingPanel({
   const [saving, setSubmitting] = useState(false);
   const [timingState, setTimingState] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
   const [approvalUrl, setApprovalUrl] = useState('');
+  const [approvalIssue, setApprovalIssue] = useState<'expired' | 'denied'>();
+  const [pilotPhase, setPilotPhase] = useState<'preparing' | 'composing'>();
+  const approvalDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = approvalDialog.current;
+    if (!approvalUrl || !element) return;
+    element.showModal();
+    return () => element.close();
+  }, [approvalUrl]);
   const timingRequest = useRef<AbortController | null>(null);
   useEffect(() => () => timingRequest.current?.abort(), [endpoint]);
   const submitting = saving || timingState === 'busy';
@@ -222,6 +231,9 @@ export function ReplayWritingPanel({
     if (!suggestedAt || submitting || !assistant) return;
     const controller = new AbortController();
     timingRequest.current = controller;
+    setApprovalIssue(undefined);
+    setBatchFailed(false);
+    setPilotFailed(false);
     setTimingState('busy');
     try {
       const result = await refineSummaryTiming(endpoint, suggestedAt, controller.signal, setApprovalUrl, assistant);
@@ -235,8 +247,9 @@ export function ReplayWritingPanel({
         !result.suggestions.some(item => item.id === id && isSummaryLevel(item.type)))));
       setPickedIds(ids => ids.filter(id => result.suggestions.some(item => item.id === id)));
       setTimingState('done');
-    } catch {
-      if (!controller.signal.aborted) setTimingState('failed');
+    } catch (error) {
+      if (error instanceof PilotApprovalError) setApprovalIssue(error.reason);
+      setTimingState(controller.signal.aborted || error instanceof PilotApprovalError ? 'idle' : 'failed');
     } finally {
       if (timingRequest.current === controller) setApprovalUrl('');
     }
@@ -448,14 +461,18 @@ export function ReplayWritingPanel({
     setPilotFailed(false);
     const controller = new AbortController();
     timingRequest.current = controller;
+    setApprovalIssue(undefined);
     try {
-      const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, local?.name);
+      setPilotPhase('preparing');
+      const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, local?.name,
+        () => setPilotPhase('composing'));
       rememberAssistant();
       return { ...settings, pilotDraft };
     } catch (error) {
-      setPilotFailed(true);
+      if (error instanceof PilotApprovalError) setApprovalIssue(error.reason);
+      else if (!controller.signal.aborted) setPilotFailed(true);
       throw error;
-    } finally { setApprovalUrl(''); }
+    } finally { setApprovalUrl(''); setPilotPhase(undefined); }
   }
   const proposing = draft?.custom && !draft.plans;
   function assistantField(refine: boolean) {
@@ -466,6 +483,7 @@ export function ReplayWritingPanel({
           setMeetingOnly(choice === 'meeting');
           if (choice !== 'meeting') setRoute(choice as Assistant);
           setPilotFailed(false);
+          setApprovalIssue(undefined);
           setRequestFailed(false);
         }}>
           {!route && <option value="" disabled>{t(ready ? 'replay.write.pilotUnavailable' : 'replay.write.checkPilot')}</option>}
@@ -478,14 +496,14 @@ export function ReplayWritingPanel({
       </label>
       {draft?.mode==='improve' && assistant && <small>{t('replay.write.improveShare')}</small>}
       {!meetingOnly && <small title={t('replay.write.pilotShare')}>{t('replay.write.explore')}</small>}
-      {!proposing && (pilotUnavailable || pilotFailed) && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
+      {!approvalUrl && !proposing && (pilotUnavailable || pilotFailed) && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
       <div><button type="button" className={s.writingSuggestAgain} disabled={submitting || !ready}
         onClick={() => { setPilotFailed(false); setRefresh(n => n + 1); }}>{t('replay.write.connect')}</button>
         {refine && suggestedAt && assistant && <button type="button" className={s.writingSwitch} disabled={submitting}
           onClick={refineTiming}>{t('replay.write.pilotTiming')}</button>}</div>
-      <div role="status">{approvalUrl ? <a href={approvalUrl} target="_blank" rel="noopener noreferrer">{t('replay.write.pilotAllow')} ↗</a>
-        : analyzing ? t('replay.write.analyzingAreas') : saving && assistant && !proposing ? t('replay.write.composing') : refine && timingState !== 'idle' && t(`replay.write.timing.${timingState}`)}</div>
-      {timingState === 'busy' && <button type="button" className={s.writingSuggestAgain}
+      {approvalIssue && <p role="alert" className={s.writingDialogError}>{t('replay.write.approval.' + approvalIssue)}</p>}
+      {!approvalUrl && <div role="status">{analyzing ? t('replay.write.analyzingAreas') : refine && timingState !== 'idle' && t(`replay.write.timing.${timingState}`)}</div>}
+      {!approvalUrl && timingState === 'busy' && <button type="button" className={s.writingSuggestAgain}
         onClick={() => { timingRequest.current?.abort(); setApprovalUrl(''); setTimingState('idle'); }}>{t('common.cancel')}</button>}
     </div>;
   }
@@ -586,6 +604,7 @@ export function ReplayWritingPanel({
 
   function openDraft(brief?: WritingBrief & { id?: string }, item?: ReplayWriting, mode: Draft['mode'] = item?.presentation ? 'edit' : 'new', checks: ImprovementOption[] = [], type?: WritingType) {
     closeActions();
+    setApprovalIssue(undefined);
     if (activeWriting) onReturn();
     setRequestFailed(false);
     if (item) setChooser(false);
@@ -637,6 +656,8 @@ export function ReplayWritingPanel({
     if (!assistant || submitting) return;
     const controller = new AbortController();
     timingRequest.current = controller;
+    setApprovalIssue(undefined);
+    setPilotFailed(false);
     setAnalyzing(true);
     setSubmitting(true);
     setRequestFailed(false);
@@ -652,7 +673,10 @@ export function ReplayWritingPanel({
       }
       setDraft({...entry,prompts,description:combinePrompts(entry.checks,prompts),
         proposed:entry.checks.includes('terms') && Array.isArray(result.terms) ? corrections(result.terms,result.source) : undefined});
-    } catch { if (!controller.signal.aborted) setRequestFailed(true); }
+    } catch (error) {
+      if (error instanceof PilotApprovalError) setApprovalIssue(error.reason);
+      else if (!controller.signal.aborted) setRequestFailed(true);
+    }
     finally { setApprovalUrl(''); setSubmitting(false); setAnalyzing(false); }
   }
 
@@ -695,9 +719,9 @@ export function ReplayWritingPanel({
         remaining.splice(remaining.indexOf(item), 1);
       }
       if (first) selectWrite(first);
-    } catch {
+    } catch (error) {
       if (entry.plans) setDraft({ ...entry, plans: remaining });
-      setRequestFailed(true);
+      if (!(error instanceof PilotApprovalError) && !(error instanceof Error && error.name === 'AbortError')) setRequestFailed(true);
     } finally {
       setSubmitting(false);
     }
@@ -726,8 +750,8 @@ export function ReplayWritingPanel({
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
-    } catch {
-      setRequestFailed(true);
+    } catch (error) {
+      if (!(error instanceof PilotApprovalError) && !(error instanceof Error && error.name === 'AbortError')) setRequestFailed(true);
     } finally {
       setSubmitting(false);
     }
@@ -794,7 +818,11 @@ export function ReplayWritingPanel({
         setWritings(saved);
         firstStarted ??= id;
         setPickedIds(ids => ids.filter(id => id !== item.id));
-      } catch {
+      } catch (error) {
+        if (error instanceof PilotApprovalError || (error instanceof Error && error.name === 'AbortError')) {
+          setSubmitting(false);
+          return;
+        }
         failed = true;
         if (assistant) break;
       }
@@ -973,18 +1001,18 @@ export function ReplayWritingPanel({
             </div>}
           </section>;
         })}
-        <details className={s.writerSettings} open={pilotUnavailable || pilotFailed || approvalUrl || timingState === 'busy' || (saving && assistant) ? true : undefined}>
+        <details className={s.writerSettings} open={pilotUnavailable || pilotFailed || approvalIssue || approvalUrl || timingState === 'busy' || (saving && assistant) ? true : undefined}>
           <summary>{t('replay.write.assistant')} · {assistant ? assistantNames[assistant] : t(meetingOnly ? 'replay.write.meetingOnly' : ready ? 'replay.write.pilotUnavailable' : 'replay.write.checkPilot')}</summary>
           {assistantField(true)}
         </details>
-        <div className={s.writingSuggestActions}>
+        {!approvalUrl && <div className={s.writingSuggestActions}>
           <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || !writerReady}
             onClick={() => void generateSelected(pilotTopic)}>
-            {pilotTopic && single ? t('replay.write.reviewProduct') : saving ? t('replay.write.saving') : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.chooseWrite')}
+            {pilotTopic && single ? t('replay.write.reviewProduct') : saving ? t(pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving') : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.chooseWrite')}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
-        </div>
-        {batchFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
+        </div>}
+        {batchFailed && !pilotFailed && <p role="alert">{t('replay.write.batchFailed')}</p>}
       </> : <div className={s.writingSuggestedBy}>
         <p role="status">{t(suggestions.length ? 'replay.write.covered' : 'replay.write.noSuggestions')}</p>
         {refreshSuggestions}
@@ -1145,6 +1173,7 @@ export function ReplayWritingPanel({
   function reviewCurrent(entry?:Draft) {
     if (!current || !canReviewProduct) return;
     closeActions();
+    setApprovalIssue(undefined);
     if (activeWriting) onReturn();
     setDraft(undefined);
     setMinuteOverrides(prev => ({ ...prev, [current.id]: current.minutes }));
@@ -1164,6 +1193,20 @@ export function ReplayWritingPanel({
     (draft.mode === 'edit' ? draft.languages?.length && draft.name.trim() : draft.description.trim()));
   return (
     <div className={s.tabBody}>
+      <dialog ref={approvalDialog} className={s.writingDialog + ' ' + s.pilotApproval}
+        aria-labelledby="pilot-approval-title" aria-describedby="pilot-approval-help"
+        onCancel={event => { event.preventDefault(); timingRequest.current?.abort(); }}>
+        <div className={s.writingDialogHeader}>
+          <h2 id="pilot-approval-title">{t('replay.write.approvalTitle')}</h2>
+          <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')}
+            onClick={() => timingRequest.current?.abort()}><X aria-hidden="true" /></button>
+        </div>
+        <p id="pilot-approval-help">{t('replay.write.awaitApproval')}</p>
+        <div className={s.writingActions}>
+          <button type="button" className={s.replayBtn} onClick={() => timingRequest.current?.abort()}>{t('common.cancel')}</button>
+          <a className={s.primaryBtn} href={approvalUrl || undefined} target="_blank" rel="noopener noreferrer">{t('replay.write.pilotAllow')} ↗</a>
+        </div>
+      </dialog>
       {pdfViewer && <dialog ref={pdfViewerDialog} className={s.writingPdfViewer}
         aria-labelledby="writing-pdf-title" onClose={() => {
           setPdfViewerOpen(false);
@@ -1620,16 +1663,16 @@ export function ReplayWritingPanel({
           {requestFailed && !pilotFailed && <p className={s.writingDialogError} role="alert">
             {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}
           </p>}
-          <div className={s.writingActions}>
+          {!approvalUrl && <div className={s.writingActions}>
             <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing}
               onClick={()=>analyzing ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>
             {draft.plans && <button type="button" className={s.replayBtn} disabled={submitting}
               onClick={() => { setRequestFailed(false); setDraft({ ...draft, plans: undefined }); }}>{t('replay.write.editRequest')}</button>}
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               disabled={submitting || !validDraft}>
-              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.createCopy' : 'replay.write.generate')}
+              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.createCopy' : 'replay.write.generate')}
             </button>
-          </div>
+          </div>}
         </form>}
       </dialog>}
 

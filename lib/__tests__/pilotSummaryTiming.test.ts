@@ -78,3 +78,23 @@ it('tailors selected areas with an authorized Pilot without creating a draft',as
   expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({action:'improvementPlan',brief:{areas:['terms']}});
   expect(authFetch).toHaveBeenCalledTimes(1);
 });
+
+it.each(['expired', 'denied'])('stops before composing when approval is %s', async state => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ ...input, brief: { type: 'brief' } }));
+    const local = vi.fn().mockResolvedValueOnce(Response.json({id:'request',secret:'private'}))
+      .mockResolvedValueOnce(Response.json({state}));
+    vi.stubGlobal('fetch',local);
+    const show = vi.fn();
+    const writing = vi.fn();
+    const result = composeWithPilot('/writing', {}, 'pilot', new AbortController().signal, show, undefined, writing);
+    const rejected = expect(result).rejects.toMatchObject({reason:state});
+    await vi.advanceTimersByTimeAsync(1000);
+    await rejected;
+    expect(show).toHaveBeenCalledWith('http://127.0.0.1:5197/authorize/request');
+    expect(writing).not.toHaveBeenCalled();
+    expect(local).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});

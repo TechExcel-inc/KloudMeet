@@ -30,9 +30,15 @@ export function preferredAssistant(available: Ready[], last: string | null) {
     return response.json();
   }
 
+export class PilotApprovalError extends Error {
+  constructor(readonly reason: 'expired' | 'denied') { super('Pilot approval ' + reason); }
+}
+
 async function authorizedPilot(pilotAccount: string, signal: AbortSignal, showApproval: (url: string) => void) {
   const local = (action: string, token = '', data = {}) => fetch(pilot, {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(
+      ['connect', 'status', 'poll'].includes(action) ? 12000 : 100000
+    )]), headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify({ action, ...data }),
   }).then(read);
   const key = 'simeet.pilot.' + pilotAccount;
@@ -40,13 +46,14 @@ async function authorizedPilot(pilotAccount: string, signal: AbortSignal, showAp
   try { token = localStorage.getItem(key) || ''; } catch { /* Session only. */ }
   if (!token || !(await local('status', token)).connected) {
     const { id, secret } = await local('connect');
+    const deadline = Date.now() + 120000;
     showApproval(pilot + '/authorize/' + id);
     for (;;) {
       await new Promise(resolve => setTimeout(resolve, 900));
       signal.throwIfAborted();
       const result = await local('poll', secret, { id });
-      if (result.state === 'waiting') continue;
-      if (result.state !== 'connected') throw Error('Pilot approval expired or declined');
+      if (result.state === 'waiting' && Date.now() < deadline) continue;
+      if (result.state !== 'connected') throw new PilotApprovalError(result.state === 'denied' ? 'denied' : 'expired');
       token = result.token;
       try { localStorage.setItem(key, token); } catch { /* Session only. */ }
       showApproval('');
@@ -83,12 +90,14 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
 }
 
 export async function composeWithPilot(endpoint: string, settings: object, route: Assistant,
-  signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string) {
+  signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string, onWriting?: () => void) {
   const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
   }).then(read);
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
+  signal.throwIfAborted();
+  onWriting?.();
   const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });
   if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
   return draft;
