@@ -875,8 +875,12 @@ export default function ReplayPage() {
   const [blocked, setBlocked] = useState<RecordingBlocked | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  // null = 还没手动选过：有纪要时先看纪要，否则看转写
-  const [selectedTab, setActiveTab] = useState<'summary' | 'info' | 'transcript' | 'notes'>('summary');
+  const [infoView, setInfoView] = useState<'info' | 'notes' | null>(null);
+  const infoDialog = useRef<HTMLDialogElement>(null);
+  const [transcribeRequest, requestTranscript] = useState(0);
+  useEffect(() => {
+    if (infoView && !infoDialog.current?.open) infoDialog.current?.showModal();
+  }, [infoView]);
   const [pendingTab, setPendingTab] = useState<boolean>();
   const [tabError, setTabError] = useState(false);
   const [sharedWritingId, setSharedWritingId] = useState<string | undefined>(link?.writingId);
@@ -1016,7 +1020,7 @@ export default function ReplayPage() {
   const handleTranscribeDone = useCallback(() => {
     setRegenerateTranscript(false);
     setReloadKey((k) => k + 1);
-    setActiveTab('summary');
+    requestTranscript(0);
   }, []);
 
   // The presentation arrives with the page; while one is being made, ask again until it is done.
@@ -1239,12 +1243,6 @@ export default function ReplayPage() {
   const notesPlayback = notesOnly || notesReplay;
   const showReplayPeople = !notesPlayback && !!recording.presence?.length;
   const showTranscript = !notesOnly || recording.transcriptTab === true;
-  const tab = selectedTab === 'transcript' && !showTranscript ? 'summary' : selectedTab;
-  const tabs = [
-    ...(showTranscript ? [{ key: 'transcript' as const, label: t('replay.tabTranscript') }] : []),
-    { key: 'summary', label: t('replay.write.tab') },
-    { key: 'info', label: t('replay.tabInfo') },
-  ] as const;
   const canManage = recording.canManage === true;
 
   async function changeTranscriptTab(enabled: boolean) {
@@ -1352,7 +1350,7 @@ export default function ReplayPage() {
   const pilotPlanName = pilotSetup?.status === 'connected' ? pilotSetup.plan?.name : undefined;
   const regenerateAction = canManage && recording.hasMedia !== false && (
     <button type="button" className={s.replayBtn} disabled={regenerateTranscript || transcriptRunning}
-      onClick={() => setRegenerateTranscript(true)}>{t('replay.regenerateVoice')}</button>
+      onClick={() => { setInfoView(null); setRegenerateTranscript(true); }}>{t('replay.regenerateVoice')}</button>
   );
 
   const meetingSeconds = recording.playableSeconds ?? meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
@@ -1425,6 +1423,10 @@ export default function ReplayPage() {
             {avatarMenuOpen && (
               <div className={s.menu} role="menu">
                 {userInfo && <div className={s.menuUser}>{userInfo.displayName}</div>}
+                {meeting && <button type="button" role="menuitem" className={s.menuItem}
+                  onClick={() => { setAvatarMenuOpen(false); setInfoView('info'); }}>
+                  {t('replay.meetingInfo')}
+                </button>}
                 <button
                   type="button"
                   role="menuitem"
@@ -1632,69 +1634,28 @@ export default function ReplayPage() {
         {showPanel && !fullscreen && <ReplayPaneDivider width={panelWidth} onResize={setPanelWidth} panelId="replay-reading-panel" />}
         {showPanel && (
           <aside id="replay-reading-panel" data-recording-manager={sessionOn && canManage ? "yes" : "no"} className={s.panel} aria-label={t('replay.tabsLabel')}>
-            <div className={s.tabs} role="tablist" aria-label={t('replay.tabsLabel')}>
-              {tabs.map((tabItem) => (
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === tabItem.key || (tab === 'notes' && tabItem.key === 'info')}
-                  key={tabItem.key}
-                  className={tab === tabItem.key || (tab === 'notes' && tabItem.key === 'info') ? s.tabOn : s.tab}
-                  onClick={() => {
-                    if (tabItem.key === 'transcript') {
-                      selectedWriteId.current = null;
-                      setSmartPlay(null);
-                      setStageMode('timeline');
-                    }
-                    setActiveTab(tabItem.key);
-                  }}
-                >
-                  {tabItem.label}
-                </button>
-              ))}
-
-            </div>
-
-            <div className={s.tabBody} role="tabpanel">
-              {tab === 'transcript' && <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} />}
-              {tab === 'notes' && <>
-                <button className={s.writingSwitch} type="button" onClick={() => setActiveTab('info')}>← {t('replay.tabInfo')}</button>
-                <SummaryPanel items={summaryItems} currentTime={currentTime} onSeek={seekTo}
-                  meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-                  canManage={canManage} head={meeting?.summary ?? null} />
-              </>}
-              {tab === 'summary' && (
-                <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
-                  recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-                  canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
-                  meetingSeconds={meetingSeconds}
-                  activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
-                  onSmartPlay={(writingId, recap) => {
-                    pauseClock();
-                    if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current();
-                    else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
-                  }}
-                  onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
-                  shots={recording.shots ?? []} onSeek={seekTo}
-                  onMeetingTitle={title => setData(current => current?.meeting && current.meeting.title !== title
-                    ? { ...current, meeting: { ...current.meeting, title } } : current)}
-                />
-              )}
-              {tab === 'info' && <InfoPanel meeting={meeting} recording={recording} actions={<>
-                <button type="button" className={s.replayBtn} onClick={() => setMeetingDialog('link')}>{t('replay.accessUrl')}</button>
-                {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
-                  onClick={() => setActiveTab('notes')}>{t('replay.structuredNotes')}</button>}
-                {notesOnly && canManage && <label className={s.transcriptControl}>
-                  <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
-                    onChange={e => void changeTranscriptTab(e.target.checked)} />
-                  {t('replay.showTranscriptTab')}
-                </label>}
-                {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
-                {regenerateAction}
-                {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
-                  <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}
-              </>} />}
-            </div>
+            <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
+              recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
+              canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
+              transcript={showTranscript && hasTranscripts ?
+                <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} /> : undefined}
+              transcriptEnabled={showTranscript}
+              onOpenTranscript={() => { selectedWriteId.current = null; setSmartPlay(null); setStageMode('timeline'); }}
+              onGenerateTranscript={meeting && canAskTranscribe && recording.hasMedia !== false && !transcriptRunning && sttStatus !== 'SUCCEEDED'
+                ? () => requestTranscript(n => n + 1) : undefined}
+              transcriptRunning={transcriptRunning}
+              meetingSeconds={meetingSeconds}
+              activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
+              onSmartPlay={(writingId, recap) => {
+                pauseClock();
+                if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current();
+                else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
+              }}
+              onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
+              shots={recording.shots ?? []} onSeek={seekTo}
+              onMeetingTitle={title => setData(current => current?.meeting && current.meeting.title !== title
+                ? { ...current, meeting: { ...current.meeting, title } } : current)}
+            />
           </aside>
         )}
       </main>
@@ -1723,14 +1684,44 @@ export default function ReplayPage() {
           />
         ) : !hasTranscripts ? (
           <RecordingTranscribePrompt
-            key="generate"
+            key={`generate-${transcribeRequest}`}
             recordingKey={id}
             initial={recording.transcribe ?? IDLE_TRANSCRIBE}
             onDone={handleTranscribeDone}
-            startCollapsed={!!livedoc}
+            startCollapsed={!transcribeRequest && (!!livedoc || showTranscript)}
           />
         ) : null
       )}
+
+      {infoView && <dialog ref={infoDialog} className={s.writingDialog + ' ' + s.meetingInfoDialog}
+        aria-labelledby="meeting-info-title" onClose={() => setInfoView(null)}
+        onClick={event => { if (event.target === event.currentTarget) infoDialog.current?.close(); }}>
+        <header className={s.writingDialogHeader}>
+          <h2 id="meeting-info-title">{t(infoView === 'notes' ? 'replay.structuredNotes' : 'replay.meetingInfo')}</h2>
+          <button type="button" className={s.iconBtn} aria-label={t('replay.write.close')}
+            onClick={() => infoDialog.current?.close()}><X size={16} aria-hidden /></button>
+        </header>
+        {infoView === 'notes' ? <>
+          <button className={s.writingSwitch} type="button" onClick={() => setInfoView('info')}>← {t('replay.meetingInfo')}</button>
+          <SummaryPanel items={summaryItems} currentTime={currentTime}
+            onSeek={seconds => { setInfoView(null); seekTo(seconds); }}
+            meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
+            canManage={canManage} head={meeting?.summary ?? null} />
+        </> : <InfoPanel meeting={meeting} recording={recording} actions={<>
+          <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}>{t('replay.accessUrl')}</button>
+          {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
+            onClick={() => setInfoView('notes')}>{t('replay.structuredNotes')}</button>}
+          {notesOnly && canManage && <label className={s.transcriptControl}>
+            <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
+              onChange={e => void changeTranscriptTab(e.target.checked)} />
+            {t('replay.showTranscriptTab')}
+          </label>}
+          {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
+          {regenerateAction}
+          {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
+            <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}
+        </>} />}
+      </dialog>}
 
       {meetingDialog && (
         <ReplayMeetingDialog

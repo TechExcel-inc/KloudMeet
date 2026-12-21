@@ -152,7 +152,7 @@ export function RecordingTranscribePrompt({
 
   if (phase === 'collapsed') {
     return (
-      <button type="button" className={styles.pill} onClick={() => setPhase(isSttActive(state.status) || state.status === 'FAILED' ? 'resume' : 'prompt')}>
+      <button type="button" data-transcribe-launcher="" className={styles.pill} onClick={() => setPhase(isSttActive(state.status) || state.status === 'FAILED' ? 'resume' : 'prompt')}>
         {t('replay.transcribeOpen')}
       </button>
     );

@@ -2145,7 +2145,6 @@
   min-width: 0;
 }
 
-.writingPickerLabel,
 .writingPickerTitle {
   display: block;
   line-height: 1.35;
@@ -2157,11 +2156,6 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-}
-
-.writingPickerLabel {
-  font-size: 11px;
-  color: var(--km-text-muted);
 }
 
 .writingPickerMeta {
@@ -4732,3 +4726,55 @@
 .writingChooser .writingSuggestionChoice strong { font-size: 14px; line-height: 1.4; }
 .writingChooser .writingSuggestClamp { font-size: 13px; }
 .editionTags .manageLanguages { color: var(--accent); border-style: dashed; }
+
+.writePickerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 12px 0;
+}
+.writePickerHeader h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.writePickerHeader .primaryBtn {
+  height: 30px;
+  padding: 6px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.transcriptSuggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: var(--km-surface);
+  color: var(--km-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.transcriptSuggestion:hover:not(:disabled) {
+  border-color: var(--km-primary);
+  background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
+}
+/* The suggestion already launches transcription while the reading panel is open. */
+.page:has(.transcriptSuggestion:enabled) > [data-transcribe-launcher] { display: none; }
+.transcriptSuggestion:disabled { cursor: default; }
+.transcriptSuggestion span { color: var(--km-text-muted); font-size: 12px; }
+.meetingInfoDialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, calc(100% - 24px));
+  max-height: min(80dvh, 720px);
+}
+.meetingInfoDialog > header {
+  padding: 14px;
+  margin: 0;
+  border-bottom: 1px solid var(--km-border);
+}
+.meetingInfoDialog > .writingSwitch { margin: 12px 14px 0; align-self: flex-start; }
+.meetingInfoDialog > .scroll { flex: 0 1 auto; }
