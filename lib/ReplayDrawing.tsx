@@ -113,12 +113,6 @@ export function useReplayDrawing({
   const [tool, setTool] = useState<Tool>('move');
   const [color, setColor] = useState('#ff5449');
   const [selected, select] = useState('');
-  const [freshStroke, setFreshStroke] = useState('');
-  useEffect(() => {
-    if (!freshStroke) return;
-    const timer = window.setTimeout(() => setFreshStroke(''), 1000);
-    return () => window.clearTimeout(timer);
-  }, [freshStroke]);
   // An explicit dismissal lasts until the next seek or playback pause.
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [separateAt, setSeparateAt] = useState('');
@@ -178,7 +172,17 @@ export function useReplayDrawing({
         ? (editing && inFrame(m)) || strokeProgress(m.timing, clockMs - offset(m)) !== null
         : m.section === section && m.line <= line && m.until >= line),
   );
-  const picked = active.find((m) => m.id === selected);
+  // Pen clears selection on pointer-down and remembers the last committed stroke
+  // on release. Only expose it for editing once the user returns to Pointer.
+  const selectedMark = active.find((m) => m.id === selected);
+  const picked = tool === 'pen' ? undefined : selectedMark;
+  const lastStroke =
+    editing && tool === 'pen' && selectedMark?.shape === 'pen' ? selectedMark.id : '';
+  useEffect(() => {
+    if (!lastStroke) return;
+    const timer = window.setTimeout(() => setTool('move'), 5000);
+    return () => window.clearTimeout(timer);
+  }, [lastStroke]);
   const excluded = new Set(current.flatMap((m) => (m.ai ? [m.ai] : [])));
   const candidates = proposals.filter((m) => !excluded.has(m.id));
   const proposal = candidates[review % candidates.length];
@@ -592,7 +596,7 @@ export function useReplayDrawing({
                       <Icon />,
                       () => {
                         setTool(k);
-                        select('');
+                        if (k !== 'move' || tool !== 'pen') select('');
                       },
                       false,
                       tool === k,
@@ -839,8 +843,8 @@ export function useReplayDrawing({
   const layer = frame ? (
     <DrawingLayer
       key={frame + ':' + section + ':' + line}
-      {...{ tool, color, frame, section, line, update, startText, setFreshStroke }}
-      selected={selected === freshStroke ? '' : selected}
+      {...{ tool, color, frame, section, line, update, startText }}
+      selected={tool === 'pen' ? '' : selected}
       audio={audio}
       starts={starts}
       seconds={seconds}
@@ -888,7 +892,6 @@ function DrawingLayer({
   update,
   editing,
   selected,
-  setFreshStroke,
   select,
 }: {
   startText: (m: ReplayMark) => void;
@@ -904,7 +907,6 @@ function DrawingLayer({
   update: (m: ReplayMark) => void;
   editing: boolean;
   selected: string;
-  setFreshStroke: (id: string) => void;
   select: (id: string) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -966,7 +968,6 @@ function DrawingLayer({
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.focus({ preventScroll: true });
-    setFreshStroke('');
     const [x, y] = point(e);
     const hit = (e.target as Element).closest('[data-mark]')?.getAttribute('data-mark');
     const handle = (e.target as Element).getAttribute('data-handle');
@@ -1042,7 +1043,6 @@ function DrawingLayer({
       Math.hypot((x - d.start[0]) * w, (y - d.start[1]) * h) > 2 ||
       (tool === 'pen' && (next.path?.length ?? 0) > 6)
     ) {
-      if (tool === 'pen' && d.handle === undefined) setFreshStroke(next.id);
       update(next);
     }
   }
