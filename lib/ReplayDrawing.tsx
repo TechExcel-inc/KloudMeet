@@ -8,9 +8,7 @@ import {
   Eye,
   EyeOff,
   List,
-  Plus,
   Timer,
-  CalendarX,
   Minus,
   Circle,
   Square,
@@ -116,9 +114,9 @@ export function useReplayDrawing({
   const [tool, setTool] = useState<Tool>('move');
   const [color, setColor] = useState('#ff5449');
   const [selected, select] = useState('');
-  // Done suppresses auto-edit only for the current pause. Add can start
-  // a new frame midway through a longer one without changing its elements.
-  const [mode, setMode] = useState<{ at: string; action: 'add' | 'closed' } | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [separateAt, setSeparateAt] = useState('');
+  const [reviewing, setReviewing] = useState(false);
   const [popup, setPopup] = useState<'list' | 'timing' | 'text' | 'last' | 'deleteFrame' | null>(
     null,
   );
@@ -128,6 +126,7 @@ export function useReplayDrawing({
     setPopup('text');
   }
   const bar = useRef<HTMLDivElement>(null);
+  const tools = useRef<HTMLDivElement>(null);
   const [reload, refresh] = useState(0);
 
   const [visible, show] = useState(true);
@@ -143,21 +142,16 @@ export function useReplayDrawing({
   const position = section + ':' + pointMs;
   const frames = annotationFrames(marks, starts);
   const activeFrame = activeAnnotationFrame(frames, clockMs, frame);
-  const action = mode?.at === position ? mode.action : undefined;
-  const target = action === 'add' && activeFrame?.time !== clockMs ? undefined : activeFrame;
-  const editing = !!(
-    editable &&
-    visible &&
-    paused &&
-    frame &&
-    action !== 'closed' &&
-    (target || action === 'add')
-  );
+  const target = separateAt === position && activeFrame?.time !== clockMs ? undefined : activeFrame;
+  const otherFrames = frames.filter((f) => f !== target);
+  const editing = !!(editable && visible && paused && frame && enabled);
   const inFrame = (m: ReplayMark) => !!target?.elements.includes(m);
   function close() {
     setPopup(null);
     select('');
-    setMode({ at: position, action: 'closed' });
+    setEnabled(false);
+    setSeparateAt('');
+    setReviewing(false);
   }
   useEffect(() => {
     if (!popup) return;
@@ -181,10 +175,14 @@ export function useReplayDrawing({
   const candidates = proposals.filter((m) => !excluded.has(m.id));
   const proposal = candidates[review % candidates.length];
   useEffect(() => {
+    const row = tools.current;
+    if (row && reviewing && proposal?.id) row.scrollLeft = row.scrollWidth;
+  }, [reviewing, proposal?.id]);
+  useEffect(() => {
     setState(null);
     setMarks([]);
     setNotice('');
-    setMode(null);
+    setEnabled(false);
     setDirty(false);
     setSaving(false);
     const c = new AbortController();
@@ -205,14 +203,13 @@ export function useReplayDrawing({
     return () => c.abort();
   }, [url, reload]);
   useEffect(() => {
-    if (!paused || (mode && mode.at !== position)) {
-      setMode(null);
-      select('');
-      setPopup(null);
-      setTool('move');
-    }
+    if (!paused) setEnabled(false);
+    setSeparateAt('');
+    setReviewing(false);
+    select('');
+    setPopup(null);
     setReview(0);
-  }, [paused, position, mode]);
+  }, [paused, position, frame, url]);
   useEffect(() => {
     if (!picked) setPopup((p) => (p === 'timing' || p === 'last' ? null : p));
   }, [picked]);
@@ -230,19 +227,26 @@ export function useReplayDrawing({
       setNotice('limit');
       return;
     }
-    if (
-      editing &&
-      target &&
-      !next.some((m) => !m.hidden && target.elements.some((old) => old.id === m.id))
-    ) {
-      setMode({ at: position, action: 'add' });
-    }
     setUndo((u) => [...u.slice(-29), marks]);
     setRedo([]);
     setMarks(next);
     setDirty(true);
   }
   function update(m: ReplayMark) {
+    const start = m.timing?.pointMs ?? target?.ms ?? pointMs;
+    const index = m.timing ? m.section : (target?.section ?? section);
+    if (
+      !m.hidden &&
+      !marks.some((old) => old.id === m.id) &&
+      !frames.some((f) => f.section === index && f.ms === start) &&
+      !window.confirm(
+        t('replay.ink.confirmCreate', { time: stamp(Math.round(starts[index] * 1000) + start) }),
+      )
+    ) {
+      select('');
+      setSeparateAt('');
+      return false;
+    }
     change(
       marks.some((a) => a.id === m.id)
         ? marks.map((a) => (a.id === m.id ? m : a))
@@ -261,13 +265,14 @@ export function useReplayDrawing({
           ],
     );
     select(m.id);
+    return true;
   }
   function reviewAI(hidden: boolean) {
     if (!proposal || !frame) return;
     const shape = proposal.shape;
     const sequence = Math.max(inkSeconds, ...proposals.map((m) => m.delay + m.draw + 0.35));
     const timing = narrationTiming(lineStart, lineEnd, sequence, proposal);
-    update({
+    const applied = update({
       id: crypto.randomUUID(),
       section,
       line,
@@ -280,9 +285,8 @@ export function useReplayDrawing({
       shape,
       color: proposal.color,
     });
-    if (!hidden) {
+    if (applied && !hidden) {
       setTool('move');
-      setMode(null);
       if (timing.pointMs !== pointMs) jump(section, timing.pointMs / 1000);
     }
   }
@@ -310,7 +314,7 @@ export function useReplayDrawing({
         setUndo([]);
         setRedo([]);
         select('');
-        setMode(null);
+        setEnabled(false);
         setPopup(null);
       } catch {
         /* Keep the current replay usable while offline. */
@@ -426,10 +430,18 @@ export function useReplayDrawing({
       </button>
     );
   }
+  function summary(p: AnnotationFrame) {
+    const count = p.elements.length;
+    return [
+      stamp(p.time),
+      p.duration / 1000 + ' s',
+      t(count === 1 ? 'replay.ink.element' : 'replay.ink.elements', { n: count }),
+    ].join(' · ');
+  }
   function visit(p: AnnotationFrame) {
     show(true);
     setPopup(null);
-    setMode(null);
+    setSeparateAt('');
     setTool('move');
     select('');
     jump(p.section, p.ms / 1000);
@@ -452,260 +464,320 @@ export function useReplayDrawing({
       </div>
     );
   }
-  const code = origin && origin.meetingId != null && origin.meetingId > 0 ? `Meeting${origin.meetingId}` : '';
+  const code =
+    origin && origin.meetingId != null && origin.meetingId > 0 ? `Meeting${origin.meetingId}` : '';
   const length = origin && origin.length > 0 ? clock(origin.length) : '';
   const toolbar = (
     <>
       <div className={s.lead}>
-      {origin && (code || length) && (
-        <span className={s.origin}>
-          <Link className={s.originBack} data-meet-back="" href={origin.href} aria-label={t('replay.returnToMeeting')} title={t('replay.returnToMeeting')}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M15 6l-6 6 6 6" />
-            </svg>
-          </Link>
-          {code && <Link className={s.originId} href={origin.href}>{code}</Link>}
-          {length && <span className={s.originTime}>{length}</span>}
-        </span>
-      )}
-      <button
-        className={s.toggle}
-        type="button"
-        title={label('visibility')}
-        aria-label={label('visibility')}
-        aria-pressed={visible}
-        onClick={() => {
-          if (visible) close();
-          else setMode(null);
-          show(!visible);
-        }}
-      >
-        {visible ? <Eye size={17} /> : <EyeOff size={17} />}
-        <span>{label('visibility')}</span>
-      </button>
-      </div>
-      {visible && (editable || frames.length > 0) && (
-        <div className={s.secondary} data-ink-row="">
-          {paused && (
-            <div
-              ref={bar}
-              className={s.bar}
-              role="toolbar"
-              aria-label={t('annotation.toolbar')}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.stopPropagation();
-                  if (popup) setPopup(null);
-                  else close();
-                }
-              }}
+        {origin && (code || length) && (
+          <span className={s.origin}>
+            <Link
+              className={s.originBack}
+              data-meet-back=""
+              href={origin.href}
+              aria-label={t('replay.returnToMeeting')}
+              title={t('replay.returnToMeeting')}
             >
-              {editing && (
-                <>
-                  <div className={s.tools}>
-                    {buttons.map((k) => {
-                      const Icon = icons[k];
-                      return btn(
-                        k,
-                        <Icon />,
-                        () => {
-                          setTool(k);
-                          select('');
-                        },
-                        false,
-                        tool === k,
-                      );
-                    })}
-                    <input
-                      type="color"
-                      aria-label={label('color')}
-                      value={picked?.color ?? color}
-                      onChange={(e) => {
-                        setColor(e.target.value);
-                        if (picked) update({ ...picked, color: e.target.value });
-                      }}
-                    />
-                    {btn(
-                      'undo',
-                      <Undo2 />,
-                      () => {
-                        setRedo([marks, ...redo]);
-                        setMarks(undo[undo.length - 1]);
-                        setUndo(undo.slice(0, -1));
-                        setDirty(true);
-                      },
-                      !undo.length,
-                    )}
-                    {btn(
-                      'redo',
-                      <Redo2 />,
-                      () => {
-                        setUndo([...undo, marks]);
-                        setMarks(redo[0]);
-                        setRedo(redo.slice(1));
-                        setDirty(true);
-                      },
-                      !redo.length,
-                    )}
-                    {picked?.shape === 'text' &&
-                      btn('editText', label('editText'), () => startText(picked))}
-                    {btn(
-                      'delete',
-                      <Trash2 />,
-                      () => {
-                        if (
-                          picked &&
-                          frames.some((f) => f.elements.length === 1 && f.elements[0] === picked)
-                        )
-                          setPopup('last');
-                        else remove((m) => m === picked);
-                      },
-                      !picked,
-                    )}
-                    {btn('deleteFrame', <CalendarX />, () => setPopup('deleteFrame'), !target)}
-                    {btn(
-                      'timing',
-                      <Timer />,
-                      () => setPopup(popup === 'timing' ? null : 'timing'),
-                      !picked?.timing,
-                      popup === 'timing',
-                    )}
-                    {proposal && (
-                      <>
-                        <span>
-                          AI {(review % candidates.length) + 1}/{candidates.length}{' '}
-                          {proposal.label ?? label(proposal.shape)}
-                        </span>
-                        {btn('accept', <Check />, () => reviewAI(false))}
-                        {btn('reject', <X />, () => reviewAI(true))}
-                        {candidates.length > 1 && btn('next', '›', () => setReview(review + 1))}
-                      </>
-                    )}
-                  </div>
-                  {btn('done', label('done'), close)}
-                </>
-              )}
-              {!editing &&
-                editable &&
-                requestAI &&
-                frame &&
-                btn('suggest', <Sparkles />, requestAI, busy)}
-              {editable &&
-                btn(
-                  'addFrame',
-                  <Plus />,
-                  () => {
-                    show(true);
-                    setMode({ at: position, action: 'add' });
-                    setPopup(null);
-                    select('');
-                    setTool('arrow');
-                  },
-                  !frame || (editing && target?.time === clockMs),
-                )}
-              <button
-                type="button"
-                title={label('frames')}
-                aria-label={label('frames')}
-                aria-expanded={popup === 'list'}
-                onClick={() => setPopup(popup === 'list' ? null : 'list')}
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <List />
-              </button>
-              {saving && (
-                <span className={s.saving} role="status">
-                  {label('saving')}
-                </span>
-              )}
-              {((popup === 'last' && picked) || (popup === 'deleteFrame' && target)) && (
-                <div role="alertdialog" aria-label={label('deleteFrame')} className={s.popup}>
-                  <strong>{label(popup === 'last' ? 'confirmLast' : 'confirmDelete')}</strong>
-                  <button type="button" autoFocus onClick={() => setPopup(null)}>
-                    {t('common.cancel')}
-                  </button>
-                  <button
-                    type="button"
-                    className={s.danger}
-                    onClick={() => {
-                      remove(popup === 'last' ? (m) => m === picked : inFrame);
-                      setPopup(null);
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </Link>
+            {code && (
+              <Link className={s.originId} href={origin.href}>
+                {code}
+              </Link>
+            )}
+            {length && <span className={s.originTime}>{length}</span>}
+          </span>
+        )}
+        {editable && (
+          <button
+            type="button"
+            className={s.toggle}
+            aria-label={label('enable')}
+            aria-pressed={editing}
+            title={label(!paused ? 'pause' : !frame ? 'noSurface' : 'enable')}
+            disabled={!paused || !frame}
+            onClick={() => {
+              if (editing) close();
+              else {
+                show(true);
+                setEnabled(true);
+                setTool(target ? 'move' : 'arrow');
+              }
+            }}
+          >
+            <Pencil size={17} />
+            <span>{label('enable')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          className={s.toggle}
+          title={label('visibility')}
+          aria-label={label('visibility')}
+          aria-pressed={visible}
+          onClick={() => {
+            close();
+            show(!visible);
+          }}
+        >
+          {visible ? <Eye size={17} /> : <EyeOff size={17} />}
+        </button>
+      </div>
+      {paused && visible && (editing || (!editable && frames.length > 0)) && (
+        <div className={s.secondary} data-ink-row="">
+          <div
+            ref={bar}
+            className={s.bar}
+            role="toolbar"
+            aria-label={t('annotation.toolbar')}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.stopPropagation();
+                if (popup) setPopup(null);
+                else close();
+              }
+            }}
+          >
+            {editing && (
+              <>
+                <div ref={tools} className={s.tools}>
+                  {buttons.map((k) => {
+                    const Icon = icons[k];
+                    return btn(
+                      k,
+                      <Icon />,
+                      () => {
+                        setTool(k);
+                        select('');
+                      },
+                      false,
+                      tool === k,
+                    );
+                  })}
+                  <input
+                    type="color"
+                    aria-label={label('color')}
+                    value={picked?.color ?? color}
+                    onChange={(e) => {
+                      setColor(e.target.value);
+                      if (picked) update({ ...picked, color: e.target.value });
                     }}
-                  >
-                    {label('deleteFrame')}
-                  </button>
-                </div>
-              )}
-              {popup === 'list' && (
-                <div className={s.popup} role="group" aria-label={label('frames')}>
-                  <strong>{label('frames')}</strong>
-                  {!frames.length && <span>{label('empty')}</span>}
-                  {frames.map((p) => (
-                    <button
-                      type="button"
-                      key={p.section + ':' + p.ms}
-                      aria-pressed={p === activeFrame}
-                      onClick={() => visit(p)}
-                    >
+                  />
+                  {btn(
+                    'undo',
+                    <Undo2 />,
+                    () => {
+                      setRedo([marks, ...redo]);
+                      setMarks(undo[undo.length - 1]);
+                      setUndo(undo.slice(0, -1));
+                      setDirty(true);
+                    },
+                    !undo.length,
+                  )}
+                  {btn(
+                    'redo',
+                    <Redo2 />,
+                    () => {
+                      setUndo([...undo, marks]);
+                      setMarks(redo[0]);
+                      setRedo(redo.slice(1));
+                      setDirty(true);
+                    },
+                    !redo.length,
+                  )}
+                  {picked?.shape === 'text' &&
+                    btn('editText', label('editText'), () => startText(picked))}
+                  {btn(
+                    'delete',
+                    <Trash2 />,
+                    () => {
+                      if (
+                        picked &&
+                        frames.some((f) => f.elements.length === 1 && f.elements[0] === picked)
+                      )
+                        setPopup('last');
+                      else remove((m) => m === picked);
+                    },
+                    !picked,
+                  )}
+                  {btn(
+                    'timing',
+                    <Timer />,
+                    () => setPopup(popup === 'timing' ? null : 'timing'),
+                    !picked?.timing,
+                    popup === 'timing',
+                  )}
+                  {proposal && reviewing && (
+                    <>
                       <span>
-                        {stamp(p.time)} – {stamp(p.time + p.duration)}
+                        AI {(review % candidates.length) + 1}/{candidates.length}{' '}
+                        {proposal.label ?? label(proposal.shape)}
                       </span>
-                      <span>{p.duration / 1000} s</span>
-                    </button>
-                  ))}
+                      {btn('accept', <Check />, () => reviewAI(false))}
+                      {btn('reject', <X />, () => reviewAI(true))}
+                      {candidates.length > 1 && btn('next', '›', () => setReview(review + 1))}
+                    </>
+                  )}
                 </div>
-              )}
-              {popup === 'text' && textMark && editing && (
-                <form
-                  className={s.popup}
-                  key={textMark.id}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const text = String(new FormData(e.currentTarget).get('text') ?? '').trim();
-                    if (!text) return;
-                    update({ ...textMark, text });
-                    setTool('move');
+                {btn('done', label('done'), close)}
+              </>
+            )}
+            <button
+              type="button"
+              title={label('frames')}
+              aria-label={label('frames')}
+              aria-expanded={popup === 'list'}
+              onClick={() => setPopup(popup === 'list' ? null : 'list')}
+            >
+              <List />
+            </button>
+            {saving && (
+              <span className={s.saving} role="status">
+                {label('saving')}
+              </span>
+            )}
+            {((popup === 'last' && picked) || (popup === 'deleteFrame' && target)) && (
+              <div role="alertdialog" aria-label={label('deleteFrame')} className={s.popup}>
+                <strong>{label(popup === 'last' ? 'confirmLast' : 'confirmDelete')}</strong>
+                <button type="button" autoFocus onClick={() => setPopup(null)}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  type="button"
+                  className={s.danger}
+                  onClick={() => {
+                    remove(popup === 'last' ? (m) => m === picked : inFrame);
                     setPopup(null);
                   }}
                 >
-                  <label>
-                    {label('text')}
-                    <input
-                      name="text"
-                      type="text"
-                      required
-                      maxLength={240}
-                      autoFocus
-                      defaultValue={textMark.text}
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Escape') e.stopPropagation();
+                  {label('deleteFrame')}
+                </button>
+              </div>
+            )}
+            {popup === 'list' && (
+              <div className={s.popup} role="group" aria-label={label('frames')}>
+                <strong>{label(target ? 'current' : 'empty')}</strong>
+                {target && (
+                  <button type="button" aria-pressed onClick={() => visit(target)}>
+                    {summary(target)}
+                  </button>
+                )}
+                {editing && (
+                  <>
+                    <button
+                      type="button"
+                      title={!requestAI && !proposal ? t('replay.write.marksUnavailable') : undefined}
+                      disabled={busy || (!requestAI && !proposal)}
+                      onClick={() => {
+                        setPopup(null);
+                        setReviewing(true);
+                        if (!proposal) requestAI?.();
                       }}
-                    />
-                  </label>
-                  <button type="submit">{label('apply')}</button>
-                </form>
-              )}
-              {popup === 'timing' && editing && picked?.timing && (
-                <div className={s.popup} key={picked.id} role="group" aria-label={label('timing')}>
-                  <strong>{label('timing')}</strong>
-                  <span>
-                    {label('start')} {stamp(offset(picked) + picked.timing.pointMs)}
-                  </span>
-                  {timingField('delayMs')}
-                  {timingField('drawMs')}
-                  {timingField('durationMs')}
-                  <span>
-                    {label('end')}{' '}
-                    {stamp(
-                      offset(picked) +
-                        picked.timing.pointMs +
-                        picked.timing.delayMs +
-                        picked.timing.durationMs,
+                    >
+                      <Sparkles />
+                      {busy ? t('replay.write.marksPreparing') : label('suggest')}
+                    </button>
+                    {target && target.time < clockMs && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeparateAt(position);
+                          select('');
+                          setTool('arrow');
+                          setPopup(null);
+                        }}
+                      >
+                        {label('separate')}
+                      </button>
                     )}
-                  </span>
-                </div>
-              )}
-            </div>
-          )}
+                    <button
+                      type="button"
+                      className={s.danger}
+                      disabled={!target}
+                      onClick={() => setPopup('deleteFrame')}
+                    >
+                      <Trash2 />
+                      {label('deleteFrame')}
+                    </button>
+                  </>
+                )}
+                {!!otherFrames.length && <strong>{label('frames')}</strong>}
+                {otherFrames.map((p) => (
+                  <button
+                    type="button"
+                    key={p.section + ':' + p.ms}
+                    aria-pressed={p === activeFrame}
+                    onClick={() => visit(p)}
+                  >
+                    {summary(p)}
+                  </button>
+                ))}
+              </div>
+            )}
+            {popup === 'text' && textMark && editing && (
+              <form
+                className={s.popup}
+                key={textMark.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const text = String(new FormData(e.currentTarget).get('text') ?? '').trim();
+                  if (!text) return;
+                  if (!update({ ...textMark, text })) return;
+                  setTool('move');
+                  setPopup(null);
+                }}
+              >
+                <label>
+                  {label('text')}
+                  <input
+                    name="text"
+                    type="text"
+                    required
+                    maxLength={240}
+                    autoFocus
+                    defaultValue={textMark.text}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') e.stopPropagation();
+                    }}
+                  />
+                </label>
+                <button type="submit">{label('apply')}</button>
+              </form>
+            )}
+            {popup === 'timing' && editing && picked?.timing && (
+              <div className={s.popup} key={picked.id} role="group" aria-label={label('timing')}>
+                <strong>{label('timing')}</strong>
+                <span>
+                  {label('start')} {stamp(offset(picked) + picked.timing.pointMs)}
+                </span>
+                {timingField('delayMs')}
+                {timingField('drawMs')}
+                {timingField('durationMs')}
+                <span>
+                  {label('end')}{' '}
+                  {stamp(
+                    offset(picked) +
+                      picked.timing.pointMs +
+                      picked.timing.delayMs +
+                      picked.timing.durationMs,
+                  )}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
       )}
       {notice && (
