@@ -267,3 +267,6 @@
   background: #b52d41;
   color: white;
 }
+
+.canvas[data-active='yes'][data-tool='move'] { cursor: default; }
+.canvas[data-active='yes'][data-tool='move'] [data-mark] { cursor: move; }

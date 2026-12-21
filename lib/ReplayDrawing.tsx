@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, type PointerEvent, type ReactNode } from 'react';
 import Link from 'next/link';
+import { CuteConfirmPopup } from './CuteConfirmPopup';
 import {
   ArrowUpRight,
   Type,
@@ -119,6 +120,7 @@ export function useReplayDrawing({
   const [popup, setPopup] = useState<'list' | 'timing' | 'text' | 'last' | 'deleteFrame' | null>(
     null,
   );
+  const [pending, setPending] = useState<ReplayMark | null>(null);
   const [textMark, editText] = useState<ReplayMark | null>(null);
   function startText(mark: ReplayMark) {
     editText(mark);
@@ -148,6 +150,7 @@ export function useReplayDrawing({
   function close() {
     setPopup(null);
     select('');
+    setPending(null);
     setEnabled(false);
     setSeparateAt('');
     setReviewing(false);
@@ -202,12 +205,13 @@ export function useReplayDrawing({
     return () => c.abort();
   }, [url, reload]);
   useEffect(() => {
-    setEnabled(previous => paused && previous ? true : null);
+    setEnabled((previous) => (paused && previous ? true : null));
     if (!paused) setTool('move');
     setSeparateAt('');
     setReviewing(false);
     select('');
     setPopup(null);
+    setPending(null);
     setReview(0);
   }, [paused, position, frame, url]);
   useEffect(() => {
@@ -232,47 +236,47 @@ export function useReplayDrawing({
     setMarks(next);
     setDirty(true);
   }
-  function update(m: ReplayMark) {
-    const start = m.timing?.pointMs ?? target?.ms ?? pointMs;
-    const index = m.timing ? m.section : (target?.section ?? section);
-    if (
-      !m.hidden &&
-      !marks.some((old) => old.id === m.id) &&
-      !frames.some((f) => f.section === index && f.ms === start) &&
-      !window.confirm(
-        t('replay.ink.confirmCreate', { time: stamp(Math.round(starts[index] * 1000) + start) }),
-      )
-    ) {
-      select('');
-      setSeparateAt('');
-      return false;
+  function commitNew(mark: ReplayMark) {
+    change([...marks, mark]);
+    if (mark.hidden) return;
+    select(mark.id);
+    if (mark.shape !== 'pen' || mark.ai) setTool('move');
+    if (mark.ai && mark.timing && mark.timing.pointMs !== pointMs) {
+      jump(mark.section, mark.timing.pointMs / 1000);
     }
-    change(
-      marks.some((a) => a.id === m.id)
-        ? marks.map((a) => (a.id === m.id ? m : a))
-        : [
-            ...marks,
-            m.timing
-              ? m
-              : {
-                  ...m,
-                  section: target?.section ?? section,
-                  timing: {
-                    ...defaultTiming(target?.ms ?? pointMs),
-                    delayMs: target ? clockMs - target.time : 0,
-                  },
-                },
-          ],
-    );
-    select(m.id);
-    return true;
+  }
+  function update(m: ReplayMark) {
+    if (marks.some((old) => old.id === m.id)) {
+      change(marks.map((old) => (old.id === m.id ? m : old)));
+      select(m.id);
+      return;
+    }
+    const mark = m.timing
+      ? m
+      : {
+          ...m,
+          section: target?.section ?? section,
+          timing: {
+            ...defaultTiming(target?.ms ?? pointMs),
+            delayMs: target ? clockMs - target.time : 0,
+          },
+        };
+    if (
+      !mark.hidden &&
+      !frames.some((f) => f.section === mark.section && f.ms === mark.timing?.pointMs)
+    ) {
+      setPopup(null);
+      setPending(mark);
+      return;
+    }
+    commitNew(mark);
   }
   function reviewAI(hidden: boolean) {
     if (!proposal || !frame) return;
     const shape = proposal.shape;
     const sequence = Math.max(inkSeconds, ...proposals.map((m) => m.delay + m.draw + 0.35));
     const timing = narrationTiming(lineStart, lineEnd, sequence, proposal);
-    const applied = update({
+    update({
       id: crypto.randomUUID(),
       section,
       line,
@@ -285,10 +289,6 @@ export function useReplayDrawing({
       shape,
       color: proposal.color,
     });
-    if (applied && !hidden) {
-      setTool('move');
-      if (timing.pointMs !== pointMs) jump(section, timing.pointMs / 1000);
-    }
   }
   // Announce versions only. Each tab must independently authorize its read.
 
@@ -314,6 +314,7 @@ export function useReplayDrawing({
         setUndo([]);
         setRedo([]);
         select('');
+        setPending(null);
         setEnabled(null);
         setPopup(null);
       } catch {
@@ -508,7 +509,7 @@ export function useReplayDrawing({
               aria-label={label('enable')}
               checked={toolbarOpen}
               disabled={!paused}
-              onChange={event => {
+              onChange={(event) => {
                 if (!event.currentTarget.checked) close();
                 else {
                   setEnabled(true);
@@ -664,7 +665,9 @@ export function useReplayDrawing({
                   <>
                     <button
                       type="button"
-                      title={!requestAI && !proposal ? t('replay.write.marksUnavailable') : undefined}
+                      title={
+                        !requestAI && !proposal ? t('replay.write.marksUnavailable') : undefined
+                      }
                       disabled={busy || (!requestAI && !proposal)}
                       onClick={() => {
                         setPopup(null);
@@ -720,8 +723,7 @@ export function useReplayDrawing({
                   e.preventDefault();
                   const text = String(new FormData(e.currentTarget).get('text') ?? '').trim();
                   if (!text) return;
-                  if (!update({ ...textMark, text })) return;
-                  setTool('move');
+                  update({ ...textMark, text });
                   setPopup(null);
                 }}
               >
@@ -765,6 +767,27 @@ export function useReplayDrawing({
           </div>
         </div>
       )}
+      {editing && pending?.timing && (
+        <CuteConfirmPopup
+          badge={stamp(offset(pending) + pending.timing.pointMs)}
+          title={label('createTitle')}
+          message={label('confirmCreate')}
+          confirmLabel={label('create')}
+          onCancel={() => {
+            setPending(null);
+            select('');
+            setSeparateAt('');
+            if (pending.shape === 'text') {
+              editText(pending);
+              setPopup('text');
+            }
+          }}
+          onConfirm={() => {
+            setPending(null);
+            commitNew(pending);
+          }}
+        />
+      )}
       {notice && (
         <button
           type="button"
@@ -780,28 +803,29 @@ export function useReplayDrawing({
       )}
     </>
   );
-  const layer =
-    frame ? (
-      <DrawingLayer
-        key={frame + ':' + section + ':' + line}
-        {...{ tool, color, frame, section, line, update, selected, startText }}
-        audio={audio}
-        starts={starts}
-        seconds={seconds}
-        active={
-          editing
-            ? active
-            : marks.filter(
-                (m) =>
-                  onReplaySurface(m, frame) &&
-                  !m.hidden &&
-                  (m.timing || (!m.ai && active.includes(m))),
-              )
-        }
-        editing={editing}
-        select={select}
-      />
-    ) : null;
+  const layer = frame ? (
+    <DrawingLayer
+      key={frame + ':' + section + ':' + line}
+      {...{ tool, color, frame, section, line, update, selected, startText }}
+      audio={audio}
+      starts={starts}
+      seconds={seconds}
+      active={
+        editing
+          ? pending
+            ? [...active, pending]
+            : active
+          : marks.filter(
+              (m) =>
+                onReplaySurface(m, frame) &&
+                !m.hidden &&
+                (m.timing || (!m.ai && active.includes(m))),
+            )
+      }
+      editing={editing}
+      select={select}
+    />
+  ) : null;
   return { toolbar, timeline, layer, editing, excluded, active, proposal };
 }
 
@@ -987,6 +1011,7 @@ function DrawingLayer({
       ref={ref}
       className={s.canvas}
       data-active={editing ? 'yes' : 'no'}
+      data-tool={tool}
       aria-label="Replay drawing"
       onPointerDown={start}
       onPointerMove={(e) => draw(e)}

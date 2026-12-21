@@ -4,6 +4,7 @@ import React, { useCallback, useContext, useEffect, useRef, useState } from 'rea
 import Link from 'next/link';
 import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2 } from 'lucide-react';
 import { useParams } from 'next/navigation';
+import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
 import type { Locale } from '@/lib/i18n';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
@@ -390,6 +391,7 @@ function SummaryPanel({
 }) {
   const { t, locale } = useI18n();
   const [loading, setLoading] = useState(false);
+  const [summaryNotice, setSummaryNotice] = useState('');
   const [localItems, setLocalItems] = useState<SummaryItem[]>(items);
   // 默认全部展开，方便直接阅读；只记录被收起的条目
   const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
@@ -434,6 +436,8 @@ function SummaryPanel({
         {!!meetingId && canManage && (
           <p className={s.muted}>{kloudMeetingId ? t('replay.summaryHint') : t('replay.summaryNoSource')}</p>
         )}
+        {summaryNotice && <CuteConfirmPopup badge="AI Write" title={t('replay.write.group.summary')}
+          message={summaryNotice} onCancel={() => setSummaryNotice('')} />}
         {!!meetingId && kloudMeetingId && canManage ? (
           <button
             type="button"
@@ -452,10 +456,10 @@ function SummaryPanel({
                 if (data.items?.length) {
                   setLocalItems(data.items);
                 } else {
-                  alert(t('replay.summaryEmpty'));
+                  setSummaryNotice(t('replay.summaryEmpty'));
                 }
               } catch {
-                alert(t('replay.summaryFailed'));
+                setSummaryNotice(t('replay.summaryFailed'));
               } finally {
                 setLoading(false);
               }

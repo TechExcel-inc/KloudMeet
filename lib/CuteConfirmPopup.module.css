@@ -1,0 +1,75 @@
+.popup {
+  margin: auto;
+  padding: 0;
+  width: min(380px, calc(100vw - 32px));
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, #a78bfa 48%, transparent);
+  background: linear-gradient(165deg, #8753fa20, transparent 70%), var(--km-surface, #101331);
+  color: var(--km-text, #f5f3ff);
+  box-shadow:
+    0 22px 56px #0f0a236b,
+    inset 0 1px #ffffff12;
+  font-family: var(--km-font, system-ui, sans-serif);
+  text-align: start;
+}
+.popup::backdrop {
+  background: rgb(5 7 24 / 44%);
+}
+.content {
+  padding: 20px;
+}
+.badge {
+  display: inline-block;
+  background: #8b5cf629;
+  color: color-mix(in srgb, currentColor 65%, #9a76ff);
+  padding: 4px 10px;
+  border-radius: 99px;
+  line-height: 1.35;
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.popup h2 {
+  margin: 12px 0 6px;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.popup p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--km-text-muted, #c9c7df);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+.actions button {
+  padding: 8px 14px;
+  border: 1px solid var(--km-border, #ffffff38);
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.actions button:hover {
+  background: #8b5cf620;
+}
+.actions .primary {
+  background: #5750ce;
+  color: white;
+  border-color: transparent;
+}
+.actions .primary:hover {
+  background: #4942bc;
+}
+.actions button:focus-visible {
+  outline: 2px solid #928aff;
+  outline-offset: 2px;
+}
