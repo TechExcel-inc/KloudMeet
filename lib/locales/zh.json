@@ -1834,6 +1834,7 @@
   "replay.write.chooseSuggestion": "选择要生成的内容。主题和规格说明均为可选项。",
   "replay.write.type.brief": "会议纪要简报",
   "replay.write.type.detail": "会议纪要详情",
+  "replay.write.meetingTopic": "会议主题",
   "replay.write.type.recap": "会议主题回顾",
   "replay.write.type.coding": "编码规格",
   "replay.write.type.testing": "测试规格",

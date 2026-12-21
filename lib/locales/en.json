@@ -1261,6 +1261,7 @@
   "replay.write.chooseSuggestion": "Choose what to generate. Topics and specs are optional.",
   "replay.write.type.brief": "Meeting Summary Brief",
   "replay.write.type.detail": "Meeting Summary Detail",
+  "replay.write.meetingTopic": "Meeting Topic",
   "replay.write.type.recap": "Meeting Topic Recap",
   "replay.write.type.coding": "Coding Spec",
   "replay.write.type.testing": "Testing Spec",

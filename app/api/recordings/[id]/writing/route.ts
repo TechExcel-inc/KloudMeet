@@ -203,7 +203,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         }
       }
       const suggestedTopic = (type === 'coding' || type === 'testing') &&
-        (suggested || existing?.suggestedTopic === true || source?.suggestedTopic === true);
+        (suggested || body.combinedSpec === true || existing?.suggestedTopic === true || source?.suggestedTopic === true);
       let product = suggested ? undefined : existing?.product ?? source?.product;
       const productId = body?.meetingOnly === true ? undefined : body?.productId ?? suggestion?.productId;
       if ((type === 'coding' || type === 'testing') && productId !== undefined) {
@@ -220,7 +220,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript: writingTranscript(evidence, 35000, true),
           brief: { ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
-            original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, product: product?.name },
+            original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
         }, { headers });
       }
       const pilotDraft = body.pilotDraft;

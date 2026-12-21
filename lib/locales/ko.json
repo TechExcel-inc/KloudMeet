@@ -1848,6 +1848,7 @@
   "replay.write.chooseSuggestion": "생성할 내용을 선택하세요. 주제와 명세서는 선택 사항입니다.",
   "replay.write.type.brief": "회의 요약 브리프",
   "replay.write.type.detail": "회의 상세 요약",
+  "replay.write.meetingTopic": "회의 주제",
   "replay.write.type.recap": "회의 주제 정리",
   "replay.write.type.coding": "코딩 명세",
   "replay.write.type.testing": "테스트 명세",

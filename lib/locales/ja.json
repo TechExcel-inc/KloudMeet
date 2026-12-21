@@ -1848,6 +1848,7 @@
   "replay.write.chooseSuggestion": "生成する内容を選んでください。トピックと仕様書は任意です。",
   "replay.write.type.brief": "会議概要",
   "replay.write.type.detail": "会議の詳細な要約",
+  "replay.write.meetingTopic": "会議トピック",
   "replay.write.type.recap": "会議トピックの振り返り",
   "replay.write.type.coding": "実装仕様",
   "replay.write.type.testing": "テスト仕様",
