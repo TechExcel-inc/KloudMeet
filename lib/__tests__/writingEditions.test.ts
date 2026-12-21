@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
-import { writingEditions } from '../writingEditions';
+import { narrationLanguages, writingEditions } from '../writingEditions';
 import { retireSummaryEditions } from '../summaryEditions.server';
 import { buildReplayWriting, type ReplayWriting } from '../replayWriting';
 
@@ -82,4 +82,24 @@ it('keeps translations attached to their own topic and separates testing specs',
   expect(groups.editions.map(item => item.id)).toEqual(['topic', 'translation']);
   expect(writingEditions(items, translated.id).entries).toHaveLength(3);
   expect(writingEditions(items).sections.topics[0]).toBe(original);
+});
+
+it('reports the primary language first and other narrated passages only once', () => {
+  const write = entry('summary', 'detail', 'zh');
+  write.presentation!.slides[0].narration = '今天讨论发布。We agreed to ship tomorrow. We will test it first. 次の会議で確認します。';
+  expect(narrationLanguages(write)).toEqual(['zh', 'en', 'ja']);
+});
+
+it('ignores product names and inline code and distinguishes Japanese from Chinese', () => {
+  const write = entry('spec', 'coding', 'ja');
+  write.presentation!.slides[0].narration = 'EAD Pilot X の製品仕様を確認します。 `const result = await load test`';
+  expect(narrationLanguages(write)).toEqual(['ja']);
+  write.presentation!.slides[0].narration += ' 다음 배포를 확인합니다.';
+  expect(narrationLanguages(write)).toEqual(['ja', 'ko']);
+});
+
+it('recognizes short instructions and distinct Chinese passages in a Japanese topic', () => {
+  const write = entry('topic', 'recap', 'ja');
+  write.presentation!.slides[0].narration = '要件を確認します。请确认这个需求。Please try again.';
+  expect(narrationLanguages(write)).toEqual(['ja', 'zh', 'en']);
 });

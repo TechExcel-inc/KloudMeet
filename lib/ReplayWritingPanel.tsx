@@ -2,7 +2,7 @@
 
 import { analyzeImprovements, refineSummaryTiming, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
-import { writingEditions, editionLanguage, editionSeconds, writingFamily } from './writingEditions';
+import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -258,7 +258,7 @@ export function ReplayWritingPanel({
   const pending = writings.some(item => item.status === 'GENERATING');
   const hasSavedWrite = writings.some(item => item.status !== 'FAILED');
   const canCreate = canManage && hasTranscript;
-  const groups = writingEditions(writings,selected);
+  const groups = useMemo(() => writingEditions(writings, selected), [writings, selected]);
   const current = writings.find(item => item.id === selected);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
@@ -992,11 +992,15 @@ export function ReplayWritingPanel({
   const pickerName = (item: ReplayWriting) => isSummaryLevel(item.type) ? t('replay.write.group.summary') :
     writeName(item.id === selected && original ? original : item);
   const languageLabel = (item: ReplayWriting) => t('replay.write.language.' + editionLanguage(item));
-  const playbackLabel = (item: ReplayWriting) => [languageLabel(item), editionSeconds(item) ? '≈ ' + formatClock(editionSeconds(item)) : null].filter(Boolean).join(' · ');
+  const playbackDetails = useMemo(() => groups.editions.map(item => {
+    const seconds = editionSeconds(item);
+    const languages = narrationLanguages(item).map(lang => t('replay.write.language.' + lang));
+    return { item, details: [languages.join(', '), seconds ? '≈ ' + formatClock(seconds) : null].filter(Boolean).join(' · ') };
+  }), [groups.editions, t]);
   const pickerMeta = (item: ReplayWriting) => [
     isSummaryLevel(item.type) ? t('replay.write.kind.' + item.type) :
       item.suggestedTopic ? t('replay.write.group.engineering') : item.type && t('replay.write.type.' + item.type),
-    item.product?.name, item.id === selected && current?.presentation ? null : playbackLabel(item),
+    item.product?.name, item.id === selected && current?.presentation ? null : languageLabel(item),
   ].filter(Boolean).join(' · ');
   function chooseItem(id: string) {
     if (id !== selected && activeWriting) onReturn();
@@ -1092,10 +1096,11 @@ export function ReplayWritingPanel({
           </details>
           {current && (groups.editions.length > 0 || groups.jobs.length > 0) &&
             <div className={s.editionTags} role="group" aria-label={t('replay.write.saved.playback')}>
-              {groups.editions.map(item => <button key={item.id} type="button" aria-pressed={item.id === selected}
-                onClick={() => chooseItem(item.id)}>
-                {item === original && item.language === 'auto' && <span>{t('replay.write.original')} · </span>}
-                {playbackLabel(item)}
+              {playbackDetails.map(({ item, details }) => <button key={item.id} type="button" aria-pressed={item.id === selected}
+                aria-description={details} onClick={() => chooseItem(item.id)}>
+                {item === original && editionLanguage(item) !== 'auto' && t('replay.write.language.auto') + ' - '}
+                {languageLabel(item)}
+                <span className={s.playbackDetails} aria-hidden="true">{details}</span>
               </button>)}
               {groups.jobs.map(item => <button key={item.id} type="button" aria-pressed={item.id === selected}
                 onClick={() => chooseItem(item.id)}>{languageLabel(item)} · {t(item.status === 'FAILED' ? 'replay.write.retry' : 'replay.write.saving')}</button>)}

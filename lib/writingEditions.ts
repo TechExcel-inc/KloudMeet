@@ -5,6 +5,31 @@ export function editionLanguage(item: ReplayWriting) {
   return language?.toLowerCase().split(/[-_]/)[0] || 'auto';
 }
 
+// Inspect the saved narration, so older writes and translations describe their own playback.
+export function narrationLanguages(item: ReplayWriting) {
+  const primary = editionLanguage(item);
+  const languages = new Set([primary]);
+  for (const slide of item.presentation?.slides ?? []) {
+    const text = slide.narration.replace(/`[^`]*`|https?:\/\/\S+/g, ' ');
+    for (const phrase of text.split(/[。！？.!?;；\n]/)) {
+      const kana = phrase.match(/[ぁ-んァ-ヶ]/g)?.length ?? 0;
+      const hangul = phrase.match(/[가-힣]/g)?.length ?? 0;
+      const han = phrase.match(/[一-鿿]/g)?.length ?? 0;
+      if (kana >= 2) languages.add('ja');
+      if (hangul >= 4) languages.add('ko');
+      if (han >= 4 && !kana && !hangul && (primary !== 'ja' || /[这们请将为还让该从]/.test(phrase))) languages.add('zh');
+      // A product name, acronym or API identifier alone isn't English narration.
+      for (const run of phrase.match(/[a-zA-Z][a-zA-Z ',’-]*/g) ?? []) {
+        const words = run.match(/\b[a-z]{2,}\b/g) ?? [];
+        if (words.length >= 4 || (words.length >= 2 && /\b(we|you|they|it|is|are|was|the|will|must|please)\b/i.test(run))) {
+          languages.add('en');
+        }
+      }
+    }
+  }
+  return [...languages];
+}
+
 export function writingFamily(item: ReplayWriting) {
   return isSummaryLevel(item.type) ? 'summary' : (item.editionOf ?? item.id);
 }

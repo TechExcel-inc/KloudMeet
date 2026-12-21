@@ -313,7 +313,12 @@ export async function generateReplayWriting(
       options.correctTerms && 'Return termCorrections as [{"before":"misheard term","after":"correct spelling used in the draft"}]. Only include supported corrections. Put uncertainties in reviewTerms.',
       options.improveVisuals && 'For each section choose visual "screen" for useful shared evidence, "recording" for speaker footage if available, or "workflow" when a process diagram explains the discussion better. For workflow or recording supply workflow as 2 to 4 very short step labels (maximum 48 characters each) in the output language for an illustrated fallback. Avoid decorative or fabricated steps.',
     ].filter(Boolean).join(' ');
-    const system = `${improvement} ${WRITER_PROMPT} Write all generated titles, descriptions, and narration in ${languageName}. Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
+    const outputLanguage = languagePreference !== 'auto'
+      ? `Write all generated titles, descriptions, and narration in ${languageName}.`
+      : `Write primarily in ${languageName}. ` + (options.type === 'coding' || options.type === 'testing'
+        ? 'Use one consistent language for requirements and tests. Preserve exact UI strings, error messages and quoted acceptance criteria in their original language where needed for verification.'
+        : 'Retain meaningful passages in another language when the source uses it and the original wording matters. Do not add translations or duplicate content.');
+    const system = `${improvement} ${WRITER_PROMPT} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
     // A write longer than one AI answer can hold is written in parts, each from its own stretch of
     // the meeting, and the parts' sections are put together in order.
     const parts = options.auto || previous ? 1 : Math.ceil(minutes / WRITING_PART_MINUTES);
