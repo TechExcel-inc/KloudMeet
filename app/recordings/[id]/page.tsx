@@ -2,11 +2,11 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2 } from 'lucide-react';
+import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
-import { useI18n, LOCALE_OPTIONS } from '@/lib/i18n';
-import type { Locale } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
+import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { HelpModal } from '@/lib/HelpModal';
@@ -792,8 +792,10 @@ function TranscriptPanel({
 function InfoPanel({
   meeting,
   recording,
+  preferences,
   actions,
 }: {
+  preferences?: React.ReactNode;
   actions?: React.ReactNode;
   meeting: ReplayData['meeting'];
   recording: ReplayData['recording'];
@@ -801,9 +803,9 @@ function InfoPanel({
   const { t } = useI18n();
   if (!meeting) return null;
   return (
-    <div className={s.scroll}>
-      {actions && <div className={s.replayContextActions}>{actions}</div>}
-      <div className={s.infoRow}>
+    <div className={s.scroll + ' ' + s.infoBody}>
+      {preferences}
+      <div className={s.infoTitle}>
         <h3 className={s.infoLabel}>{t('replay.meetingTitle')}</h3>
         <p className={s.infoValue}>{meeting.title || meeting.roomName}</p>
       </div>
@@ -813,30 +815,33 @@ function InfoPanel({
           <p className={s.infoValue}>{meeting.description}</p>
         </div>
       )}
-      {meeting.actualStartedAt && (
-        <div className={s.infoRow}>
-          <h3 className={s.infoLabel}>{t('replay.startTime')}</h3>
-          <p className={s.infoValue}>{new Date(meeting.actualStartedAt).toLocaleString()}</p>
-        </div>
-      )}
-      {meeting.actualDurationMinutes && (
-        <div className={s.infoRow}>
-          <h3 className={s.infoLabel}>{t('replay.meetingDuration')}</h3>
-          <p className={s.infoValue}>{t('replay.minutes', { n: meeting.actualDurationMinutes })}</p>
-        </div>
-      )}
-      {recording.durationSeconds && (
-        <div className={s.infoRow}>
-          <h3 className={s.infoLabel}>{t('replay.recordingDuration')}</h3>
-          <p className={s.infoValue}>{fmtTime(recording.durationSeconds)}</p>
-        </div>
-      )}
-      {meeting.createdBy && (
-        <div className={s.infoRow}>
-          <h3 className={s.infoLabel}>{t('replay.host')}</h3>
-          <p className={s.infoValue}>{meeting.createdBy.fullName || meeting.createdBy.username}</p>
-        </div>
-      )}
+      <div className={s.infoFacts}>
+        {meeting.actualStartedAt && (
+          <div className={s.infoRow}>
+            <h3 className={s.infoLabel}><CalendarDays size={15} aria-hidden />{t('replay.startTime')}</h3>
+            <p className={s.infoValue}>{new Date(meeting.actualStartedAt).toLocaleString()}</p>
+          </div>
+        )}
+        {meeting.actualDurationMinutes && (
+          <div className={s.infoRow}>
+            <h3 className={s.infoLabel}><Clock size={15} aria-hidden />{t('replay.meetingDuration')}</h3>
+            <p className={s.infoValue}>{t('replay.minutes', { n: meeting.actualDurationMinutes })}</p>
+          </div>
+        )}
+        {recording.durationSeconds && (
+          <div className={s.infoRow}>
+            <h3 className={s.infoLabel}><Timer size={15} aria-hidden />{t('replay.recordingDuration')}</h3>
+            <p className={s.infoValue}>{fmtTime(recording.durationSeconds)}</p>
+          </div>
+        )}
+        {meeting.createdBy && (
+          <div className={s.infoRow}>
+            <h3 className={s.infoLabel}><UserRound size={15} aria-hidden />{t('replay.host')}</h3>
+            <p className={s.infoValue}>{meeting.createdBy.fullName || meeting.createdBy.username}</p>
+          </div>
+        )}
+      </div>
+      {actions && <div className={s.replayContextActions}>{actions}</div>}
       <div className={s.infoRow}>
         <h3 className={s.infoLabel}>
           {t('replay.participants')} ({meeting.participants.length})
@@ -865,7 +870,7 @@ export default function ReplayPage() {
   /** Set when opened by an AI Write's short address, which names the recording and the write */
   const link = useContext(ReplayLinkContext);
   const id = link?.recordingKey ?? (params?.id as string);
-  const { t, locale, setLocale } = useI18n();
+  const { t, locale } = useI18n();
   useStoredTheme();
 
   const [data, setData] = useState<ReplayData | null>(null);
@@ -922,7 +927,7 @@ export default function ReplayPage() {
   const onLiveDocFailure = useCallback((recordingId: number) => setFailedLiveDocReplay(recordingId), []);
   const [presentation, setPresentation] = useState<PresentationState>(NO_PRESENTATION);
   const [regenerating, setRegenerating] = useState(false);
-  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langFlyoutRef = useRef<HTMLDivElement>(null);
   const [pilotSetupOpen, setPilotSetupOpen] = useState(false);
   const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
@@ -963,6 +968,7 @@ export default function ReplayPage() {
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
+      if (langFlyoutRef.current?.contains(event.target as Node)) return;
       if (avatarMenuRef.current && !avatarMenuRef.current.contains(event.target as Node)) {
         setAvatarMenuOpen(false);
       }
@@ -1350,7 +1356,7 @@ export default function ReplayPage() {
   const pilotPlanName = pilotSetup?.status === 'connected' ? pilotSetup.plan?.name : undefined;
   const regenerateAction = canManage && recording.hasMedia !== false && (
     <button type="button" className={s.replayBtn} disabled={regenerateTranscript || transcriptRunning}
-      onClick={() => { setInfoView(null); setRegenerateTranscript(true); }}>{t('replay.regenerateVoice')}</button>
+      onClick={() => { setInfoView(null); setRegenerateTranscript(true); }}><RefreshCw size={16} aria-hidden /><span>{t('replay.regenerateVoice')}</span></button>
   );
 
   const meetingSeconds = recording.playableSeconds ?? meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
@@ -1406,7 +1412,6 @@ export default function ReplayPage() {
               type="button"
               className={sessionOn ? s.avatarBtn : s.iconBtn}
               onClick={() => {
-                setLangMenuOpen(false);
                 setAvatarMenuOpen(!avatarMenuOpen);
               }}
               aria-haspopup="menu"
@@ -1452,21 +1457,7 @@ export default function ReplayPage() {
                   onClick={() => { setAvatarMenuOpen(false); setPilotAutoOpen(true); setPilotSetupOpen(true); }}>
                   {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
                 </button>}
-                <button type="button" role="menuitem" className={s.menuItem} aria-expanded={langMenuOpen}
-                  onClick={() => setLangMenuOpen(open => !open)}>
-                  <span>{t('eadPilot.language')}</span><span className={s.eadLocaleHint}>
-                    <Globe size={14} aria-hidden="true" />
-                    {LOCALE_OPTIONS.find(option => option.code === locale)?.shortCode}
-                    <ChevronDown size={12} aria-hidden="true" />
-                  </span>
-                </button>
-                {langMenuOpen && <div className={s.eadLocaleOptions} role="group" aria-label={t('eadPilot.language')}>
-                  {LOCALE_OPTIONS.map(option => <button key={option.code} type="button" role="menuitemradio"
-                    aria-checked={locale === option.code} className={locale === option.code ? s.menuItemOn : s.menuItem}
-                    onClick={() => { setLocale(option.code as Locale); setAvatarMenuOpen(false); }}>
-                    <span>{option.label}</span><span className={s.menuHint}>{option.shortCode}</span>
-                  </button>)}
-                </div>}
+                <AvatarLanguageMenu menuStyles={s} flyoutRef={langFlyoutRef} closeMenu={() => setAvatarMenuOpen(false)} />
                 {!sessionOn ? <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
                   {t('nav.signIn')}
                 </button> : <button
@@ -1707,19 +1698,20 @@ export default function ReplayPage() {
             onSeek={seconds => { setInfoView(null); seekTo(seconds); }}
             meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
             canManage={canManage} head={meeting?.summary ?? null} />
-        </> : <InfoPanel meeting={meeting} recording={recording} actions={<>
+        </> : <InfoPanel meeting={meeting} recording={recording} preferences={<>
           {notesOnly && canManage && <label className={s.transcriptControl}>
             <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />
             {t('replay.showTranscriptTab')}
           </label>}
           {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
-          <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}>{t('replay.accessUrl')}</button>
+        </>} actions={<>
+          <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}><Link2 size={16} aria-hidden /><span>{t('replay.accessUrl')}</span></button>
           {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
-            onClick={() => setInfoView('notes')}>{t('replay.structuredNotes')}</button>}
+            onClick={() => setInfoView('notes')}><NotebookText size={16} aria-hidden /><span>{t('replay.structuredNotes')}</span></button>}
           {regenerateAction}
           {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
-            <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}
+            <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}><Download size={16} aria-hidden /><span>{t('replay.download')}</span></a>}
         </>} />}
       </dialog>}
 
