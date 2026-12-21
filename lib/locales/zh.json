@@ -607,6 +607,7 @@
   "toolbar.segmentBody": "本段将单独保存。会议会继续进行，你可以随时开始下一段录制。",
   "toolbar.segmentStop": "停止并保存",
   "toolbar.segmentSaving": "录制已停止，正在保存本段…",
+  "dash.segmentTitle": "第 {n} 段录制",
   "dash.segments": "{n} 段录制",
   "toolbar.stopRecording": "停止录制",
   "toolbar.peopleAttendees": "人员与参会者",

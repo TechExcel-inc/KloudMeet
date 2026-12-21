@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import { AvatarLanguageMenu } from './AvatarLanguageMenu';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowUpRight, Check, ChevronLeft, Settings2 } from 'lucide-react';
-import { LOCALE_OPTIONS, useI18n } from '@/lib/i18n';
+import { ArrowUpRight, Settings2 } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { CalendarSubscribeModal } from '@/lib/CalendarSubscribeModal';
 import { useBillingEnabled } from '@/lib/billing/useBillingSummary';
@@ -41,9 +41,7 @@ export function UserAvatarMenu({
   onOpenPilotSetup,
   onOpenPilot,
 }: UserAvatarMenuProps) {
-  const { t, locale, setLocale } = useI18n();
-  const [languageOpen, setLanguageOpen] = useState(false);
-  const [langStyle, setLangStyle] = useState<React.CSSProperties | null>(null);
+  const { t } = useI18n();
   const isAccountAdmin = useIsAccountAdmin();
   const billingEnabled = useBillingEnabled();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -52,71 +50,19 @@ export function UserAvatarMenu({
   const [avatarFailed, setAvatarFailed] = useState(false);
   useEffect(() => setAvatarFailed(false), [user?.avatarUrl]);
   const menuRef = useRef<HTMLDivElement>(null);
-  const langAnchorRef = useRef<HTMLDivElement>(null);
   const langFlyoutRef = useRef<HTMLDivElement>(null);
-  const langCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const currentLocale = LOCALE_OPTIONS.find((opt) => opt.code === locale) ?? LOCALE_OPTIONS[0];
-
-  const clearLangClose = () => {
-    if (langCloseTimerRef.current) {
-      clearTimeout(langCloseTimerRef.current);
-      langCloseTimerRef.current = null;
-    }
-  };
-
-  const placeLang = () => {
-    const rect = langAnchorRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const flyoutWidth = 168;
-    const gap = 8;
-    const openLeft = rect.left >= flyoutWidth + gap + 8;
-    setLangStyle({
-      position: 'fixed',
-      top: Math.min(Math.max(8, rect.top + rect.height / 2), window.innerHeight - 8),
-      transform: 'translateY(-50%)',
-      zIndex: 13000,
-      ...(openLeft
-        ? { right: window.innerWidth - rect.left + gap, left: 'auto' }
-        : { left: Math.min(rect.right + gap, window.innerWidth - flyoutWidth - 8), right: 'auto' }),
-    });
-  };
-
-  const openLang = () => {
-    clearLangClose();
-    placeLang();
-    setLanguageOpen(true);
-  };
-
-  const scheduleCloseLang = () => {
-    clearLangClose();
-    langCloseTimerRef.current = setTimeout(() => setLanguageOpen(false), 120);
-  };
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       const target = event.target as Node;
       if (langFlyoutRef.current?.contains(target)) return;
       if (menuRef.current && !menuRef.current.contains(target)) {
-        setLanguageOpen(false);
         setMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
-
-  useEffect(() => {
-    if (!languageOpen) return;
-    const onMove = () => placeLang();
-    window.addEventListener('resize', onMove);
-    window.addEventListener('scroll', onMove, true);
-    return () => {
-      window.removeEventListener('resize', onMove);
-      window.removeEventListener('scroll', onMove, true);
-    };
-  }, [languageOpen]);
-
-  useEffect(() => () => clearLangClose(), []);
 
   if (!user) {
     if (!onSignIn) return null;
@@ -136,7 +82,6 @@ export function UserAvatarMenu({
   }
 
   const closeMenu = () => {
-    setLanguageOpen(false);
     setMenuOpen(false);
   };
 
@@ -144,7 +89,7 @@ export function UserAvatarMenu({
     <div style={{ position: 'relative' }} ref={menuRef}>
       <button
         className={styles.avatarBtn}
-        onClick={() => { setLanguageOpen(false); setMenuOpen(!menuOpen); }}
+        onClick={() => { setMenuOpen(!menuOpen); }}
         aria-expanded={menuOpen}
         aria-label={t('nav.userMenu')}
         title={t('nav.userMenu')}
@@ -251,34 +196,7 @@ export function UserAvatarMenu({
               onClick={() => { closeMenu(); onOpenPilot(); }}>
               {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
             </button>}
-            {showLanguage && (
-              <div
-                ref={langAnchorRef}
-                className={styles.langMenuAnchor}
-                onMouseEnter={openLang}
-                onMouseLeave={scheduleCloseLang}
-              >
-                <button
-                  type="button"
-                  className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}${languageOpen ? ` ${styles.orgDropdownItemActive}` : ''}`}
-                  aria-expanded={languageOpen}
-                  aria-haspopup="listbox"
-                  onClick={() => {
-                    if (languageOpen) {
-                      setLanguageOpen(false);
-                      return;
-                    }
-                    openLang();
-                  }}
-                >
-                  {t('eadPilot.language')}
-                  <span className={styles.langRowMeta}>
-                    <span className={styles.langBadge}>{currentLocale.shortCode}</span>
-                    <ChevronLeft className={styles.langChevron} size={16} aria-hidden="true" />
-                  </span>
-                </button>
-              </div>
-            )}
+            {showLanguage && <AvatarLanguageMenu flyoutRef={langFlyoutRef} closeMenu={closeMenu} />}
             <button
               className={styles.orgDropdownItem}
               onClick={() => {
@@ -291,41 +209,6 @@ export function UserAvatarMenu({
             </button>
           </div>
         </div>
-      )}
-      {showLanguage && languageOpen && langStyle && createPortal(
-        <div
-          ref={langFlyoutRef}
-          className={styles.langFlyout}
-          style={langStyle}
-          role="listbox"
-          aria-label={t('eadPilot.language')}
-          onMouseEnter={openLang}
-          onMouseLeave={scheduleCloseLang}
-        >
-          {LOCALE_OPTIONS.map((option) => {
-            const selected = option.code === locale;
-            return (
-              <button
-                key={option.code}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                className={`${styles.langFlyoutItem}${selected ? ` ${styles.langFlyoutItemOn}` : ''}`}
-                onClick={() => {
-                  setLocale(option.code);
-                  closeMenu();
-                }}
-              >
-                <span>{option.label}</span>
-                <span className={styles.langFlyoutMeta}>
-                  {selected && <Check size={14} aria-hidden="true" />}
-                  <span className={styles.langBadge}>{option.shortCode}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>,
-        document.body,
       )}
       {showCalendarSubscribe && (
         <CalendarSubscribeModal onClose={() => setShowCalendarSubscribe(false)} />

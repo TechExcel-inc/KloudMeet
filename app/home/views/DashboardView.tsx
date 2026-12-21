@@ -74,6 +74,7 @@ function placeRowMenu(anchor: HTMLElement, menu: HTMLElement): void {
 type MeetingListScope = 'all' | 'hosted';
 
 type ListRecording = {
+  title?: string;
   timerStartMs?: number; pausedAtMs?: number;
   id: number; shareKey?: string; storageProvider: string; mode: string; status: string;
   durationSeconds: number | null; mediaStartedAt?: string; createdAt: string; visibility: string;
@@ -483,21 +484,25 @@ export function DashboardView({
     if (!hasProcessing) return;
 
     const gen = meetingsFetchGenRef.current;
+    let busy = false;
+    let disposed = false;
     const intervalId = setInterval(() => {
+      if (busy || disposed) return;
+      busy = true;
       fetch('/api/account/recordings/sync', {
         headers: { Authorization: `Bearer ${userToken}` }
       })
       .then(res => {
         // The webhook can finish before sync, in which case updatedCount is zero.
-        if (gen === meetingsFetchGenRef.current && res.ok) {
+        if (!disposed && gen === meetingsFetchGenRef.current && res.ok) {
           // Re-fetch meetings silently without setting loading state
             const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
-            fetch(`/api/account/meetings?${qs}`, {
+            return fetch(`/api/account/meetings?${qs}`, {
               headers: { Authorization: `Bearer ${userToken}` }
             })
-              .then(res => res.json())
+              .then(res => res.ok ? res.json() : null)
               .then(d => {
-                if (gen === meetingsFetchGenRef.current && d.meetings) {
+                if (!disposed && gen === meetingsFetchGenRef.current && Array.isArray(d?.meetings)) {
                   const sorted = d.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
                   setDbMeetings(sorted);
                   setTotalMeetings(d.total || 0);
@@ -505,10 +510,11 @@ export function DashboardView({
               });
         }
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => { busy = false; });
     }, 5000);
 
-    return () => clearInterval(intervalId);
+    return () => { disposed = true; clearInterval(intervalId); };
   }, [userToken, dbMeetings, page, pageSize]);
 
   // 有 Live 会议时每 30s 静默拉状态，只合并有变化的条目
@@ -1462,6 +1468,7 @@ export function DashboardView({
         {expanded && (multiple || isLive) && segments.length > 0 && (
           <div className={styles.recordingList} onDoubleClick={event => event.stopPropagation()}>
             {segments.map((row, index) => {
+              const title = row.title || (multiple ? t('dash.segmentTitle', { n: index + 1 }) : displayTitle);
               const notes = row.storageProvider === 'NONE' || recordingModeOf(row.mode) === 'ai_notes';
               const start = new Date(row.mediaStartedAt || row.createdAt);
               const ready = row.status === 'READY';
@@ -1469,7 +1476,10 @@ export function DashboardView({
                 <button type="button" className={styles.recordingRow} key={row.id} disabled={!ready}
                   onClick={() => play(row)}>
                   <span>{String(index + 1).padStart(2, '0')}</span>
-                  <strong>{t(notes ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</strong>
+                  <span className={styles.recordingLabel}>
+                    <strong title={title}>{title}</strong>
+                    <span>{t(notes ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</span>
+                  </span>
                   <time>{start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: userTZ })}</time>
                   <span>{row.durationSeconds != null ? recordingClock(row.durationSeconds) : '—'}</span>
                   <span>{ready ? <>{playIcon(11)} {t('common.play')}</> :

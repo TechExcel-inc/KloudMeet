@@ -1,3 +1,4 @@
+import { recordingTitles } from '@/lib/recordingTitles.server';
 import { notesTranscriptEnabled } from '@/lib/replayTranscriptSetting.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
 import { sectionContent } from '@/lib/meetingSummary';
@@ -77,6 +78,11 @@ export async function GET(
                   teamMember: { select: { id: true, fullName: true, username: true, avatarUrl: true } },
                 },
                 orderBy: { joinedAt: 'asc' },
+              },
+              recordings: {
+                where: { deletedAt: null, status: { in: ['READY', 'PROCESSING', 'UPLOADING'] } },
+                orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+                select: { id: true },
               },
               _count: { select: { recordings: true } },
               summaryItems: { orderBy: { sortOrder: 'asc' } },
@@ -209,11 +215,17 @@ export async function GET(
     }
 
     const segmentSummary = presentation.content?.segmentSummary;
+    const segments = recording.meeting.recordings;
+    const segmentNumber = segments.length > 1 ? segments.findIndex(r => r.id === recording.id) + 1 : 0;
+    const segmentTitle = segmentNumber
+      ? (await recordingTitles([recording.id])).get(recording.id) || segmentSummary?.topic?.trim()
+      : undefined;
     const resolveSpeaker = replaySpeakerResolver(recording.meeting?.participants ?? []);
 
     return apiJson({
       recording: {
         id: recording.id,
+        segmentNumber, segmentTitle,
         shareKey,
         visibility: recording.visibility,
         canManage,

@@ -1,0 +1,134 @@
+'use client';
+
+import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronLeft } from 'lucide-react';
+import { LOCALE_OPTIONS, useI18n } from '@/lib/i18n';
+import styles from '../styles/Home.module.css';
+
+export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
+  menuStyles?: Record<string, string>;
+  flyoutRef: React.RefObject<HTMLDivElement>;
+  closeMenu: () => void;
+}) {
+  const { t, locale, setLocale } = useI18n();
+  const [languageOpen, setLanguageOpen] = useState(false);
+  const [langStyle, setLangStyle] = useState<React.CSSProperties | null>(null);
+  const langAnchorRef = useRef<HTMLDivElement>(null);
+  const langCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentLocale = LOCALE_OPTIONS.find((opt) => opt.code === locale) ?? LOCALE_OPTIONS[0];
+
+  const clearLangClose = () => {
+    if (langCloseTimerRef.current) {
+      clearTimeout(langCloseTimerRef.current);
+      langCloseTimerRef.current = null;
+    }
+  };
+
+  const placeLang = () => {
+    const rect = langAnchorRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const flyoutWidth = 168;
+    const gap = 8;
+    const openLeft = rect.left >= flyoutWidth + gap + 8;
+    setLangStyle({
+      position: 'fixed',
+      top: Math.min(Math.max(8, rect.top + rect.height / 2), window.innerHeight - 8),
+      transform: 'translateY(-50%)',
+      zIndex: 13000,
+      ...(openLeft
+        ? { right: window.innerWidth - rect.left + gap, left: 'auto' }
+        : { left: Math.min(rect.right + gap, window.innerWidth - flyoutWidth - 8), right: 'auto' }),
+    });
+  };
+
+  const openLang = () => {
+    clearLangClose();
+    placeLang();
+    setLanguageOpen(true);
+  };
+
+  const scheduleCloseLang = () => {
+    clearLangClose();
+    langCloseTimerRef.current = setTimeout(() => setLanguageOpen(false), 120);
+  };
+
+  useEffect(() => {
+    if (!languageOpen) return;
+    const onMove = () => placeLang();
+    window.addEventListener('resize', onMove);
+    window.addEventListener('scroll', onMove, true);
+    return () => {
+      window.removeEventListener('resize', onMove);
+      window.removeEventListener('scroll', onMove, true);
+    };
+  }, [languageOpen]);
+
+  useEffect(() => () => clearLangClose(), []);
+
+  return (
+    <>
+      <div
+        ref={langAnchorRef}
+        className={styles.langMenuAnchor}
+        onMouseEnter={openLang}
+        onMouseLeave={scheduleCloseLang}
+      >
+        <button
+          type="button"
+          className={menuStyles ? (languageOpen ? menuStyles.menuItemOn : menuStyles.menuItem) : `${styles.orgDropdownItem} ${styles.avatarMenuRow}${languageOpen ? ` ${styles.orgDropdownItemActive}` : ''}`}
+          aria-expanded={languageOpen}
+          aria-haspopup="listbox"
+          onClick={() => {
+            if (languageOpen) {
+              setLanguageOpen(false);
+              return;
+            }
+            openLang();
+          }}
+        >
+          {t('eadPilot.language')}
+          <span className={styles.langRowMeta}>
+            <span className={menuStyles?.menuHint ?? styles.langBadge}>{currentLocale.shortCode}</span>
+            <ChevronLeft className={styles.langChevron} size={16} aria-hidden="true" />
+          </span>
+        </button>
+      </div>
+      {languageOpen && langStyle && createPortal(
+        <div
+          ref={flyoutRef}
+          className={menuStyles ? `${menuStyles.menu} ${menuStyles.languageFlyout}` : styles.langFlyout}
+          style={langStyle}
+          role="listbox"
+          aria-label={t('eadPilot.language')}
+          onMouseEnter={openLang}
+          onMouseLeave={scheduleCloseLang}
+        >
+          {LOCALE_OPTIONS.map((option) => {
+            const selected = option.code === locale;
+            return (
+              <button
+                key={option.code}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={menuStyles ? (selected ? menuStyles.menuItemOn : menuStyles.menuItem) : `${styles.langFlyoutItem}${selected ? ` ${styles.langFlyoutItemOn}` : ''}`}
+                onClick={() => {
+                  setLocale(option.code);
+                  closeMenu();
+                }}
+              >
+                <span>{option.label}</span>
+                <span className={styles.langFlyoutMeta}>
+                  {selected && <Check size={14} aria-hidden="true" />}
+                  <span className={menuStyles?.menuHint ?? styles.langBadge}>{option.shortCode}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}

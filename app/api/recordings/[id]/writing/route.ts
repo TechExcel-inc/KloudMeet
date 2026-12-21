@@ -3,6 +3,7 @@ import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
+import { recordingTitles } from '@/lib/recordingTitles.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
 import { createHash, randomUUID } from 'node:crypto';
@@ -45,8 +46,12 @@ export async function GET(req: NextRequest, { params }: Params) {
     try {
       const [writings, meeting] = await Promise.all([
         loadWritings(recording.id),
-        prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true } }),
+        prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true, _count: { select: { recordings: true } } } }),
       ]);
+      if (meeting && meeting._count.recordings > 1) {
+        const segmentTitle = (await recordingTitles([recording.id])).get(recording.id);
+        return apiJson({ writings, segmentTitle }, { headers });
+      }
       let meetingTitle = meeting?.title ?? null;
       if (typeof access.memberId === 'number' && await canManageRecording(access.memberId, recording)) {
         const stored = await storedSuggestionTitle(recording.id);
@@ -94,6 +99,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         where: { id: recording.meetingId },
         select: { actualDurationMinutes: true, title: true, _count: { select: { recordings: true } } },
       });
+      const multiple = (meetingClock?._count.recordings ?? 0) > 1;
       const lines = await loadWritingTranscript(recording, loaded.memberId);
       const clock = playableSeconds(recording) ?? meetingLengthSeconds(meetingClock?.actualDurationMinutes, recording.durationSeconds, lines);
       const cacheKey = recommending || body?.fromSuggestion === true ? suggestionCacheKey(products, lines) : '';
@@ -143,7 +149,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
         if (saved) {
           const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-          const appliedTitle = await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
+          const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
           return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
         }
       }
@@ -190,11 +196,11 @@ export async function POST(req: NextRequest, { params }: Params) {
         }) : [];
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
         await readMeetingScreens(recording, lines);
-        const made = await recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, meetingClock?.title ?? null);
+        const made = await recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, multiple ? null : meetingClock?.title ?? null, multiple);
         const saved = await saveWritingSuggestions(recording.id, made, cacheKey);
         // A title edited while the model was working wins.
         const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-        const appliedTitle = await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
+        const appliedTitle = multiple ? next : await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
         return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
       }
       if (!writing) {

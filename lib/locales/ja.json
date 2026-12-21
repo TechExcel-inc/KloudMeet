@@ -606,6 +606,7 @@
   "toolbar.segmentBody": "この録画は個別に保存されます。会議は続行され、いつでも次の録画を開始できます。",
   "toolbar.segmentStop": "停止して保存",
   "toolbar.segmentSaving": "録画を停止しました。保存中…",
+  "dash.segmentTitle": "録画 {n}",
   "dash.segments": "録画（{n}件）",
   "toolbar.stopRecording": "録画停止",
   "toolbar.peopleAttendees": "メンバー＆参加者",

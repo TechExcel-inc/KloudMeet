@@ -184,7 +184,7 @@ export async function ensureMeetingPresentation(
   try {
     const meeting = await prisma.meeting.findUnique({
       where: { id: meetingId },
-      select: { title: true, roomName: true },
+      select: { title: true, roomName: true, _count: { select: { recordings: true } } },
     });
     if (!meeting) return await fail('meeting not found');
     const segment = recordingId ? await prisma.recording.findUnique({ where: { id: recordingId } }) : null;
@@ -197,7 +197,8 @@ export async function ensureMeetingPresentation(
     const transcripts = (segment ? segmentLines(segment, rows) : rows).filter(line => line.content?.trim());
     if (transcripts.length < MIN_LINES) return await fail('not enough transcript');
 
-    const meetingName = meeting.title || meeting.roomName || `Meeting #${meetingId}`;
+    const isolated = segment && meeting._count.recordings > 1;
+    const meetingName = isolated ? '' : meeting.title || meeting.roomName || `Meeting #${meetingId}`;
     let summary = segment ? null : await loadStoredSummary(meetingId, transcripts);
     let model = '';
     if (!summary) {
@@ -207,7 +208,9 @@ export async function ensureMeetingPresentation(
         if (over) return await fail('AI summary allowance used up');
       }
       if (segment) {
-        const draft = await draftSummary(meetingName, transcripts, call);
+        const draft = await draftSummary(meetingName, transcripts, isolated
+          ? (system, prompt, tokens) => call(system + '\nSummarize only this recording. Give it a specific topic based solely on this transcript.', prompt, tokens)
+          : call);
         summary = normalizeSummary(draft.raw, transcripts);
         if (!summary) return await fail('unusable segment summary');
         model = draft.model;

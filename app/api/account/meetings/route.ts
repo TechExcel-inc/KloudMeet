@@ -9,6 +9,7 @@ import {
 } from '@/lib/meetingRejoin';
 import { parsePauseSpans, pausedSeconds, playableSeconds } from '@/lib/recordingControls';
 import { fillShareKeys } from '@/lib/recordingShare';
+import { recordingTitles } from '@/lib/recordingTitles.server';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
 import { attendanceOverlapsRecording } from '@/lib/recordingAttendance';
 import { attendeePreview, ROW_ATTENDEE_NAMES } from '@/lib/meetingAttendees';
@@ -34,13 +35,20 @@ async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
     select: { meetingId: true, joinedAt: true, leftAt: true },
   });
   const now = new Date();
-  return new Map(await Promise.all(meetings.map(async m => {
+  const visible = meetings.map(m => {
     const windows = attendance.filter(a => a.meetingId === m.id);
     const rows = m.recordings.filter(r => m.createdByMemberId === memberId || r.visibility === 'PUBLIC' ||
       r.teamMemberId === memberId || windows.some(w => attendanceOverlapsRecording(w, r, now)));
-    const linked = await fillShareKeys(rows);
+    return { id: m.id, rows };
+  });
+  // Only fetch saved suggestions for visible segments. Never generate AI content on a list refresh.
+  const ids = visible.flatMap(({ rows }) => rows.length > 1
+    ? rows.filter(r => r.status === 'READY').map(r => r.id) : []);
+  const titles = await recordingTitles(ids);
+  return new Map(await Promise.all(visible.map(async m => {
+    const linked = await fillShareKeys(m.rows);
     return [m.id, linked.map(({ pauseSpans, pausedAt, ...row }) => ({
-      ...row, durationSeconds: playableSeconds({ ...row, pauseSpans }),
+      ...row, title: titles.get(row.id), durationSeconds: playableSeconds({ ...row, pauseSpans }),
       ...(row.status === 'PROCESSING' ? {
         timerStartMs: (row.mediaStartedAt ?? row.createdAt).getTime() + pausedSeconds(parsePauseSpans(pauseSpans)) * 1000,
         pausedAtMs: pausedAt?.getTime(),
