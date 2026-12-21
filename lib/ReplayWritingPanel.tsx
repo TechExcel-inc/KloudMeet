@@ -259,6 +259,11 @@ export function ReplayWritingPanel({
   const hasSavedWrite = writings.some(item => item.status !== 'FAILED');
   const canCreate = canManage && hasTranscript;
   const groups = useMemo(() => writingEditions(writings, selected), [writings, selected]);
+  const playbackDetails = useMemo(() => groups.editions.map(item => {
+    const seconds = editionSeconds(item);
+    const languages = narrationLanguages(item).map(lang => t('replay.write.language.' + lang));
+    return { item, details: [languages.join(', '), seconds ? '≈ ' + formatClock(seconds) : null].filter(Boolean).join(' · ') };
+  }), [groups.editions, t]);
   const current = writings.find(item => item.id === selected);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
@@ -992,11 +997,6 @@ export function ReplayWritingPanel({
   const pickerName = (item: ReplayWriting) => isSummaryLevel(item.type) ? t('replay.write.group.summary') :
     writeName(item.id === selected && original ? original : item);
   const languageLabel = (item: ReplayWriting) => t('replay.write.language.' + editionLanguage(item));
-  const playbackDetails = useMemo(() => groups.editions.map(item => {
-    const seconds = editionSeconds(item);
-    const languages = narrationLanguages(item).map(lang => t('replay.write.language.' + lang));
-    return { item, details: [languages.join(', '), seconds ? '≈ ' + formatClock(seconds) : null].filter(Boolean).join(' · ') };
-  }), [groups.editions, t]);
   const pickerMeta = (item: ReplayWriting) => [
     isSummaryLevel(item.type) ? t('replay.write.kind.' + item.type) :
       item.suggestedTopic ? t('replay.write.group.engineering') : item.type && t('replay.write.type.' + item.type),
