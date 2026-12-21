@@ -244,6 +244,33 @@ export function ReplayWritingPanel({
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const actions = useRef<HTMLDetailsElement>(null);
+  const actionMenu = useRef<HTMLDivElement>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  useLayoutEffect(() => {
+    const trigger = actions.current?.querySelector('summary');
+    const menu = actionMenu.current;
+    if (!actionsOpen || !trigger || !menu) return;
+    function position() {
+      if (!trigger || !menu) return;
+      const rect = trigger.getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      const right = Math.max(8, clientWidth - rect.left + 6);
+      menu.style.right = right + 'px';
+      menu.style.maxWidth = Math.max(0, clientWidth - right - 8) + 'px';
+      menu.style.top = Math.max(8, Math.min(rect.top, clientHeight - menu.offsetHeight - 8)) + 'px';
+    }
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(menu);
+    observer.observe(trigger);
+    window.addEventListener('resize', position);
+    window.addEventListener('scroll', position, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    };
+  }, [actionsOpen]);
   const dialogMode = draft?.mode ?? (chooser ? 'chooser' : null);
   const dialogOpen = dialogMode !== null;
 
@@ -1257,6 +1284,7 @@ export function ReplayWritingPanel({
           : canCreate || transcriptEnabled ? <h2 className={s.suggestionsTitle}>{t('replay.write.suggestions')}</h2>
           : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
         {!showingTranscript && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
+          onToggle={event => setActionsOpen(event.currentTarget.open)}
           onKeyDown={event => {
             if (event.key === 'Escape' && event.currentTarget.open) {
               event.currentTarget.open = false;
@@ -1266,7 +1294,7 @@ export function ReplayWritingPanel({
           <summary className={s.writingNew + ' ' + s.writingIconLabel} aria-label={t('replay.write.actions')}>
             <Menu aria-hidden="true" />
           </summary>
-          <div className={s.writingMenu + ' ' + s.writingActionMenu}>
+          <div ref={actionMenu} hidden={!actionsOpen} className={s.writingMenu + ' ' + s.writingActionMenu}>
             {current?.presentation && <>
               <button type="button" onClick={() => {
                 closeActions();

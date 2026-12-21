@@ -2198,10 +2198,13 @@
 }
 
 .writingActionMenu {
-  inset-inline-start: auto;
-  inset-inline-end: 0;
-  width: min(326px, calc(100vw - 60px));
-  max-height: min(520px, 55vh);
+  position: fixed;
+  z-index: 100;
+  inset: auto;
+  width: 326px;
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
 

@@ -1708,15 +1708,15 @@ export default function ReplayPage() {
             meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
             canManage={canManage} head={meeting?.summary ?? null} />
         </> : <InfoPanel meeting={meeting} recording={recording} actions={<>
-          <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}>{t('replay.accessUrl')}</button>
-          {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
-            onClick={() => setInfoView('notes')}>{t('replay.structuredNotes')}</button>}
           {notesOnly && canManage && <label className={s.transcriptControl}>
             <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />
             {t('replay.showTranscriptTab')}
           </label>}
           {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
+          <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}>{t('replay.accessUrl')}</button>
+          {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
+            onClick={() => setInfoView('notes')}>{t('replay.structuredNotes')}</button>}
           {regenerateAction}
           {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
             <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}>{t('replay.download')}</a>}

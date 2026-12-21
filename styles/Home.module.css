@@ -2409,6 +2409,9 @@ a.dropdownItem:focus-visible {
   cursor: pointer;
 }
 
+.recordingLabel { min-width: 0; }
+.recordingLabel strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.recordingLabel > span { font-size: 12px; color: var(--dash-muted, inherit); }
 .recordingRow + .recordingRow { border-top: 1px solid var(--dash-line); }
 .recordingRow:enabled:hover { background: var(--dash-hover); }
 .recordingRow:disabled { cursor: default; opacity: .72; }
