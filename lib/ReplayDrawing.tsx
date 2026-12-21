@@ -113,6 +113,12 @@ export function useReplayDrawing({
   const [tool, setTool] = useState<Tool>('move');
   const [color, setColor] = useState('#ff5449');
   const [selected, select] = useState('');
+  const [freshStroke, setFreshStroke] = useState('');
+  useEffect(() => {
+    if (!freshStroke) return;
+    const timer = window.setTimeout(() => setFreshStroke(''), 1000);
+    return () => window.clearTimeout(timer);
+  }, [freshStroke]);
   // An explicit dismissal lasts until the next seek or playback pause.
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [separateAt, setSeparateAt] = useState('');
@@ -379,6 +385,45 @@ export function useReplayDrawing({
     change(marks.flatMap((m) => (!match(m) ? [m] : m.ai ? [{ ...m, hidden: true }] : [])));
     select('');
   }
+  function deleteSelected() {
+    if (!picked) return;
+    if (frames.some((f) => f.elements.length === 1 && f.elements[0] === picked)) setPopup('last');
+    else remove((m) => m === picked);
+  }
+  useEffect(() => {
+    if (!editing || !picked || popup || pending) return;
+    const onDelete = (e: KeyboardEvent) => {
+      if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+      if (
+        e.defaultPrevented ||
+        e.repeat ||
+        e.isComposing ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey
+      )
+        return;
+      const el = e.target;
+      if (
+        !(el instanceof Element) ||
+        el.closest(
+          'input, textarea, select, [contenteditable], [role="textbox"], dialog, [role="dialog"], [role="alertdialog"]',
+        )
+      )
+        return;
+      if (
+        el !== document.body &&
+        !bar.current?.contains(el) &&
+        !el.closest('svg[data-active="yes"]')
+      )
+        return;
+      e.preventDefault();
+      deleteSelected();
+    };
+    window.addEventListener('keydown', onDelete);
+    return () => window.removeEventListener('keydown', onDelete);
+  });
   function timingField(key: 'delayMs' | 'durationMs' | 'drawMs') {
     if (!picked?.timing) return null;
     const timing = picked.timing;
@@ -586,19 +631,7 @@ export function useReplayDrawing({
                   )}
                   {picked?.shape === 'text' &&
                     btn('editText', label('editText'), () => startText(picked))}
-                  {btn(
-                    'delete',
-                    <Trash2 />,
-                    () => {
-                      if (
-                        picked &&
-                        frames.some((f) => f.elements.length === 1 && f.elements[0] === picked)
-                      )
-                        setPopup('last');
-                      else remove((m) => m === picked);
-                    },
-                    !picked,
-                  )}
+                  {btn('delete', <Trash2 />, deleteSelected, !picked)}
                   {btn(
                     'timing',
                     <Timer />,
@@ -806,7 +839,8 @@ export function useReplayDrawing({
   const layer = frame ? (
     <DrawingLayer
       key={frame + ':' + section + ':' + line}
-      {...{ tool, color, frame, section, line, update, selected, startText }}
+      {...{ tool, color, frame, section, line, update, startText, setFreshStroke }}
+      selected={selected === freshStroke ? '' : selected}
       audio={audio}
       starts={starts}
       seconds={seconds}
@@ -854,6 +888,7 @@ function DrawingLayer({
   update,
   editing,
   selected,
+  setFreshStroke,
   select,
 }: {
   startText: (m: ReplayMark) => void;
@@ -869,6 +904,7 @@ function DrawingLayer({
   update: (m: ReplayMark) => void;
   editing: boolean;
   selected: string;
+  setFreshStroke: (id: string) => void;
   select: (id: string) => void;
 }) {
   const ref = useRef<SVGSVGElement>(null);
@@ -929,6 +965,8 @@ function DrawingLayer({
     if (!editing || e.button !== 0 || !e.isPrimary) return;
     e.preventDefault();
     e.stopPropagation();
+    e.currentTarget.focus({ preventScroll: true });
+    setFreshStroke('');
     const [x, y] = point(e);
     const hit = (e.target as Element).closest('[data-mark]')?.getAttribute('data-mark');
     const handle = (e.target as Element).getAttribute('data-handle');
@@ -946,7 +984,7 @@ function DrawingLayer({
             points: [x, y, x, y],
             ...(tool === 'pen' ? { path: [x, y] } : {}),
           };
-    select(initial?.id ?? '');
+    select(tool === 'pen' && handle === null ? '' : (initial?.id ?? ''));
     if (!initial) return;
     if (handle === null && tool === 'text') {
       const left = Math.min(x, 0.74),
@@ -1003,13 +1041,19 @@ function DrawingLayer({
     if (
       Math.hypot((x - d.start[0]) * w, (y - d.start[1]) * h) > 2 ||
       (tool === 'pen' && (next.path?.length ?? 0) > 6)
-    )
+    ) {
+      if (tool === 'pen' && d.handle === undefined) setFreshStroke(next.id);
       update(next);
+    }
   }
   return (
     <svg
       ref={ref}
       className={s.canvas}
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (drag.current && (e.key === 'Delete' || e.key === 'Backspace')) e.preventDefault();
+      }}
       data-active={editing ? 'yes' : 'no'}
       data-tool={tool}
       aria-label="Replay drawing"
