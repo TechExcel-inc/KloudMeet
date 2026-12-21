@@ -2501,6 +2501,7 @@
 .writingHeading,
 .writingActions {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -3346,6 +3347,14 @@
   grid-area: 1 / 1;
   align-self: center;
   accent-color: var(--km-primary);
+}
+
+.writingFields .writingSuggestionChoice input[type=checkbox] {
+  appearance: auto;
+  width: 16px;
+  min-height: 16px;
+  height: 16px;
+  padding: 0;
 }
 
 .writingSuggestionChoice strong {
