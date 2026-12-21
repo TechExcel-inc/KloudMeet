@@ -100,7 +100,6 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   languages?: string[];
   minutes: WritingLength | 'auto';
   custom?: boolean;
-  mixed?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
   mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate';
   sourceId?: string;
@@ -575,7 +574,7 @@ export function ReplayWritingPanel({
     const suggestion = mode === 'new' && brief && availableSuggestions.find(row => row.id === brief.id);
     const prior = suggestion && suggestionSource(suggestion);
     setDraft({
-      prompts, choices, custom: mode === 'new' && !brief, mixed: mode === 'new' && !brief,
+      prompts, choices, custom: mode === 'new' && !brief,
       id: prior || (mode === 'improve' && item?.presentation) ? crypto.randomUUID() : item?.id ?? (brief?.id ? newWriteId(brief.id, type) : crypto.randomUUID()),
       name: brief?.name ?? '',
       description: mode === 'improve' && item?.presentation
@@ -637,12 +636,12 @@ export function ReplayWritingPanel({
       if (!entry.plans) {
         const response = await authFetch(endpoint, {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ analyzeTopics: true, prompt: entry.description, type: entry.mixed ? 'auto' : entry.type,
+          body: JSON.stringify({ analyzeTopics: true, prompt: entry.description, type: entry.type,
             productId: entry.productId && entry.productId > 0 ? entry.productId : undefined }),
         });
         if (!response.ok) throw new Error('Topic analysis failed');
         const { plans }: { plans: TopicPlan[] } = await response.json();
-        if (!plans.length) throw new Error('No supported topics');
+        if (!plans.length || plans.some(plan => plan.type !== entry.type)) throw new Error('Invalid topic plan');
         setDraft({ ...entry, plans: plans.map(plan => {
           const item = { ...plan, productId: entry.productId ?? plan.productId };
           return { ...item, selected: true, id: crypto.randomUUID(), sourceId: originalFor(writings, item)?.id };
@@ -1517,12 +1516,11 @@ export function ReplayWritingPanel({
             </> : <>
               {draft.mode === 'new' && <>
                 {draft.custom ? <label>{t('replay.write.writingType')}
-                  <select value={draft.mixed ? 'auto' : draft.type} onChange={event => {
+                  <select value={draft.type} onChange={event => {
                     const type = event.currentTarget.value;
-                    if (type === 'recap' || type === 'coding' || type === 'auto')
-                      setDraft({ ...draft, mixed: type === 'auto', type: type === 'auto' ? 'recap' : type, productId: undefined });
+                    if (type === 'recap' || type === 'coding')
+                      setDraft({ ...draft, type, productId: undefined });
                   }}>
-                    <option value="auto">{t('replay.write.mixedTopics')}</option>
                     <option value="recap">{t('replay.write.meetingTopic')}</option>
                     <option value="coding">{t('replay.write.group.engineering')}</option>
                   </select>
@@ -1541,7 +1539,7 @@ export function ReplayWritingPanel({
               </>}
               <label>{t(draft.custom ? 'replay.write.topicRequest' : 'replay.write.prompt')}
                 <textarea required rows={4} maxLength={WRITING_DESCRIPTION_LIMIT} value={draft.description}
-                  placeholder={t(draft.custom ? 'replay.write.topicExample' : 'replay.write.promptExample')}
+                  placeholder={t(!draft.custom ? 'replay.write.promptExample' : draft.type === 'coding' ? 'replay.write.specExample' : 'replay.write.topicExample')}
                   onChange={event => setDraft({ ...draft, description: event.target.value })} />
               </label>
               <div className={s.writingSettings}>
