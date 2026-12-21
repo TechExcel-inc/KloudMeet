@@ -218,7 +218,7 @@ export async function GET(
     const segments = recording.meeting.recordings;
     const segmentNumber = segments.length > 1 ? segments.findIndex(r => r.id === recording.id) + 1 : 0;
     const segmentTitle = segmentNumber
-      ? segmentSummary?.topic?.trim() || (await recordingTitles([recording.id])).get(recording.id)
+      ? (await recordingTitles([recording.id])).get(recording.id) || segmentSummary?.topic?.trim()
       : undefined;
     const resolveSpeaker = replaySpeakerResolver(recording.meeting?.participants ?? []);
 

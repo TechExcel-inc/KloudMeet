@@ -19,6 +19,7 @@ export type NotesStageMode = 'presentation' | 'timeline';
 
 export interface NotesReplayStageProps {
   meetingTitle: string;
+  segmentTitle?: string;
   /** e.g. "Nov 19, 2026 · 47 min" — already formatted by the page; may be empty */
   meetingMeta: string;
   presentation: PresentationState;
@@ -86,6 +87,7 @@ export function NotesReplayStage(props: NotesReplayStageProps): JSX.Element {
       <PresentationPlayer
         presentation={presentation.content}
         meetingTitle={props.meetingTitle}
+        segmentTitle={props.segmentTitle}
         meetingMeta={props.meetingMeta}
         meetingSeconds={props.durationSeconds || presentation.content.meetingSeconds}
         memory={memory}

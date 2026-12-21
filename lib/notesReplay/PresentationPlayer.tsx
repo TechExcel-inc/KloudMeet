@@ -57,6 +57,7 @@ export interface PlayerMemory {
 export interface PresentationPlayerProps {
   presentation: MeetingPresentation;
   meetingTitle: string;
+  segmentTitle?: string;
   meetingMeta: string;
   /** Length of the real meeting in seconds (0 when unknown) */
   meetingSeconds: number;
@@ -409,8 +410,8 @@ export function PresentationPlayer(props: PresentationPlayerProps) {
     const more = presentation.speakers.length - people.length;
     body = (
       <div className={`${s.slide} ${s.slideTitle}`}>
-        {props.meetingTitle && props.meetingTitle !== slide.title && <div className={s.eyebrow}>{props.meetingTitle}</div>}
-        <h2 className={s.titleHero}>{slide.title || props.meetingTitle}</h2>
+        {!props.segmentTitle && props.meetingTitle && props.meetingTitle !== slide.title && <div className={s.eyebrow}>{props.meetingTitle}</div>}
+        <h2 className={s.titleHero}>{props.segmentTitle || slide.title || props.meetingTitle}</h2>
         {chunks.length > 0 && <p className={s.hook}><Karaoke chunks={chunks} spoken={spokenTotal} /></p>}
         {!started && (
           <button type="button" className={s.bigPlay} onClick={play} aria-label={t('replay.present.start')}>

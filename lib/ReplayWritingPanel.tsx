@@ -361,10 +361,12 @@ export function ReplayWritingPanel({
     const revision = titleRevision.current;
     const response = await authFetch(endpoint, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load AI Writes');
-    const { writings: saved, meetingTitle }: { writings: ReplayWriting[]; meetingTitle?: string | null } = await response.json();
+    const { writings: saved, meetingTitle, segmentTitle }: {
+      writings: ReplayWriting[]; meetingTitle?: string | null; segmentTitle?: string;
+    } = await response.json();
     if (!signal.aborted) {
       setWritings(saved);
-      if (revision === titleRevision.current) showMeetingTitle(meetingTitle);
+      if (revision === titleRevision.current) showMeetingTitle(segmentTitle ?? meetingTitle);
     }
     return saved;
   }, [endpoint, showMeetingTitle]);

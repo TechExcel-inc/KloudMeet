@@ -3,6 +3,7 @@ import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
+import { recordingTitles } from '@/lib/recordingTitles.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
 import { createHash, randomUUID } from 'node:crypto';
@@ -47,7 +48,10 @@ export async function GET(req: NextRequest, { params }: Params) {
         loadWritings(recording.id),
         prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true, _count: { select: { recordings: true } } } }),
       ]);
-      if (meeting && meeting._count.recordings > 1) return apiJson({ writings }, { headers });
+      if (meeting && meeting._count.recordings > 1) {
+        const segmentTitle = (await recordingTitles([recording.id])).get(recording.id);
+        return apiJson({ writings, segmentTitle }, { headers });
+      }
       let meetingTitle = meeting?.title ?? null;
       if (typeof access.memberId === 'number' && await canManageRecording(access.memberId, recording)) {
         const stored = await storedSuggestionTitle(recording.id);
@@ -145,7 +149,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
         if (saved) {
           const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-          const appliedTitle = multiple ? next : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
+          const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
           return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
         }
       }

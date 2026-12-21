@@ -876,6 +876,7 @@ export default function ReplayPage() {
   useStoredTheme();
 
   const [data, setData] = useState<ReplayData | null>(null);
+  const segmentTitleRevision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   /** Signed in but not allowed yet: ask the host (Protected) or attendees only (Private). */
@@ -985,6 +986,7 @@ export default function ReplayPage() {
     let redirected = false;
     (async () => {
       try {
+        const titleRevision = segmentTitleRevision.current;
         // 从 localStorage 读取 token（和 Dashboard 一致）
         const res = await fetch(`/api/recordings/${encodeURIComponent(id)}/summary`, {
           headers: authHeaders(),
@@ -1016,7 +1018,10 @@ export default function ReplayPage() {
         const authenticated = d.recording.signedIn ?? Boolean(getKloudSessionBearer());
         setSessionOn(authenticated);
         if (!authenticated) setUserInfo(null);
-        setData(d);
+        setData(current => current?.recording.id === d.recording.id && current.recording.segmentNumber &&
+          titleRevision !== segmentTitleRevision.current
+          ? { ...d, recording: { ...d.recording, segmentTitle: current.recording.segmentTitle } }
+          : d);
       } catch (e: any) {
         setError(e.message || '网络错误');
       } finally {
@@ -1190,6 +1195,7 @@ export default function ReplayPage() {
   const replayTitle = recording.segmentNumber
     ? recording.segmentTitle || t('dash.segmentTitle', { n: recording.segmentNumber }) : undefined;
   const meetingTitle = meeting?.title || meeting?.roomName || t('replay.loading');
+  const displayTitle = replayTitle || meetingTitle;
 
   const hasTranscripts = transcripts.some((tr) => (tr.content || '').trim().length > 0);
   const sttStatus = recording.transcribe?.status ?? null;
@@ -1380,7 +1386,7 @@ export default function ReplayPage() {
           <Chevron dir="left" />
         </Link>
         <div className={s.titleBlock}>
-          <h1 className={s.title} title={replayTitle || meetingTitle}>{replayTitle || meetingTitle}</h1>
+          <h1 className={s.title} title={displayTitle}>{displayTitle}</h1>
           <span className={s.recordingType}>{recordingType}</span>
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
@@ -1548,7 +1554,8 @@ export default function ReplayPage() {
             {!smartPlay && presenting && (
               <div className={s.notesReplay}>
                 <NotesReplayStage
-                  meetingTitle={meetingTitle}
+                  meetingTitle={displayTitle}
+                  segmentTitle={recording.segmentTitle}
                   meetingMeta={[metaWhen, metaLength].filter(Boolean).join(' · ')}
                   presentation={presentation}
                   transcripts={transcripts}
@@ -1648,10 +1655,18 @@ export default function ReplayPage() {
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
               shots={recording.shots ?? []} onSeek={seekTo}
-              onMeetingTitle={title => setData(current => current?.recording.segmentNumber
-                ? current.recording.segmentTitle ? current : { ...current, recording: { ...current.recording, segmentTitle: title } }
-                : current?.meeting && current.meeting.title !== title
-                ? { ...current, meeting: { ...current.meeting, title } } : current)}
+              onMeetingTitle={title => {
+                if (recording.segmentNumber) segmentTitleRevision.current++;
+                setData(current => {
+                  if (!current || current.recording.id !== recording.id) return current;
+                  if (current.recording.segmentNumber) {
+                    return current.recording.segmentTitle === title ? current
+                      : { ...current, recording: { ...current.recording, segmentTitle: title } };
+                  }
+                  return current.meeting && current.meeting.title !== title
+                    ? { ...current, meeting: { ...current.meeting, title } } : current;
+                });
+              }}
             />
           </aside>
         )}
@@ -1703,8 +1718,8 @@ export default function ReplayPage() {
           <SummaryPanel items={summaryItems} currentTime={currentTime}
             onSeek={seconds => { setInfoView(null); seekTo(seconds); }}
             meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-            canManage={canManage} head={meeting?.summary ?? null} />
-        </> : <InfoPanel meeting={meeting} recording={recording} preferences={<>
+            canManage={canManage} head={meeting?.summary && recording.segmentTitle ? { ...meeting.summary, topic: recording.segmentTitle } : meeting?.summary ?? null} />
+        </> : <InfoPanel meeting={meeting && replayTitle ? { ...meeting, title: replayTitle } : meeting} recording={recording} preferences={<>
           {notesOnly && canManage && <label className={s.transcriptControl}>
             <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />
@@ -1725,7 +1740,7 @@ export default function ReplayPage() {
         <ReplayMeetingDialog
           key={meetingDialog}
           mode={meetingDialog}
-          title={meetingTitle}
+          title={meetingDialog === 'edit' ? meetingTitle : displayTitle}
           description={meeting?.description ?? ''}
           recordingKey={id}
           viewPath={viewPath}
