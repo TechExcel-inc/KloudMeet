@@ -22,7 +22,7 @@ export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> 
 export function preferredAssistant(available: Ready[], last: string | null) {
   const active = available.filter(item => item.active);
   const candidates = active.length ? active : available;
-  return candidates.find(item => item.route === last)?.route ?? (candidates.length === 1 ? candidates[0].route : '');
+  return candidates.find(item => item.route === last)?.route ?? candidates.find(item => item.route === 'pilot')?.route ?? candidates[0]?.route ?? '';
 }
 
   async function read(response: Response) {
@@ -86,7 +86,7 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string) {
   const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-    body: JSON.stringify({ ...settings, pilotPrepare: true }),
+    body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
   }).then(read);
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });

@@ -25,7 +25,7 @@ export async function sessionKloudToken(req: NextRequest): Promise<string | null
   return kloudToken ?? null;
 }
 
-async function openEadPilotAccount(req: NextRequest) {
+export async function openEadPilotAccount(req: NextRequest) {
   const origin = process.env.EAD_PILOT_API_URL?.trim() || EAD_PILOT_WEB_ORIGIN;
   const base = new URL(origin);
   if (base.protocol !== 'https:') throw new Error('The EAD Pilot API must use HTTPS');
@@ -54,7 +54,7 @@ async function openEadPilotAccount(req: NextRequest) {
   };
 }
 
-async function readProducts(catalog: Response): Promise<WritingProduct[]> {
+export async function readProducts(catalog: Response): Promise<WritingProduct[]> {
   if (!catalog.ok) throw new Error('EAD Pilot product catalog unavailable');
   const products = await catalog.json();
   if (!Array.isArray(products)) throw new Error('Invalid EAD Pilot product catalog');

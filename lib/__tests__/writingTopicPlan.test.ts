@@ -26,3 +26,10 @@ it('finds the original summary across durations and keeps topics separate from p
   expect(originalFor([{ ...write, type: 'detail' }], { type: 'brief', name: 'New title' })).toBeDefined();
   expect(originalFor([{ ...write, name: spec.name, type: 'coding', product: products[0] }], spec)).toBeDefined();
 });
+
+it('keeps the proposal summary separate from the editable generation prompt', () => {
+  const summary = 'Cover launch decisions and next steps.';
+  const [plan] = readTopicPlan({plans:[{...topic,summary}]}, 'recap', []);
+  expect(plan.summary).toBe(summary);
+  expect(plan.prompt).toBe(topic.prompt);
+});

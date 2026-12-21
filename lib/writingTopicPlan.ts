@@ -1,6 +1,6 @@
 import { isSummaryLevel, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, type ReplayWriting, type WritingProduct, type WritingType } from './replayWriting';
 
-export type TopicPlan = { type: 'recap' | 'coding'; name: string; prompt: string; productId?: number };
+export type TopicPlan = { type: 'recap' | 'coding'; name: string; summary?: string; prompt: string; productId?: number };
 const key = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
 const spec = (type?: WritingType) => type === 'coding' || type === 'testing';
 
@@ -31,7 +31,8 @@ export function readTopicPlan(raw: unknown, mode: TopicPlan['type'], products: r
     const name = row.name.trim();
     if (result.some(p => p.type === type && id === p.productId && key(p.name) === key(name)))
       throw new Error('Duplicate topic');
-    result.push({ type, name, prompt: row.prompt.trim(), productId: id });
+    const summary = typeof row.summary === 'string' ? row.summary.trim().slice(0, 400) : undefined;
+    result.push({ type, name, summary, prompt: row.prompt.trim(), productId: id });
   }
   return result;
 }

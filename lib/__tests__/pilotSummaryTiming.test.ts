@@ -40,7 +40,7 @@ it('prefers a running ready tool and never chooses an unavailable remembered too
   const claude = { route: 'claude' as const, model: 'Claude Code', active: false };
   expect(preferredAssistant([codex, claude], 'claude')).toBe('pilot');
   expect(preferredAssistant([codex, { ...claude, active: true }], 'claude')).toBe('claude');
-  expect(preferredAssistant([codex, { ...claude, active: true }], 'cursor')).toBe('');
+  expect(preferredAssistant([codex, { ...claude, active: true }], 'cursor')).toBe('pilot');
   expect(preferredAssistant([], 'pilot')).toBe('');
 });
 
@@ -50,6 +50,7 @@ it('uses the selected assistant for composition and never retries with another p
   const local = vi.fn().mockResolvedValueOnce(Response.json({ connected: true })).mockRejectedValueOnce(Error('offline'));
   vi.stubGlobal('fetch', local);
   await expect(composeWithPilot('/writing', {}, 'claude', new AbortController().signal, vi.fn(), 'SiMeet')).rejects.toThrow('offline');
+  expect(JSON.parse(String(vi.mocked(authFetch).mock.calls[0][1]?.body))).toMatchObject({pilotPrepare:true, exploreProducts:true});
   expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({ action: 'compose', route: 'claude', brief: { product: 'SiMeet' } });
   expect(local).toHaveBeenCalledTimes(2);
   expect(authFetch).toHaveBeenCalledTimes(1);
