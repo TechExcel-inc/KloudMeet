@@ -1000,8 +1000,10 @@ function DrawingLayer({
       {[...active.filter((m) => m.id !== draft?.id), ...(draft ? [draft] : [])].map((m) => {
         const elapsed =
           (audio.current?.paused ? seconds : time) + starts[section] - starts[m.section];
-        const progress =
+        const drawn =
           editing || !m.timing ? 1 : strokeProgress(m.timing, Math.round(elapsed * 1000));
+        // At the exact start, Done should leave a visible preview until playback resumes.
+        const progress = drawn === 0 && audio.current?.paused ? 1 : drawn;
         if (progress === null || progress === 0) return null;
         const path =
           m.shape === 'text'

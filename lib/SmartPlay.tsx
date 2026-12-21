@@ -278,6 +278,11 @@ export function SmartPlay({
     starts.push(starts[index] + (durations[index] ?? part.seconds));
     return starts;
   }, [0]), [slides, durations]);
+  const showReplayVisual = Boolean(!diagram && visualVideoUrl && !videoFailed && !shot && !availableLiveDoc && sourceSeconds !== null);
+  // Titles and workflows fill the player, without a screenshot or document coordinate system.
+  const stageSurface = diagram ? 'workflow' : showReplayVisual ? 'video'
+    : !shot && !availableLiveDoc ? 'title' : null;
+  const stageFrame = stageSurface ? `stage:${stageSurface}:${selection.index}` : null;
   const drawing = useReplayDrawing({
     audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
     lineStart: (ends[line - 1] ?? 0) * (clip?.seconds ?? 0),
@@ -290,7 +295,7 @@ export function SmartPlay({
       else select(index,0,false,time);
     },
     recordingKey, writingId, section: selection.index, line,
-    frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? null,
+    frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? stageFrame,
     paused: !playing && !buffering && !!clip && !error,
     origin,
     proposals: rawPlan?.marks.filter(mark => mark.line === line) ?? [],
@@ -326,7 +331,6 @@ export function SmartPlay({
     activePhrase.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [phraseIndex, selection.index, scriptHost]);
 
-  const showReplayVisual = Boolean(!diagram && visualVideoUrl && !videoFailed && !shot && !availableLiveDoc && sourceSeconds !== null);
   const visualRate = Math.max(0.1, Math.min(4, sourceSpan * rate / sectionSeconds));
   const syncReplayVisual = useCallback(() => {
     const video = replayVisual.current;
@@ -451,6 +455,7 @@ export function SmartPlay({
         ) : (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
         )}
+        {stageFrame && drawing.layer}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (
           <div className={s.smartCue}>
             {cueName && <span className={s.cueWho}>{cueName}</span>}

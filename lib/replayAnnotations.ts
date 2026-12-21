@@ -82,7 +82,8 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       m.until < m.line ||
       m.until > 10000 ||
       typeof m.frame !== 'string' ||
-      !/^(shot|video|doc):[\w.:-]{1,128}$/.test(m.frame) ||
+      (!/^(shot|video|doc):[\w.:-]{1,128}$/.test(m.frame) &&
+        !['title', 'workflow', 'video'].some(kind => m.frame === `stage:${kind}:${m.section}`)) ||
       (!drawingTools.includes(m.shape) && !(m.ai && MARK_SHAPES.includes(m.shape))) ||
       !coords(m.points) ||
       m.points.length !== 4 ||

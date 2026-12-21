@@ -195,3 +195,17 @@ it('round trips Unicode labels and rejects blank or oversized text', () => {
   for (const text of [undefined, '  ', {}, 'a'.repeat(241)])
     expect(cleanMarks([{ ...label, text }], 1)).toBeNull();
 });
+
+it('saves an opening theme at zero and keeps it on its own player surface', () => {
+  const mark = { ...arrow, frame: 'stage:title:0', timing: defaultTiming(0) };
+  const saved = cleanMarks([mark], 2);
+  expect(saved).toEqual([mark]);
+  const themes = annotationFrames(saved!, [0, 15]);
+  expect(activeAnnotationFrame(themes, 0, mark.frame)).toMatchObject({
+    time: 0, duration: 10000, elements: [mark],
+  });
+  for (const surface of ['stage:title:1', 'stage:workflow:0', 'stage:video:0', 'shot:1', 'doc:1']) {
+    expect(activeAnnotationFrame(themes, 0, surface)).toBeUndefined();
+  }
+  expect(cleanMarks([{ ...mark, frame: 'stage:title:1' }], 2)).toBeNull();
+});
