@@ -23,7 +23,7 @@ describe('summary playback choices', () => {
     expect(groups.detail.length).toBeLessThanOrEqual(3);
   });
 
-  it('keeps ordered, valid, non-overlapping choices even with malformed estimates', () => {
+  it('keeps each depth ordered and valid even with malformed estimates', () => {
     for (const clock of [1, 2, 3, 5, 14, 29, 30, 90, 119, 120, 121, 300, 540, 3600, 10000]) {
       const { brief, detail } = summaryLengthChoices(clock, dense, { briefSeconds: -10, detailSeconds: 1e20 });
       expect(brief.length).toBeGreaterThan(0);
@@ -32,15 +32,28 @@ describe('summary playback choices', () => {
       if (clock < 120) expect(detail).toEqual([]);
       const all = [...brief, ...detail];
       expect(all.every(n => isWritingLength(n) && writingSeconds(n) <= clock)).toBe(true);
-      expect(all).toEqual([...new Set(all)].sort((a,b) => a-b));
+      for (const choices of clock < 600 ? [brief, detail] : [all]) {
+        expect(choices).toEqual([...new Set(choices)].sort((a,b) => a-b));
+        if (clock < 600) expect(choices.length).toBeLessThanOrEqual(2);
+      }
     }
   });
 
   it('offers full coverage for a rich 8:21 meeting', () => {
     const { brief, detail } = summaryLengthChoices(501, dense);
-    expect(brief).toEqual([1, 2, 4]);
-    expect(detail.map(writingSeconds)).toEqual([390, 501]);
+    expect(brief.map(writingSeconds)).toEqual([150, 501]);
+    expect(detail.map(writingSeconds)).toEqual([360, 501]);
     expect(writingDurationMetadata(detail[1])).toEqual({ writingSeconds: 501 });
+  });
+
+  it('keeps full coverage available in both groups despite a short estimate', () => {
+    const timing = { briefSeconds: 45, detailSeconds: 150, maxCoverageSeconds: 150 };
+    const result = shapeWritingSuggestions({ timing }, null, 501, dense, fallback);
+    expect(result.suggestions.map(row => [row.type, ...row.choices.map(writingSeconds)]))
+      .toEqual([['brief', 45, 501], ['detail', 270, 501]]);
+    expect(summaryLengthChoices(501, sparse, timing).brief.every(n => writingSeconds(n) < 501)).toBe(true);
+    expect(summaryLengthChoices(501, dense, { briefOnly: true }).detail).toEqual([]);
+    expect(summaryLengthChoices(600, dense).brief.slice(-1)[0]).toBe(5);
   });
 
   it('extends only evidence-backed short summaries and collapses similar choices', () => {

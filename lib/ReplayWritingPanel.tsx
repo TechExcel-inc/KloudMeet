@@ -648,17 +648,17 @@ export function ReplayWritingPanel({
     else if (firstStarted) selectWrite(firstStarted);
   }
 
-  function productField(type: 'coding' | 'testing', value: number | undefined, onChange: (id?: number) => void, related: number[] = []) {
+  function productField(type: 'coding' | 'testing', value: number | undefined, onChange: (id?: number) => void, related: number[] = [], compact = false) {
     const supported = catalog.filter(product => product[type]);
     supported.sort((a, b) => Number(related.includes(b.id)) - Number(related.includes(a.id)));
     return supported.length ? <label className={s.writingProductField}>
-      {t('replay.write.product')}
-      <select disabled={submitting} value={value ?? ''}
+      <span className={compact ? s.visuallyHidden : undefined}>{t('replay.write.product')}</span>
+      <select disabled={submitting} value={value ?? ''} title={supported.find(product => product.id === value)?.name ?? t('replay.write.product')}
         onChange={event => onChange(Number(event.target.value) || undefined)}>
         <option value="">{t('replay.write.meetingOnly')}</option>
         {supported.map(product => <option key={product.id} value={product.id}>{related.includes(product.id) ? '★ ' : ''}{product.name}{product.id < 0 ? ' · Pilot X' : ''}</option>)}
       </select>
-      {value && value < 0 ? <small>{t('replay.write.localContext')}</small> : null}
+      {!compact && value && value < 0 ? <small>{t('replay.write.localContext')}</small> : null}
     </label> : <p className={s.muted}>{t(products === undefined ? 'replay.write.loadingProducts' :
       products === null ? 'replay.write.catalogRetry' : 'replay.write.productsUnavailable')}</p>;
   }
@@ -714,30 +714,6 @@ export function ReplayWritingPanel({
             return <section key={key}>
               <div className={s.summaryHeader}>
                 <h3>{t('replay.write.group.summary')}</h3>
-                <span className={s.durationPicker}>
-                  <span aria-hidden="true">{t('replay.write.kind.' + active.type)} · ~{writingLengthLabel(chosenMinutes(active), t)}</span>
-                  <ChevronDown aria-hidden="true" />
-                  <select aria-label={t('replay.write.length')} disabled={submitting}
-                    value={active.type + ':' + chosenMinutes(active)}
-                    onChange={event => {
-                      const [level, value] = event.currentTarget.value.split(':');
-                      const item = summaries.find(row => row.type === level);
-                      if (!item || !isSummaryLevel(level) || !item.choices.includes(Number(value))) return;
-                      setSummaryLevel(level);
-                      pickMinutes(item, Number(value));
-                      setPickedIds(ids => [...ids.filter(id => !summaries.some(row => row.id === id)), item.id]);
-                    }}>
-                    {summaries.map(item => (
-                      <optgroup key={item.id} label={t('replay.write.kind.' + item.type)}>
-                        {item.choices.map(minutes => (
-                          <option key={minutes} value={item.type + ':' + minutes}>
-                            {minutes === item.minutes ? '★ ' : ''}{writingLengthLabel(minutes, t, true)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
-                </span>
               </div>
               <div className={s.writingSuggestions}>
                 <div className={s.writingSuggestionCard}>
@@ -754,6 +730,32 @@ export function ReplayWritingPanel({
                     <strong>{active.name}</strong>
                     <span className={s.writingSuggestClamp} title={active.description}>{active.description}</span>
                   </label>
+                  <div className={s.suggestionFooter}>
+                    <span className={s.durationPicker}>
+                      <span aria-hidden="true">{t('replay.write.kind.' + active.type)} · ~{writingLengthLabel(chosenMinutes(active), t)}</span>
+                      <ChevronDown aria-hidden="true" />
+                      <select aria-label={t('replay.write.length')} disabled={submitting}
+                        value={active.type + ':' + chosenMinutes(active)}
+                        onChange={event => {
+                          const [level, value] = event.currentTarget.value.split(':');
+                          const item = summaries.find(row => row.type === level);
+                          if (!item || !isSummaryLevel(level) || !item.choices.includes(Number(value))) return;
+                          setSummaryLevel(level);
+                          pickMinutes(item, Number(value));
+                          setPickedIds(ids => [...ids.filter(id => !summaries.some(row => row.id === id)), item.id]);
+                        }}>
+                        {summaries.map(item => (
+                          <optgroup key={item.id} label={t('replay.write.kind.' + item.type)}>
+                            {item.choices.map(minutes => (
+                              <option key={minutes} value={item.type + ':' + minutes}>
+                                {minutes === item.minutes ? '★ ' : ''}{writingLengthLabel(minutes, t, true)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </span>
+                  </div>
                 </div>
               </div>
             </section>;
@@ -780,7 +782,7 @@ export function ReplayWritingPanel({
               {group.map(suggestion => {
                 const type = suggestion.type ?? 'recap';
                 const spec = type === 'coding' || type === 'testing' ? type : undefined;
-                const matchedProduct = spec && catalog.find(product => product.id === productFor(suggestion.id, spec));
+                const productId = spec ? productFor(suggestion.id, spec) : undefined;
                 return <div key={suggestion.id} className={s.writingSuggestionCard}>
                   <label className={s.writingSuggestionChoice}>
                     <input type="checkbox" disabled={submitting} checked={pickedIds.includes(suggestion.id)}
@@ -791,8 +793,11 @@ export function ReplayWritingPanel({
                     <strong>{suggestion.name}</strong>
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
-                  <div className={s.writingSuggestionSide}>
-                    {matchedProduct && <span className={s.writingSuggestionKind}>{matchedProduct.name}</span>}
+                  {spec && pickedIds.includes(suggestion.id) && suggestion.productReason && suggestion.productId === productId &&
+                    <small>{suggestion.productReason}</small>}
+                  {spec && productId !== undefined && productId < 0 && <small>{t('replay.write.localContext')}</small>}
+                  <div className={s.suggestionFooter}>
+                    {spec && productField(spec, productId, id => pickProduct(suggestion.id, id), suggestion.relatedProductIds, true)}
                     <span className={s.durationPicker}>
                       <span aria-hidden="true">~{writingLengthLabel(chosenMinutes(suggestion), t)}</span>
                       <ChevronDown aria-hidden="true" />
@@ -807,13 +812,6 @@ export function ReplayWritingPanel({
                       </select>
                     </span>
                   </div>
-                  {pickedIds.includes(suggestion.id) && <>
-                  {spec && suggestion.productReason && suggestion.productId === productFor(suggestion.id, spec) &&
-                    <small style={{ gridColumn: '1 / -1' }}>{suggestion.productReason}</small>}
-                  {spec && productField(spec, productFor(suggestion.id, spec),
-                    id => pickProduct(suggestion.id, id),
-                    suggestion.relatedProductIds)}
-                  </>}
                 </div>;
               })}
             </div>}

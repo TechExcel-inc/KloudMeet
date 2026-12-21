@@ -146,7 +146,7 @@ export function summaryLimits(clock: number, usable: number) {
   const transition = Math.max(0, Math.min(1, (clock - 1200) / 600));
   const basis = Math.min(clock > 0 ? clock : usable, usable);
   return {
-    brief: Math.min(2400, Math.floor(basis * (0.5 - 0.25 * transition))),
+    brief: Math.min(2400, Math.floor(basis * (clock > 0 && clock < 600 ? 1 : 0.5 - 0.25 * transition))),
     detail: Math.min(2400, Math.floor(basis * (canExtendDetail(clock, 'detail') ? 1 : 0.8 - 0.3 * transition))),
   };
 }
@@ -164,9 +164,23 @@ export function summaryLengthChoices(clock: number, lines: readonly { content: s
     && estimate > clock && estimate <= 2400;
   const maximum = extended ? Math.min(estimate, evidenceSeconds) :
     coverage(timing.maxCoverageSeconds, limits.detail, limits.detail);
-  if (maximum === clock && clock < 600 && clock >= 120 && !steps.includes(Math.floor(clock))) {
-    steps.push(Math.floor(clock));
-    steps.sort((a, b) => a - b);
+  if (clock > 0 && clock < 600) {
+    // A recommendation sets the preferred depth. Keep the full recording available
+    // in both groups when the evidence supports it, even for a conservative estimate.
+    const full = usable >= clock && timing.briefOnly !== true;
+    const end = Math.max(0.5, Math.floor(full ? clock : Math.min(usable, maximum)));
+    const briefEnd = full ? end : Math.max(0.5, Math.floor(end * 0.5));
+    function pair(high: number, asked: unknown, fraction: number) {
+      const target = typeof asked === 'number' && asked > 0 && asked <= high ? asked : high * fraction;
+      const options = steps.filter(n => n * 1.2 <= high && n >= (fraction > 0.5 ? high * 0.5 : 0));
+      const selected = options.length ? [nearestLength(target, options), high] : [high];
+      return selected.map(n => n / 60);
+    }
+    const brief = pair(briefEnd, timing.briefSeconds, 0.3);
+    if (!detailed) return { brief, detail: [] };
+    const extra = extended && steps.filter(n => n <= maximum && n > end).pop();
+    const detail = extra ? pair(extra, end, 0.7) : pair(end, timing.detailSeconds, 0.7);
+    return { brief, detail };
   }
   // Reserve room for distinct detailed choices even when content or the 40-minute limit is binding.
   const boundary = maximum < limits.detail ? maximum * 0.625 : maximum - Math.min(90, maximum * 0.375);
@@ -380,7 +394,7 @@ export function shapeWritingSuggestions(
     const requested = (body.timing as Record<string, unknown> | undefined)?.[level + 'Seconds'];
     return { name, description: found?.description ?? fallback[level].description, type: level,
       choices: timing[level], minutes: typeof requested === 'number' && Number.isFinite(requested) && requested > 0
-        ? nearestLength(requested / 60, timing[level]) : timing[level][Math.floor(timing[level].length / 2)] };
+        ? nearestLength(requested / 60, timing[level]) : timing[level][meetingSeconds > 0 && meetingSeconds < 600 ? 0 : Math.floor(timing[level].length / 2)] };
   });
   const specs = new Map<string, SuggestedWriting[]>();
   for (const item of parsed) {

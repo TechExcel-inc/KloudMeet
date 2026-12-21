@@ -3735,23 +3735,32 @@
   background: var(--km-bg, transparent);
 }
 
-/* Suggestion card: what it is on the left; how long it runs, and the summary's format, at the far right. */
 .writingSuggestionCard {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px 12px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
 }
-
-.writingSuggestionCard > :not(.writingSuggestionChoice, .writingSuggestionSide) {
-  grid-column: 1 / -1;
+.suggestionFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
-
-.writingSuggestionSide {
-  display: grid;
-  gap: 6px;
-  justify-items: end;
+.suggestionFooter .writingProductField {
+  flex: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
 }
+.suggestionFooter .writingProductField select {
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+  text-overflow: ellipsis;
+}
+.suggestionFooter .durationPicker { flex: none; }
+.suggestionFooter p { flex: 1; margin: 0; font-size: 12px; }
 
 /* "Suggested by AI · time · Refresh" above the suggestion groups */
 .writingSuggestedBy {
@@ -3782,18 +3791,6 @@
 .writingSuggestAgain:disabled {
   cursor: default;
   opacity: 0.6;
-}
-
-/* Which kind of write a suggestion is: Brief or Detailed summary, Coding/Testing write */
-.writingSuggestionKind {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--km-primary) 16%, transparent);
-  color: var(--km-primary);
-  font-size: 12px;
-  line-height: 1.6;
-  white-space: nowrap;
 }
 
 .writingSuggestions .writingSuggestionTime {
@@ -4672,7 +4669,6 @@
   opacity: 0;
   cursor: pointer;
 }
-.writingSuggestionSide { max-width: 145px; overflow-wrap: anywhere; }
 .writerSettings {
   margin-top: 14px;
   padding-top: 12px;
