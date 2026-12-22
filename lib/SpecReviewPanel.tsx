@@ -26,7 +26,7 @@ export function SpecReview({
   productId,
   minutes,
   recordingKey,
-  onCancel,
+  onCancel, onRetry, customTopic,
   onSave,
   revise = false, initialRoute, ready, initialPrompt, initialLanguage,
 }: {
@@ -36,6 +36,8 @@ export function SpecReview({
   minutes: number;
   recordingKey: string;
   onCancel: () => void;
+  onRetry: () => void;
+  customTopic?: { name: string; description: string };
   initialPrompt?: string; initialLanguage?: WritingLanguage;
   revise?: boolean; initialRoute?: Assistant; ready?: Ready[];
   onSave: (items: ReplayWriting[], outputId: string) => void;
@@ -45,6 +47,9 @@ export function SpecReview({
     window.speechSynthesis?.getVoices();
   }, []);
   const tr = (en: string, zh: string) => (locale === 'zh' ? zh : en);
+  const [matchedId, setMatchedId] = useState(productId);
+  const [matches, setMatches] = useState<{id:number;name:string}[]>([]);
+  const [attempt, setAttempt] = useState(0);
   const [brief, setBrief] = useState<ReviewBrief>();
   const [prompt, setPrompt] = useState('');
   const [language, setLanguage] = useState<WritingLanguage>('auto');
@@ -109,10 +114,12 @@ export function SpecReview({
       const href = pilot + '/authorize/' + id;
       setApproval(href);
       if (popup && !popup.closed) popup.location.replace(href);
+      const deadline = Date.now() + 120000;
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, 800));
         signal.throwIfAborted();
         const result = await local('poll', { id }, secret);
+        if (result.state === 'waiting' && Date.now() >= deadline) throw Error(t('replay.write.approval.expired'));
         if (result.state === 'waiting') continue;
         if (result.state === 'denied')
           throw Error(tr('Pilot access declined. No review started.', '已拒绝连接，未启动审阅。'));
@@ -138,6 +145,7 @@ export function SpecReview({
   const [shots, setShots] = useState<Capture[]>([]);
   const [draft, setDraft] = useState<SpecDraft>();
   const [connected, setConnected] = useState(false);
+  const [verified, setVerified] = useState<string[]>([]);
   const [investigate, setInvestigate] = useState(true);
   const confirmation = useRef('');
   const session = useRef('');
@@ -156,7 +164,7 @@ export function SpecReview({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: abort.current?.signal,
-      body: JSON.stringify({ action, id, productId, minutes, revise, source: brief?.source, ...extra }),
+      body: JSON.stringify({ action, id, productId: matchedId, minutes, customTopic, revise, source: brief?.source, ...extra }),
     }).then(read);
   }
   async function run(label: string, job: () => Promise<void>) {
@@ -189,6 +197,8 @@ export function SpecReview({
     void run('review', async () => {
       const { prompt, language, linked, pilotAccount, ...evidence } = await request('review');
       if (!abort.current || abort.current.signal.aborted) return;
+      if (Array.isArray(evidence.matches)) { setMatches(evidence.matches); return; }
+      setMatches([]);
       setBusy('detect');
       await detect(pilotAccount);
       if (!abort.current || abort.current.signal.aborted) return;
@@ -211,19 +221,86 @@ export function SpecReview({
       abort.current = null;
       if (session.current) void local('cancel').catch(() => {});
     };
-  }, [id, initialLanguage, initialPrompt]);
+  }, [id, initialLanguage, initialPrompt, attempt]);
   async function inspect(initial: string) {
     setBusy('explore');
     setInvestigate(false);
-    await walkthrough(local, initial, (shot) => setShots((list) => [...list, shot]), setScope, brief?.depth);
+    await walkthrough(async (action, body) => {
+      const data = await local(action, body);
+      if (action === 'explore' && data.finding && 'shot' in body && typeof body.shot === 'string') {
+        const id = body.shot;
+        setVerified(ids => [...ids, id]);
+      }
+      return data;
+    }, initial, (shot) => setShots((list) => [...list, shot]), setScope, brief?.depth);
   }
+  function openProduct() {
+    if (!brief) return;
+    started.current = true;
+    void run('open', async () => {
+      if (!route) throw Error(t('replay.write.assistant'));
+      if (revise && !prompt.trim())
+        throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
+      const authorization = await authorize();
+      abort.current!.signal.throwIfAborted();
+      setBusy('open');
+      const data = await local(
+        'open',
+        {
+          target,
+          route,
+          recording: recordingKey,
+          brief: revise
+            ? {
+                ...brief,
+                improvementPrompt: prompt.trim(),
+                outputLanguage: language,
+              }
+            : brief,
+        },
+        authorization,
+      );
+      if (!data.autoExplore) {
+        await local('cancel', {}, data.id).catch(() => {});
+        setCode('');
+        throw Error(
+          tr(
+            'Restart the updated local Pilot and pair again to enable automatic exploration.',
+            '请重启已更新的本地 Pilot 并重新配对以启用自动探索。',
+          ),
+        );
+      }
+      session.current = data.id;
+      if (route !== 'mcp') try { localStorage.setItem('kloudmeet-ai-write-assistant', route); } catch {}
+      const initial = (
+        revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
+      ).slice(0, 6000);
+      setScope(initial);
+      setConnected(true);
+      setCode('');
+      await inspect(initial);
+    });
+  }
+  // A previous grant covers the read-only walkthrough. Do not reopen on rerender or retry without consent.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || revise || !brief || busy || error || connected || connection !== 'paired' ||
+        !route || !ready?.some(r => r.route === route)) return;
+    started.current = true;
+    openProduct();
+  }, [brief, busy, error, connected, connection, route, ready, revise]);
+
   const capture = (explore = false) =>
     run(explore ? 'explore' : 'capture', async () => {
       const data = await local(explore ? 'explore' : 'capture', {
         shot: shots[shots.length - 1]?.id,
+        automatic: true,
         scope,
       });
-      if (explore) setInvestigate(false);
+      if (explore) {
+        setInvestigate(false);
+        if (data.finding) setVerified(ids => [...ids, shots[shots.length - 1].id]);
+      }
       if (data.image) setShots((list) => [...list, data]);
       if (data.finding) setScope((value) => value + '\n' + data.finding);
     });
@@ -242,17 +319,24 @@ export function SpecReview({
           </span>
         ))}
       </header>
+      {!connected && <p>{tr(
+        'Pilot X will match the product, open Chrome and check the controls discussed in the meeting. You can watch live and sign in there if asked. It will use read-only checks and screenshots to draft the changes and acceptance tests.',
+        'Pilot X 将匹配产品，在 Chrome 中打开相关界面，按会议讨论的内容进行只读检查。你可以实时观看，如需登录请在该窗口完成。检查结果和截图将用于编写改进方案和验收测试。',
+      )}</p>}
+      {!brief && !busy && matches.length > 0 && (
+        <label>{tr('Which product should Pilot X check?', '请选择需要检查的产品')}
+          <select value={matchedId ?? ''} onChange={event => {
+            setMatchedId(Number(event.target.value));
+            setAttempt(n => n + 1);
+          }}>
+            <option value="" disabled>{t('replay.write.product')}</option>
+            {matches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+      )}
       {brief && (
         <>
           <strong>{brief.topic}</strong>
-          {!connected && (
-            <p>
-              {tr(
-                'EAD Pilot will open SiMeet in Chrome, explore relevant features in the live product (production by default) and automatically capture fresh screenshots. Pilot X will compare what it sees with the meeting, identify gaps and revise the Markdown spec with screenshots, acceptance tests and animated callouts for LiveDoc playback.',
-                'EAD Pilot 将在 Chrome 中打开所选环境的 SiMeet（默认生产环境），探索相关功能并自动截取新画面。Pilot X 将对照会议内容找出改进点，用截图和验收测试改写 Markdown 规格，并为 LiveDoc 回放添加动画标注。',
-              )}
-            </p>
-          )}
           {revise && (
             <small>
               {linked === false
@@ -267,7 +351,7 @@ export function SpecReview({
             </small>
           )}
           <small>SiMeet · {route === 'mcp' ? 'Codex + MCP' : ready?.find(r => r.route === route)?.model ?? 'Pilot X'} · {writingLengthLabel(minutes, t)}</small>
-          <details open={!connected && !revise}>
+          <details>
             <summary>
               {tr('Meeting evidence', '会议依据')} ({brief.lines.length})
             </summary>
@@ -294,7 +378,12 @@ export function SpecReview({
               })}
             </details>}
           </details>
-          <fieldset disabled={!!busy}>
+          {!connected && (connection === 'offline' || ready?.length === 0) && (
+            <button onClick={() => { onRetry(); void detect(account.current.slice('simeet.pilot.'.length)); }}>
+              {t('replay.write.connect')}
+            </button>
+          )}
+          <fieldset hidden={!!approval || busy === 'open'} disabled={!!busy}>
             {!connected ? (
               <>
                 {revise && (
@@ -409,55 +498,11 @@ export function SpecReview({
                   <button
                     className={s.primary}
                     disabled={!route || !ready?.some(r => route === 'mcp' ? r.mcp : r.route === route)}
-                    onClick={() =>
-                      void run('open', async () => {
-                        if (!route) throw Error(t('replay.write.assistant'));
-                        if (revise && !prompt.trim())
-                          throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
-                        const authorization = await authorize();
-                        abort.current!.signal.throwIfAborted();
-                        setBusy('open');
-                        const data = await local(
-                          'open',
-                          {
-                            target,
-                            route,
-                            recording: recordingKey,
-                            brief: revise
-                              ? {
-                                  ...brief,
-                                  improvementPrompt: prompt.trim(),
-                                  outputLanguage: language,
-                                }
-                              : brief,
-                          },
-                          authorization,
-                        );
-                        if (!data.autoExplore) {
-                          await local('cancel', {}, data.id).catch(() => {});
-                          setCode('');
-                          throw Error(
-                            tr(
-                              'Restart the updated local Pilot and pair again to enable automatic exploration.',
-                              '请重启已更新的本地 Pilot 并重新配对以启用自动探索。',
-                            ),
-                          );
-                        }
-                        session.current = data.id;
-                        if (route !== 'mcp') try { localStorage.setItem('kloudmeet-ai-write-assistant', route); } catch {}
-                        const initial = (
-                          revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
-                        ).slice(0, 6000);
-                        setScope(initial);
-                        setConnected(true);
-                        setCode('');
-                        await inspect(initial);
-                      })
-                    }
+                    onClick={openProduct}
                   >
                     {revise
                       ? t('replay.write.improve')
-                      : tr('Open product and review', '打开产品并审阅')}
+                      : tr('Open Chrome and check SiMeet', '打开 Chrome 检查 SiMeet')}
                   </button>
                 </div>
               </>
@@ -470,8 +515,8 @@ export function SpecReview({
                         '请检查实时截图及发现。如需登录，请在 Chrome 中完成登录后继续探索。',
                       )
                     : tr(
-                        'Review the automatic captures. Remove sensitive images before writing.',
-                        '请审阅自动截图并在撰写前移除敏感图片。',
+                        'If Chrome asks you to sign in, finish there and resume the check. Review screenshots before writing.',
+                        '如需登录，请在 Chrome 中完成登录并继续检查。撰写前请审阅截图。',
                       )}
                 </p>
                 <div className={s.gallery}>
@@ -503,7 +548,7 @@ export function SpecReview({
                       {tr('Resume exploration', '继续探索')}
                     </button>
                   )}{' '}
-                  <button disabled={shots.length >= 6} onClick={() => void capture()}>
+                  <button disabled={!shots.length || shots.length >= 6} onClick={() => void capture()}>
                     {tr('Capture screen', '截取画面')}
                   </button>{' '}
                   <button
@@ -543,12 +588,13 @@ export function SpecReview({
                 </small>
                 <button
                   className={s.primary}
-                  disabled={!shots.length || !scope.trim()}
+                  disabled={!shots.some(shot => verified.includes(shot.id)) || !scope.trim()}
                   onClick={() =>
                     void run('write', async () => {
                       if (investigate && shots.length < 6) {
                         const extra = await local('explore', {
                           shot: shots[shots.length - 1].id,
+                          automatic: true,
                           scope,
                         });
                         setInvestigate(false);
@@ -696,8 +742,8 @@ export function SpecReview({
         </>
       )}
       {approval && (
-        <a href={approval} target="_blank" rel="noreferrer">
-          {tr('Open Pilot authorization ↗', '打开 Pilot 授权页 ↗')}
+        <a className={s.primary} href={approval} target="_blank" rel="noreferrer">
+          {t('replay.write.pilotAllow') + ' ↗'}
         </a>
       )}
       {busy && (
@@ -727,6 +773,7 @@ export function SpecReview({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
+      {error && !brief && <button onClick={() => setAttempt(n => n + 1)}>{t('replay.write.retry')}</button>}
       <button disabled={saving} onClick={onCancel}>
         {tr('Cancel review', '取消审阅')}
       </button>

@@ -4866,3 +4866,7 @@
   .infoBody { padding: 14px; }
   .infoFacts { padding: 12px; gap: 12px; }
 }
+
+.writingDialog[data-review] {
+  width: min(620px, calc(100% - 24px));
+}

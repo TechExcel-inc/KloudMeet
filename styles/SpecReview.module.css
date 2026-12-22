@@ -116,3 +116,6 @@
 .options button {
   min-height: 40px;
 }
+
+.review fieldset[hidden] { display: none; }
+.review a.primary { display: block; text-align: center; padding: 10px; border-radius: var(--km-radius-md); }

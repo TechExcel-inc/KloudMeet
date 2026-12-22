@@ -1,3 +1,4 @@
+import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
@@ -145,9 +146,20 @@ export async function POST(req: NextRequest, { params }: Params) {
         });
         return changed.count ? apiJson({ suggestions, suggestedAt }, { headers }) : stale();
       }
+      // Only the subject spans recordings. Never import sibling evidence into a spec or narration.
+      const segments = multiple && recommending ? await prisma.recording.findMany({
+        where: { meetingId: recording.meetingId, deletedAt: null, status: 'READY',
+          teamMemberId: recording.teamMemberId, visibility: recording.visibility },
+        orderBy: { createdAt: 'asc' },
+      }) : [recording];
+      const parts = await Promise.all(segments.map(part =>
+        part.id === recording.id ? lines : loadWritingTranscript(part, memberId)));
+      const subjectKey = recommending ? createHash('sha256')
+        .update(JSON.stringify(parts.map(part => part.map(({ id, speakerName, content }) => [id, speakerName, content]))))
+        .digest('hex') : undefined;
       if (recommending && body?.refresh !== true) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
-        if (saved) {
+        if (saved && saved.subjectKey === subjectKey) {
           const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
           const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
           return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
@@ -196,11 +208,19 @@ export async function POST(req: NextRequest, { params }: Params) {
         }) : [];
         // The products the EAD Pilot knows, so each coding or testing write can name its product.
         await readMeetingScreens(recording, lines);
-        const made = await recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, multiple ? null : meetingClock?.title ?? null, multiple);
-        const saved = await saveWritingSuggestions(recording.id, made, cacheKey);
+        const [made, subject] = await Promise.all([
+          recommendWriting(lines, clock, JSON.stringify(notes).slice(0, 8000), current, products, null, multiple),
+          meetingSubject(parts, callSummaryAI).catch(() => undefined),
+        ]);
+        const segmentTitle = multiple ? made.meetingTitle : undefined;
+        if (subject) {
+          made.meetingTitle = subject;
+          for (const item of made.suggestions) if (isSummaryLevel(item.type)) item.name = subject;
+        }
+        const saved = await saveWritingSuggestions(recording.id, { ...made, segmentTitle, subjectKey: subject ? subjectKey : undefined }, cacheKey);
         // A title edited while the model was working wins.
         const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-        const appliedTitle = multiple ? next : await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
+        const appliedTitle = multiple ? segmentTitle ?? next : await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
         return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
       }
       if (!writing) {
@@ -269,13 +289,22 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
         return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
       }
+      if ((type === 'coding' || type === 'testing') && !regenerating && !source) {
+        return apiJson({ error: 'Review the live product before writing this spec.' }, { status: 409, headers });
+      }
       const newEdition = regenerating && language !== existing?.language;
       if (newEdition) writing.id = randomUUID();
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       if (startedAt) after(async () => {
         if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        const maps = isSummaryLevel(type) && !pilotDraft
+          ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, writingTranscript(evidence))
+              .then(context => context.maps).catch(() => []) : [];
+        const productContext = maps.length
+          ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
+          : undefined;
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {

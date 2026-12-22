@@ -37,7 +37,7 @@ export async function recordingTitles(ids: number[]) {
           item && typeof item === 'object' && !Array.isArray(item) &&
           typeof item.type === 'string' && typeof item.name === 'string'
             ? [{ type: item.type, name: item.name }] : []) : [];
-        const title = summaryMeetingTitle(cards, typeof content.meetingTitle === 'string' ? content.meetingTitle : undefined);
+        const title = typeof content.segmentTitle === 'string' && content.segmentTitle.trim() || summaryMeetingTitle(cards, typeof content.meetingTitle === 'string' ? content.meetingTitle : undefined);
         if (title) titles.set(recordingId, title);
       }
     } catch (error) {

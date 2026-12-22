@@ -1,3 +1,4 @@
+import { matchWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { evidenceText, topicEvidence } from '@/lib/meetingEvidence';
 import { playableSeconds } from '@/lib/recordingControls';
@@ -19,7 +20,7 @@ import {
   writingRevision,
   loadWritings,
 } from '@/lib/replayWriting.server';
-import { DEFAULT_WRITING_VOICE, isWritingLength, isWritingId, meetingLengthSeconds, writingDurationMetadata } from '@/lib/replayWriting';
+import { WRITING_NAME_LIMIT, WRITING_DESCRIPTION_LIMIT, DEFAULT_WRITING_VOICE, isWritingLength, isWritingId, meetingLengthSeconds, writingDurationMetadata } from '@/lib/replayWriting';
 import { specPresentation, validateDraft, type ReviewBrief } from '@/lib/specReview';
 import { putMultipart, screenShotKey, storeClient } from '@/lib/objectStore';
 import { appOrigin } from '@/lib/googleOAuth';
@@ -52,20 +53,31 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   )
     return fail('Invalid topic.');
   const [products, transcript] = await Promise.all([
-    loadEadPilotProducts(req),
+    loadEadPilotProducts(req).catch(() => null),
     loadWritingTranscript(recording, memberId),
   ]);
+  if (!products?.length) return fail('Connect your EAD product catalog, then retry the product check.', 409);
   const cache = suggestionCacheKey(products, transcript);
   const prior =
     body.revise === true ? (await loadWritings(recording.id, false)).find((w) => w.id === id) : undefined;
   if (
     body.revise === true &&
     (!prior?.presentation ||
-      !prior.product ||
       (prior.type !== 'coding' && prior.type !== 'testing'))
   )
     return fail('The source writing is unavailable.', 409);
-  const saved = prior?.presentation
+  const custom = body.customTopic;
+  if (custom && (prior || !/^[0-9a-f-]{36}$/i.test(id) ||
+    typeof custom.name !== 'string' || !custom.name.trim() || custom.name.length > WRITING_NAME_LIMIT ||
+    typeof custom.description !== 'string' || !custom.description.trim() || custom.description.length > WRITING_DESCRIPTION_LIMIT))
+    return fail('Check the spec title and instructions.');
+  const seconds = playableSeconds(recording) ?? meetingLengthSeconds(null, recording.durationSeconds, transcript);
+  const saved = custom ? {
+    meetingSeconds: seconds,
+    suggestedAt: id,
+    suggestions: [{ id, name: String(custom.name), description: String(custom.description), type: 'coding' as const,
+      minutes, choices: [minutes], productId: undefined, sourceIds: transcript.map(line => line.id) }],
+  } : prior?.presentation
     ? {
         meetingSeconds: prior.presentation.meetingSeconds,
         suggestedAt: writingRevision(prior),
@@ -82,7 +94,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           },
         ],
       }
-    : await loadWritingSuggestions(recording.id, cache, playableSeconds(recording) ?? meetingLengthSeconds(null, recording.durationSeconds, transcript));
+    : await loadWritingSuggestions(recording.id, cache, seconds) ??
+      await loadWritingSuggestions(recording.id, suggestionCacheKey(null, transcript), seconds);
   const topic = saved?.suggestions.find((t) => t.id === id);
   if (
     !saved ||
@@ -91,19 +104,25 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     (topic.type !== 'coding' && topic.type !== 'testing')
   )
     return fail('Refresh the suggested topic and review again.', 409);
-  const productId = prior ? topic.productId : body.productId ?? topic.productId;
-  const selected = products?.find(
-    (p) => p.id === productId && p[topic.type as 'coding' | 'testing'],
-  );
-  if (!selected || !/^si\s*meet$/i.test(selected.name.trim()))
-    return fail('This pilot requires a linked SiMeet product.', 409);
+  const productId = prior?.product?.id ?? body.productId ?? topic.productId;
+  const eligible = (products ?? []).filter(p => p[topic.type as 'coding' | 'testing']);
+  if (!eligible.length) return fail('Connect your EAD product catalog, then retry the product check.', 409);
+  const candidates = productId == null
+    ? matchWritingProducts(eligible, topic.name + ' ' + topic.description, transcript.map(l => l.content).join(' '))
+    : eligible.filter(p => p.id === productId);
+  const selected = candidates.length === 1 ? candidates[0] : undefined;
+  if (!selected && action === 'review' && !prior?.product)
+    return reply({ matches: eligible.map(({ id, name }) => ({ id, name })) });
+  if (!selected) return fail('Choose the product for this spec and try again.', 409);
+  if (!/^si\s*meet$/i.test(selected.name.trim()))
+    return fail('Live checks are currently available for SiMeet only. No spec was written.', 409);
   const quota = await checkAiSummaryQuota(memberId);
   if (quota) return quota;
   const product = { id: selected.id, name: selected.name };
   const source = createHash('sha256')
     .update(JSON.stringify([recording.id, memberId, cache, topic, product.id, minutes, saved.suggestedAt]))
     .digest('hex');
-  const relevant = new Set(topic.sourceIds);
+  const relevant = new Set(topic.sourceIds?.length ? topic.sourceIds : transcript.map(line => line.id));
   const lines = transcript
     .filter((l) => relevant.has(l.id))
     .map((l) => ({ id: l.id, sec: Math.max(0, l.offsetSeconds ?? 0), text: l.content }));
