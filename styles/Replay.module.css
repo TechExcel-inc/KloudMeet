@@ -4870,3 +4870,31 @@
 .writingDialog[data-review] {
   width: min(620px, calc(100% - 24px));
 }
+
+.selectedPlaybackDetails { display: none; }
+@media (hover: none), (pointer: coarse) {
+  .editionTags button:is(:hover, :focus-visible) .playbackDetails { display: none; }
+  .selectedPlaybackDetails:not(:empty) {
+    display: block;
+    flex-basis: 100%;
+    color: var(--km-text-muted);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .writingSuggestionCard .writingSuggestClamp {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .writePickerHeader, .suggestionFooter { flex-wrap: wrap; }
+  .suggestionFooter .writingProductField { flex: 1 1 min(100%, 160px); }
+  .editionTags button, .writePickerHeader .primaryBtn, .writingSuggestFold,
+  .suggestionEdit, .durationPicker, .writerSettings select, .writingProductField select {
+    min-height: 40px;
+  }
+  .writingPdfTool { width: 44px; height: 44px; flex-shrink: 0; }
+  .writingSuggestionCard select, .writerSettings select, .writingFields textarea {
+    font-size: 16px;
+  }
+}

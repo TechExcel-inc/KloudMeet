@@ -4,6 +4,7 @@
  *（避免打包瞬间 exe 被锁导致 rcedit 失败）。
  */
 const { spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 
 if (!process.env.ELECTRON_MIRROR) {
@@ -54,12 +55,28 @@ if (isWin && !alreadyPrepackaged) {
       ? ['--project', args[projectIdx + 1]]
       : [];
 
+  // dir 跳过更新配置生成，--prepackaged 又跳过 afterPack。NSIS 封包前补齐。
+  const unpacked = path.join(root, 'dist', 'win-unpacked');
+  const configPath = path.join(unpacked, 'resources', 'app-update.yml');
+  if (!fs.existsSync(configPath)) {
+    const pkg = require(path.resolve(root, projectArgs[1] || '.', 'package.json'));
+    const { publish, win } = pkg.build;
+    if (publish.provider !== 'generic' || !publish.url) throw new Error('Missing generic update feed');
+    const config = {
+      ...publish,
+      updaterCacheDirName: pkg.name.toLowerCase() + '-updater',
+      publisherName: win.signtoolOptions?.publisherName ?? win.publisherName,
+    };
+    // JSON 是 YAML 的子集，electron-updater 可直接读取。
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+  }
+
   const phase2 = runBuilder([
     ...projectArgs,
     '--win',
     'nsis',
     '--prepackaged',
-    path.join(root, 'dist', 'win-unpacked'),
+    unpacked,
   ]);
   process.exit(phase2.status == null ? 1 : phase2.status);
 }

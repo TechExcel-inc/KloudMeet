@@ -1312,6 +1312,9 @@ export function ReplayWritingPanel({
                 <button type="button" className={s.manageLanguages} onClick={() => openDraft(current, current, 'edit')}>
                   {t('replay.write.languagesButton')}
                 </button>}
+              <span className={s.selectedPlaybackDetails} aria-hidden="true">
+                {playbackDetails.find(({ item }) => item.id === selected)?.details}
+              </span>
             </div>}
           </div>
         ) : showingTranscript ? <button className={s.writingSwitch} type="button"
