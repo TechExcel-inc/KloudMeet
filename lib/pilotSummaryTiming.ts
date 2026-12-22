@@ -34,7 +34,7 @@ export class PilotApprovalError extends Error {
   constructor(readonly reason: 'expired' | 'denied') { super('Pilot approval ' + reason); }
 }
 
-async function authorizedPilot(pilotAccount: string, signal: AbortSignal, showApproval: (url: string) => void) {
+export async function pilotAccess(pilotAccount: string, signal: AbortSignal, showApproval: (url: string) => void) {
   const local = (action: string, token = '', data = {}) => fetch(pilot, {
     method: 'POST', signal: AbortSignal.any([signal, AbortSignal.timeout(
       ['connect', 'status', 'poll'].includes(action) ? 12000 : 100000
@@ -60,7 +60,11 @@ async function authorizedPilot(pilotAccount: string, signal: AbortSignal, showAp
       break;
     }
   }
-  return (action: string, data: object) => local(action, token, data);
+  return { token, send: (action: string, data: object) => local(action, token, data) };
+}
+
+async function authorizedPilot(...args: Parameters<typeof pilotAccess>) {
+  return (await pilotAccess(...args)).send;
 }
 
 export async function refineSummaryTiming(endpoint: string, suggestedAt: string, signal: AbortSignal,

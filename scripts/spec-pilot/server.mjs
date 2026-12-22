@@ -139,7 +139,7 @@ async function act(j, b) {
     if (typeof analysis?.scope !== 'string' || !analysis.scope.trim())
       throw Error('Missing review scope.');
     j.opened = true;
-    return { model, autoExplore: true, scope: analysis.scope, id: j.id };
+    return { model, autoExplore: true, canWatch: true, scope: analysis.scope, id: j.id };
   }
   if (b.action === 'capture') {
     if (j.shots.size >= 6) throw Error('Remove a capture first.');
@@ -330,6 +330,11 @@ createServer(async (req, res) => {
         throw Error('Get a fresh pairing code from the local Pilot.');
       if (b.action === 'cancel') {
         await stop(j);
+        return res.end('{}');
+      }
+      // Bringing an authenticated review forward must not interrupt its current check.
+      if (b.action === 'watch' && j.opened) {
+        await j.page.bringToFront();
         return res.end('{}');
       }
       if (j.busy) throw Error('Pilot is busy.');

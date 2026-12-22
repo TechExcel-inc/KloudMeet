@@ -9,7 +9,7 @@ import { validateDraft, type SpecDraft, type ReviewBrief } from './specReview';
 import { WRITING_LANGUAGES, writingLengthLabel, type ReplayWriting, type WritingLanguage } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
-import { assistantIds, assistantNames, type Ready, type Assistant } from './pilotSummaryTiming';
+import { pilotAccess, PilotApprovalError, assistantIds, assistantNames, type Ready } from './pilotSummaryTiming';
 const pilot = 'http://127.0.0.1:5197';
 type Capture = { id: string; image: string };
 const stamp = (sec: number) =>
@@ -20,6 +20,34 @@ async function read(response: Response) {
     throw Error(data?.error || 'Review unavailable. Check your session and retry.');
   return data;
 }
+export function ReviewOptions({ route, target, ready, setRoute, setTarget }: {
+  route: string; target: string; ready?: Ready[];
+  setRoute: (value: string) => void; setTarget: (value: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const tr = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  return <div className={s.options}>
+    <label>
+      {tr('Review with', '使用')}
+      <select value={route} onChange={(e) => setRoute(e.target.value)}>
+        <option value="" disabled>{t('replay.write.assistant')}</option>
+        {assistantIds.map(id => <option key={id} value={id} disabled={!ready?.some(r => r.route === id)}>
+          {assistantNames[id]}{ready?.some(r => r.route === id) ? '' : ' · ' + t('replay.write.offline')}
+        </option>)}
+        <option value="mcp" disabled={!ready?.some(r => r.mcp)}>Codex + EAD Pilot MCP</option>
+      </select>
+    </label>
+    <label>
+      {tr('Product environment', '产品环境')}
+      <select value={target} onChange={(e) => setTarget(e.target.value)}>
+        <option value="https://meet.kloud.cn">Production · meet.kloud.cn</option>
+        <option>http://localhost:3201</option>
+        <option>http://127.0.0.1:3201</option>
+      </select>
+    </label>
+  </div>;
+}
+
 export function SpecReview({
   endpoint,
   id,
@@ -28,7 +56,7 @@ export function SpecReview({
   recordingKey,
   onCancel, onRetry, customTopic,
   onSave,
-  revise = false, initialRoute, ready, initialPrompt, initialLanguage,
+  revise = false, initialRoute, ready, initialPrompt, initialLanguage, initialTarget,
 }: {
   endpoint: string;
   id: string;
@@ -39,7 +67,7 @@ export function SpecReview({
   onRetry: () => void;
   customTopic?: { name: string; description: string };
   initialPrompt?: string; initialLanguage?: WritingLanguage;
-  revise?: boolean; initialRoute?: Assistant; ready?: Ready[];
+  revise?: boolean; initialRoute?: string; initialTarget?: string; ready?: Ready[];
   onSave: (items: ReplayWriting[], outputId: string) => void;
 }) {
   const { locale, t } = useI18n();
@@ -57,89 +85,12 @@ export function SpecReview({
   const [scope, setScope] = useState('');
   const [code, setCode] = useState('');
   const account = useRef('');
-  const grant = useRef('');
-  const [connection, setConnection] = useState<'checking' | 'ready' | 'offline' | 'paired'>(
-    'checking',
-  );
   const [approval, setApproval] = useState('');
-  function remember(token: string) {
-    grant.current = token;
-    setConnection(token ? 'paired' : 'ready');
-    try {
-      if (token) localStorage.setItem(account.current, token);
-      else localStorage.removeItem(account.current);
-    } catch {
-      /* Private browsing can limit storage to this dialog. */
-    }
-  }
-  async function detect(pilotAccount: string) {
-    account.current = 'simeet.pilot.' + pilotAccount;
-    let token = '';
-    try {
-      token = localStorage.getItem(account.current) || '';
-    } catch {}
-    try {
-      const status = await fetch(pilot, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-        body: JSON.stringify({ action: 'status' }),
-        signal: AbortSignal.timeout(4000),
-      }).then(read);
-      remember(status.connected ? token : '');
-    } catch {
-      setConnection('offline');
-    }
-  }
-  async function authorize() {
-    const signal = abort.current!.signal;
-    if (code) {
-      if (!/^[a-f0-9]{48}$/.test(code))
-        throw Error(
-          tr(
-            'Check the single-use code or clear it to connect automatically.',
-            '请检查一次性配对码，或清空后自动连接。',
-          ),
-        );
-      return code;
-    }
-    const popup = grant.current ? null : window.open('about:blank', '_blank');
-    if (popup) popup.opener = null;
-    try {
-      if (grant.current) {
-        if ((await local('status', {}, grant.current)).connected) return grant.current;
-        remember('');
-      }
-      setBusy('pair');
-      const { id, secret } = await local('connect');
-      const href = pilot + '/authorize/' + id;
-      setApproval(href);
-      if (popup && !popup.closed) popup.location.replace(href);
-      const deadline = Date.now() + 120000;
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 800));
-        signal.throwIfAborted();
-        const result = await local('poll', { id }, secret);
-        if (result.state === 'waiting' && Date.now() >= deadline) throw Error(t('replay.write.approval.expired'));
-        if (result.state === 'waiting') continue;
-        if (result.state === 'denied')
-          throw Error(tr('Pilot access declined. No review started.', '已拒绝连接，未启动审阅。'));
-        if (result.state !== 'connected')
-          throw Error(tr('Pilot approval expired. Please try again.', '授权已过期，请重试。'));
-        remember(result.token);
-        return result.token as string;
-      }
-    } finally {
-      setApproval('');
-      try {
-        if (popup && !popup.closed && popup.location.href === 'about:blank') popup.close();
-      } catch {}
-    }
-  }
-  const [route, setRoute] = useState<string>(initialRoute ?? '');
-  useEffect(() => {
-    if (!route && initialRoute) setRoute(initialRoute);
-  }, [route, initialRoute]);
-  const [target, setTarget] = useState('https://meet.kloud.cn');
+  const [canWatch, setCanWatch] = useState(false);
+  const [watchError, setWatchError] = useState(false);
+  const [override, setRoute] = useState<string>();
+  const route = override ?? initialRoute ?? '';
+  const [target, setTarget] = useState(initialTarget ?? 'https://meet.kloud.cn');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [shots, setShots] = useState<Capture[]>([]);
@@ -149,6 +100,7 @@ export function SpecReview({
   const [investigate, setInvestigate] = useState(true);
   const confirmation = useRef('');
   const session = useRef('');
+  const grant = useRef('');
   const abort = useRef<AbortController | null>(null);
   const saving = busy === 'save';
   function local(action: string, extra: object = {}, token = session.current) {
@@ -177,6 +129,7 @@ export function SpecReview({
     } catch (e) {
       if (!controller.signal.aborted)
         setError(
+          e instanceof PilotApprovalError ? t('replay.write.approval.' + e.reason) :
           e instanceof TypeError
             ? tr(
                 'Start the local SiMeet Pilot and allow local network access.',
@@ -189,6 +142,7 @@ export function SpecReview({
     } finally {
       if (abort.current === controller) {
         abort.current = null;
+        setApproval('');
         setBusy('');
       }
     }
@@ -199,9 +153,7 @@ export function SpecReview({
       if (!abort.current || abort.current.signal.aborted) return;
       if (Array.isArray(evidence.matches)) { setMatches(evidence.matches); return; }
       setMatches([]);
-      setBusy('detect');
-      await detect(pilotAccount);
-      if (!abort.current || abort.current.signal.aborted) return;
+      account.current = pilotAccount;
       setBrief(evidence);
       if (revise) {
         setPrompt(initialPrompt || prompt || '');
@@ -237,12 +189,18 @@ export function SpecReview({
   function openProduct() {
     if (!brief) return;
     started.current = true;
+    setRoute(route);
     void run('open', async () => {
       if (!route) throw Error(t('replay.write.assistant'));
       if (revise && !prompt.trim())
         throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
-      const authorization = await authorize();
-      abort.current!.signal.throwIfAborted();
+      const signal = abort.current!.signal;
+      if (code && !/^[a-f0-9]{48}$/.test(code)) throw Error(tr('Check the pairing code.', '请检查配对码。'));
+      const authorization = code || (await pilotAccess(account.current, signal, url => {
+        setApproval(url);
+        if (url) setBusy('pair');
+      })).token;
+      signal.throwIfAborted();
       setBusy('open');
       const data = await local(
         'open',
@@ -270,7 +228,9 @@ export function SpecReview({
           ),
         );
       }
+      grant.current = code ? '' : authorization;
       session.current = data.id;
+      setCanWatch(data.canWatch === true);
       if (route !== 'mcp') try { localStorage.setItem('kloudmeet-ai-write-assistant', route); } catch {}
       const initial = (
         revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
@@ -281,14 +241,13 @@ export function SpecReview({
       await inspect(initial);
     });
   }
-  // A previous grant covers the read-only walkthrough. Do not reopen on rerender or retry without consent.
   const started = useRef(false);
+  const available = ready?.some(r => route === 'mcp' ? r.mcp : r.route === route);
   useEffect(() => {
-    if (started.current || revise || !brief || busy || error || connected || connection !== 'paired' ||
-        !route || !ready?.some(r => r.route === route)) return;
-    started.current = true;
+    // Generating a new spec starts the check. Revisions keep their editable prompt.
+    if (started.current || revise || !brief || busy || error || connected || !available) return;
     openProduct();
-  }, [brief, busy, error, connected, connection, route, ready, revise]);
+  }, [brief, busy, error, connected, available, revise]);
 
   const capture = (explore = false) =>
     run(explore ? 'explore' : 'capture', async () => {
@@ -305,7 +264,7 @@ export function SpecReview({
       if (data.finding) setScope((value) => value + '\n' + data.finding);
     });
   const steps = [tr('Evidence', '依据'), tr('Walkthrough', '产品演示'), tr('Draft', '草稿')];
-  const stage = draft ? 2 : connected ? 1 : 0;
+  const stage = draft ? 2 : connected || busy === 'open' ? 1 : 0;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.scrollIntoView({ block: 'start' });
@@ -320,9 +279,13 @@ export function SpecReview({
         ))}
       </header>
       {!connected && <p>{tr(
-        'Pilot X will match the product, open Chrome and check the controls discussed in the meeting. You can watch live and sign in there if asked. It will use read-only checks and screenshots to draft the changes and acceptance tests.',
-        'Pilot X 将匹配产品，在 Chrome 中打开相关界面，按会议讨论的内容进行只读检查。你可以实时观看，如需登录请在该窗口完成。检查结果和截图将用于编写改进方案和验收测试。',
+        'Pilot X runs read-only checks in a separate Chrome window. It shares meeting excerpts and screenshots with the selected assistant to draft changes and acceptance tests.',
+        'Pilot X 将在独立的 Chrome 窗口中只读检查会议讨论的功能，并将会议片段和截图交给所选助手，用于编写改进方案和验收测试。',
       )}</p>}
+      {canWatch && !draft && <button type="button" onClick={async () => {
+        try { await local('watch'); setWatchError(false); } catch { setWatchError(true); }
+      }}>{tr('Watch Live', '观看实时检查')}</button>}
+      {watchError && <small>{tr('Switch to the Pilot Chrome window to watch.', '请切换到 Pilot 的 Chrome 窗口观看。')}</small>}
       {!brief && !busy && matches.length > 0 && (
         <label>{tr('Which product should Pilot X check?', '请选择需要检查的产品')}
           <select value={matchedId ?? ''} onChange={event => {
@@ -378,12 +341,12 @@ export function SpecReview({
               })}
             </details>}
           </details>
-          {!connected && (connection === 'offline' || ready?.length === 0) && (
-            <button onClick={() => { onRetry(); void detect(account.current.slice('simeet.pilot.'.length)); }}>
-              {t('replay.write.connect')}
-            </button>
-          )}
-          <fieldset hidden={!!approval || busy === 'open'} disabled={!!busy}>
+          {!connected && !busy && ready && !available && <>
+            <p role="status">{t('replay.write.pilotUnavailable')}</p>
+            <button onClick={onRetry}>{t('replay.write.connect')}</button>
+          </>}
+          {(connected || revise || error || (!!ready?.length && !available)) && !approval && busy !== 'open' && (
+          <fieldset disabled={!!busy}>
             {!connected ? (
               <>
                 {revise && (
@@ -397,8 +360,7 @@ export function SpecReview({
                     />
                   </label>
                 )}
-                <div className={s.options}>
-                  {revise && (
+                {revise && (
                     <label>
                       {t('replay.write.language')}
                       <select
@@ -412,97 +374,26 @@ export function SpecReview({
                         ))}
                       </select>
                     </label>
-                  )}
-                  <label>
-                    {tr('Product environment', '产品环境')}
-                    <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                      <option value="https://meet.kloud.cn">Production · meet.kloud.cn</option>
-                      <option>http://localhost:3201</option>
-                      <option>http://127.0.0.1:3201</option>
-                    </select>
-                  </label>
-                </div>
-                {connection === 'paired' ? (
-                  <div className={s.options}>
-                    <strong>{tr('Pilot connected', 'Pilot 已连接')}</strong>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void run('disconnect', async () => {
-                          await local('disconnect', {}, grant.current);
-                          remember('');
-                        })
-                      }
-                    >
-                      {tr('Disconnect', '断开连接')}
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <small>
-                      {connection === 'checking'
-                        ? tr('Checking local Pilot…', '正在检查本地 Pilot…')
-                        : connection === 'offline'
-                          ? tr(
-                              'Pilot unavailable. Start the updated local Pilot and allow local network access, then try again.',
-                              '请启动最新版本地 Pilot 并允许访问本地网络，然后重试。',
-                            )
-                          : tr(
-                              'On first use, choose Allow and continue in the Pilot tab. This browser can reconnect for up to 7 days or until Pilot restarts.',
-                              '首次使用时，请在 Pilot 标签页选择允许并继续。连接最多保留七天，重启 Pilot 后需重新授权。',
-                            )}
-                    </small>
-                    <details
-                      onToggle={(e) => {
-                        if (!e.currentTarget.open) setCode('');
-                      }}
-                    >
-                      <summary>{tr('Use a pairing code instead', '改用配对码')}</summary>
-                      <label>
-                        <a href={pilot} target="_blank" rel="noreferrer">
-                          {tr('Get a single-use code ↗', '获取一次性配对码 ↗')}
-                        </a>
-                        <input
-                          type="password"
-                          autoComplete="off"
-                          placeholder={tr('Paste pairing code', '粘贴配对码')}
-                          value={code}
-                          onChange={(e) => setCode(e.target.value.trim())}
-                        />
-                      </label>
-                    </details>
-                  </>
                 )}
-                <p>
-                  {revise
-                    ? tr(
-                        'Starting shares the meeting evidence above, the current spec and new screenshots with Pilot X. If Chrome prompts you, sign in there. Review the evidence before writing and approve the draft before saving.',
-                        '启动后将向 Pilot X 发送上述会议依据、现有规格和新截图。如有提示，请在 Chrome 登录。撰写前可审核依据，保存前需批准草稿。',
-                      )
-                    : tr(
-                        'Starting shares the meeting evidence above and fresh screenshots with the selected assistant. Sign in directly in the new Chrome window.',
-                        '打开产品将向所选助手发送上述会议依据和新截图。请在新 Chrome 窗口中直接登录。',
-                      )}
-                </p>
-                <div className={s.options}>
+                {error && <details>
+                  <summary>{tr('Use a pairing code instead', '改用配对码')}</summary>
                   <label>
-                    {tr('Review with', '使用')}
-                    <select value={route} onChange={(e) => setRoute(e.target.value)}>
-                      <option value="" disabled>{t('replay.write.assistant')}</option>
-                      {assistantIds.map(id => <option key={id} value={id} disabled={!ready?.some(r => r.route === id)}>
-                        {assistantNames[id]}{ready?.some(r => r.route === id) ? '' : ' · ' + t('replay.write.offline')}
-                      </option>)}
-                      <option value="mcp" disabled={!ready?.some(r => r.mcp)}>Codex + EAD Pilot MCP</option>
-                    </select>
+                    <a href={pilot} target="_blank" rel="noreferrer">{tr('Get a single-use code ↗', '获取一次性配对码 ↗')}</a>
+                    <input type="password" autoComplete="off" value={code}
+                      placeholder={tr('Paste pairing code', '粘贴配对码')}
+                      onChange={e => setCode(e.target.value.trim())} />
                   </label>
+                </details>}
+                <div>
+                  <ReviewOptions route={route} target={target} ready={ready} setRoute={setRoute} setTarget={setTarget} />
                   <button
                     className={s.primary}
-                    disabled={!route || !ready?.some(r => route === 'mcp' ? r.mcp : r.route === route)}
+                    disabled={!available}
                     onClick={openProduct}
                   >
                     {revise
                       ? t('replay.write.improve')
-                      : tr('Open Chrome and check SiMeet', '打开 Chrome 检查 SiMeet')}
+                      : t('replay.write.retry')}
                   </button>
                 </div>
               </>
@@ -738,7 +629,7 @@ export function SpecReview({
                 </button>
               </>
             )}
-          </fieldset>
+          </fieldset>)}
         </>
       )}
       {approval && (
@@ -746,6 +637,7 @@ export function SpecReview({
           {t('replay.write.pilotAllow') + ' ↗'}
         </a>
       )}
+      {!busy && brief && !connected && !ready && <p role="status">{t('replay.write.checkPilot')}</p>}
       {busy && (
         <p role="status">
           {(
@@ -755,13 +647,13 @@ export function SpecReview({
                     'Preparing an AI prompt from the meeting and current spec…',
                     '正在根据会议和现有规格生成提示词…',
                   )
-                : tr('Loading meeting evidence…', '正在加载会议依据…'),
-              detect: tr('Checking local Pilot…', '正在检查本地 Pilot…'),
+                : tr('Matching the product and reviewing the meeting…', '正在匹配产品并分析会议内容…'),
+
               pair: tr(
                 'Waiting for approval in Pilot. Your review will start automatically.',
                 '正在等待 Pilot 授权。批准后审阅将自动开始。',
               ),
-              open: tr('Opening Chrome and reviewing evidence…', '正在打开 Chrome 并审阅依据…'),
+              open: tr('Starting the live SiMeet check…', '正在启动 SiMeet 实时检查…'),
               write: tr('Writing scenes and timing annotations…', '正在撰写场景和标注…'),
               save: tr('Saving approved spec…', '正在保存…'),
               explore: tr(
@@ -774,6 +666,15 @@ export function SpecReview({
       )}
       {error && <p role="alert">{error}</p>}
       {error && !brief && <button onClick={() => setAttempt(n => n + 1)}>{t('replay.write.retry')}</button>}
+      {grant.current && !busy && <details>
+        <summary>{tr('Pilot X access', 'Pilot X 访问权限')}</summary>
+        <button type="button" onClick={() => void run('disconnect', async () => {
+          await local('disconnect', {}, grant.current);
+          try { localStorage.removeItem('simeet.pilot.' + account.current); } catch { /* Session only. */ }
+          grant.current = '';
+          onCancel();
+        })}>{t('profile.disconnect')}</button>
+      </details>}
       <button disabled={saving} onClick={onCancel}>
         {tr('Cancel review', '取消审阅')}
       </button>
