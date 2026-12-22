@@ -240,7 +240,7 @@ export function DashboardView({
   const [jumpDate, setJumpDate] = useState<Ymd | null>(null);
   const [datePicker, setDatePicker] = useState<{ anchor: HTMLElement; day: Ymd } | null>(null);
   // The list scrolls inside its card; a new page, size, scope or date starts at the top
-  const [expandedMeeting, setExpandedMeeting] = useState<number>();
+  const [segmentExpansion, setSegmentExpansion] = useState<Partial<Record<number, boolean>>>({});
   const meetingListScrollRef = useRef<HTMLDivElement>(null);
   const savedList = useRef<ListPlace | null>(null);
   useLayoutEffect(() => {
@@ -252,7 +252,7 @@ export function DashboardView({
     setMeetingScope(place.scope);
     setJumpDate(place.jump);
     setSelectedMeetingId(place.selected);
-    if (place.selected != null) setExpandedMeeting(place.selected);
+    if (place.selected != null) setSegmentExpansion({ [place.selected]: true });
   }, []);
   useEffect(() => {
     if (savedList.current) return;
@@ -1197,8 +1197,8 @@ export function DashboardView({
     const recording = segments.find(row => row.status === 'READY');
     const processingRecording = !recording && segments.find(row => row.status !== 'READY');
     const multiple = segments.length > 1;
-    const expanded = expandedMeeting === m.id;
-    const toggleSegments = () => setExpandedMeeting(expanded ? undefined : m.id);
+    const expanded = segmentExpansion[m.id] ?? multiple;
+    const toggleSegments = () => setSegmentExpansion(prev => ({ ...prev, [m.id]: !expanded }));
     const isHost = m.createdByMemberId === user.id;
     const isLive = !!m.isActive;
     const canceled = m.status === 'CANCELED';

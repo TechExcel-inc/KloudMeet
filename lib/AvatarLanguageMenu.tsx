@@ -25,22 +25,26 @@ export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
     }
   };
 
-  const placeLang = () => {
+  const placeLang = React.useCallback(() => {
     const rect = langAnchorRef.current?.getBoundingClientRect();
     if (!rect) return;
-    const flyoutWidth = 168;
+    const flyoutWidth = flyoutRef.current?.offsetWidth || 168;
+    const halfHeight = (flyoutRef.current?.offsetHeight || 0) / 2;
     const gap = 8;
     const openLeft = rect.left >= flyoutWidth + gap + 8;
     setLangStyle({
       position: 'fixed',
-      top: Math.min(Math.max(8, rect.top + rect.height / 2), window.innerHeight - 8),
+      top: Math.min(Math.max(8 + halfHeight, rect.top + rect.height / 2), window.innerHeight - 8 - halfHeight),
+      maxHeight: 'calc(100dvh - 16px)',
+      overflowY: 'auto',
+      boxSizing: 'border-box',
       transform: 'translateY(-50%)',
       zIndex: 13000,
       ...(openLeft
         ? { right: window.innerWidth - rect.left + gap, left: 'auto' }
         : { left: Math.min(rect.right + gap, window.innerWidth - flyoutWidth - 8), right: 'auto' }),
     });
-  };
+  }, [flyoutRef]);
 
   const openLang = () => {
     clearLangClose();
@@ -53,8 +57,9 @@ export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
     langCloseTimerRef.current = setTimeout(() => setLanguageOpen(false), 120);
   };
 
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!languageOpen) return;
+    placeLang();
     const onMove = () => placeLang();
     window.addEventListener('resize', onMove);
     window.addEventListener('scroll', onMove, true);
@@ -62,7 +67,7 @@ export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
       window.removeEventListener('resize', onMove);
       window.removeEventListener('scroll', onMove, true);
     };
-  }, [languageOpen]);
+  }, [languageOpen, placeLang]);
 
   useEffect(() => () => clearLangClose(), []);
 
@@ -71,8 +76,8 @@ export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
       <div
         ref={langAnchorRef}
         className={styles.langMenuAnchor}
-        onMouseEnter={openLang}
-        onMouseLeave={scheduleCloseLang}
+        onPointerEnter={event => { if (event.pointerType === 'mouse') openLang(); }}
+        onPointerLeave={event => { if (event.pointerType === 'mouse') scheduleCloseLang(); }}
       >
         <button
           type="button"
@@ -101,8 +106,8 @@ export function AvatarLanguageMenu({ flyoutRef, closeMenu, menuStyles }: {
           style={langStyle}
           role="listbox"
           aria-label={t('eadPilot.language')}
-          onMouseEnter={openLang}
-          onMouseLeave={scheduleCloseLang}
+          onPointerEnter={event => { if (event.pointerType === 'mouse') openLang(); }}
+          onPointerLeave={event => { if (event.pointerType === 'mouse') scheduleCloseLang(); }}
         >
           {LOCALE_OPTIONS.map((option) => {
             const selected = option.code === locale;

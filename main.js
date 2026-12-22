@@ -718,10 +718,12 @@ function setupAutoUpdater() {
     if (firstAnnounce) {
       updateAnnouncedVersion = version;
       updateDownloadedDialogShown = false;
-      lastUpdaterProgressRounded = -1;
     }
     ensureUpdateProgressWindow();
-    if (firstAnnounce) broadcastUpdateDownloadProgress({ percent: 0, version });
+    if (!pendingUpdateProgressPayload || firstAnnounce) {
+      lastUpdaterProgressRounded = -1;
+      broadcastUpdateDownloadProgress({ percent: 0, version });
+    }
     appendStartupLog(`[updater] update-available ${version}`);
   });
 
@@ -806,12 +808,12 @@ function getAppPageOrigin() {
   return app.isPackaged ? REMOTE_ORIGIN : APP_ORIGIN;
 }
 
-function loadMainContents(url) {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
+function loadAppContents(url, win = mainWindow) {
+  if (!win || win.isDestroyed()) return;
   const remote = typeof url === 'string' && url.startsWith('https://');
   const pending = remote
-    ? mainWindow.loadURL(url, { extraHeaders: REMOTE_NO_CACHE_HEADERS })
-    : mainWindow.loadURL(url);
+    ? win.loadURL(url, { extraHeaders: REMOTE_NO_CACHE_HEADERS })
+    : win.loadURL(url);
   pending.catch((err) => {
     appendStartupLog(`loadURL failed ${url}: ${err instanceof Error ? err.message : String(err)}`);
   });
@@ -824,7 +826,7 @@ function navigateMainToDeepLink(rawUrl) {
     mainWindow.focus();
     // kloudmeet://open has no room: bringing the window up is all it asks for
     if (parsed) {
-      loadMainContents(`${getAppPageOrigin()}/rooms/${encodeURIComponent(parsed.room)}${parsed.search}`);
+      loadAppContents(`${getAppPageOrigin()}/rooms/${encodeURIComponent(parsed.room)}${parsed.search}`);
     }
   } else if (parsed) {
     pendingDeepLink = rawUrl;
@@ -854,7 +856,7 @@ function getInitialMainWindowUrl() {
  * one-time code via kloudmeet://auth?code=…, which it redeems with a PKCE verifier only it knows.
  */
 const GOOGLE_SIGN_IN_TTL_MS = 15 * 60 * 1000;
-/** @type {{ verifier: string, startedAt: number } | null} */
+/** @type {{ verifier: string, startedAt: number, win: import("electron").BrowserWindow } | null} */
 let pendingGoogleSignIn = null;
 
 function isGoogleSignInStart(rawUrl) {
@@ -866,10 +868,18 @@ function isGoogleSignInStart(rawUrl) {
   }
 }
 
-function startGoogleSignInInBrowser(rawUrl) {
+function attachDesktopSignIn(win) {
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isGoogleSignInStart(url)) return;
+    event.preventDefault();
+    startGoogleSignInInBrowser(url, win);
+  });
+}
+
+function startGoogleSignInInBrowser(rawUrl, win) {
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  pendingGoogleSignIn = { verifier, startedAt: Date.now() };
+  pendingGoogleSignIn = { verifier, startedAt: Date.now(), win };
 
   const params = new URLSearchParams({ desktop: challenge });
   try {
@@ -898,11 +908,12 @@ async function completeGoogleSignIn(code) {
   const origin = getAppPageOrigin();
   const pending = pendingGoogleSignIn;
   pendingGoogleSignIn = null;
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
-  }
-  const fail = (message) => loadMainContents(`${origin}/?${new URLSearchParams({ error: message }).toString()}`);
+  // A replay opened from a meeting must never replace the meeting on sign-in.
+  const win = pending?.win ?? mainWindow;
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  const fail = (message) => loadAppContents(`${origin}/?${new URLSearchParams({ error: message }).toString()}`, win);
 
   if (!pending || Date.now() - pending.startedAt > GOOGLE_SIGN_IN_TTL_MS) {
     fail('Google sign-in expired. Please try again.');
@@ -921,7 +932,7 @@ async function completeGoogleSignIn(code) {
     }
     const params = new URLSearchParams({ sso_token: data.token });
     if (typeof data.next === 'string' && data.next) params.set('next', data.next);
-    loadMainContents(`${origin}/?${params.toString()}`);
+    loadAppContents(`${origin}/?${params.toString()}`, win);
   } catch (e) {
     appendStartupLog(`google sign-in exchange failed: ${e instanceof Error ? e.message : String(e)}`);
     fail('Network error. Please try again.');
@@ -2453,15 +2464,13 @@ function createWindows() {
     }
     return { action: 'allow' };
   });
+  attachDesktopSignIn(mainWindow);
   mainWindow.webContents.on('did-create-window', (win, details) => {
-    if (details.frameName === MINI_WINDOW_NAME) setupMiniWindow(win);
-  });
-
-  // "Continue with Google" → system browser (Google blocks sign-in in embedded windows).
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!isGoogleSignInStart(url)) return;
-    event.preventDefault();
-    startGoogleSignInInBrowser(url);
+    if (details.frameName === MINI_WINDOW_NAME) return setupMiniWindow(win);
+    // Only first-party AI Write and replay windows use the desktop sign-in handoff.
+    const url = URL.parse(details.url);
+    if (url?.origin !== getAppPageOrigin() || !/^\/(AIWriter|recordings)\//.test(url.pathname)) return;
+    attachDesktopSignIn(win);
   });
 
   const { width, height } = require('electron').screen.getPrimaryDisplay().bounds;
@@ -2549,7 +2558,7 @@ function createWindows() {
     overlayWindow = null;
   });
 
-  loadMainContents(getInitialMainWindowUrl());
+  loadAppContents(getInitialMainWindowUrl());
   overlayWindow.loadURL(`${APP_ORIGIN}/overlay.html`);
 
   mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {

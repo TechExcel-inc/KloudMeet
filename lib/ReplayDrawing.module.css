@@ -123,11 +123,15 @@
   padding: 3px 8px;
   pointer-events: none;
 }
-@media (max-width: 740px) {
-  .bar button {
+@media (max-width: 740px), (pointer: coarse) {
+  .bar { height: 44px; }
+  .tools button, .tools input, .bar > button {
     padding: 4px;
-    min-width: 29px;
+    min-width: 42px;
+    height: 40px;
+    box-sizing: border-box;
   }
+  .tools { overscroll-behavior-x: contain; scrollbar-width: none; }
 }
 .canvas {
   position: absolute;

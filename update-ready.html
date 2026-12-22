@@ -74,7 +74,15 @@
         } catch (_) {}
         var api = window.updateReady;
         document.getElementById('now').onclick = function () {
-          if (api && typeof api.installNow === 'function') api.installNow();
+          if (!api || typeof api.installNow !== 'function') return;
+          document.querySelector('h1').textContent = '正在启动安装程序';
+          document.getElementById('line').textContent = '应用即将关闭，安装完成后会自动重启。';
+          var actions = document.querySelector('.actions');
+          var progress = document.createElement('progress');
+          progress.style.width = '100%';
+          progress.setAttribute('aria-label', '正在启动安装程序');
+          actions.replaceChildren(progress);
+          setTimeout(function () { api.installNow(); }, 500);
         };
         document.getElementById('later').onclick = function () {
           if (api && typeof api.installLater === 'function') api.installLater();
