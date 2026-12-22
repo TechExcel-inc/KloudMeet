@@ -45,9 +45,9 @@ export async function pilotAccess(pilotAccount: string, signal: AbortSignal, sho
   let token = '';
   try { token = localStorage.getItem(key) || ''; } catch { /* Session only. */ }
   if (!token || !(await local('status', token)).connected) {
-    const { id, secret } = await local('connect');
+    const { id, secret, inlineApproval } = await local('connect');
     const deadline = Date.now() + 120000;
-    showApproval(pilot + '/authorize/' + id);
+    showApproval(pilot + '/authorize/' + id + (inlineApproval ? '/inline' : ''));
     for (;;) {
       await new Promise(resolve => setTimeout(resolve, 900));
       signal.throwIfAborted();

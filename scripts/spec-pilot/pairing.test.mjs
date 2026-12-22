@@ -56,8 +56,12 @@ it('accepts native and UTF-8 forms only from the local approval page', async () 
     const base = 'http://127.0.0.1:' + server.address().port;
     for (const decision of ['deny', 'allow']) {
       const { id, secret } = store.request(origin);
-      const url = base + '/authorize/' + id;
-      const page = await (await fetch(url)).text();
+      const url = base + '/authorize/' + id + (decision === 'allow' ? '/inline' : '');
+      const response = await fetch(url);
+      expect(response.headers.get('content-security-policy')).toContain(
+        'frame-ancestors ' + (decision === 'allow' ? origin : "'none'") + ';',
+      );
+      const page = await response.text();
       expect(page).toContain('Allow and continue');
       expect(page).not.toContain(secret);
       const body = new URLSearchParams({

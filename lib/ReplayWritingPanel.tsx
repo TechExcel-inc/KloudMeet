@@ -4,7 +4,7 @@ import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
-import { ReviewOptions, SpecReview } from './SpecReviewPanel';
+import { PilotApproval, SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -155,8 +155,6 @@ export function ReplayWritingPanel({
   }
   const [ready, setReady] = useState<Ready[]>();
   const [route, setRoute] = useState<Assistant | ''>('');
-  const [reviewRoute, setReviewRoute] = useState<string>();
-  const [reviewTarget, setReviewTarget] = useState('https://meet.kloud.cn');
   const [meetingOnly, setMeetingOnly] = useState(false);
   const assistant = meetingOnly ? '' : route;
   const writerReady = meetingOnly || (!!ready && !!assistant);
@@ -487,15 +485,6 @@ export function ReplayWritingPanel({
     } finally { setApprovalUrl(''); setPilotPhase(undefined); }
   }
   const proposing = draft?.custom && !draft.plans;
-  function reviewSettings() {
-    const selectedRoute = reviewRoute ?? route;
-    return <details className={s.writerSettings}>
-      <summary>{t('replay.write.assistant')} · {selectedRoute === 'mcp' ? 'Codex + EAD Pilot MCP' :
-        selectedRoute ? assistantNames[selectedRoute as Assistant] : 'Pilot X'}</summary>
-      <ReviewOptions route={selectedRoute} setRoute={setReviewRoute} target={reviewTarget} setTarget={setReviewTarget} ready={ready} />
-    </details>;
-  }
-
   function assistantField() {
     return <div className={s.summaryPilot}>
       <label className={s.writingProductField}>{t('replay.write.assistant')}
@@ -905,7 +894,7 @@ export function ReplayWritingPanel({
       {failedWrite && <p role="alert">{failedWrite} · {t('replay.write.startFailed')}</p>}
       <SpecReview initialPrompt={review.initialPrompt} initialLanguage={review.initialLanguage}
       customTopic={review.customTopic ? {name: review.name, description: review.description} : undefined}
-      initialRoute={reviewRoute ?? route} initialTarget={reviewTarget} ready={ready} key={review.id} endpoint={endpoint} id={review.id} productId={review.productId}
+      initialRoute={route} ready={ready} key={review.id} endpoint={endpoint} id={review.id} productId={review.productId}
       minutes={review.minutes} recordingKey={recordingKey} revise={writings.some(w=>w.id===review.id && w.status==='READY')}
       onCancel={cancelDialog} onRetry={() => setRefresh(n => n+1)}
       onSave={(items,outputId) => {
@@ -1033,7 +1022,6 @@ export function ReplayWritingPanel({
             </div>}
           </section>;
         })}
-        {pickedSuggestions.some(isSpec) && reviewSettings()}
         {pickedSuggestions.some(item => item.type === 'recap') && <details className={s.writerSettings} open={pilotUnavailable || pilotFailed || approvalIssue || approvalUrl || (saving && assistant) ? true : undefined}>
           <summary>{t('replay.write.assistant')} · {assistant ? assistantNames[assistant] : t(meetingOnly ? 'replay.write.meetingOnly' : ready ? 'replay.write.pilotUnavailable' : 'replay.write.checkPilot')}</summary>
           {assistantField()}
@@ -1225,18 +1213,20 @@ export function ReplayWritingPanel({
   return (
     <div className={s.tabBody}>
       <dialog ref={approvalDialog} className={s.writingDialog + ' ' + s.pilotApproval}
-        aria-labelledby="pilot-approval-title" aria-describedby="pilot-approval-help"
+        aria-labelledby="pilot-approval-title" aria-describedby={approvalUrl.endsWith('/inline') ? undefined : 'pilot-approval-help'}
         onCancel={event => { event.preventDefault(); timingRequest.current?.abort(); }}>
         <div className={s.writingDialogHeader}>
           <h2 id="pilot-approval-title">{t('replay.write.approvalTitle')}</h2>
           <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')}
             onClick={() => timingRequest.current?.abort()}><X aria-hidden="true" /></button>
         </div>
-        <p id="pilot-approval-help">{t('replay.write.awaitApproval')}</p>
-        <div className={s.writingActions}>
-          <button type="button" className={s.replayBtn} onClick={() => timingRequest.current?.abort()}>{t('common.cancel')}</button>
-          <a className={s.primaryBtn} href={approvalUrl || undefined} target="_blank" rel="noopener noreferrer">{t('replay.write.pilotAllow')} ↗</a>
-        </div>
+        {approvalUrl.endsWith('/inline') ? <PilotApproval url={approvalUrl} /> : <>
+          <p id="pilot-approval-help">{t('replay.write.awaitApproval')}</p>
+          <div className={s.writingActions}>
+            <button type="button" className={s.replayBtn} onClick={() => timingRequest.current?.abort()}>{t('common.cancel')}</button>
+            <a className={s.primaryBtn} href={approvalUrl || undefined} target="_blank" rel="noopener noreferrer">{t('replay.write.pilotAllow')} ↗</a>
+          </div>
+        </>}
       </dialog>
       {pdfViewer && <dialog ref={pdfViewerDialog} className={s.writingPdfViewer}
         aria-labelledby="writing-pdf-title" onClose={() => {
@@ -1693,7 +1683,7 @@ export function ReplayWritingPanel({
               </label>
             )}
             </>}
-            {draft.mode === 'new' && !proposing && (isSpec(draft) ? reviewSettings() : draft.type === 'recap' && assistantField())}
+            {draft.mode === 'new' && !proposing && draft.type === 'recap' && assistantField()}
           </fieldset>
           {requestFailed && !pilotFailed && <p className={s.writingDialogError} role="alert">
             {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}

@@ -1,6 +1,6 @@
 # SiMeet coding spec pilot
 
-Select a SiMeet Coding and Testing Spec and choose **Generate Writing**. The optional **Write with** settings let you choose the assistant and product environment before generation. Meeting summaries run independently. **Review in Product** on a saved spec preserves the original and lets you edit the revision prompt.
+Select a SiMeet Coding and Testing Spec and choose **Generate Writing**. In the review dialog, choose an assistant under **Continue with** and select **Continue**. The review uses the current SiMeet environment. Meeting summaries run independently. **Review in Product** on a saved spec preserves the original and lets you edit the revision prompt.
 
 ## Run the local bridge
 
@@ -14,7 +14,7 @@ For a different checkout set `EAD_PILOT_ROOT` and adjust the env-file argument. 
 
 ## Walkthrough and approval
 
-1. Pilot X matches the product. If prompted, choose **Allow access in Pilot X** and approve in the local tab. The review continues automatically. A declined or expired request requires an explicit retry.
+1. Pilot X matches the product. On first use, select **Allow and continue** in the dialog. Older versions of the bridge may ask you to connect in a separate tab. The review continues automatically. A declined or expired request requires an explicit retry.
 2. Pilot X opens a separate Chrome window for read-only checks. **Watch Live** brings that window forward when supported by the bridge. If asked, sign in there and resume exploration.
 3. The selected assistant receives meeting evidence and screenshots to inspect the controls. Review the findings, remove sensitive captures and confirm the scope before drafting.
 4. Review the draft and choose **Approve and Save** to save it. Closing the review discards unsaved work.

@@ -313,7 +313,7 @@ createServer(async (req, res) => {
         timingBusy = false;
       }
     }
-    if (b.action === 'connect') return res.end(JSON.stringify(connections.request(origin)));
+    if (b.action === 'connect') return res.end(JSON.stringify({ ...connections.request(origin), inlineApproval: true }));
     if (b.action === 'poll') return res.end(JSON.stringify(connections.poll(origin, b.id, token)));
     if (b.action === 'disconnect') {
       connections.revoke(origin, token);

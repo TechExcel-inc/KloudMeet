@@ -58,24 +58,29 @@ export function pairing() {
 }
 
 export async function approvalPage(req, res, store, host) {
-  const match = /^\/authorize\/([a-f0-9]{48})$/.exec(req.url);
+  const match = /^\/authorize\/([a-f0-9]{48})(\/inline)?(\?lang=zh)?$/.exec(req.url);
   if (!match) return false;
   const id = match[1],
     entry = store.lookup(id);
+  // The server only issues requests for allowlisted SiMeet origins. The form
+  // and its nonce stay on Pilot, even when embedded in the review dialog.
+  const inline = !!match[2], zh = !!match[3];
+  const ancestor = inline && entry ? entry.origin : "'none'";
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'; style-src 'unsafe-inline'",
+    `default-src 'none'; frame-ancestors ${ancestor}; form-action 'self'; base-uri 'none'; style-src 'unsafe-inline'`,
   );
-  let body = 'This request has expired. Return to SiMeet and try again.';
+  let body = zh ? '连接已过期，请重试。' : 'Connection expired. Please try again.';
   if (entry && req.method === 'GET') {
-    body = `<h2>Allow ${entry.origin} to use Pilot?</h2>
-    <p>When you refine AI Write suggestions, Pilot sends transcript excerpts to Astra. When you start a review, Pilot can open SiMeet in Chrome, inspect read-only controls and send meeting excerpts, the spec and screenshots to Astra.</p>
-    <p>This browser can reconnect for up to 7 days, until Pilot restarts or you disconnect in SiMeet.</p>
+    const site = entry.origin === 'https://meet.kloud.cn' ? 'SiMeet' : entry.origin;
+    body = `<strong>${zh ? '将 ' + site + ' 连接到 Pilot X？' : 'Connect ' + site + ' to Pilot X?'}</strong>
+    <p>${zh ? '所选助手可使用会议片段和产品截图。此浏览器最多可保持连接 7 天，重启 Pilot X 或断开连接后失效。' :
+      'Your assistant can use meeting excerpts and product screenshots. This browser stays connected for up to 7 days, or until you disconnect or restart Pilot X.'}</p>
     <form method="post"><input type="hidden" name="nonce" value="${entry.nonce}">
-    <button name="decision" value="allow">Allow and continue</button>
-    <button name="decision" value="deny">Decline</button></form>`;
+    <button name="decision" value="allow">${zh ? '允许并继续' : 'Allow and continue'}</button>
+    <button name="decision" value="deny">${zh ? '拒绝' : 'Decline'}</button></form>`;
   } else if (
     entry &&
     req.method === 'POST' &&
@@ -95,11 +100,14 @@ export async function approvalPage(req, res, store, host) {
     if (store.decide(id, form.get('nonce'), form.get('decision')))
       body =
         form.get('decision') === 'allow'
-          ? 'Approved. Return to SiMeet. Your review will start automatically.'
-          : 'Access declined. You can close this tab.';
+          ? (zh ? '已连接，正在继续…' : 'Connected. Continuing…')
+          : (zh ? '已拒绝连接。' : 'Connection declined.');
   }
   res.end(
-    `<!doctype html><meta charset="utf-8"><title>Connect SiMeet Pilot</title><style>body{color-scheme:light dark;background:Canvas;color:CanvasText;font:17px/1.5 system-ui;max-width:32rem;margin:10vh auto;padding:24px}button{font:inherit;padding:9px 16px;border:0;border-radius:8px;cursor:pointer;margin-right:8px}button:first-of-type{background:#5146c6;color:white}</style><strong>SiMeet · Local Pilot</strong><main>${body}</main>`,
+    `<!doctype html><html lang="${zh ? 'zh' : 'en'}"><meta charset="utf-8"><title>Pilot X</title>
+    <style>body{background:#181b3b;color:#f3f4ff;font:14px/1.45 system-ui;max-width:36rem;margin:${inline ? '0' : '10vh auto'};padding:14px}
+    p{margin:6px 0 12px;color:#c6cae6}button{font:inherit;font-weight:600;padding:8px 12px;border:0;border-radius:8px;cursor:pointer;margin-right:8px;background:#30355d;color:white}button:first-of-type{background:#5851c9}</style>
+    <main>${body}</main></html>`,
   );
   return true;
 }

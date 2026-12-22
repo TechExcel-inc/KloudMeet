@@ -106,7 +106,7 @@
 
 .options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 25%);
   align-items: end;
   gap: 12px;
 }
@@ -119,13 +119,15 @@
 
 .review a.primary { display: block; text-align: center; padding: 10px; border-radius: var(--km-radius-md); }
 
-.options label { display: grid; min-width: 0; gap: 4px; }
-.options select {
-  min-width: 0;
-  padding: 8px;
-  color: var(--km-text);
-  background: var(--km-surface);
-  border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-sm);
-}
 .review a.primary { background: var(--km-primary-fill); color: var(--km-on-primary); }
+
+.approval {
+  width: 100%;
+  height: 170px;
+  border: 0;
+  border-radius: 10px;
+}
+@media (max-width: 480px) {
+  .options { grid-template-columns: 1fr; }
+  .approval { height: 220px; }
+}
