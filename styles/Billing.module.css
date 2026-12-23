@@ -1,12 +1,21 @@
-/* Plan & billing page (prototype ⑩). Built on styles/tokens.css (var(--km-*)),
-   light by default and dark via html[data-theme='dark']. */
+/* Plan & billing page (prototype 10), also the frame of Company settings. Built on
+   styles/tokens.css (var(--km-*)), light by default and Kloud Night via html[data-theme='dark'].
+   globals.css locks html and body, so the page is its own scroll container. */
 
 .page {
-  min-height: 100vh;
-  background: var(--km-bg);
+  position: relative;
+  isolation: isolate;
+  height: 100dvh;
+  overflow-y: auto;
+  background: var(--km-bg-subtle);
   color: var(--km-text);
   font-family: var(--km-font);
   -webkit-font-smoothing: antialiased;
+}
+
+:global(html[data-theme='dark']) .page {
+  background: var(--km-night-ground);
+  background-attachment: local;
 }
 
 .page * {
@@ -18,18 +27,30 @@
 }
 
 .header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 10px;
   height: 64px;
-  padding: 0 20px 0 12px;
+  padding: 0 20px 0 14px;
   border-bottom: 1px solid var(--km-border);
+  background: color-mix(in srgb, var(--km-bg-subtle) 84%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+}
+
+:global(html[data-theme='dark']) .header {
+  border-bottom-color: var(--km-night-edge);
+  background: rgba(4, 5, 15, 0.72);
 }
 
 .headerTitle {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
 }
 
 .spacer {
@@ -40,9 +61,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   border: 0;
   background: transparent;
   color: var(--km-text-muted);
@@ -63,7 +84,10 @@
 
 .sideNav {
   flex: 0 0 240px;
-  padding: 20px 16px 20px 0;
+  position: sticky;
+  top: 64px;
+  align-self: flex-start;
+  padding: 24px 16px 20px 16px;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -76,7 +100,7 @@
   width: 100%;
   height: 44px;
   padding: 0 16px;
-  border-radius: 0 999px 999px 0;
+  border-radius: 12px;
   color: var(--km-text);
   font-size: 14px;
   font-weight: 600;
@@ -92,6 +116,12 @@
   color: var(--km-on-tonal);
 }
 
+:global(html[data-theme='dark']) .navItemActive {
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge);
+  color: var(--km-text);
+}
+
 .main {
   flex: 1;
   min-width: 0;
@@ -102,20 +132,38 @@
 }
 
 .card {
-  border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-lg);
-  padding: 20px 22px;
+  border: 1px solid rgba(21, 23, 43, 0.07);
+  border-radius: 18px;
+  padding: 22px 24px;
   background: var(--km-surface);
+  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.04), 0 12px 32px -18px rgba(21, 23, 43, 0.14);
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
 
+:global(html[data-theme='dark']) .card {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+  box-shadow: var(--km-night-panel-shadow);
+}
+
+/* The current-plan card: a soft brand wash from the top right */
 .cardRow {
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   gap: 24px;
+  background:
+    radial-gradient(70% 140% at 100% 0%, rgba(85, 82, 217, 0.1), transparent 62%),
+    var(--km-surface);
+}
+
+:global(html[data-theme='dark']) .cardRow {
+  background:
+    radial-gradient(70% 140% at 100% 0%, rgba(110, 114, 255, 0.22), transparent 62%),
+    var(--km-night-panel);
 }
 
 .h2 {
@@ -125,9 +173,9 @@
 }
 
 .eyebrow {
-  font-size: 12px;
-  font-weight: 800;
-  color: var(--km-text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--km-primary);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
@@ -141,8 +189,9 @@
 
 .planName {
   margin: 0;
-  font-size: 30px;
-  font-weight: 700;
+  font-size: 32px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
 }
 
 .muted {
@@ -232,13 +281,33 @@
 }
 
 .btnOutline {
-  background: transparent;
+  background: var(--km-surface);
   color: var(--km-text);
   border: 1px solid var(--km-border);
+  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.05);
 }
 
 .btnOutline:hover:not(:disabled) {
   background: var(--km-hover);
+}
+
+:global(html[data-theme='dark']) .btnOutline {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-chip);
+  box-shadow: none;
+}
+
+:global(html[data-theme='dark']) .btnOutline:hover:not(:disabled) {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .btnFill {
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .btnFill:hover:not(:disabled) {
+  background: var(--km-night-primary-hover);
 }
 
 .btnText {
@@ -263,13 +332,26 @@
 .meters {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 20px;
+  gap: 12px;
 }
 
 .meter {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--km-bg-subtle);
+}
+
+:global(html[data-theme='dark']) .meter {
+  background: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge);
+}
+
+.meterHead strong,
+.meterHead > span:first-child {
+  font-weight: 650;
 }
 
 .meterHead {
@@ -286,16 +368,20 @@
 }
 
 .track {
-  height: 8px;
-  border-radius: 4px;
-  background: var(--km-bg-subtle);
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(85, 82, 217, 0.12);
   overflow: hidden;
 }
 
+:global(html[data-theme='dark']) .track {
+  background: rgba(136, 146, 255, 0.14);
+}
+
 .fill {
-  height: 8px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, #5552D9, #5552D9);
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #7a77ef, #5552d9);
 }
 
 .fillWarn {
@@ -345,7 +431,18 @@
   padding: 4px;
   border-radius: var(--km-radius-pill);
   background: var(--km-bg-subtle);
+  box-shadow: inset 0 0 0 1px rgba(21, 23, 43, 0.05);
   align-self: flex-start;
+}
+
+:global(html[data-theme='dark']) .segGroup {
+  background: rgba(4, 5, 15, 0.5);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge);
+}
+
+:global(html[data-theme='dark']) .segOn {
+  background: var(--km-night-chip-hover);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge-top);
 }
 
 .seg {
@@ -377,13 +474,31 @@
   flex-direction: column;
   gap: 10px;
   padding: 20px;
-  border-radius: var(--km-radius-lg);
+  border-radius: 16px;
   border: 1px solid var(--km-border);
   background: var(--km-surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.planCurrent {
-  border: 2px solid var(--km-primary);
+.plan:hover {
+  border-color: color-mix(in srgb, var(--km-primary) 35%, var(--km-border));
+}
+
+:global(html[data-theme='dark']) .plan {
+  border-color: var(--km-night-edge);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.planCurrent,
+.planCurrent:hover,
+:global(html[data-theme='dark']) .planCurrent {
+  border-color: var(--km-primary);
+  background: linear-gradient(180deg, var(--km-tonal), transparent 46%), var(--km-surface);
+  box-shadow: 0 0 0 1px var(--km-primary), 0 16px 36px -22px rgba(85, 82, 217, 0.6);
+}
+
+:global(html[data-theme='dark']) .planCurrent {
+  background: linear-gradient(180deg, rgba(110, 114, 255, 0.2), transparent 46%), rgba(255, 255, 255, 0.025);
 }
 
 .planTitle {
@@ -408,9 +523,21 @@
 }
 
 .feat::before {
-  content: '✓';
-  color: var(--km-primary);
-  font-weight: 800;
+  content: '';
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.2 2.2 4.8-4.9' fill='none' stroke='%235552D9' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat,
+    var(--km-tonal);
+}
+
+:global(html[data-theme='dark']) .feat::before {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4.5 8.2l2.2 2.2 4.8-4.9' fill='none' stroke='%23C9C8FF' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 16px no-repeat,
+    var(--km-tonal);
 }
 
 .grow {
@@ -437,6 +564,8 @@
   inset: 0;
   z-index: 30;
   background: var(--km-scrim);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -447,13 +576,25 @@
   width: 100%;
   max-width: 520px;
   padding: 26px;
-  border-radius: var(--km-radius-xl);
+  border-radius: 22px;
   background: var(--km-surface);
   box-shadow: var(--km-shadow);
   display: flex;
   flex-direction: column;
   gap: 16px;
   color: var(--km-text);
+}
+
+:global(html[data-theme='dark']) .dialog {
+  border: 1px solid var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: linear-gradient(180deg, #121738, #0b0f2b);
+  box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.9);
+}
+
+:global(html[data-theme='dark']) .totals,
+:global(html[data-theme='dark']) .noticeInfo {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .dialogTitle {
@@ -547,4 +688,14 @@
   .plans {
     grid-template-columns: 1fr;
   }
+}
+
+/* Keep the Current badge readable on the current plan's tint */
+.planCurrent .badgeTonal {
+  background: var(--km-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--km-primary) 30%, transparent);
+}
+
+:global(html[data-theme='dark']) .planCurrent .badgeTonal {
+  background: rgba(4, 5, 15, 0.45);
 }
