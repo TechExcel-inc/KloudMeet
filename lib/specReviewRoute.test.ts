@@ -172,6 +172,7 @@ it('preserves a P1 target without a second product lookup or returning credentia
   const { redeemSpec } = await import('./pilotSpec.server');
   const signIn = vi.fn(async () => Response.json({success:true,token:'pilot-session'}));
   vi.stubGlobal('fetch', signIn);
+  vi.stubEnv('AI_WRITER_LINK_SECRET','test-only');
   try {
     const response = await post('review', { handoff: { host: 'codex', productId: 91, productName: 'P1',
       topic: 'Dashboard', description:'Refresh the board', sourceIds:[3], prompt:'Check refresh', language:'en' } });
@@ -184,5 +185,5 @@ it('preserves a P1 target without a second product lookup or returning credentia
     expect(grant?.task.evidence).not.toContain('Unrelated');
     expect(redeemSpec(result.code, 'codex')).toBeNull();
     expect(state.save).not.toHaveBeenCalled();
-  } finally { vi.unstubAllGlobals(); }
+  } finally { vi.unstubAllEnvs(); vi.unstubAllGlobals(); }
 });

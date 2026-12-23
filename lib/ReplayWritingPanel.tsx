@@ -2,6 +2,7 @@
 
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
+import { isWritingId } from './replayWriting';
 import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
@@ -143,7 +144,25 @@ export function ReplayWritingPanel({
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const pilotFile = useRef<HTMLInputElement>(null);
+  const [restoring, setRestoring] = useState(false);
+  async function restorePilot(file: File) {
+    setRestoring(true);
+    try {
+      if (file.size > 4000000) throw Error();
+      const data = JSON.parse(await file.text());
+      if (data.format !== 'pilot-spec-v1' || data.recording !== recordingKey || 'delivery' in data) throw Error();
+      const response = await authFetch('/api/account/ead-pilot/spec/result', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok || !isWritingId(result.id)) throw Error();
+      window.location.assign('/recordings/' + encodeURIComponent(recordingKey) + '?write=' + result.id);
+    } catch {
+      window.alert(locale === 'zh' ? '无法恢复规格。请核对此录制的 Pilot X 文件并重试。' : 'Could not restore the spec. Check the Pilot X file belongs to this recording and retry.');
+    } finally { setRestoring(false); }
+  }
   const router = useRouter();
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const review = reviews[0];
@@ -1381,6 +1400,14 @@ export function ReplayWritingPanel({
             {!canManage && signedIn && <p className={s.muted}>{t('replay.write.readOnly')}</p>}
             {canManage && !hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
             {canManage && <>
+              <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void restorePilot(file);
+              }} />
+              <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
+                <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Pilot X 规格' : 'Restore Pilot X spec'}</span>
+              </button>
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
               <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {

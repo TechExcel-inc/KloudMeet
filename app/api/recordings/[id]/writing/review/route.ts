@@ -84,7 +84,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         evidenceText(selected, 10000),
       ].filter(Boolean).join('\n'),
       existingSpec: prior?.presentation?.slides.map(s => s.title + ' ' + s.narration).join('\n').slice(0, 24000),
-    }).catch(() => null);
+    }, memberId, recording.id).catch(() => null);
     return code ? reply({ ok: true, code }) : fail('Could not verify your Kloud session. Please try again.', 503);
   }
   const [products, transcript] = await Promise.all([
