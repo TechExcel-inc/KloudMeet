@@ -81,7 +81,8 @@ export interface MeetingDocumentPipPanelProps {
 
 export const PIP_EXPANDED_W = 240;
 export const PIP_EXPANDED_H = 420;
-export const PIP_MINIMIZED_H = 59.2;
+/** Chrome's smallest PiP content height (requests below are raised to 52) */
+export const PIP_MINIMIZED_H = 52;
 const HERO_ROWS = 2;
 const HERO_GAP = 6;
 const HERO_MIN = 64;
@@ -98,8 +99,8 @@ const COLLAPSED_MAX = 5;
 const SPEAK_HOLD_MS = 1600;
 /** Avatar tones in the pill (.tone0–5), the same calm set as the replay page */
 const AVATAR_TONES = 6;
-const AVATAR_SIZE = 30;
-const AVATAR_STEP = 22;
+const AVATAR_SIZE = 26;
+const AVATAR_STEP = 19;
 const PILL_PAD_X = 8;
 const PILL_PAD_Y = 6;
 const PILL_GAP = 6;
