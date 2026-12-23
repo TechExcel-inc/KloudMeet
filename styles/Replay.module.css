@@ -759,6 +759,13 @@
   transform: translate(-50%, -50%);
 }
 
+/* Below a centred topic title, so it never covers the words */
+.centerPlayInline {
+  position: static;
+  margin: 20px auto 0;
+  transform: none;
+}
+
 .centerPlay:hover {
   background: rgba(85, 82, 217, 0.92);
 }
@@ -2222,7 +2229,7 @@
   position: fixed;
   z-index: 100;
   inset: auto;
-  width: 326px;
+  width: 248px;
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
   overflow-wrap: anywhere;
@@ -2257,6 +2264,24 @@
 }
 
 .writingActionMenu button.writingSignIn { color: var(--accent); }
+
+/* Group headings: Play / Change / Share and save */
+.writingActionMenu p.writingMenuGroup {
+  margin: 0;
+  padding: 6px 12px 2px;
+  color: var(--km-text-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* AI Play with the narration voice beside it */
+.writingPlayRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
 
 .writingActionMenu button:disabled {
   opacity: .45;
@@ -2592,18 +2617,23 @@
   min-height: 34px;
   margin: 20px 20px 0 0;
   padding: 7px 14px;
-  border: none;
+  /* Secondary action: outlined, in the meeting's purple rather than a separate blue */
+  border: 1px solid var(--km-border);
   border-radius: 8px;
-  background: #4c9dff;
-  color: #fff;
+  background: transparent;
+  color: var(--km-text);
   font: 600 13.5px var(--km-font);
   cursor: pointer;
 }
 
-.writingSwitch:hover,
+.writingSwitch:hover:not(:disabled) {
+  border-color: var(--km-primary);
+  background: color-mix(in srgb, var(--km-primary) 10%, transparent);
+}
+
 .writingSwitch:disabled {
-  background: #4c9dff;
-  color: #fff;
+  opacity: 0.5;
+  cursor: default;
 }
 
 .writingSuggestHead {
@@ -2677,16 +2707,19 @@
   padding: 7px 14px;
   border: none;
   border-radius: 8px;
-  background: #4c9dff;
-  color: #fff;
+  background: var(--km-primary-fill);
+  color: var(--km-on-primary, #fff);
   font: 600 13.5px var(--km-font);
   cursor: pointer;
 }
 
-.writingSuggestGo:hover,
-.writingSuggestGo:disabled {
-  background: #4c9dff;
-  color: #fff;
+.writingSuggestGo:hover:not(:disabled) {
+  background: var(--km-primary-fill-hover);
+}
+
+.writingSuggestHint {
+  color: var(--km-text-muted);
+  font-size: 12.5px;
 }
 
 .writingSuggestGo:disabled {
@@ -3081,9 +3114,9 @@
   display: grid;
   gap: 14px;
   padding: 16px;
-  border: 1px solid color-mix(in srgb, #4c9dff 32%, var(--km-border));
+  border: 1px solid color-mix(in srgb, var(--km-primary) 32%, var(--km-border));
   border-radius: 14px;
-  background: linear-gradient(180deg, color-mix(in srgb, #4c9dff 16%, var(--km-surface)), var(--km-surface));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--km-primary) 16%, var(--km-surface)), var(--km-surface));
 }
 
 .writingProgressHead {
@@ -3114,16 +3147,16 @@
   flex: none;
   width: 28px;
   height: 28px;
-  border: 3px solid color-mix(in srgb, #4c9dff 28%, transparent);
-  border-top-color: #4c9dff;
+  border: 3px solid color-mix(in srgb, var(--km-primary) 28%, transparent);
+  border-top-color: var(--km-primary);
   border-radius: 50%;
-  box-shadow: 0 0 0 6px color-mix(in srgb, #4c9dff 14%, transparent);
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--km-primary) 14%, transparent);
   animation: writing-spin 900ms linear infinite;
 }
 
 .writingProgressPct {
   margin-inline-start: auto;
-  color: #4c9dff;
+  color: var(--km-primary);
   font-size: 15px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -3133,7 +3166,7 @@
   overflow: hidden;
   height: 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, #4c9dff 16%, var(--km-border));
+  background: color-mix(in srgb, var(--km-primary) 16%, var(--km-border));
 }
 
 .writingProgressTrack span {

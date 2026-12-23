@@ -10,7 +10,7 @@ import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
 import { useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
-import { formatClock, narrationTokens } from '@/lib/notesReplay/captions';
+import { formatClock, narrationTokens, withoutLeadingName } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingShot, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
@@ -456,6 +456,10 @@ export function SmartPlay({
     else if (audio.current) playMedia(audio.current);
   }
 
+  const cueText = cueIndex >= 0 ? tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('') : '';
+  const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
+  // A topic title alone in the middle of the stage: the play button goes under it, not over it.
+  const textVisual = !diagram && !(shot && readyShotUrl) && !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual;
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
@@ -489,7 +493,10 @@ export function SmartPlay({
             opening={cover} onFailed={intro ? opening.reject : undefined} onDecoded={setDecoded} overlay={drawing.layer} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
-          <div className={s.smartTextVisual}><h3>{slide.title}</h3></div>
+          <div className={s.smartTextVisual}>
+            <h3>{slide.title}</h3>
+            {showPlay && <ReplayPlayButton onPlay={toggle} inline />}
+          </div>
         )}
         {stageFrame && drawing.layer}
         {!waitingForImage && !drawing.editing && captionsOpen && cueIndex >= 0 && (
@@ -498,10 +505,10 @@ export function SmartPlay({
             {plan && lineMarks.map(mark => (
               <span key={mark.id} className={s.smartCueBadge} style={{ background: mark.color }}>{markNumber(plan, mark)}</span>
             ))}
-            <span>{tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('')}</span>
+            <span>{cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText}</span>
           </div>
         )}
-        {!drawing.editing && !playing && clip && !buffering && !error && <ReplayPlayButton onPlay={toggle} />}
+        {showPlay && !textVisual && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
           <div className={s.smartMarksNote} role="status">
             {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}
@@ -618,3 +625,4 @@ export function SmartPlay({
     </>
   );
 }
+

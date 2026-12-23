@@ -1011,7 +1011,7 @@ export default function ReplayPage() {
         }
         if (!res.ok) {
           const d = await res.json();
-          setError(d.error || '加载失败');
+          setError(d.error || t('replay.loadFailed'));
           return;
         }
         const d: ReplayData = await res.json();
@@ -1023,7 +1023,7 @@ export default function ReplayPage() {
           ? { ...d, recording: { ...d.recording, segmentTitle: current.recording.segmentTitle } }
           : d);
       } catch (e: any) {
-        setError(e.message || '网络错误');
+        setError(e.message || t('replay.networkError'));
       } finally {
         if (!redirected) setLoading(false);
       }
@@ -1306,7 +1306,8 @@ export default function ReplayPage() {
   const livedoc = linkedLiveDoc && linkedLiveDoc.recordingId !== failedLiveDocReplay
     && (notesPlayback || currentTime * 1000 + linkedLiveDoc.offsetMs >= 0) ? linkedLiveDoc : null;
   const showLiveDocStage = notesPlayback || !!livedoc;
-  const recordingType = t(notesOnly ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
+  // AI Taking Notes keeps no media: whatever the option was, a recording without media is notes only.
+  const recordingType = t(notesOnly || recording.hasMedia === false ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
   const noteShot = showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000);
   const notesMode = stageMode;
   const presenting = notesPlayback && notesMode === 'presentation';
