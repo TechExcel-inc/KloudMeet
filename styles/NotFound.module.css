@@ -1,0 +1,101 @@
+/* The page for an address that matches nothing (app/not-found.tsx).
+   Same calm card as the error page, with a brand tile instead of the amber warning. */
+.page {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  box-sizing: border-box;
+  text-align: center;
+  background: var(--km-bg-subtle, #f5f6f8);
+  color: var(--km-text, #1f2329);
+  font-family: var(--km-font, system-ui, sans-serif);
+}
+
+:global(html[data-theme='dark']) .page {
+  background: var(--km-night-ground, #04050f);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(420px, 100%);
+  padding: 32px 28px 28px;
+  box-sizing: border-box;
+  border: 1px solid rgba(21, 23, 43, 0.07);
+  border-radius: 22px;
+  background: var(--km-surface, #fff);
+  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.04), 0 24px 60px -30px rgba(21, 23, 43, 0.25);
+}
+
+:global(html[data-theme='dark']) .card {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+  box-shadow: var(--km-night-panel-shadow);
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 4px;
+  border-radius: 16px;
+  background: var(--km-tonal, #eeedff);
+  color: var(--km-on-tonal, #3f3cc9);
+}
+
+.code {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--km-primary, #5552d9);
+}
+
+.title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.text {
+  margin: 0;
+  max-width: 340px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--km-text-muted, #6b7280);
+}
+
+.home {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  margin-top: 8px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--km-primary-grad, #5552d9);
+  box-shadow: var(--km-primary-shadow, none);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.home:hover {
+  background: var(--km-primary-fill-hover, #4845c9);
+}
+
+.home:focus-visible {
+  outline: none;
+  box-shadow: var(--km-focus-ring, 0 0 0 3px rgba(85, 82, 217, 0.4));
+}
