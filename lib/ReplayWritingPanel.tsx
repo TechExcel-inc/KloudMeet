@@ -1,5 +1,6 @@
 'use client';
 
+import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
@@ -234,6 +235,7 @@ export function ReplayWritingPanel({
   // Only the embedded production replay can report these fixed, non-mutating checks.
   useEffect(() => {
     if (loading || window.parent === window) return;
+    const disconnect = connectReplayChecks(recordingKey, picker, actions, canCreate);
     const check = (event: MessageEvent) => {
       if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:519[56]$/.test(event.origin) ||
           event.data?.type !== 'pilot-check-replay' || event.data.recording !== recordingKey) return;
@@ -253,7 +255,7 @@ export function ReplayWritingPanel({
       }, event.origin);
     };
     window.addEventListener('message', check);
-    return () => window.removeEventListener('message', check);
+    return () => { disconnect(); window.removeEventListener('message', check); };
   }, [loading, recordingKey, canCreate]);
   const actionMenu = useRef<HTMLDivElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -1254,7 +1256,7 @@ export function ReplayWritingPanel({
 
       {!loading && hasSavedWrite && <div className={s.writePickerHeader}>
         <h2 id="ai-write-picker-label">{t('replay.write.select')}</h2>
-        <button type="button" className={s.primaryBtn} disabled={!canCreate && signedIn}
+        <button type="button" data-replay-write className={s.primaryBtn} disabled={!canCreate && signedIn}
           onClick={canCreate ? openChooser : onSignIn}>{t('replay.write.tab')}</button>
       </div>}
       {!loading && <div className={s.writingToolbar} data-current-write={current?.id}>
