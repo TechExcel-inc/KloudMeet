@@ -4,7 +4,7 @@
  * Development-only harness for the replay annotation editor, without a recording. Annotations
  * load from and save to memory. Query: ?theme=dark, ?editable=0 (a viewer who can't annotate) &panel=0 (no
  * reading panel, so the themes open from the tool row), ?play=0|1|2 (AI Play drawings up to that
- * sentence, as board 10 shows them).
+ * sentence, as board 10 shows them), ?motion=intro|chapter|title (AI Play motion, boards 11 and 13).
  *
  * Not served in production.
  */
@@ -16,6 +16,8 @@ import { useReplayDrawing } from '@/lib/ReplayDrawing';
 import type { ReplayMark } from '@/lib/replayAnnotations';
 import { marksFocus, type PlannedMark } from '@/lib/writingMarks';
 import { SmartShotStage } from '@/lib/SmartShotStage';
+import { Aurora, BlurWords, ChapterCard, SpeakerPlate, TitleIntro } from '@/lib/PlayMotion';
+import replay from '@/styles/Replay.module.css';
 
 const timing = (pointMs: number, delayMs = 0, durationMs = 10000) => ({ pointMs, delayMs, durationMs, drawMs: 500 });
 const sample: ReplayMark[] = [
@@ -79,6 +81,30 @@ function PlayPreview({ line }: { line: number }) {
   );
 }
 
+function MotionPreview({ kind }: { kind: string }) {
+  return (
+    <div style={{ padding: 24 }}>
+      <div className={replay.smartVisual} style={{ width: 1000, borderRadius: 14 }}>
+        {kind === 'title' ? (
+          <div className={replay.smartTextVisual}>
+            <Aurora />
+            <h3><BlurWords text="Where the recording entry lives" /></h3>
+          </div>
+        ) : (
+          <SmartShotStage src={picture} alt="" plan={null} line={0} focus={null} paused={false} />
+        )}
+        {kind === 'intro' && <TitleIntro title="Recording entry and AI summary" meeting="SiMeet weekly sync" />}
+        {kind === 'chapter' && <ChapterCard number={2} topic="Where the recording entry lives" speaker="tierenz" />}
+        <SpeakerPlate name="tierenz" />
+        <div className={replay.smartCue}>
+          <span className={replay.cueWho}>tierenz</span>
+          <span>After the meeting, open the <b className={replay.smartCueWord} style={{ color: '#ff5449' }}>recording entry</b><span className={replay.smartCueAhead}> to watch it again</span></span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Harness() {
   const q = useSearchParams();
   editableFlag = q.get('editable') !== '0';
@@ -115,6 +141,7 @@ function Harness() {
   });
   const clockSec = starts[pos.section] + pos.seconds;
   if (q.get('play') !== null) return <PlayPreview line={Number(q.get('play'))} />;
+  if (q.get('motion')) return <MotionPreview kind={q.get('motion') ?? ''} />;
   return (
     <div style={{ minHeight: '100vh', background: 'var(--km-bg-subtle)', color: 'var(--km-text)', font: '14px system-ui' }}>
       <header style={{ position: 'relative', height: 56, display: 'flex', alignItems: 'center', gap: 12, padding: '0 24px', borderBottom: '1px solid var(--km-border)', background: 'var(--km-surface)' }}>

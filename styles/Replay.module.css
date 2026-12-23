@@ -2955,7 +2955,26 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  animation: smart-shot-in 420ms ease both;
+  /* The next picture pushes in from a little further away, out of a slight blur. */
+  animation: smart-shot-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* A still picture keeps drifting slowly, so the frame never sits like a slide. */
+.smartShot[data-drift] > .smartShotFrame > * {
+  animation: smart-drift 14s ease-in-out infinite alternate;
+}
+
+[data-paused] .smartShot[data-drift] > .smartShotFrame > * {
+  animation-play-state: paused;
+}
+
+@keyframes smart-drift {
+  from {
+    transform: scale(1) translate(0, 0);
+  }
+  to {
+    transform: scale(1.045) translate(-1%, -0.6%);
+  }
 }
 
 .smartShotFrame {
@@ -3011,6 +3030,14 @@
 @keyframes smart-shot-in {
   from {
     opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.94) translateY(2%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smartShot[data-drift] > .smartShotFrame > * {
+    animation: none;
   }
 }
 
@@ -3040,8 +3067,17 @@
 }
 
 .smartTextVisual {
-  max-width: 85%;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 0 7.5%;
   text-align: center;
+}
+
+.smartTextVisual > :not(:first-child) {
+  position: relative;
 }
 
 .smartTextVisual h3 {
@@ -3123,10 +3159,22 @@
   pointer-events: none;
 }
 
-/* A caption word that names a drawing, in the drawing's color */
+/* A caption word that names a drawing, in the drawing's color, slightly larger */
 .smartCueWord {
+  display: inline-block;
+  margin-inline: 0.12em;
   font-weight: 700;
   filter: brightness(1.25);
+  transform: scale(1.06);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+/* Caption words still to come */
+.smartCueAhead,
+.smartCueWord[data-ahead] {
+  opacity: 0.45;
+  transform: none;
+  transition: opacity 200ms ease;
 }
 
 .videoCard[data-fullscreen] .smartCue {

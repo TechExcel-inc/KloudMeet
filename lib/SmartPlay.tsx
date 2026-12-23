@@ -24,6 +24,7 @@ import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
+import { Aurora, BlurWords, ChapterCard, SpeakerPlate, TitleIntro, captionSaid } from '@/lib/PlayMotion';
 import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -464,13 +465,33 @@ export function SmartPlay({
   }
 
   const cueText = cueIndex >= 0 ? tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('') : '';
+  const cueSaid = cueIndex >= 0 ? tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 1).join('').length : 0;
+  const cueShown = cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText;
+  // Words already read stand out; those still to come wait in dim.
+  const cueParts = (() => {
+    const said = captionSaid(cueText, cueShown, cueSaid);
+    const parts = tintCaption(cueShown, plan ? lineMarks.map(mark => ({ label: mark.label, color: markColor(plan, mark) })) : []);
+    const out: { text: string; color?: string; ahead: boolean }[] = [];
+    let at = 0;
+    for (const part of parts) {
+      const end = at + part.text.length;
+      if (said > at && said < end) {
+        out.push({ ...part, text: part.text.slice(0, said - at), ahead: false });
+        out.push({ ...part, text: part.text.slice(said - at), ahead: true });
+      } else out.push({ ...part, ahead: at >= said });
+      at = end;
+    }
+    return out;
+  })();
+  const sectionElapsed = elapsed - timestamps[selection.index];
+  const motion = !drawing.editing && !waitingForImage;
   const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
   // A topic title alone in the middle of the stage: the play button goes under it, not over it.
   const textVisual = !diagram && !(shot && readyShotUrl) && !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual;
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual}>
+      <div className={s.smartVisual} data-paused={!playing || buffering ? '' : undefined}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={illustration || sourceSeconds === null || !!shot || !!diagram}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} speaker={null} fill fillClass={s.smartLiveDocFrame}
@@ -501,7 +522,8 @@ export function SmartPlay({
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
           <div className={s.smartTextVisual}>
-            <h3>{slide.title}</h3>
+            <Aurora />
+            <h3 key={selection.index}><BlurWords text={slide.title} /></h3>
             {showPlay && <ReplayPlayButton onPlay={toggle} inline />}
           </div>
         )}
@@ -513,15 +535,20 @@ export function SmartPlay({
               <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
             <span>
-              {tintCaption(
-                cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText,
-                plan ? lineMarks.map(mark => ({ label: mark.label, color: markColor(plan, mark) })) : [],
-              ).map((part, index) => part.color
-                ? <b key={index} className={s.smartCueWord} style={{ color: part.color }}>{part.text}</b>
-                : part.text)}
+              {cueParts.map((part, index) => part.color
+                ? <b key={index} className={s.smartCueWord} data-ahead={part.ahead ? '' : undefined} style={{ color: part.color }}>{part.text}</b>
+                : part.ahead ? <span key={index} className={s.smartCueAhead}>{part.text}</span> : part.text)}
             </span>
           </div>
         )}
+        {motion && intro && sectionElapsed < 5 && (
+          <TitleIntro key={'intro' + selection.revision} title={slide.title} meeting={presentation.title} />
+        )}
+        {motion && !intro && selection.index > 0 && sectionElapsed < 3 && (
+          <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={slide.title}
+            speaker={writingSpeakers(slide, transcript).join(', ') || undefined} />
+        )}
+        {motion && cueName && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {showPlay && !textVisual && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
           <div className={s.smartMarksNote} role="status">
