@@ -1,4 +1,4 @@
-import { startHandoff, isHandoffNonce } from '@/lib/eadPilotHandoff.server';
+import { issueSpec } from '@/lib/pilotSpec.server';
 import { matchWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { evidenceText, topicEvidence } from '@/lib/meetingEvidence';
@@ -53,6 +53,40 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     !['review', 'confirm', 'approve'].includes(action)
   )
     return fail('Invalid topic.');
+  // Forward the AI Write target unchanged. Pilot X checks access using its own EAD session.
+  if (action === 'review' && body.handoff) {
+    const { host, topic, description, prompt, language } = body.handoff;
+    if (!['codex', 'claude'].includes(host) || typeof topic !== 'string' || !topic.trim() ||
+        topic.length > WRITING_NAME_LIMIT || typeof description !== 'string' || description.length > 6000 ||
+        typeof prompt !== 'string' || prompt.length > 6000 || typeof language !== 'string' || language.length > 20)
+      return fail('Invalid Pilot X request.');
+    const quota = await checkAiSummaryQuota(memberId);
+    if (quota) return quota;
+    const prior = body.revise ? (await loadWritings(recording.id, false)).find(w => w.id === id) : undefined;
+    if (body.revise && (!prior?.presentation || (prior.type !== 'coding' && prior.type !== 'testing')))
+      return fail('The source writing is unavailable.', 409);
+    const transcript = await loadWritingTranscript(recording, memberId);
+    if (!transcript.length) return fail('The meeting transcript is not ready yet.', 409);
+    const productId = prior?.product?.id ?? body.handoff.productId;
+    const productName = prior?.product?.name ?? body.handoff.productName;
+    if ((productId != null && !Number.isSafeInteger(productId)) ||
+        (productName != null && (typeof productName !== 'string' || productName.length > 140)))
+      return fail('Invalid product.');
+    const ids = new Set(Array.isArray(body.handoff.sourceIds) ? body.handoff.sourceIds : []);
+    const selected = ids.size ? transcript.filter(line => ids.has(line.id)) : transcript;
+    if (!selected.length) return fail('Refresh the meeting suggestions and try again.', 409);
+    const code = await issueSpec(req, {
+      productId: productId > 0 ? productId : undefined, productName,
+      host, recording: loaded.shareKey, topic, minutes, language,
+      description: [description, prompt].filter(Boolean).join('\n'),
+      evidence: [
+        selected.map(line => '[' + (line.offsetSeconds ?? 0) + 's] ' + line.content).join('\n').slice(0, 24000),
+        evidenceText(selected, 10000),
+      ].filter(Boolean).join('\n'),
+      existingSpec: prior?.presentation?.slides.map(s => s.title + ' ' + s.narration).join('\n').slice(0, 24000),
+    }).catch(() => null);
+    return code ? reply({ ok: true, code }) : fail('Could not verify your Kloud session. Please try again.', 503);
+  }
   const [products, transcript] = await Promise.all([
     loadEadPilotProducts(req).catch(() => null),
     loadWritingTranscript(recording, memberId),
@@ -141,20 +175,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     brief.depth = minutes < topic.minutes ? 'brief' : 'detailed';
     await readMeetingScreens(recording, context, brief.depth === 'detailed');
     brief.context = evidenceText(context, 10000);
-    if (body.handoff) {
-      const { nonce, host, prompt, language } = body.handoff;
-      if (!isHandoffNonce(nonce) || !['codex', 'claude'].includes(host) ||
-          typeof prompt !== 'string' || prompt.length > 6000 || typeof language !== 'string' || language.length > 20)
-        return fail('Invalid Pilot X request.');
-      const task = {
-        host, recording: loaded.shareKey, productId: product.id, topic: topic.name, minutes, language,
-        description: [topic.description, prompt].filter(Boolean).join('\n'),
-        evidence: brief.context || lines.map(l => l.text).join('\n').slice(0, 16000),
-        existingSpec: prior?.presentation?.slides.map(s => s.title + ' ' + s.narration).join('\n').slice(0, 24000),
-      };
-      if (!startHandoff(nonce, memberId, Date.now(), task)) return fail('Please try again.', 409);
-      return reply({ ok: true });
-    }
     const pilotAccount = createHash('sha256')
       .update('pilot:' + memberId)
       .digest('hex');

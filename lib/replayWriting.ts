@@ -56,7 +56,7 @@ export function isWritingType(value: unknown): value is WritingType {
   return WRITING_TYPES.some(type => type === value);
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
-type Match = { localProductRef?: number; productReason?: string; relatedProductIds?: number[] };
+type Match = { productName?: string; localProductRef?: number; productReason?: string; relatedProductIds?: number[] };
 export type WritingSuggestion = WritingBrief & Match & { id: string; type?: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
 export type SuggestedWriting = WritingBrief & Match & { type: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
@@ -383,7 +383,7 @@ export function shapeWritingSuggestions(
       products?.some(p => p.id === productId && p[type]) ? item.productReason.trim().slice(0, 200) : undefined;
     const topic = { ...suggestion, sourceIds, productReason, relatedProductIds, ...suggestionMenu(limit, Number.isFinite(minutes) ? minutes : undefined) };
     if (isEngineeringType(type) && typeof item.productName === 'string') {
-      productNames.set(topic, item.productName.trim().normalize('NFKC').toLowerCase().slice(0, 120));
+      productNames.set(topic, item.productName.trim().normalize('NFKC').slice(0, 120));
     }
     if (item.independent === true) independent.add(topic);
     return [topic];
@@ -406,9 +406,9 @@ export function shapeWritingSuggestions(
       ? item.description.split(/[。.!?，,]/)[0].trim().slice(0, 55) || item.name : item.name;
     // Unmatched product names only separate meeting evidence. They grant no catalog access.
     const localProductRef = item.productId && item.productId < 0 ? item.productId : undefined;
-    const key = eligible || localProductRef ? 'id:' + item.productId : 'meeting:' + (productNames.get(item) || '');
+    const key = eligible || localProductRef ? 'id:' + item.productId : 'meeting:' + (productNames.get(item) || '').toLowerCase();
     const group = specs.get(key) ?? [];
-    group.push({ ...item, name, productId: eligible ? item.productId : undefined, ...(localProductRef ? {localProductRef} : {}) });
+    group.push({ ...item, name, productName: eligible ? product?.name : productNames.get(item), productId: eligible ? item.productId : undefined, ...(localProductRef ? {localProductRef} : {}) });
     specs.set(key, group);
   }
   const engineering = [...specs.values()].map(mergeProductSpec);

@@ -128,5 +128,5 @@ it('combines separate changes and tests per product, keeping distinct products s
     .suggestions.filter(item => item.type === 'coding' || item.type === 'testing');
   expect(specs).toHaveLength(2);
   expect(specs[0]).toMatchObject({ productId: 1, sourceIds: [10,11,12], description: 'Fix playback Add export Test export' });
-  expect(specs[1]).toMatchObject({ productId: 2, sourceIds: [13] });
+  expect(specs[1]).toMatchObject({ productId: 2, productName: 'Product 2', sourceIds: [13] });
 });

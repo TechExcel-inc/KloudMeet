@@ -38,7 +38,7 @@ export async function findPilots(timeoutMs = 1500, forSpec = false): Promise<Pil
     try {
       const response = await fetch(`${address(host)}/hello`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
       const body = response.ok ? await response.json() : null;
-      if (forSpec) return body?.specWorkspace === true && body.host?.id === host.id &&
+      if (forSpec) return body?.specWorkspace === 2 && body.host?.id === host.id &&
         body.service === 'ead-pilot-' + host.id ? host : null;
       return typeof body?.service === 'string' && body.service.startsWith('ead-pilot') ? host : null;
     } catch {
@@ -70,4 +70,15 @@ export async function preparePilotHandoff(host: PilotHost): Promise<string> {
   if (!response.ok) throw new Error('Could not start the hand-off');
   remember(host);
   return pilotHandoffUrl(host, nonce, window.location.origin);
+}
+
+export async function prepareSpecLaunch(host: PilotHost, code: string, signal: AbortSignal) {
+  const response = await fetch(address(host) + '/prepare-spec', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }),
+    redirect: 'error', credentials: 'omit', signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+  });
+  const result = await response.json();
+  if (!response.ok || !/^[a-f0-9]{48}$/.test(result.ticket))
+    throw Error(result.error || 'Could not open Pilot X. Please try again.');
+  return address(host) + '/open-spec?ticket=' + result.ticket;
 }

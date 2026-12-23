@@ -200,7 +200,6 @@ export function ReplayWritingPanel({
   const [foldedGroups, setFoldedGroups] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
   const [summaryLevel, setSummaryLevel] = useState<SummaryLevel>('brief');
   const [chooserFolds, setChooserFolds] = useState<ReadonlySet<SuggestionGroup>>(defaultFolds);
-  const [productIds, setProductIds] = useState<Record<string, number>>({});
   const [products, setProducts] = useState<WritingProduct[] | null>();
   const catalog = products ?? [];
 
@@ -209,16 +208,8 @@ export function ReplayWritingPanel({
   useEffect(() => {
     setLengthPrefs(readLengthPrefs());
   }, []);
-  function productFor(id: string, type: 'coding' | 'testing'): number | undefined {
-    const supported = catalog.filter(product => product[type]);
-    const picked = productIds[id];
-    if (picked !== undefined) return supported.some(product => product.id === picked) ? picked : undefined;
-    const suggested = suggestions?.find(item => item.id === id)?.productId ?? writings.find(w => w.id === id)?.product?.id;
-    if (suggested !== undefined && supported.some(product => product.id === suggested)) return suggested;
-    return undefined;
-  }
-  function pickProduct(id: string, productId: number | undefined) {
-    setProductIds(prior => ({ ...prior, [id]: productId ?? 0 }));
+  function productFor(id: string) {
+    return suggestions?.find(item => item.id === id)?.productId ?? writings.find(w => w.id === id)?.product?.id;
   }
   const [failedWrite, setFailedWrite] = useState('');
   const [saving, setSubmitting] = useState(false);
@@ -422,7 +413,7 @@ export function ReplayWritingPanel({
           if (isSummaryLevel(w.type) || w.status !== 'READY' || !w.presentation || w.sourceId || w.editionOf) continue;
           if (items.some(item => originalFor([w], item))) continue;
           items.push({ id: w.id, name: w.name, description: w.prompt || w.description, type: w.type ?? 'recap',
-            productId: w.product?.id, minutes: w.minutes, choices: writingLengthChoices(maxCoverage, w.minutes) });
+            productId: w.product?.id, productName: w.product?.name, minutes: w.minutes, choices: writingLengthChoices(maxCoverage, w.minutes) });
         }
       }
       return items;
@@ -448,8 +439,7 @@ export function ReplayWritingPanel({
     ));
   }
   const pickedSuggestions = availableSuggestions.filter(item => pickedIds.includes(item.id));
-  const needsCatalog = canCreate && (chooser || draft?.mode === 'new' ||
-    availableSuggestions.some(item => item.type === 'coding' || item.type === 'testing'));
+  const needsCatalog = canCreate && draft?.mode === 'new';
   useEffect(() => {
     if (!needsCatalog) return;
     const controller = new AbortController();
@@ -553,14 +543,13 @@ export function ReplayWritingPanel({
       setMaxCoverage(result.coverageSeconds || meetingSeconds);
       const subject = typeof result?.meetingTitle === 'string' ? result.meetingTitle : '';
       const list: WritingSuggestion[] = Array.isArray(result?.suggestions) ? result.suggestions : [];
-      setSuggestions(list.map(item => {
+      setSuggestions(list.filter(item => !isSpec(item) || !!item.productId || !!item.productName).map(item => {
         if (item.type !== 'brief' && item.type !== 'detail') return item;
         const name = summaryCardTitle(item.name, subject) || item.name;
         return name === item.name ? item : { ...item, name };
       }));
       setSuggestedAt(typeof result?.suggestedAt === 'string' ? result.suggestedAt : undefined);
       setMinuteOverrides({});
-      setProductIds({});
       setSummaryLevel('brief');
       const brief = list.find(item => item.type === 'brief');
       setPickedIds(brief && !hasSummary ? [brief.id] : []);
@@ -620,8 +609,7 @@ export function ReplayWritingPanel({
 
   // A suggestion ID may already belong to a superseded edition. Publish only after generation succeeds.
   function suggestionSource(item: WritingSuggestion) {
-    const productId = item.type === 'coding' || item.type === 'testing' ? productFor(item.id, item.type) : undefined;
-    return originalFor(writings, { ...item, productId: productId ?? (productIds[item.id] === undefined ? item.productId : undefined) });
+    return originalFor(writings, item);
   }
   function actionLabel(source?: ReplayWriting) {
     return ' (' + t(source ? 'replay.write.actionImprove' : 'replay.write.actionNew') + ')';
@@ -663,7 +651,7 @@ export function ReplayWritingPanel({
       mode,
       checks,
       type: type ?? item?.type ?? (mode === 'new' ? 'recap' : undefined),
-      productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id, type) : undefined),
+      productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id) : undefined),
       sourceId: prior ? prior.id : mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
     });
   }
@@ -841,7 +829,7 @@ export function ReplayWritingPanel({
     const specs = pickedSuggestions.filter(isSpec).map(item => {
       const source = suggestionSource(item);
       return { ...item, id: source?.id ?? item.id, minutes: chosenMinutes(item),
-        productId: productFor(item.id, item.type === 'testing' ? 'testing' : 'coding') };
+        productId: item.productId ?? source?.product?.id };
     });
     setFailedWrite('');
     setPilotFailed(false);
@@ -1004,9 +992,6 @@ export function ReplayWritingPanel({
             </h3>
             {open && <div className={s.writingSuggestions}>
               {group.map(suggestion => {
-                const type = suggestion.type ?? 'recap';
-                const spec = type === 'coding' || type === 'testing' ? type : undefined;
-                const productId = spec ? productFor(suggestion.id, spec) : undefined;
                 return <div key={suggestion.id} className={s.writingSuggestionCard}>
                   <label className={s.writingSuggestionChoice}>
                     <input type="checkbox" disabled={submitting} checked={pickedIds.includes(suggestion.id)}
@@ -1017,11 +1002,8 @@ export function ReplayWritingPanel({
                     <strong>{suggestion.name}{chooser && actionLabel(suggestionSource(suggestion))}</strong>
                     <span className={s.writingSuggestClamp} title={suggestion.description}>{suggestion.description}</span>
                   </label>
-                  {spec && pickedIds.includes(suggestion.id) && suggestion.productReason && suggestion.productId === productId &&
-                    <small>{suggestion.productReason}</small>}
-                  {spec && productId !== undefined && productId < 0 && <small>{t('replay.write.localContext')}</small>}
                   <div className={s.suggestionFooter}>
-                    {spec && productField(spec, productId, id => pickProduct(suggestion.id, id), suggestion.relatedProductIds, true)}
+                    {isSpec(suggestion) && suggestion.productName && <span>{suggestion.productName}</span>}
                     {editSuggestion(suggestion)}
                     <span className={s.durationPicker}>
                       <span aria-hidden="true">~{writingLengthLabel(chosenMinutes(suggestion), t)}</span>

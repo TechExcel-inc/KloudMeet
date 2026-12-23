@@ -5,6 +5,7 @@ import { POST } from '../app/api/recordings/[id]/writing/review/route';
 const id = '45bac0a3-aa15-48b2-b723-6798fa3fcc1d';
 const state = vi.hoisted(() => ({
   manager: true,
+  products: vi.fn(),
   member: 8,
   exists: false,
   create: vi.fn(),
@@ -30,7 +31,8 @@ vi.mock('@/lib/meetingSummaryServer', () => ({
 }));
 vi.mock('@/lib/eadPilotProducts.server', () => ({
   loadEadPilotProductP1Link: async () => ({ projectId: 7 }),
-  loadEadPilotProducts: async () => [{ id: 22, name: 'SiMeet', coding: true }],
+  sessionKloudToken: async () => 'verified',
+  loadEadPilotProducts: state.products,
 }));
 vi.mock('@/lib/googleOAuth', () => ({ appOrigin: () => 'https://meet.kloud.cn' }));
 vi.mock('@/lib/p1Spec.server', () => ({ fileP1Spec: state.file }));
@@ -96,6 +98,7 @@ const post = (action: string, extra = {}) =>
 beforeEach(() => {
   vi.clearAllMocks();
   state.manager = true;
+  state.products.mockResolvedValue([{ id: 22, name: 'SiMeet', coding: true }]);
   state.member = 8;
   state.exists = false;
   state.create.mockResolvedValue({ id: 55 });
@@ -165,13 +168,21 @@ it.each([[false, true], [true, true], [false, false]])('saves once for revision 
   expect(state.file).toHaveBeenCalledTimes(1);
 });
 
-it('hands the authorized brief to the requested host once without saving a draft', async () => {
-  const { consumeHandoff } = await import('./eadPilotHandoff.server');
-  const nonce = 's'.repeat(64);
-  const response = await post('review', { handoff: { nonce, host: 'codex', prompt: 'Check refresh', language: 'en' } });
-  expect(await response.json()).toEqual({ ok: true });
-  expect(consumeHandoff(nonce, 77)).toBe(false);
-  expect(consumeHandoff(nonce, 8)).toMatchObject({ task: { host: 'codex', recording: 'example', description: expect.stringContaining('Check refresh') } });
-  expect(consumeHandoff(nonce, 8)).toBe(false);
-  expect(state.save).not.toHaveBeenCalled();
+it('preserves a P1 target without a second product lookup or returning credentials', async () => {
+  const { redeemSpec } = await import('./pilotSpec.server');
+  const signIn = vi.fn(async () => Response.json({success:true,token:'pilot-session'}));
+  vi.stubGlobal('fetch', signIn);
+  try {
+    const response = await post('review', { handoff: { host: 'codex', productId: 91, productName: 'P1',
+      topic: 'Dashboard', description:'Refresh the board', sourceIds:[3], prompt:'Check refresh', language:'en' } });
+    const result = await response.json();
+    expect(result).toEqual({ok:true,code:expect.stringMatching(/^[a-f0-9]{64}$/)});
+    expect(state.products).not.toHaveBeenCalled();
+    expect(redeemSpec(result.code, 'claude')).toBeNull();
+    const grant = redeemSpec(result.code, 'codex');
+    expect(grant?.task).toMatchObject({productId:91,productName:'P1',recording:'example',topic:'Dashboard'});
+    expect(grant?.task.evidence).not.toContain('Unrelated');
+    expect(redeemSpec(result.code, 'codex')).toBeNull();
+    expect(state.save).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -41,7 +41,7 @@ it('prefers the running Codex workspace and excludes incompatible or offline hos
   vi.stubGlobal('fetch', async (url: string) => {
     const id = url.includes('5195') ? 'codex' : 'claude';
     if (!claude && id === 'claude') throw Error('offline');
-    return Response.json({ service: 'ead-pilot-' + id, host: { id }, specWorkspace: true });
+    return Response.json({ service: 'ead-pilot-' + id, host: { id }, specWorkspace: 2 });
   });
   try {
     expect((await findPilots(500, true)).map(h => h.id)).toEqual(['codex']);
