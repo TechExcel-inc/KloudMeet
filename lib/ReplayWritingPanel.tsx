@@ -146,8 +146,10 @@ export function ReplayWritingPanel({
 }) {
   const { t, locale } = useI18n();
   const pilotFile = useRef<HTMLInputElement>(null);
+  const [restoreError, setRestoreError] = useState('');
   const [restoring, setRestoring] = useState(false);
   async function restorePilot(file: File) {
+    setRestoreError('');
     setRestoring(true);
     try {
       if (file.size > 4000000) throw Error();
@@ -160,7 +162,7 @@ export function ReplayWritingPanel({
       if (!response.ok || !result.ok || !isWritingId(result.id)) throw Error();
       window.location.assign('/recordings/' + encodeURIComponent(recordingKey) + '?write=' + result.id);
     } catch {
-      window.alert(locale === 'zh' ? '无法恢复规格。请核对此录制的 Pilot X 文件并重试。' : 'Could not restore the spec. Check the Pilot X file belongs to this recording and retry.');
+      setRestoreError(locale === 'zh' ? '无法恢复规格。请核对此录制的 Pilot X 文件并重试。' : 'Could not restore the spec. Check the Pilot X file belongs to this recording and retry.');
     } finally { setRestoring(false); }
   }
   const router = useRouter();
@@ -1400,6 +1402,7 @@ export function ReplayWritingPanel({
             {!canManage && signedIn && <p className={s.muted}>{t('replay.write.readOnly')}</p>}
             {canManage && !hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
             {canManage && <>
+              {restoreError && <p role="alert">{restoreError}</p>}
               <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = '';
