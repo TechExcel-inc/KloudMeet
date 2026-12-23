@@ -28,6 +28,7 @@ import type { ShareShot } from '@/lib/shareShot';
 import { writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
+import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 
 import { combinePrompts, corrections, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
@@ -1399,6 +1400,7 @@ export function ReplayWritingPanel({
               }} title={t('replay.write.pdfPlayHint')}>
                 <FileDown aria-hidden="true" /><span>{t('replay.write.pdfPlay')}</span>
               </button>}
+              <PlayMotionMenu />
             </>}
             {canManage && <>
               <hr />

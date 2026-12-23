@@ -7,6 +7,8 @@
 [data-paused] .speaker,
 [data-paused] .speaker *,
 [data-paused] .aurora i,
+[data-paused] .recap,
+[data-paused] .recap *,
 [data-paused] .word {
   animation-play-state: paused !important;
 }
@@ -319,6 +321,147 @@
   }
 }
 
+
+/* Topic recap: checked points on the left, counts rolling into place on the right */
+.recap {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6%;
+  padding: 0 9%;
+  background: linear-gradient(135deg, rgb(21 26 72 / 88%), rgb(11 15 42 / 92%));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  animation: fade-in 300ms ease both;
+}
+
+.recapPoints {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4vw, 14px);
+  min-width: 0;
+  max-width: 62%;
+}
+
+.recapPoints h3 {
+  margin: 0 0 4px;
+  color: #fff;
+  font: 800 clamp(18px, 2.6vw, 26px) / 1.2 var(--km-font);
+}
+
+.recapPoints p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: clamp(8px, 1.2vw, 12px) 14px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #eef0fc;
+  font: 700 clamp(12px, 1.5vw, 15px) / 1.35 var(--km-font);
+  opacity: 0;
+  animation: point-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--at, 0s) forwards;
+}
+
+.recapPoints p i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #22c55e;
+  color: #fff;
+  font: normal 800 12px / 1 var(--km-font);
+}
+
+.recapPoints p[data-kind='todo'] i {
+  box-sizing: border-box;
+  border: 2px solid #ffb020;
+  background: transparent;
+}
+
+@keyframes point-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.recapCounts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: clamp(12px, 2vw, 22px);
+}
+
+.recapCounts div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: #9aa1c6;
+  font: 700 clamp(12px, 1.5vw, 15px) / 1 var(--km-font);
+}
+
+.roll {
+  --line: clamp(40px, 6vw, 72px);
+  display: inline-block;
+  height: var(--line);
+  overflow: hidden;
+  color: #fff;
+  font: 800 calc(var(--line) * 0.9) / var(--line) var(--km-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.roll[data-tone='amber'] {
+  color: #ffb020;
+}
+
+.roll > span {
+  display: block;
+  animation: roll 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.4s both;
+}
+
+.roll i {
+  display: block;
+  font-style: normal;
+}
+
+@keyframes roll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(var(--n) * var(--line) * -1));
+  }
+}
+
+/* Motion levels on the stage (data-motion): simple keeps annotations and transitions, so the
+   title words and the glow hold still; off also drops the transitions (styles/Replay.module.css). */
+[data-motion='simple'] .word,
+[data-motion='off'] .word {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  animation: none;
+}
+
+[data-motion='simple'] .aurora i,
+[data-motion='off'] .aurora i {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   /* Plain mode: annotations and transitions stay, the rest only fades. */
   .word,
@@ -338,6 +481,16 @@
   .chapter,
   .speaker {
     animation-name: fade-life;
+  }
+
+  .recapPoints p,
+  .roll > span {
+    animation-name: fade-in;
+    animation-duration: 1ms;
+  }
+
+  .roll > span {
+    transform: translateY(calc(var(--n) * var(--line) * -1));
   }
 }
 

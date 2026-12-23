@@ -1,0 +1,86 @@
+'use client';
+
+import { useSyncExternalStore } from 'react';
+
+/**
+ * How much motion AI Play shows, and whether it plays sound effects. A personal choice kept in
+ * this browser, shared by every AI Play on the page.
+ *
+ * standard: every effect. simple: annotations and transitions only. off: neither.
+ * The system's reduce-motion setting turns standard into simple.
+ */
+export const MOTION_LEVELS = ['standard', 'simple', 'off'] as const;
+export type MotionLevel = (typeof MOTION_LEVELS)[number];
+export interface PlayMotionSettings {
+  motion: MotionLevel;
+  sound: boolean;
+}
+
+const KEY = 'km.aiPlay.motion';
+const CHANGED = 'km-ai-play-motion';
+const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false };
+
+export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
+  try {
+    const value = raw ? JSON.parse(raw) : null;
+    return {
+      motion: MOTION_LEVELS.includes(value?.motion) ? value.motion : DEFAULTS.motion,
+      sound: value?.sound === true,
+    };
+  } catch {
+    return DEFAULTS;
+  }
+}
+
+/** The level that actually plays, once the system's reduce-motion setting is applied. */
+export function effectiveMotion(level: MotionLevel, reduceMotion: boolean): MotionLevel {
+  return reduceMotion && level === 'standard' ? 'simple' : level;
+}
+
+let cached: { raw: string | null; value: PlayMotionSettings } | null = null;
+function snapshot(): PlayMotionSettings {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(KEY);
+  } catch {
+    // Storage can be blocked; the defaults still apply.
+  }
+  if (!cached || cached.raw !== raw) cached = { raw, value: readPlayMotionSettings(raw) };
+  return cached.value;
+}
+
+function subscribe(onChange: () => void) {
+  window.addEventListener(CHANGED, onChange);
+  window.addEventListener('storage', onChange);
+  return () => {
+    window.removeEventListener(CHANGED, onChange);
+    window.removeEventListener('storage', onChange);
+  };
+}
+
+export function setPlayMotionSettings(change: Partial<PlayMotionSettings>) {
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify({ ...snapshot(), ...change }));
+  } catch {
+    // Not kept, but nothing else breaks.
+  }
+  window.dispatchEvent(new Event(CHANGED));
+}
+
+export function usePlayMotionSettings(): PlayMotionSettings {
+  return useSyncExternalStore(subscribe, snapshot, () => DEFAULTS);
+}
+
+function subscribeReduce(onChange: () => void) {
+  const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+
+export function useReducedMotion(): boolean {
+  return useSyncExternalStore(
+    subscribeReduce,
+    () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    () => false,
+  );
+}
