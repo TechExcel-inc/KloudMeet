@@ -2283,6 +2283,22 @@
   gap: 8px 12px;
 }
 
+/* Share: outlined secondary, as tall as AI Play, pushed to the row's end */
+.writingPlayRow .writingShareBtn {
+  height: 38px;
+  margin-left: auto;
+  padding: 0 14px;
+  border-color: var(--km-border);
+  background: transparent;
+  color: var(--km-text);
+  font-weight: 600;
+}
+
+.writingPlayRow .writingShareBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--km-primary) 45%, var(--km-border));
+  background: color-mix(in srgb, var(--km-primary) 10%, transparent);
+}
+
 .writingActionMenu button:disabled {
   opacity: .45;
   cursor: default;
