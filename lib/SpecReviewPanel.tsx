@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { Clock, Plug, RefreshCw, ScanSearch } from 'lucide-react';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
-import { findPilots, prepareSpecLaunch, type PilotHost } from './openEadPilot';
+import { findSpecPilots, prepareSpecLaunch, type PilotHost } from './openEadPilot';
 import type { WritingLanguage, WritingSuggestion } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
@@ -12,14 +13,51 @@ export function PilotApproval({ url }: { url: string }) {
     referrerPolicy="no-referrer" src={url + (locale === 'zh' ? '?lang=zh' : '')} />;
 }
 
+/** Pilot X approval links last two minutes; this shows how much of that is left. */
+export const APPROVAL_SECONDS = 120;
+export function ApprovalCountdown() {
+  const { t } = useI18n();
+  const [left, setLeft] = useState(APPROVAL_SECONDS);
+  useEffect(() => {
+    const end = Date.now() + APPROVAL_SECONDS * 1000;
+    const timer = window.setInterval(() => {
+      const next = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      setLeft(next);
+      if (!next) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  return <div className={s.countdown} role="timer" aria-live="off">
+    <Clock aria-hidden="true" />
+    <span>{left ? t('replay.pilot.timeLeft', { time }) : t('replay.pilot.timeUp')}</span>
+    <span className={s.countdownTrack} aria-hidden="true">
+      <span style={{ width: `${(left / APPROVAL_SECONDS) * 100}%` }} />
+    </span>
+  </div>;
+}
+
 type Item = WritingSuggestion & { initialPrompt?: string; initialLanguage?: WritingLanguage; customTopic?: boolean };
+
+/** A blank tab opened during the click, so the browser lets it through; Pilot X loads there once it is ready. */
+function openPilotTab(message: string): Window | null {
+  const tab = window.open('', '_blank');
+  if (!tab) return null;
+  try {
+    tab.opener = null;
+    tab.document.title = 'Pilot X';
+    tab.document.body.style.cssText = 'font:15px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;color:#6b6e85';
+    tab.document.body.textContent = message;
+  } catch { /* The tab still opens Pilot X when it is ready. */ }
+  return tab;
+}
 
 export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
   endpoint: string; item: Item; revise: boolean; onStarted: () => void; onCancel: () => void;
 }) {
-  const { locale, t } = useI18n();
-  const tr = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  const { t } = useI18n();
   const [hosts, setHosts] = useState<PilotHost[]>();
+  const [outdated, setOutdated] = useState(false);
   const [choice, setChoice] = useState('');
   const [attempt, retry] = useState(0);
   const [error, setError] = useState('');
@@ -28,8 +66,11 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
   useEffect(() => {
     let active = true;
     setHosts(undefined);
-    void findPilots(1800, true).then(list => {
-      if (active) { setHosts(list); setChoice(list[0]?.id || ''); }
+    void findSpecPilots(1800).then(found => {
+      if (!active) return;
+      setHosts(found.ready);
+      setOutdated(found.outdated);
+      setChoice(found.ready[0]?.id || '');
     });
     return () => { active = false; pending.current?.abort(); };
   }, [attempt]);
@@ -37,6 +78,9 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
   async function start() {
     const host = hosts?.find(h => h.id === choice);
     if (!host || pending.current) return;
+    // Opened now, while the click still counts, so the replay stays open and queued reviews can follow.
+    const tab = openPilotTab(t('replay.pilot.opening'));
+    let opened = false;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -54,33 +98,57 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
       if (!response.ok || !result.ok) throw Error(result.error || t('replay.write.retry'));
       const destination = await prepareSpecLaunch(host, result.code, controller.signal);
       if (controller.signal.aborted) return;
-      window.location.assign(destination);
-      onStarted();
+      opened = true;
+      if (tab && !tab.closed) {
+        tab.location.href = destination;
+        onStarted();
+      } else {
+        // The browser blocked the tab: open Pilot X here, as before.
+        window.location.assign(destination);
+        onStarted();
+      }
     } catch (e) {
       if (!controller.signal.aborted) setError(e instanceof Error ? e.message : t('replay.write.retry'));
     } finally {
+      if (!opened) tab?.close();
       pending.current = undefined;
       setBusy(false);
     }
   }
+
+  const missing = hosts?.length === 0;
   return <section className={s.review}>
-    <strong>{item.name}</strong>
-    {item.productName && <span>{item.productName}</span>}
-    <p>{item.initialPrompt || item.description}</p>
-    {hosts?.length === 0 ? <>
-      <p role="alert">{tr('Open Pilot X from your coding tool, then retry.', '请在编程工具中打开 Pilot X，然后重试。')}</p>
-      <button onClick={() => retry(n => n + 1)}>{t('replay.write.retry')}</button>
-    </> : <div className={s.options}>
-      <label>{tr('Continue with', '继续使用')}
-        <select disabled={busy || !hosts} value={choice} onChange={e => setChoice(e.target.value)}>
-          {!hosts && <option value="">…</option>}
-          {hosts?.map(h => <option value={h.id} key={h.id}>Pilot X for {h.label}</option>)}
+    <div className={s.reviewHead}>
+      <span className={s.reviewIcon} aria-hidden="true"><ScanSearch /></span>
+      <div>
+        <strong>{item.name}</strong>
+        {item.productName && <span className={s.reviewProduct}>{item.productName}</span>}
+      </div>
+    </div>
+    <p className={s.reviewPrompt}>{item.initialPrompt || item.description}</p>
+    {missing ? <div className={s.reviewMissing} role="alert">
+      <span className={s.reviewMissingIcon} aria-hidden="true"><Plug /></span>
+      <div>
+        <strong>{t(outdated ? 'replay.pilot.outdatedTitle' : 'replay.pilot.notRunningTitle')}</strong>
+        <span>{t(outdated ? 'replay.pilot.outdated' : 'replay.pilot.notRunning')}</span>
+      </div>
+    </div> : <div className={s.reviewHost}>
+      {!hosts ? <span role="status">{t('replay.pilot.looking')}</span> : hosts.length === 1 ? <span>
+        <i className={s.reviewDot} aria-hidden="true" />
+        {t('replay.pilot.continueWith')} <b>{t('replay.pilot.hostName', { name: hosts[0].label })}</b>
+      </span> : <label>{t('replay.pilot.continueWith')}
+        <select disabled={busy} value={choice} onChange={e => setChoice(e.target.value)}>
+          {hosts.map(h => <option value={h.id} key={h.id}>{t('replay.pilot.hostName', { name: h.label })}</option>)}
         </select>
-      </label>
-      <button className={s.primary} disabled={!choice || busy}
-        onClick={start}>{busy ? tr('Opening Pilot X…', '正在打开 Pilot X…') : t('signup.continue')}</button>
+      </label>}
     </div>}
     {error && <p role="alert">{error}</p>}
-    <button onClick={onCancel}>{t('common.cancel')}</button>
+    <div className={s.reviewActions}>
+      <button type="button" onClick={onCancel}>{t('common.cancel')}</button>
+      {missing ? <button type="button" onClick={() => retry(n => n + 1)}>
+        <RefreshCw aria-hidden="true" />{t('replay.write.retry')}
+      </button> : <button type="button" className={s.primary} disabled={!choice || busy}
+        onClick={start}>{busy ? t('replay.pilot.opening') : t('replay.pilot.continue')}</button>}
+    </div>
   </section>;
 }

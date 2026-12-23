@@ -48,6 +48,40 @@ export async function findPilots(timeoutMs = 1500, forSpec = false): Promise<Pil
   return orderPilots(found.filter((host): host is PilotHost => host !== null), forSpec ? 'codex' : rememberedPilotHost());
 }
 
+type Hello = { service?: unknown; specWorkspace?: unknown; host?: { id?: unknown } } | null;
+
+/** Whether a plugin's /hello answer comes from Pilot X at all, and whether it can take a spec review. */
+export function readSpecHello(host: PilotHost, body: Hello): 'ready' | 'outdated' | null {
+  if (typeof body?.service !== 'string' || !body.service.startsWith('ead-pilot')) return null;
+  return body.specWorkspace === 2 && body.host?.id === host.id && body.service === 'ead-pilot-' + host.id
+    ? 'ready' : 'outdated';
+}
+
+/** Plugins on this computer that can take a spec review, and whether an older one is running instead. */
+export async function findSpecPilots(timeoutMs = 1800): Promise<{ ready: PilotHost[]; outdated: boolean }> {
+  const found = await Promise.all(PILOT_HOSTS.map(async host => {
+    try {
+      const response = await fetch(`${address(host)}/hello`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+      return { host, state: readSpecHello(host, response.ok ? await response.json() : null) };
+    } catch {
+      return { host, state: null };
+    }
+  }));
+  const ready = found.filter(item => item.state === 'ready').map(item => item.host);
+  return { ready: orderPilots(ready, 'codex'), outdated: !ready.length && found.some(item => item.state === 'outdated') };
+}
+
+const REVIEWED = 'kloudmeet-pilot-review:';
+
+/** Remembers in this browser that a recording was sent to Pilot X, so its recovery entry stays offered. */
+export function markPilotReview(recording: string) {
+  try { localStorage.setItem(REVIEWED + recording, '1'); } catch { /* Recovery stays reachable through SiMeet specs. */ }
+}
+
+export function hadPilotReview(recording: string): boolean {
+  try { return localStorage.getItem(REVIEWED + recording) === '1'; } catch { return false; }
+}
+
 export function orderPilots(hosts: readonly PilotHost[], last: PilotHostId | undefined): PilotHost[] {
   return [...hosts].sort((a, b) => Number(b.id === last) - Number(a.id === last));
 }
