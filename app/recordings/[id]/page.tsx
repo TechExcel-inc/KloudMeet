@@ -1310,6 +1310,8 @@ export default function ReplayPage() {
   const noteShot = showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000);
   const notesMode = stageMode;
   const presenting = notesPlayback && notesMode === 'presentation';
+  /** The presentation's own control bar is up, and carries the player buttons */
+  const presentationReady = presentation.status === 'READY' && !!presentation.content?.slides.length;
   const showCaptionOverlay = !presenting && hasTranscripts;
   // SmartCam: whoever is speaking now (from the transcript)
   const speakingNow = realSpeakerSegments.find((sp) =>
@@ -1388,6 +1390,9 @@ export default function ReplayPage() {
         <div className={s.titleBlock}>
           <h1 className={s.title} title={displayTitle}>{displayTitle}</h1>
           <span className={s.recordingType}>{recordingType}</span>
+          {notesPlayback && (metaWhen || metaLength) && (
+            <span className={s.recordingMeta}>{[metaWhen, metaLength].filter(Boolean).join(' · ')}</span>
+          )}
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
         <div className={s.headerRight}>
@@ -1571,6 +1576,7 @@ export default function ReplayPage() {
                   regenerating={regenerating}
                   onRegenerate={regeneratePresentation}
                   speakerColor={(name) => speakerColor(name, avatarTones)}
+                  hostControls={presentationReady ? playerButtons : undefined}
                 />
               </div>
             )}
@@ -1616,7 +1622,7 @@ export default function ReplayPage() {
             {!smartPlay && !showLiveDocStage && !noteShot && !playing && (
               <ReplayPlayButton onPlay={resumeClock} />
             )}
-            {!smartPlay && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
+            {!smartPlay && !(presenting && presentationReady) && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
               playing={playing} silent={notesOnly || notesReplay} presenting={presenting}
               download={!notesReplay && recording.streamUrl ? { url: recording.streamUrl, fileName: recording.fileName } : undefined}
             >

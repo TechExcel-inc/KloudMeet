@@ -63,6 +63,8 @@ export interface PresentationPlayerProps {
   meetingSeconds: number;
   memory: React.MutableRefObject<PlayerMemory | null>;
   modeSwitch: React.ReactNode;
+  /** The page's own player buttons (captions, full screen, side panel), shown at the end of the bar */
+  hostControls?: React.ReactNode;
   canManage: boolean;
   regenerating: boolean;
   onRegenerate: () => void;
@@ -696,6 +698,7 @@ export function PresentationPlayer(props: PresentationPlayerProps) {
             )}
           </div>
         )}
+        {props.hostControls && <span className={s.hostControls}>{props.hostControls}</span>}
       </div>
     </div>
   );
