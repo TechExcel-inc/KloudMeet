@@ -33,17 +33,19 @@ function remember(host: PilotHost) {
 }
 
 /** Running plugins on this computer, the one used last first. Empty also when the browser blocks the look. */
-export async function findPilots(timeoutMs = 1500): Promise<PilotHost[]> {
+export async function findPilots(timeoutMs = 1500, forSpec = false): Promise<PilotHost[]> {
   const found = await Promise.all(PILOT_HOSTS.map(async host => {
     try {
       const response = await fetch(`${address(host)}/hello`, { cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
       const body = response.ok ? await response.json() : null;
+      if (forSpec) return body?.specWorkspace === true && body.host?.id === host.id &&
+        body.service === 'ead-pilot-' + host.id ? host : null;
       return typeof body?.service === 'string' && body.service.startsWith('ead-pilot') ? host : null;
     } catch {
       return null;
     }
   }));
-  return orderPilots(found.filter((host): host is PilotHost => host !== null), rememberedPilotHost());
+  return orderPilots(found.filter((host): host is PilotHost => host !== null), forSpec ? 'codex' : rememberedPilotHost());
 }
 
 export function orderPilots(hosts: readonly PilotHost[], last: PilotHostId | undefined): PilotHost[] {

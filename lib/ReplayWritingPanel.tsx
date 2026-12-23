@@ -239,6 +239,31 @@ export function ReplayWritingPanel({
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const actions = useRef<HTMLDetailsElement>(null);
+  const canCreate = canManage && hasTranscript;
+  // Only the embedded production replay can report these fixed, non-mutating checks.
+  useEffect(() => {
+    if (loading || window.parent === window) return;
+    const check = (event: MessageEvent) => {
+      if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:519[56]$/.test(event.origin) ||
+          event.data?.type !== 'pilot-check-replay' || event.data.recording !== recordingKey) return;
+      const menu = picker.current;
+      const original = menu?.open;
+      let pickerWorks = false;
+      if (menu && !original) {
+        menu.open = true;
+        pickerWorks = !!menu.querySelector('button:not([disabled])')?.getClientRects().length;
+        menu.open = false;
+      }
+      const media = document.querySelector('video');
+      window.parent.postMessage({
+        type: 'pilot-replay-checked', recording: recordingKey,
+        checks: { pickerWorks, playbackReady: !!media && media.readyState >= 1 && !media.error,
+          writingAvailable: !!canCreate, savedWrites: !!menu }
+      }, event.origin);
+    };
+    window.addEventListener('message', check);
+    return () => window.removeEventListener('message', check);
+  }, [loading, recordingKey, canCreate]);
   const actionMenu = useRef<HTMLDivElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   useLayoutEffect(() => {
@@ -292,7 +317,6 @@ export function ReplayWritingPanel({
 
   const pending = writings.some(item => item.status === 'GENERATING');
   const hasSavedWrite = writings.some(item => item.status !== 'FAILED');
-  const canCreate = canManage && hasTranscript;
   const groups = useMemo(() => writingEditions(writings, selected), [writings, selected]);
   const playbackDetails = useMemo(() => groups.editions.map(item => {
     const seconds = editionSeconds(item);
@@ -438,7 +462,7 @@ export function ReplayWritingPanel({
     });
     return () => controller.abort();
   }, [endpoint, needsCatalog, refresh]);
-  const showingWriter = canCreate && (chooser || draft?.mode === 'improve' || draft?.mode === 'new' || (!hasSavedWrite && !!suggestions));
+  const showingWriter = canCreate && !review && (chooser || draft?.mode === 'improve' || draft?.mode === 'new' || (!hasSavedWrite && !!suggestions));
   useEffect(() => {
     if (!showingWriter) { setMeetingOnly(false); setPilotFailed(false); setReady(undefined); setRoute(''); return; }
     const controller = new AbortController();
@@ -452,7 +476,7 @@ export function ReplayWritingPanel({
     }).catch(() => { if (!controller.signal.aborted) { setReady([]); setRoute(''); } });
     return () => controller.abort();
   }, [showingWriter, refresh, endpoint]);
-  const waitingForPilot = (!!review || (!!draft?.plans && draft.type === 'recap')) && pilotUnavailable && !submitting;
+  const waitingForPilot = (!!draft?.plans && draft.type === 'recap') && pilotUnavailable && !submitting;
   useEffect(() => {
     if (!waitingForPilot) return;
     const retry = () => setRefresh(n => n + 1);
@@ -892,17 +916,13 @@ export function ReplayWritingPanel({
           }}>{t('replay.write.suggestAgain')}</button>;
     if (review && chooser) return <>
       {failedWrite && <p role="alert">{failedWrite} · {t('replay.write.startFailed')}</p>}
-      <SpecReview initialPrompt={review.initialPrompt} initialLanguage={review.initialLanguage}
-      customTopic={review.customTopic ? {name: review.name, description: review.description} : undefined}
-      initialRoute={route} ready={ready} key={review.id} endpoint={endpoint} id={review.id} productId={review.productId}
-      minutes={review.minutes} recordingKey={recordingKey} revise={writings.some(w=>w.id===review.id && w.status==='READY')}
-      onCancel={cancelDialog} onRetry={() => setRefresh(n => n+1)}
-      onSave={(items,outputId) => {
-        setWritings(items);
-        setPickedIds(ids => ids.filter(id => id !== review.id));
-        setReviews(queue => queue.slice(1));
-        if (reviews.length === 1) selectWrite(outputId);
-      }}/></>;
+      <SpecReview key={review.id} endpoint={endpoint} item={review}
+        revise={writings.some(w=>w.id===review.id && w.status==='READY')}
+        onCancel={cancelDialog} onStarted={() => {
+          setPickedIds(ids => ids.filter(id => id !== review.id));
+          if (reviews.length === 1) cancelDialog();
+          else setReviews(queue => queue.slice(1));
+        }}/></>;
 
     return <>
       {suggestionFailed ? <div role="alert">
@@ -1495,7 +1515,7 @@ export function ReplayWritingPanel({
         }}>
         {chooser && !draft ? <div className={s.writingChooser}>
           <div className={s.writingDialogHeader}>
-            <h2 id="ai-write-dialog-title">{review ? t(writings.some(w => w.id === review.id) ? 'replay.write.improve' : 'replay.write.reviewProduct') : t('replay.write.chooserTitle')}</h2>
+            <h2 id="ai-write-dialog-title">{review ? t('replay.write.group.engineering') : t('replay.write.chooserTitle')}</h2>
             <button type="button" className={s.replayBtn} data-cancel aria-label={t('replay.write.close')}
               disabled={submitting} onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>

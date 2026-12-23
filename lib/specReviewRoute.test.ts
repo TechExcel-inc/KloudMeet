@@ -20,7 +20,7 @@ vi.mock('next/server', async (importOriginal) => ({
 vi.mock('@/lib/recordingShare', () => ({
   loadManagedRecording: async () =>
     state.manager
-      ? { recording: { id: 4, status: 'READY' }, memberId: state.member }
+      ? { recording: { id: 4, status: "READY" }, shareKey: "example", memberId: state.member }
       : NextResponse.json({ error: 'Denied' }, { status: 403 }),
   isRecordingResponse: (x: unknown) => x instanceof Response,
 }));
@@ -163,4 +163,15 @@ it.each([[false, true], [true, true], [false, false]])('saves once for revision 
   expect(state.after).toHaveBeenCalledTimes(1);
   await state.after.mock.calls[0][0]();
   expect(state.file).toHaveBeenCalledTimes(1);
+});
+
+it('hands the authorized brief to the requested host once without saving a draft', async () => {
+  const { consumeHandoff } = await import('./eadPilotHandoff.server');
+  const nonce = 's'.repeat(64);
+  const response = await post('review', { handoff: { nonce, host: 'codex', prompt: 'Check refresh', language: 'en' } });
+  expect(await response.json()).toEqual({ ok: true });
+  expect(consumeHandoff(nonce, 77)).toBe(false);
+  expect(consumeHandoff(nonce, 8)).toMatchObject({ task: { host: 'codex', recording: 'example', description: expect.stringContaining('Check refresh') } });
+  expect(consumeHandoff(nonce, 8)).toBe(false);
+  expect(state.save).not.toHaveBeenCalled();
 });

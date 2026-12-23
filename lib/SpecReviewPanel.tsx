@@ -1,641 +1,100 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import type { Event as MeetingEvent } from './meetingEvidence';
-import { walkthrough } from './specWalkthrough';
-import { ReviewScene } from './ReviewScene';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
-import { validateDraft, type SpecDraft, type ReviewBrief } from './specReview';
-import { WRITING_LANGUAGES, writingLengthLabel, type ReplayWriting, type WritingLanguage } from './replayWriting';
+import { findPilots, newHandoffNonce, pilotHandoffUrl, type PilotHost } from './openEadPilot';
+import type { WritingLanguage, WritingSuggestion } from './replayWriting';
 import s from '../styles/SpecReview.module.css';
 
-import { pilotAccess, PilotApprovalError, assistantIds, assistantNames, type Ready } from './pilotSummaryTiming';
-const pilot = 'http://127.0.0.1:5197';
-type Capture = { id: string; image: string };
-const stamp = (sec: number) =>
-  Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0');
-async function read(response: Response) {
-  const data = await response.json().catch(() => null);
-  if (!response.ok || !data)
-    throw Error(data?.error || 'Review unavailable. Check your session and retry.');
-  return data;
-}
 export function PilotApproval({ url }: { url: string }) {
   const { locale, t } = useI18n();
   return <iframe className={s.approval} title={t('replay.write.approvalTitle')}
     referrerPolicy="no-referrer" src={url + (locale === 'zh' ? '?lang=zh' : '')} />;
 }
 
-export function SpecReview({
-  endpoint,
-  id,
-  productId,
-  minutes,
-  recordingKey,
-  onCancel, onRetry, customTopic,
-  onSave,
-  revise = false, initialRoute, ready, initialPrompt, initialLanguage,
-}: {
-  endpoint: string;
-  id: string;
-  productId?: number;
-  minutes: number;
-  recordingKey: string;
-  onCancel: () => void;
-  onRetry: () => void;
-  customTopic?: { name: string; description: string };
-  initialPrompt?: string; initialLanguage?: WritingLanguage;
-  revise?: boolean; initialRoute?: string; ready?: Ready[];
-  onSave: (items: ReplayWriting[], outputId: string) => void;
+type Item = WritingSuggestion & { initialPrompt?: string; initialLanguage?: WritingLanguage; customTopic?: boolean };
+
+export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
+  endpoint: string; item: Item; revise: boolean; onStarted: () => void; onCancel: () => void;
 }) {
   const { locale, t } = useI18n();
-  useEffect(() => {
-    window.speechSynthesis?.getVoices();
-  }, []);
-  const tr = (en: string, zh: string) => (locale === 'zh' ? zh : en);
-  const [matchedId, setMatchedId] = useState(productId);
-  const [matches, setMatches] = useState<{id:number;name:string}[]>([]);
-  const [attempt, setAttempt] = useState(0);
-  const [brief, setBrief] = useState<ReviewBrief>();
-  const [prompt, setPrompt] = useState('');
-  const [language, setLanguage] = useState<WritingLanguage>('auto');
-  const [linked, setLinked] = useState<boolean | null>(null);
-  const [scope, setScope] = useState('');
-  const account = useRef('');
-  const [approval, setApproval] = useState('');
-  const [canWatch, setCanWatch] = useState(false);
-  const [watchError, setWatchError] = useState(false);
-  const [override, setRoute] = useState<string>();
-  const route = override ?? initialRoute ?? '';
-  const target = typeof window === 'undefined' ? 'https://meet.kloud.cn' : window.location.origin;
-  const [busy, setBusy] = useState('');
+  const tr = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  const [hosts, setHosts] = useState<PilotHost[]>();
+  const [choice, setChoice] = useState('');
+  const [attempt, retry] = useState(0);
   const [error, setError] = useState('');
-  const [shots, setShots] = useState<Capture[]>([]);
-  const [draft, setDraft] = useState<SpecDraft>();
-  const [connected, setConnected] = useState(false);
-  const [verified, setVerified] = useState<string[]>([]);
-  const [investigate, setInvestigate] = useState(true);
-  const confirmation = useRef('');
-  const session = useRef('');
-  const grant = useRef('');
-  const abort = useRef<AbortController | null>(null);
-  const saving = busy === 'save';
-  function local(action: string, extra: object = {}, token = session.current) {
-    return fetch(pilot, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-      body: JSON.stringify({ action, ...extra }),
-      signal: action === 'cancel' ? undefined : abort.current?.signal,
-    }).then(read);
-  }
-  function request(action: string, extra: object = {}) {
-    return authFetch(endpoint + '/review', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: abort.current?.signal,
-      body: JSON.stringify({ action, id, productId: matchedId, minutes, customTopic, revise, source: brief?.source, ...extra }),
-    }).then(read);
-  }
-  async function run(label: string, job: () => Promise<void>) {
-    if (abort.current) return;
-    const controller = (abort.current = new AbortController());
-    setBusy(label);
+  const [busy, setBusy] = useState(false);
+  const [productId, setProduct] = useState(item.productId);
+  const [matches, setMatches] = useState<{id:number;name:string}[]>([]);
+  const pending = useRef<AbortController | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    setHosts(undefined);
+    void findPilots(1800, true).then(list => {
+      if (active) { setHosts(list); setChoice(list[0]?.id || ''); }
+    });
+    return () => { active = false; pending.current?.abort(); };
+  }, [attempt]);
+
+  async function start() {
+    const host = hosts?.find(h => h.id === choice);
+    if (!host || pending.current) return;
+    const popup = window.open('about:blank', '_blank');
+    if (!popup) { setError(tr('Allow pop-ups to open Pilot X.', '请允许弹出窗口以打开 Pilot X。')); return; }
+    popup.opener = null;
+    popup.document.title = 'Pilot X for ' + host.label;
+    popup.document.body.textContent = tr('Preparing your spec for Pilot X…', '正在为 Pilot X 准备规格说明…');
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
     setError('');
+    let launched = false;
     try {
-      await job();
+      const nonce = newHandoffNonce();
+      const response = await authFetch(endpoint + '/review', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]),
+        body: JSON.stringify({ action: 'review', id: item.id, minutes: item.minutes, productId, revise,
+          customTopic: item.customTopic ? { name: item.name, description: item.description } : undefined,
+          handoff: { nonce, host: host.id, prompt: item.initialPrompt || '', language: item.initialLanguage || 'auto' } }),
+      });
+      const result = await response.json();
+      if (controller.signal.aborted) return;
+      if (result.matches) { setMatches(result.matches); return; }
+      if (!response.ok || !result.ok || popup.closed) throw Error(result.error || t('replay.write.retry'));
+      popup.location.replace(pilotHandoffUrl(host, nonce, window.location.origin) + '&spec=1');
+      launched = true;
+      onStarted();
     } catch (e) {
-      if (!controller.signal.aborted)
-        setError(
-          e instanceof PilotApprovalError ? t('replay.write.approval.' + e.reason) :
-          e instanceof TypeError
-            ? tr(
-                'Start the local SiMeet Pilot and allow local network access.',
-                '请启动本地 SiMeet Pilot 并允许本地网络访问。',
-              )
-            : e instanceof Error
-              ? e.message
-              : 'Review failed',
-        );
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : t('replay.write.retry'));
     } finally {
-      if (abort.current === controller) {
-        abort.current = null;
-        setApproval('');
-        setBusy('');
-      }
+      if (!launched) popup.close();
+      pending.current = undefined;
+      setBusy(false);
     }
   }
-  useEffect(() => {
-    void run('review', async () => {
-      const { prompt, language, linked, pilotAccount, ...evidence } = await request('review');
-      if (!abort.current || abort.current.signal.aborted) return;
-      if (Array.isArray(evidence.matches)) { setMatches(evidence.matches); return; }
-      setMatches([]);
-      account.current = pilotAccount;
-      setBrief(evidence);
-      if (revise) {
-        setPrompt(initialPrompt || prompt || '');
-        setLanguage(initialLanguage || language || 'auto');
-        setLinked(linked);
-        if (!initialPrompt && !prompt)
-          setError(
-            tr(
-              'AI could not suggest a prompt. Enter your own or reopen to retry.',
-              'AI 未能生成提示词。请自行输入或重新打开重试。',
-            ),
-          );
-      }
-    });
-    return () => {
-      abort.current?.abort();
-      abort.current = null;
-      if (session.current) void local('cancel').catch(() => {});
-    };
-  }, [id, initialLanguage, initialPrompt, attempt]);
-  async function inspect(initial: string) {
-    setBusy('explore');
-    setInvestigate(false);
-    await walkthrough(async (action, body) => {
-      const data = await local(action, body);
-      if (action === 'explore' && data.finding && 'shot' in body && typeof body.shot === 'string') {
-        const id = body.shot;
-        setVerified(ids => [...ids, id]);
-      }
-      return data;
-    }, initial, (shot) => setShots((list) => [...list, shot]), setScope, brief?.depth);
-  }
-  function openProduct() {
-    if (!brief) return;
-    setRoute(route);
-    void run('open', async () => {
-      if (!route) throw Error(t('replay.write.assistant'));
-      if (revise && !prompt.trim())
-        throw Error(tr('Enter an AI prompt to start.', '请输入 AI 提示词。'));
-      const signal = abort.current!.signal;
-      const authorization = (await pilotAccess(account.current, signal, url => {
-        setApproval(url);
-        if (url) setBusy('pair');
-      })).token;
-      signal.throwIfAborted();
-      setBusy('open');
-      const data = await local(
-        'open',
-        {
-          target,
-          route,
-          recording: recordingKey,
-          brief: revise
-            ? {
-                ...brief,
-                improvementPrompt: prompt.trim(),
-                outputLanguage: language,
-              }
-            : brief,
-        },
-        authorization,
-      );
-      if (!data.autoExplore) {
-        await local('cancel', {}, data.id).catch(() => {});
-        throw Error(
-          tr(
-            'Update and restart Pilot X to continue.',
-            '请更新并重启 Pilot X 后继续。',
-          ),
-        );
-      }
-      grant.current = authorization;
-      session.current = data.id;
-      setCanWatch(data.canWatch === true);
-      if (route !== 'mcp') try { localStorage.setItem('kloudmeet-ai-write-assistant', route); } catch {}
-      const initial = (
-        revise ? [prompt.trim(), data.scope].join('\n\n') : data.scope
-      ).slice(0, 6000);
-      setScope(initial);
-      setConnected(true);
-      await inspect(initial);
-    });
-  }
-  const available = ready?.some(r => route === 'mcp' ? r.mcp : r.route === route);
-  const capture = (explore = false) =>
-    run(explore ? 'explore' : 'capture', async () => {
-      const data = await local(explore ? 'explore' : 'capture', {
-        shot: shots[shots.length - 1]?.id,
-        automatic: true,
-        scope,
-      });
-      if (explore) {
-        setInvestigate(false);
-        if (data.finding) setVerified(ids => [...ids, shots[shots.length - 1].id]);
-      }
-      if (data.image) setShots((list) => [...list, data]);
-      if (data.finding) setScope((value) => value + '\n' + data.finding);
-    });
-  const steps = [tr('Evidence', '依据'), tr('Walkthrough', '产品演示'), tr('Draft', '草稿')];
-  const stage = draft ? 2 : connected || busy === 'open' ? 1 : 0;
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    panel.current?.scrollIntoView({ block: 'start' });
-  }, [stage]);
-  return (
-    <section ref={panel} className={s.review}>
-      <header>
-        {steps.map((text, i) => (
-          <span key={i} aria-current={stage === i ? 'step' : undefined}>
-            {i + 1} · {text}
-          </span>
-        ))}
-      </header>
-      {!connected && <p>{tr(
-        'Pilot X checks the features discussed in the meeting without making changes. Your assistant uses meeting excerpts and screenshots to draft the spec and tests.',
-        'Pilot X 将以只读方式检查会议讨论的功能，并将会议片段和截图交给所选助手，用于编写改进方案和验收测试。',
-      )}</p>}
-      {canWatch && !draft && <button type="button" onClick={async () => {
-        try { await local('watch'); setWatchError(false); } catch { setWatchError(true); }
-      }}>{tr('Watch Live', '观看实时检查')}</button>}
-      {watchError && <small>{tr('Switch to the Pilot Chrome window to watch.', '请切换到 Pilot 的 Chrome 窗口观看。')}</small>}
-      {!brief && !busy && matches.length > 0 && (
-        <label>{tr('Which product should Pilot X check?', '请选择需要检查的产品')}
-          <select value={matchedId ?? ''} onChange={event => {
-            setMatchedId(Number(event.target.value));
-            setAttempt(n => n + 1);
-          }}>
-            <option value="" disabled>{t('replay.write.product')}</option>
-            {matches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-      )}
-      {brief && (
-        <>
-          <strong>{brief.topic}</strong>
-          {revise && (
-            <small>
-              {linked === false
-                ? tr(
-                    'SiMeet has no linked P1 project. Approval saves a new LiveDoc only.',
-                    'SiMeet 尚未关联 P1 项目。批准后仅保存新 LiveDoc。',
-                  )
-                : tr(
-                    'Approval saves a new LiveDoc. You can file it in P1 separately.',
-                    '批准后保存新的 LiveDoc，可另行提交到 P1。',
-                  )}
-            </small>
-          )}
-          <small>{writingLengthLabel(minutes, t)}</small>
-          <details>
-            <summary>
-              {tr('Meeting evidence', '会议依据')} ({brief.lines.length})
-            </summary>
-            {brief.lines.map((line) => (
-              <p key={line.id}>
-                <b>{stamp(line.sec)}</b> {line.text}
-              </p>
-            ))}
-            {brief.context && <details>
-              <summary>{tr('Chat, pages and screen evidence', '聊天、文档页面和屏幕依据')}</summary>
-              {brief.context.split('\n').map((row, index) => {
-                const item = JSON.parse(row) as MeetingEvent;
-                const label = {chat: tr('Chat', '聊天'), ink: tr('Annotation', '批注'),
-                  document: tr('Document', '文档'), screen: tr('Shared screen', '共享屏幕')}[item.kind];
-                return <p key={index}>
-                  <b>{stamp(item.sec)} · {label}</b> {item.action !== 'host_view' && item.by}
-                  {item.attachment && <span> · {item.attachment}</span>}
-                  {item.page != null && <span> · {tr('Page', '页')} {item.page}</span>}
-                  {item.kind === 'ink' && <span> · {item.action}</span>}
-                  {item.replyToSec != null && <span> ↩ {stamp(item.replyToSec)}</span>}
-                  {item.text && <><br/>{item.text}</>}
-                  {item.elements?.map((element,n) => <span key={n}><br/>{element.text}</span>)}
-                </p>;
-              })}
-            </details>}
-          </details>
-          {!connected && !busy && ready && !available && <>
-            <p role="status">{t('replay.write.pilotUnavailable')}</p>
-            <button onClick={onRetry}>{t('replay.write.connect')}</button>
-          </>}
-          {(connected || ready?.length || revise) && !approval && busy !== 'open' && (
-          <fieldset disabled={!!busy}>
-            {!connected ? (
-              <>
-                {revise && (
-                  <label>
-                    {t('replay.write.improvementPrompt')}
-                    <textarea
-                      rows={5}
-                      maxLength={1500}
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                    />
-                  </label>
-                )}
-                {revise && (
-                    <label>
-                      {t('replay.write.language')}
-                      <select
-                        value={language}
-                        onChange={(e) => setLanguage(e.target.value as WritingLanguage)}
-                      >
-                        {WRITING_LANGUAGES.map((lang) => (
-                          <option key={lang} value={lang}>
-                            {t('replay.write.language.' + lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                )}
-                <div className={s.options}>
-                  <label>
-                    {tr('Continue with', '继续使用')}
-                    <select value={route} onChange={(e) => setRoute(e.target.value)}>
-                      <option value="" disabled>{t('replay.write.assistant')}</option>
-                      {assistantIds.map(id => <option key={id} value={id} disabled={!ready?.some(r => r.route === id)}>
-                        {assistantNames[id]}{ready?.some(r => r.route === id) ? '' : ' · ' + t('replay.write.offline')}
-                      </option>)}
-                      <option value="mcp" disabled={!ready?.some(r => r.mcp)}>Codex + EAD Pilot MCP</option>
-                    </select>
-                  </label>
-                  <button type="button" className={s.primary} disabled={!available || (revise && !prompt.trim())} onClick={openProduct}>
-                    {tr('Continue', '继续')}
-                  </button>
-                </div>
-              </>
-            ) : !draft ? (
-              <>
-                <p>
-                  {revise
-                    ? tr(
-                        'Review the live screenshots and findings below. If Chrome asks you to sign in, finish signing in there and resume exploration.',
-                        '请检查实时截图及发现。如需登录，请在 Chrome 中完成登录后继续探索。',
-                      )
-                    : tr(
-                        'If Chrome asks you to sign in, finish there and resume the check. Review screenshots before writing.',
-                        '如需登录，请在 Chrome 中完成登录并继续检查。撰写前请审阅截图。',
-                      )}
-                </p>
-                <div className={s.gallery}>
-                  {shots.map((shot, i) => (
-                    <div key={shot.id}>
-                      <img
-                        src={'data:image/jpeg;base64,' + shot.image}
-                        alt={'Capture ' + (i + 1)}
-                      />
-                      <button
-                        onClick={() =>
-                          void run('remove', async () => {
-                            await local('remove', { shot: shot.id });
-                            setShots((list) => list.filter((a) => a.id !== shot.id));
-                          })
-                        }
-                      >
-                        {tr('Remove', '移除')} {i + 1}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <div>
-                  {!shots.length && !busy && (
-                    <button
-                      className={s.primary}
-                      onClick={() => void run('explore', () => inspect(scope))}
-                    >
-                      {tr('Resume exploration', '继续探索')}
-                    </button>
-                  )}{' '}
-                  <button disabled={!shots.length || shots.length >= 6} onClick={() => void capture()}>
-                    {tr('Capture screen', '截取画面')}
-                  </button>{' '}
-                  <button
-                    disabled={!shots.length || shots.length >= 6}
-                    onClick={() => void capture(true)}
-                  >
-                    {tr('Explore with Pilot X', '让 Pilot X 探索')}
-                  </button>
-                </div>
-                <label>
-                  {tr('Confirm what needs to change', '确认改进范围')}
-                  <textarea
-                    rows={6}
-                    maxLength={6000}
-                    value={scope}
-                    onChange={(e) => setScope(e.target.value)}
-                  />
-                </label>
-                {shots.length > 0 && shots.length < 6 && (
-                  <label style={{ display: 'flex', alignItems: 'start' }}>
-                    <input
-                      type="checkbox"
-                      checked={investigate}
-                      onChange={(e) => setInvestigate(e.target.checked)}
-                    />
-                    {tr(
-                      'Let Pilot X check one more screen before writing. You can review any new capture first.',
-                      '撰写前让 Pilot X 再检查一个界面。新增截图需先审阅。',
-                    )}
-                  </label>
-                )}
-                <small>
-                  {tr(
-                    'Send the scope and remaining screenshots to Pilot X. Nothing is filed yet.',
-                    '将范围及保留的截图发送至 Pilot X。此时不会提交到 ProjectOne。',
-                  )}
-                </small>
-                <button
-                  className={s.primary}
-                  disabled={!shots.some(shot => verified.includes(shot.id)) || !scope.trim()}
-                  onClick={() =>
-                    void run('write', async () => {
-                      if (investigate && shots.length < 6) {
-                        const extra = await local('explore', {
-                          shot: shots[shots.length - 1].id,
-                          automatic: true,
-                          scope,
-                        });
-                        setInvestigate(false);
-                        if (extra.image) {
-                          setShots((list) => [...list, extra]);
-                          setScope((value) => value + '\n' + extra.finding);
-                          setError(
-                            tr(
-                              'Pilot X found another screen. Check it and confirm the updated evidence.',
-                              'Pilot X 发现了新界面。请检查并确认新增依据。',
-                            ),
-                          );
-                          return;
-                        }
-                      }
-                      const digests = await Promise.all(
-                        shots.map(async (shot) => {
-                          const bytes = new TextEncoder().encode(shot.image);
-                          const hash = await crypto.subtle.digest('SHA-256', bytes);
-                          return Array.from(new Uint8Array(hash), (n) =>
-                            n.toString(16).padStart(2, '0'),
-                          ).join('');
-                        }),
-                      );
-                      confirmation.current = (
-                        await request('confirm', { scope, route, target, digests })
-                      ).confirmation;
-                      const data = await local('write', {
-                        confirmed: true,
-                        source: brief.source,
-                        scope,
-                      });
-                      setDraft(validateDraft(data.draft, brief.lines, shots.length, brief.existingSpec));
-                    })
-                  }
-                >
-                  {tr('Confirm and Write', '确认并撰写')}
-                </button>
-              </>
-            ) : (
-              <>
-                {draft.termCorrections && <details>
-                  <summary>{t('replay.write.corrected',{n:draft.termCorrections.length})}</summary>
-                  {draft.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
-                </details>}
-                {draft.scenes.map((scene, i) => (
-                  <article key={i}>
-                    <strong>
-                      {i + 1}. {scene.title}
-                    </strong>{' '}
-                    · {stamp(brief.lines.find((l) => l.id === scene.sourceId)!.sec)}
-                    <ReviewScene
-                      scene={scene}
-                      loadVoice={async (parts) =>
-                        (await local('preview', { language: draft.language, parts })).clips
-                      }
-                      image={shots[scene.shot].image}
-                      language={draft.language}
-                      zh={locale === 'zh'}
-                    />
-                    {(['observation', 'change', 'test'] as const).map((key, k) => (
-                      <label key={key}>
-                        {
-                          [
-                            tr('Observed', '现状'),
-                            tr('Expected', '预期'),
-                            tr('Acceptance test', '验收测试'),
-                          ][k]
-                        }
-                        <textarea
-                          rows={Math.min(
-                            8,
-                            Math.max(2, Math.ceil(scene[key].length / (locale === 'zh' ? 24 : 42))),
-                          )}
-                          maxLength={600}
-                          value={scene[key]}
-                          onChange={(e) =>
-                            setDraft({
-                              ...draft,
-                              scenes: draft.scenes.map((item, n) =>
-                                n === i ? { ...item, [key]: e.target.value } : item,
-                              ),
-                            })
-                          }
-                        />
-                      </label>
-                    ))}
-                    {scene.marks.map((mark, at) => (
-                      <button
-                        key={at}
-                        type="button"
-                        title={tr('Remove callout', '移除标注')}
-                        onClick={() =>
-                          setDraft({
-                            ...draft,
-                            scenes: draft.scenes.map((item, n) =>
-                              i === n
-                                ? { ...item, marks: item.marks.filter((_, idx) => idx !== at) }
-                                : item,
-                            ),
-                          })
-                        }
-                      >
-                        {mark.label || mark.shape} ×
-                      </button>
-                    ))}
-                  </article>
-                ))}
-                <button onClick={() => setDraft(undefined)}>
-                  {tr('Revise walkthrough', '修改演示')}
-                </button>
-                <p>
-                  {revise && linked === false
-                    ? tr(
-                        'Approval shares the new LiveDoc with recording viewers. No P1 project is linked.',
-                        '批准后录像观看者可查看新 LiveDoc。未关联 P1 项目。',
-                      )
-                    : tr(
-                        'Approval shares the LiveDoc with recording viewers. Filing in P1 is optional.',
-                        '批准后，录像观看者可查看这些场景。可另行提交至 ProjectOne。',
-                      )}
-                </p>
-                <button
-                  className={s.primary}
-                  onClick={() =>
-                    void run('save', async () => {
-                      const result = await request('approve', {
-                        draft: validateDraft(draft, brief.lines, shots.length),
-                        approved: true,
-                        confirmation: confirmation.current,
-                        scope,
-                        target,
-                        route,
-                        images: shots.map((a) => a.image),
-                      });
-                      onSave(result.writings, result.outputId);
-                    })
-                  }
-                >
-                  {tr('Approve and Save', '批准并保存')}
-                </button>
-              </>
-            )}
-          </fieldset>)}
-        </>
-      )}
-      {approval && (approval.endsWith('/inline') ? (
-        <PilotApproval url={approval} />
-      ) : (
-        <a className={s.primary} href={approval} target="_blank" rel="noreferrer">
-          {tr('Connect Pilot X ↗', '连接 Pilot X ↗')}
-        </a>
-      ))}
-      {!busy && brief && !connected && !ready && <p role="status">{t('replay.write.checkPilot')}</p>}
-      {busy && !approval && (
-        <p role="status">
-          {(
-            {
-              review: revise
-                ? tr(
-                    'Preparing an AI prompt from the meeting and current spec…',
-                    '正在根据会议和现有规格生成提示词…',
-                  )
-                : tr('Matching the product and reviewing the meeting…', '正在匹配产品并分析会议内容…'),
-
-              open: tr('Starting the live SiMeet check…', '正在启动 SiMeet 实时检查…'),
-              write: tr('Writing scenes and timing annotations…', '正在撰写场景和标注…'),
-              save: tr('Saving approved spec…', '正在保存…'),
-              explore: tr(
-                'Exploring live features and capturing screenshots…',
-                '正在探索实时功能并自动截屏…',
-              ),
-            } as Record<string, string>
-          )[busy] || tr('Working…', '处理中…')}
-        </p>
-      )}
-      {error && <p role="alert">{error}</p>}
-      {error && !brief && <button onClick={() => setAttempt(n => n + 1)}>{t('replay.write.retry')}</button>}
-      {grant.current && !busy && <details>
-        <summary>{tr('Pilot X access', 'Pilot X 访问权限')}</summary>
-        <button type="button" onClick={() => void run('disconnect', async () => {
-          await local('disconnect', {}, grant.current);
-          try { localStorage.removeItem('simeet.pilot.' + account.current); } catch { /* Session only. */ }
-          grant.current = '';
-          onCancel();
-        })}>{t('profile.disconnect')}</button>
-      </details>}
-      <button disabled={saving} onClick={onCancel}>
-        {tr('Cancel review', '取消审阅')}
-      </button>
-    </section>
-  );
+  return <section className={s.review}>
+    <strong>{item.name}</strong>
+    <p>{item.initialPrompt || item.description}</p>
+    {matches.length > 0 && <label>{t('replay.write.product')}
+      <select value={productId || ''} onChange={e => setProduct(Number(e.target.value))}>
+        <option disabled value="">{t('replay.write.product')}</option>
+        {matches.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+      </select></label>}
+    {hosts?.length === 0 ? <>
+      <p role="alert">{tr('Open Pilot X from your coding tool, then retry.', '请在编程工具中打开 Pilot X，然后重试。')}</p>
+      <button onClick={() => retry(n => n + 1)}>{t('replay.write.retry')}</button>
+    </> : <div className={s.options}>
+      <label>{tr('Continue with', '继续使用')}
+        <select disabled={busy || !hosts} value={choice} onChange={e => setChoice(e.target.value)}>
+          {!hosts && <option value="">…</option>}
+          {hosts?.map(h => <option value={h.id} key={h.id}>Pilot X for {h.label}</option>)}
+        </select>
+      </label>
+      <button className={s.primary} disabled={!choice || busy || (!!matches.length && !productId)}
+        onClick={start}>{busy ? '…' : t('signup.continue')}</button>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <button onClick={onCancel}>{t('common.cancel')}</button>
+  </section>;
 }

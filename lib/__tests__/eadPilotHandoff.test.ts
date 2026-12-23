@@ -33,3 +33,21 @@ describe('EAD Pilot hand-off', () => {
       .toBe(`http://127.0.0.1:5196/open?from=https%3A%2F%2Fmeet.kloud.cn&nonce=${nonce('n')}`);
   });
 });
+
+it('prefers the running Codex workspace and excludes incompatible or offline hosts', async () => {
+  const { findPilots } = await import('@/lib/openEadPilot');
+  const { vi } = await import('vitest');
+  let claude = false;
+  vi.stubGlobal('fetch', async (url: string) => {
+    const id = url.includes('5195') ? 'codex' : 'claude';
+    if (!claude && id === 'claude') throw Error('offline');
+    return Response.json({ service: 'ead-pilot-' + id, host: { id }, specWorkspace: true });
+  });
+  try {
+    expect((await findPilots(500, true)).map(h => h.id)).toEqual(['codex']);
+    claude = true;
+    expect((await findPilots(500, true)).map(h => h.id)).toEqual(['codex', 'claude']);
+    vi.stubGlobal('fetch', async () => Response.json({service: 'ead-pilot-codex',host:{id:'codex'}}));
+    expect(await findPilots(500, true)).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});

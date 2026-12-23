@@ -1,3 +1,4 @@
+import { startHandoff, isHandoffNonce } from '@/lib/eadPilotHandoff.server';
 import { matchWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
 import { evidenceText, topicEvidence } from '@/lib/meetingEvidence';
@@ -140,6 +141,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     brief.depth = minutes < topic.minutes ? 'brief' : 'detailed';
     await readMeetingScreens(recording, context, brief.depth === 'detailed');
     brief.context = evidenceText(context, 10000);
+    if (body.handoff) {
+      const { nonce, host, prompt, language } = body.handoff;
+      if (!isHandoffNonce(nonce) || !['codex', 'claude'].includes(host) ||
+          typeof prompt !== 'string' || prompt.length > 6000 || typeof language !== 'string' || language.length > 20)
+        return fail('Invalid Pilot X request.');
+      const task = {
+        host, recording: loaded.shareKey, productId: product.id, topic: topic.name, minutes, language,
+        description: [topic.description, prompt].filter(Boolean).join('\n'),
+        evidence: brief.context || lines.map(l => l.text).join('\n').slice(0, 16000),
+        existingSpec: prior?.presentation?.slides.map(s => s.title + ' ' + s.narration).join('\n').slice(0, 24000),
+      };
+      if (!startHandoff(nonce, memberId, Date.now(), task)) return fail('Please try again.', 409);
+      return reply({ ok: true });
+    }
     const pilotAccount = createHash('sha256')
       .update('pilot:' + memberId)
       .digest('hex');

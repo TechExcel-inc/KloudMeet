@@ -1,7 +1,7 @@
 import type { NextRequest } from 'next/server';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
 import { apiJson } from '@/lib/apiMsg';
-import { confirmHandoff, isHandoffNonce, startHandoff } from '@/lib/eadPilotHandoff.server';
+import { consumeHandoff, isHandoffNonce, startHandoff } from '@/lib/eadPilotHandoff.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -26,8 +26,9 @@ export async function GET(req: NextRequest) {
   const member = await requireSession(req);
   if (isAuthError(member)) return member;
   const nonce = req.nextUrl.searchParams.get('nonce');
-  if (!isHandoffNonce(nonce) || !confirmHandoff(nonce, member.id)) {
+  const result = isHandoffNonce(nonce) && consumeHandoff(nonce, member.id);
+  if (!result) {
     return apiJson({ ok: false }, { status: 403, headers });
   }
-  return apiJson({ ok: true }, { headers });
+  return apiJson(result, { headers });
 }
