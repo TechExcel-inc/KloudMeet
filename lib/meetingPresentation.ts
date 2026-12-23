@@ -70,6 +70,7 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  openingFrame?: import('./openingFrame').OpeningFrame;
   /** Recording-scoped chapters, never written over the meeting-wide summary. */
   segmentSummary?: StructuredSummary;
   version: number;

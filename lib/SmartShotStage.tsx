@@ -25,6 +25,8 @@ export function SmartShotStage({
   overlay,
   clock,
   onDecoded,
+  onFailed,
+  opening,
 }: {
   src: string;
   alt: string;
@@ -35,6 +37,8 @@ export function SmartShotStage({
   paused: boolean;
   overlay?: React.ReactNode;
   clock?: PenClock;
+  opening?: boolean;
+  onFailed?: (url: string) => void;
   onDecoded?: (url: string) => void;
 }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -81,7 +85,7 @@ export function SmartShotStage({
     : undefined;
 
   return (
-    <div ref={stage} className={s.smartShot}>
+    <div ref={stage} className={s.smartShot} style={opening ? {animation:'none'} : undefined}>
       <div
         className={s.smartShotFrame}
         style={style}
@@ -94,6 +98,7 @@ export function SmartShotStage({
           alt={alt}
           loading="eager"
           decoding="sync"
+          onError={() => onFailed?.(src)}
           onLoad={(event) => {
             onDecoded?.(src);
             setPicture({

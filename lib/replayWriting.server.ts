@@ -1,3 +1,4 @@
+import { openingDirection, readOpening } from './openingFrame';
 import { reuseEditionVisuals, withEditionVisuals } from './editionVisuals';
 import { retireSummaryEditions } from './summaryEditions.server';
 import { applySpokenHints, corrections } from './writingImprovements';
@@ -320,7 +321,8 @@ export async function generateReplayWriting(
       : `Write primarily in ${languageName}. ` + (options.type === 'coding' || options.type === 'testing'
         ? 'Use one consistent language for requirements and tests. Preserve exact UI strings, error messages and quoted acceptance criteria in their original language where needed for verification.'
         : 'Retain meaningful passages in another language when the source uses it and the original wording matters. Do not add translations or duplicate content.');
-    const system = `${improvement} ${WRITER_PROMPT} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
+    const summary = isSummaryLevel(options.type) || options.type === 'recap';
+    const system = `${improvement} ${WRITER_PROMPT} ${summary ? openingDirection : ''} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
     // A write longer than one AI answer can hold is written in parts, each from its own stretch of
     // the meeting, and the parts' sections are put together in order.
     const parts = options.auto || previous ? 1 : Math.ceil(minutes / WRITING_PART_MINUTES);
@@ -331,6 +333,10 @@ export async function generateReplayWriting(
       : await callSummaryAI(system, prompt, options.auto ? 8100 : tokenBudget);
     let presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
     if (!presentation) throw new Error('AI returned no usable recap');
+    if (summary) {
+      const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);
+      if (opening) presentation.openingFrame = opening;
+    }
     if (options.editionOf && options.edit) {
       presentation = reuseEditionVisuals(options.edit.presentation, presentation);
     }
