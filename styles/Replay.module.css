@@ -3123,6 +3123,12 @@
   pointer-events: none;
 }
 
+/* A caption word that names a drawing, in the drawing's color */
+.smartCueWord {
+  font-weight: 700;
+  filter: brightness(1.25);
+}
+
 .videoCard[data-fullscreen] .smartCue {
   font-size: clamp(16px, 1.65vw, 21px);
 }

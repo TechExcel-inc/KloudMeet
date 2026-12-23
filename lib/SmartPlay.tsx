@@ -23,6 +23,7 @@ import { replayPlan, useReplayDrawing } from './ReplayDrawing';
 import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
+import { tintCaption } from '@/lib/captionTint';
 import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -511,7 +512,14 @@ export function SmartPlay({
             {plan && lineMarks.map(mark => (
               <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
-            <span>{cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText}</span>
+            <span>
+              {tintCaption(
+                cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText,
+                plan ? lineMarks.map(mark => ({ label: mark.label, color: markColor(plan, mark) })) : [],
+              ).map((part, index) => part.color
+                ? <b key={index} className={s.smartCueWord} style={{ color: part.color }}>{part.text}</b>
+                : part.text)}
+            </span>
           </div>
         )}
         {showPlay && !textVisual && <ReplayPlayButton onPlay={toggle} />}
