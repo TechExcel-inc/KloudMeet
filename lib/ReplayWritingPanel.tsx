@@ -10,7 +10,7 @@ import { PilotApproval, SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowUpRight, ChevronDown, Pencil, Play, BookOpen, X, Check, Menu, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Pencil, Play, BookOpen, X, Check, Menu, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { writingPlayPath } from './writingPlayPath';
 import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
@@ -1278,7 +1278,7 @@ export function ReplayWritingPanel({
       {!loading && hasSavedWrite && <div className={s.writePickerHeader}>
         <h2 id="ai-write-picker-label">{t('replay.write.select')}</h2>
         <button type="button" data-replay-write className={s.primaryBtn} disabled={!canCreate && signedIn}
-          onClick={canCreate ? openChooser : onSignIn}>{t('replay.write.tab')}</button>
+          onClick={canCreate ? openChooser : onSignIn}>{t('replay.write.newButton')}</button>
       </div>}
       {!loading && <div className={s.writingToolbar} data-current-write={current?.id}>
         {hasSavedWrite ? (
@@ -1360,7 +1360,24 @@ export function ReplayWritingPanel({
             <Menu aria-hidden="true" />
           </summary>
           <div ref={actionMenu} hidden={!actionsOpen} className={s.writingMenu + ' ' + s.writingActionMenu}>
+            {current?.presentation && (
+              <button type="button" disabled={!canCreate} onClick={() => openDraft(current, current, 'improve')}>
+                <Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span>
+              </button>
+            )}
+            <button type="button" disabled={!canCreate && signedIn} onClick={canCreate ? openChooser : onSignIn}>
+              <Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span>
+            </button>
             {current?.presentation && <>
+              <button type="button" onClick={() => {
+                closeActions();
+                setCopiedLink(undefined);
+                setManualLink(undefined);
+                setShareOpen(true);
+              }}>
+                <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
+              </button>
+              <hr />
               <button type="button" onClick={() => {
                 closeActions();
                 if (current.presentation) onSmartPlay(current.id, current.presentation);
@@ -1380,19 +1397,6 @@ export function ReplayWritingPanel({
               }}>
                 <FileDown aria-hidden="true" /><span>{t('replay.write.pdfPlay')}<small>{t('replay.write.pdfPlayHint')}</small></span>
               </button>}
-              <hr />
-              <button type="button" disabled={!canCreate} onClick={() => openDraft(current,current,'improve')}>
-                <Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}<small>{t('replay.write.improveHint')}</small></span>
-              </button>
-              <hr />
-              <button type="button" onClick={() => {
-                closeActions();
-                setCopiedLink(undefined);
-                setManualLink(undefined);
-                setShareOpen(true);
-              }}>
-                <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
-              </button>
               <hr />
             </>}
             {!canManage && !signedIn && <button type="button" className={s.writingSignIn}
