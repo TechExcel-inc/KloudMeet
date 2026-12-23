@@ -22,7 +22,7 @@ import { authFetch } from '@/lib/kloudSession';
 import { replayPlan, useReplayDrawing } from './ReplayDrawing';
 import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
-import { markNumber } from '@/lib/DocShotMarks';
+import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -30,7 +30,7 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, playRef, chartHost, playbackHost, annotationHost, renderSpeakerChart, origin,
+  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
@@ -49,6 +49,9 @@ export function SmartPlay({
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
   annotationHost: HTMLElement | null;
+  /** While annotating: the reading panel shows the topics, and the timeline goes under the player. */
+  annotationPanelHost?: HTMLElement | null;
+  annotationTimelineHost?: HTMLElement | null;
   /** Meeting this write came from, shown beside LiveDoc Annotations */
   origin?: { href: string; meetingId: number | null; length: number };
   renderSpeakerChart: (
@@ -324,6 +327,9 @@ export function SmartPlay({
     frame: matched ? 'shot:' + (shot.id ?? 'at-' + shot.startMs) : page?.frame ?? stageFrame,
     paused: !playing && !buffering && !!clip && !error,
     origin,
+    panelHost: annotationPanelHost,
+    timelineHost: annotationTimelineHost,
+    totalSeconds: timestamps[slides.length],
     proposals: rawPlan?.marks.filter(mark => mark.line === line) ?? [],
     requestAI: matched && !marks ? () => {setMarksState('generating');setWantMarks(n=>n+1)} : undefined,
     busy: marksState === 'generating',
@@ -503,7 +509,7 @@ export function SmartPlay({
           <div className={s.smartCue}>
             {cueName && <span className={s.cueWho}>{cueName}</span>}
             {plan && lineMarks.map(mark => (
-              <span key={mark.id} className={s.smartCueBadge} style={{ background: mark.color }}>{markNumber(plan, mark)}</span>
+              <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
             <span>{cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText}</span>
           </div>
@@ -620,6 +626,7 @@ export function SmartPlay({
       <ReplayTransport markers={drawing.timeline(totalSeconds)} mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
         playing={playing} silent={false} presenting={false}
         playback={{ duration: totalSeconds, onToggle: toggle, onSeek: seek, playDisabled: !clip || !!error }}>
+        {drawing.enter}
         {children}
       </ReplayTransport>
     </>
