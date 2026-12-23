@@ -95,7 +95,52 @@ function resolveLiveDocOpenUrl(attachment: ChatAttachment): string {
   return `${base}/liveDoc/${attachment.itemId}`;
 }
 
-/** MeetingChatHistoryPage — 显示指定会议的完整会后聊天记录。 */
+const AVATAR_COLORS = ['#8D8BEF', '#4FB8A3', '#E2A64B', '#E07A95', '#5AA9DE', '#A685E0'];
+
+/** Stable avatar colour per sender, so one person keeps one colour across the list. */
+function avatarColor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function Icon({ path, size = 18, stroke = 2 }: { path: React.ReactNode; size?: number; stroke?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={stroke}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {path}
+    </svg>
+  );
+}
+
+const BACK_PATH = <path d="M15 6l-6 6 6 6" />;
+const CHAT_PATH = <path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z" />;
+const ALERT_PATH = (
+  <>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 8v5M12 16.5v.01" />
+  </>
+);
+const DOC_PATH = (
+  <>
+    <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+    <path d="M14 3v5h5" />
+    <path d="M9 13h6M9 17h4" />
+  </>
+);
+const ARROW_PATH = <path d="M7 17L17 7M9 7h8v8" />;
+
+/** MeetingChatHistoryPage: the full saved chat of one meeting, shown after it ends. */
 export default function MeetingChatHistoryPage(): React.ReactElement {
   const params = useParams<{ meetingId: string }>();
   const { t, locale } = useI18n();
@@ -221,111 +266,154 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
   }, [currentUser, t]);
 
   return (
-    <main className={styles.page}>
-      <section className={styles.panel}>
-        <header className={styles.header}>
-          <Link href="/" className={styles.backLink}>
-            <span aria-hidden>←</span>
-            {t('common.back')}
-          </Link>
-          <div className={styles.heading}>
-            <h1>{t('chatHistory.title')}</h1>
-            {meeting && (
-              <p>
-                {meeting.title || meeting.roomName}
-                <span> · {messages.length} {t('chatHistory.messages')}</span>
-              </p>
-            )}
-          </div>
-        </header>
-
-        <div className={styles.content}>
-          {loading && <div className={styles.state}>{t('chatHistory.loading')}</div>}
-          {!loading && error && (
-            <div className={`${styles.state} ${styles.error}`}>{t('chatHistory.loadFailed')}</div>
-          )}
-          {!loading && !error && messages.length === 0 && (
-            <div className={styles.state}>{t('chatHistory.empty')}</div>
-          )}
-          {!loading && !error && messages.length > 0 && (
-            <div className={styles.messageList}>
-              {messages.map((message) => {
-                const isOwn = isOwnHistoryMessage(message, currentUser);
-                const isLivedoc =
-                  message.kind === 'livedoc' || !!message.attachment;
-                const segments = messageSegments(message.message, message.mentions);
-                return (
-                  <article
-                    key={message.clientMessageId}
-                    id={`chat-history-${message.clientMessageId}`}
-                    className={`${styles.messageRow} ${isOwn ? styles.messageRowOwn : ''}${flashId === message.clientMessageId ? ` ${styles.flash}` : ''}`}
-                  >
-                    <div className={`${styles.avatar} ${isOwn ? styles.avatarOwn : ''}`}>
-                      {getInitials(message.senderName)}
-                    </div>
-                    <div className={`${styles.messageBody} ${isOwn ? styles.messageBodyOwn : ''}`}>
-                      <div className={styles.messageMeta}>
-                        <strong>{message.senderName}</strong>
-                        <time
-                          dateTime={new Date(message.timestamp).toISOString()}
-                          title={new Date(message.timestamp).toLocaleString()}
-                        >
-                          {formatChatTime(message.timestamp, Date.now(), locale)}
-                        </time>
-                      </div>
-                      {isLivedoc && message.attachment ? (
-                        <button
-                          type="button"
-                          className={styles.livedocCard}
-                          disabled={openingItemId === message.attachment.itemId}
-                          onClick={() => {
-                            void openLivedocAttachment(message.attachment!);
-                          }}
-                        >
-                          <span className={styles.livedocCardTitle}>
-                            {message.attachment.fileName || message.message}
-                          </span>
-                          <span className={styles.livedocCardMeta}>
-                            {openingItemId === message.attachment.itemId
-                              ? (t('chatHistory.opening') || 'Opening…')
-                              : (t('chatHistory.openDoc') || 'Open document')}
-                          </span>
-                        </button>
-                      ) : (
-                        <p>
-                          {segments.map((segment, index) =>
-                            segment.identity ? (
-                              <strong
-                                key={`${segment.identity}-${index}`}
-                                className={
-                                  segment.identity === CHAT_ALL_IDENTITY ? styles.mentionMe : styles.mention
-                                }
-                              >
-                                {segment.text}
-                              </strong>
-                            ) : (
-                              <span key={index}>{segment.text}</span>
-                            ),
-                          )}
-                        </p>
-                      )}
-                      {message.quote ? (
-                        <button
-                          type="button"
-                          className={styles.quote}
-                          onClick={() => jumpToQuote(message.quote?.clientMessageId ?? '')}
-                        >
-                          {message.quote.senderName}: {message.quote.preview}
-                        </button>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <Link href="/" className={styles.backLink}>
+          <Icon path={BACK_PATH} />
+          {t('common.back')}
+        </Link>
+        <span className={styles.divider} aria-hidden="true" />
+        <span className={styles.headerIcon} aria-hidden="true">
+          <Icon path={CHAT_PATH} size={17} stroke={1.9} />
+        </span>
+        <div className={styles.heading}>
+          <h1>{t('chatHistory.title')}</h1>
+          {meeting && (
+            <p>
+              {meeting.title || meeting.roomName}
+              <span> · {messages.length} {t('chatHistory.messages')}</span>
+            </p>
           )}
         </div>
-      </section>
-    </main>
+      </header>
+
+      <main className={styles.main}>
+        <section className={styles.panel}>
+          <div className={styles.content}>
+            {loading && (
+              <div className={styles.state} role="status">
+                <span className={styles.stateIcon} aria-hidden="true">
+                  <span className={styles.spinner} />
+                </span>
+                <p>{t('chatHistory.loading')}</p>
+              </div>
+            )}
+            {!loading && error && (
+              <div className={`${styles.state} ${styles.error}`} role="alert">
+                <span className={styles.stateIcon} aria-hidden="true">
+                  <Icon path={ALERT_PATH} size={22} stroke={1.9} />
+                </span>
+                <p>{t('chatHistory.loadFailed')}</p>
+              </div>
+            )}
+            {!loading && !error && messages.length === 0 && (
+              <div className={styles.state}>
+                <span className={styles.stateIcon} aria-hidden="true">
+                  <Icon path={CHAT_PATH} size={22} stroke={1.8} />
+                </span>
+                <p>{t('chatHistory.empty')}</p>
+              </div>
+            )}
+            {!loading && !error && messages.length > 0 && (
+              <div className={styles.messageList}>
+                {messages.map((message) => {
+                  const isOwn = isOwnHistoryMessage(message, currentUser);
+                  const isLivedoc =
+                    message.kind === 'livedoc' || !!message.attachment;
+                  const segments = messageSegments(message.message, message.mentions);
+                  return (
+                    <article
+                      key={message.clientMessageId}
+                      id={`chat-history-${message.clientMessageId}`}
+                      className={`${styles.messageRow} ${isOwn ? styles.messageRowOwn : ''}${flashId === message.clientMessageId ? ` ${styles.flash}` : ''}`}
+                    >
+                      <div
+                        className={styles.avatar}
+                        style={{ '--mch-avatar': avatarColor(message.senderIdentity || message.senderName) } as React.CSSProperties}
+                        aria-hidden="true"
+                      >
+                        {getInitials(message.senderName)}
+                      </div>
+                      <div className={`${styles.messageBody} ${isOwn ? styles.messageBodyOwn : ''}`}>
+                        <div className={styles.messageMeta}>
+                          <strong>{message.senderName}</strong>
+                          <time
+                            dateTime={new Date(message.timestamp).toISOString()}
+                            title={new Date(message.timestamp).toLocaleString()}
+                          >
+                            {formatChatTime(message.timestamp, Date.now(), locale)}
+                          </time>
+                        </div>
+                        {isLivedoc && message.attachment ? (
+                          <button
+                            type="button"
+                            className={styles.livedocCard}
+                            disabled={openingItemId === message.attachment.itemId}
+                            onClick={() => {
+                              void openLivedocAttachment(message.attachment!);
+                            }}
+                          >
+                            <span className={styles.livedocIcon} aria-hidden="true">
+                              <Icon path={DOC_PATH} size={19} stroke={1.8} />
+                            </span>
+                            <span className={styles.livedocText}>
+                              <span className={styles.livedocCardTitle}>
+                                {message.attachment.fileName || message.message}
+                              </span>
+                              <span className={styles.livedocCardMeta}>
+                                {openingItemId === message.attachment.itemId ? (
+                                  <>
+                                    <span className={styles.miniSpinner} aria-hidden="true" />
+                                    {t('chatHistory.opening') || 'Opening…'}
+                                  </>
+                                ) : (
+                                  <>
+                                    {t('chatHistory.openDoc') || 'Open document'}
+                                    <Icon path={ARROW_PATH} size={13} />
+                                  </>
+                                )}
+                              </span>
+                            </span>
+                          </button>
+                        ) : (
+                          <p>
+                            {segments.map((segment, index) =>
+                              segment.identity ? (
+                                <strong
+                                  key={`${segment.identity}-${index}`}
+                                  className={
+                                    segment.identity === CHAT_ALL_IDENTITY ? styles.mentionMe : styles.mention
+                                  }
+                                >
+                                  {segment.text}
+                                </strong>
+                              ) : (
+                                <span key={index}>{segment.text}</span>
+                              ),
+                            )}
+                          </p>
+                        )}
+                        {message.quote ? (
+                          <button
+                            type="button"
+                            className={styles.quote}
+                            onClick={() => jumpToQuote(message.quote?.clientMessageId ?? '')}
+                          >
+                            <span className={styles.quoteBar} aria-hidden="true" />
+                            <span className={styles.quoteText}>
+                              <b>{message.quote.senderName}</b>: {message.quote.preview}
+                            </span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
