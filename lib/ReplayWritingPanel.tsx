@@ -6,7 +6,8 @@ import { isWritingId } from './replayWriting';
 import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
-import { PilotApproval, SpecReview } from './SpecReviewPanel';
+import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel';
+import { hadPilotReview, markPilotReview } from './openEadPilot';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -144,7 +145,7 @@ export function ReplayWritingPanel({
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const pilotFile = useRef<HTMLInputElement>(null);
   const [restoreError, setRestoreError] = useState('');
   const [restoring, setRestoring] = useState(false);
@@ -162,9 +163,11 @@ export function ReplayWritingPanel({
       if (!response.ok || !result.ok || !isWritingId(result.id)) throw Error();
       window.location.assign('/recordings/' + encodeURIComponent(recordingKey) + '?write=' + result.id);
     } catch {
-      setRestoreError(locale === 'zh' ? '无法恢复规格。请核对此录制的 Pilot X 文件并重试。' : 'Could not restore the spec. Check the Pilot X file belongs to this recording and retry.');
+      setRestoreError(t('replay.pilot.restoreFailed'));
     } finally { setRestoring(false); }
   }
+  const [pilotReviewed, setPilotReviewed] = useState(false);
+  useEffect(() => { setPilotReviewed(hadPilotReview(recordingKey)); }, [recordingKey]);
   const router = useRouter();
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const review = reviews[0];
@@ -930,6 +933,8 @@ export function ReplayWritingPanel({
       <SpecReview key={review.id} endpoint={endpoint} item={review}
         revise={writings.some(w=>w.id===review.id && w.status==='READY')}
         onCancel={cancelDialog} onStarted={() => {
+          markPilotReview(recordingKey);
+          setPilotReviewed(true);
           setPickedIds(ids => ids.filter(id => id !== review.id));
           if (reviews.length === 1) cancelDialog();
           else setReviews(queue => queue.slice(1));
@@ -1214,8 +1219,11 @@ export function ReplayWritingPanel({
     selectWrite(id);
     picker.current?.querySelector('summary')?.focus();
   }
+  const isSiMeet = (name?: string) => !!name && /^si\s*meet$/i.test(name.trim());
+  // Recovering a Pilot X file only makes sense where Pilot X specs live: SiMeet writes, or a review sent from here.
+  const showRestore = pilotReviewed || writings.some(item => isSiMeet(item.product?.name));
   const canReviewProduct = canCreate && current?.presentation && (current.type === 'coding' || current.type === 'testing') &&
-    current.product && /^si\s*meet$/i.test(current.product.name.trim());
+    isSiMeet(current.product?.name);
   function reviewCurrent(entry?:Draft) {
     if (!current || !canReviewProduct) return;
     closeActions();
@@ -1245,6 +1253,7 @@ export function ReplayWritingPanel({
           <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')}
             onClick={() => timingRequest.current?.abort()}><X aria-hidden="true" /></button>
         </div>
+        {approvalUrl && <ApprovalCountdown key={approvalUrl} />}
         {approvalUrl.endsWith('/inline') ? <PilotApproval url={approvalUrl} /> : <>
           <p id="pilot-approval-help">{t('replay.write.awaitApproval')}</p>
           <div className={s.writingActions}>
@@ -1406,6 +1415,7 @@ export function ReplayWritingPanel({
             {!canManage && signedIn && <p className={s.muted}>{t('replay.write.readOnly')}</p>}
             {canManage && !hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
             {canManage && <>
+              {showRestore && <>
               {restoreError && <p role="alert">{restoreError}</p>}
               <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
                 const file = event.currentTarget.files?.[0];
@@ -1413,8 +1423,9 @@ export function ReplayWritingPanel({
                 if (file) void restorePilot(file);
               }} />
               <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
-                <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Pilot X 规格' : 'Restore Pilot X spec'}</span>
+                <FileDown aria-hidden="true" /><span>{t('replay.pilot.restore')}</span>
               </button>
+              </>}
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
               <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
