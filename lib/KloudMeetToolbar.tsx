@@ -21,7 +21,7 @@ import { authFetch } from './kloudSession';
 import { pageObservation } from './meetingEvidence';
 import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
-import { MeetingCornerStatus } from './MeetingCornerStatus';
+import { MeetingCornerStatus, useRecordingClock } from './MeetingCornerStatus';
 import { MeetingSignInDialog } from './MeetingSignInDialog';
 import { LiveDocShareWarning } from './LiveDocShareWarning';
 import { KLOUD_AUTH_CHANGED, readStoredKloudUser } from './kloudSession';
@@ -240,6 +240,14 @@ const ICON_STROKE = {
   strokeLinejoin: 'round' as const,
   'aria-hidden': true,
 };
+/** Record: a ring with a red dot, the same on the desktop toolbar and the phone's top row. */
+const IconRecord = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4.5" fill="#ff5449" stroke="none" />
+  </svg>
+);
+
 const IconMicOn = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
     <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -548,6 +556,9 @@ export function KloudMeetToolbar({
   }, []);
   const moreMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const recordMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  // Desktop toolbar Record button; the recording menu opens over whichever of the two was used.
+  const recordBarBtnRef = useRef<HTMLButtonElement | null>(null);
+  const recordingAnchor = useRef<'corner' | 'bar'>('corner');
   const exitMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const chatMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const attendeeMenuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -1452,7 +1463,7 @@ export function KloudMeetToolbar({
     }
     const anchorEl =
       desktopAnchorBubbleKind === 'recording'
-        ? recordMenuBtnRef.current
+        ? (recordingAnchor.current === 'bar' ? recordBarBtnRef.current : null) ?? recordMenuBtnRef.current
         : desktopAnchorBubbleKind === 'more'
           ? moreMenuBtnRef.current
           : desktopAnchorBubbleKind === 'exit'
@@ -1516,7 +1527,7 @@ export function KloudMeetToolbar({
     if (!desktopAnchorBubbleKind || isMobile) return;
     const anchorEl =
       desktopAnchorBubbleKind === 'recording'
-        ? recordMenuBtnRef.current
+        ? (recordingAnchor.current === 'bar' ? recordBarBtnRef.current : null) ?? recordMenuBtnRef.current
         : desktopAnchorBubbleKind === 'more'
           ? moreMenuBtnRef.current
           : desktopAnchorBubbleKind === 'exit'
@@ -1699,6 +1710,17 @@ export function KloudMeetToolbar({
     setLiveDocMenuVisible(true);
     setLiveDocRequestedTab({ tab: 'transcript', nonce: Date.now() });
   };
+  const recordingNotes = visibleRecordingMode(recordingState) === 'ai_notes';
+  const recordingClockText = useRecordingClock(!!isRecording, recordingState?.timerStartMs, recordingState?.pausedAtMs);
+  const recordBarLabel = isRecording
+    ? [
+        recordingNotes
+          ? recordingState?.paused ? t('toolbar.notesPaused') : t('toolbar.takingNotes')
+          : recordingState?.paused ? t('toolbar.recordingPaused') : t('toolbar.recording'),
+        recordingClockText,
+        t('toolbar.recordingControls'),
+      ].filter(Boolean).join(' · ')
+    : t('toolbar.record');
   const recordingControls = {
     state: recordingState,
     canChangePolicy: canChangeRecordingPolicy,
@@ -2902,6 +2924,47 @@ export function KloudMeetToolbar({
               <span className={styles.zoneSeparator} aria-hidden="true" />
 
               <div className={styles.actionGroup}>
+                {/* Record: host / co-host. While it runs it shows the length and opens the recording menu */}
+                {canRecord && (
+                  <button
+                    ref={recordBarBtnRef}
+                    type="button"
+                    className={`${styles.actBtn} ${styles.actBtnRecord} ${isRecording ? styles.actBtnRecording : ''} ${
+                      isRecording && activeSheet === 'recording' && recordingAnchor.current === 'bar' ? styles.actBtnActive : ''
+                    }`}
+                    onClick={() => {
+                      if (!isRecording) {
+                        setActiveSheet(null);
+                        onOpenRecordPopup?.();
+                        return;
+                      }
+                      if (activeSheet === 'recording' && recordingAnchor.current === 'bar') {
+                        setActiveSheet(null);
+                        return;
+                      }
+                      recordingAnchor.current = 'bar';
+                      openSheet('recording');
+                    }}
+                    aria-haspopup={isRecording ? 'menu' : 'dialog'}
+                    aria-expanded={isRecording ? activeSheet === 'recording' : undefined}
+                    aria-label={recordBarLabel}
+                    title={recordBarLabel}
+                  >
+                    {isRecording ? (
+                      <span
+                        className={`${styles.recordStop} ${recordingNotes ? styles.recordStopNotes : ''} ${
+                          recordingState?.paused ? styles.recordStopPaused : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <IconRecord />
+                    )}
+                    <span className={styles.actLabel}>
+                      {isRecording ? recordingClockText ?? t('toolbar.recording') : t('toolbar.record')}
+                    </span>
+                  </button>
+                )}
                 {/* Captions: host / co-host set them up; others can open their caption settings once they run */}
                 {(canToggleCaptions || captionsEnabled) && (
                   <button
@@ -3207,7 +3270,12 @@ export function KloudMeetToolbar({
           notesOnly={!!recordingState && takesNotesOnly(recordingState)}
           canControlRecording={canRecord}
           controlsOpen={activeSheet === 'recording'}
-          onOpenRecordingControls={() => openSheet('recording')}
+          timerStartMs={recordingState?.timerStartMs}
+          pausedAtMs={recordingState?.pausedAtMs}
+          onOpenRecordingControls={() => {
+            recordingAnchor.current = 'corner';
+            openSheet('recording');
+          }}
           onRecordingDragStart={() => { if (activeSheet === 'recording') setActiveSheet(null); }}
           recordingButtonRef={recordMenuBtnRef}
           besideLeftRail={activeView === 'liveDoc'}
@@ -3522,10 +3590,7 @@ export function KloudMeetToolbar({
               aria-label={t('toolbar.record') || 'Record'}
               title={t('toolbar.record') || 'Record'}
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <circle cx="12" cy="12" r="5" />
-                <circle cx="12" cy="12" r="9" />
-              </svg>
+              <IconRecord />
             </button>
           )}
 

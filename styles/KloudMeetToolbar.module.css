@@ -275,6 +275,38 @@
   font-weight: 600;
 }
 
+.actBtnRecording {
+  min-width: 60px;
+}
+
+.actBtnRecording .actLabel {
+  color: #ffb3ad;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* While recording, the Record button's icon is a red stop square */
+.recordStop {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 3px;
+  border-radius: 3px;
+  background: #ff5449;
+}
+
+.recordStopNotes {
+  background: #a8a6ff;
+}
+
+.actBtnRecording:has(.recordStopNotes) .actLabel {
+  color: var(--km-on-dark-accent, #c9c8ff);
+}
+
+.recordStopPaused {
+  background: var(--km-stage-muted, #9aa0a6);
+}
+
 .actBtnHand,
 .actBtnHand:hover {
   background: rgba(253, 214, 99, 0.16);
