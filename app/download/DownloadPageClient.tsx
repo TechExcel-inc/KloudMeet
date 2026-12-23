@@ -107,6 +107,25 @@ function DownloadIcon() {
   );
 }
 
+function InfoIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5M12 8v.01" />
+    </svg>
+  );
+}
+
 function BuildRow({
   label,
   detail,
@@ -120,7 +139,7 @@ function BuildRow({
 }) {
   const { t } = useI18n();
   return (
-    <div className={css.buildRow}>
+    <div className={`${css.buildRow} ${recommended ? css.buildRowOn : ''}`}>
       <div className={css.buildText}>
         <span className={css.buildLabel}>
           {label}
@@ -129,7 +148,7 @@ function BuildRow({
         {detail && <span className={css.buildDetail}>{detail}</span>}
       </div>
       {href ? (
-        <a className={css.buildLink} href={href}>
+        <a className={`${css.buildLink} ${recommended ? css.buildLinkOn : ''}`} href={href}>
           <DownloadIcon />
           {t('download.download')}
         </a>
@@ -184,6 +203,7 @@ export function DownloadPageClient({ mac, win }: { mac: MacRelease | null; win: 
 
   return (
     <div className={css.page}>
+      <div className={`${css.backdrop} km-night-drift`} aria-hidden="true" />
       <header className={css.header}>
         <Link href="/" className={css.logoLink} aria-label={t('download.backHome')}>
           <KloudLogo variant="nav" />
@@ -195,7 +215,9 @@ export function DownloadPageClient({ mac, win }: { mac: MacRelease | null; win: 
 
       <main className={css.main}>
         <section className={css.hero}>
-          <img className={css.appIcon} src="/images/kloud-meet-desktop-icon.png" alt="" width="88" height="88" />
+          <span className={css.appIconWrap}>
+            <img className={css.appIcon} src="/images/kloud-meet-desktop-icon.png" alt="" width="88" height="88" />
+          </span>
           <h1 className={css.title}>{t('download.title')}</h1>
           <p className={css.subtitle}>{t('download.subtitle')}</p>
 
@@ -217,7 +239,12 @@ export function DownloadPageClient({ mac, win }: { mac: MacRelease | null; win: 
               </Link>
             )}
           </div>
-          {note && <p className={css.note}>{note}</p>}
+          {note && (
+            <p className={css.note}>
+              <InfoIcon />
+              <span>{note}</span>
+            </p>
+          )}
           {primary && !isDesktopApp && (
             <p className={css.hint}>{t('download.openHint')}</p>
           )}
