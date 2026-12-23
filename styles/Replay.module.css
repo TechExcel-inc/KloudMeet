@@ -87,6 +87,20 @@
   line-height: 1.2;
 }
 
+.recordingMeta {
+  flex: none;
+  color: var(--km-text-muted, #6b7088);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .recordingMeta {
+    display: none;
+  }
+}
+
 .headerRight {
   display: flex;
   align-items: center;
