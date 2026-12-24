@@ -4,7 +4,7 @@
  * Development-only harness for the replay annotation editor, without a recording. Annotations
  * load from and save to memory. Query: ?theme=dark, ?editable=0 (a viewer who can't annotate) &panel=0 (no
  * reading panel, so the themes open from the tool row), ?play=0|1|2 (AI Play drawings up to that
- * sentence, as board 10 shows them), ?motion=intro|chapter|title (AI Play motion, boards 11 and 13).
+ * sentence, as board 10 shows them), ?motion=intro|chapter|title|recap|menu (AI Play motion, boards 11 and 13).
  *
  * Not served in production.
  */
@@ -16,7 +16,8 @@ import { useReplayDrawing } from '@/lib/ReplayDrawing';
 import type { ReplayMark } from '@/lib/replayAnnotations';
 import { marksFocus, type PlannedMark } from '@/lib/writingMarks';
 import { SmartShotStage } from '@/lib/SmartShotStage';
-import { Aurora, BlurWords, ChapterCard, SpeakerPlate, TitleIntro } from '@/lib/PlayMotion';
+import { Aurora, BlurWords, ChapterCard, SpeakerPlate, TitleIntro, TopicRecap } from '@/lib/PlayMotion';
+import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import replay from '@/styles/Replay.module.css';
 
 const timing = (pointMs: number, delayMs = 0, durationMs = 10000) => ({ pointMs, delayMs, durationMs, drawMs: 500 });
@@ -82,6 +83,11 @@ function PlayPreview({ line }: { line: number }) {
 }
 
 function MotionPreview({ kind }: { kind: string }) {
+  if (kind === 'menu') return (
+    <div style={{ padding: 24 }}>
+      <div className={replay.writingMenu + ' ' + replay.writingActionMenu} style={{ position: 'static' }}><PlayMotionMenu /></div>
+    </div>
+  );
   return (
     <div style={{ padding: 24 }}>
       <div className={replay.smartVisual} style={{ width: 1000, borderRadius: 14 }}>
@@ -95,6 +101,9 @@ function MotionPreview({ kind }: { kind: string }) {
         )}
         {kind === 'intro' && <TitleIntro title="Recording entry and AI summary" meeting="SiMeet weekly sync" />}
         {kind === 'chapter' && <ChapterCard number={2} topic="Where the recording entry lives" speaker="tierenz" />}
+        {kind === 'recap' && <TopicRecap heading="What this part settled" decisionLabel="decisions" todoLabel="to-dos"
+          decisions={['Recordings are made when the meeting ends', 'The entry sits at the top right of the list', 'AI notes and the full recording are labelled apart']}
+          todos={['Update the help page', 'Check the mobile layout']} />}
         <SpeakerPlate name="tierenz" />
         <div className={replay.smartCue}>
           <span className={replay.cueWho}>tierenz</span>

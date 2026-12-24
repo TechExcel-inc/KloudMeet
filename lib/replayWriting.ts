@@ -598,6 +598,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
       ...(requireAttribution || 'speakerKey' in section ? { attribution } : {}),
       ...(improveVisuals ? { workflow: workflow(section.workflow)?.map(step=>clean(step,48)), preferRecording: section.visual === 'recording' } : {}),
       ...(isWritingPart(section.part) ? { part: section.part } : {}),
+      ...outcomes(section, clean),
       startSec, endSec: startSec !== null && endSec !== null && endSec >= startSec ? endSec : startSec,
       importance: 3,
       // Keep slides long enough for the narration at normal speed, including a short transition.
@@ -614,6 +615,18 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     meetingSeconds: offsets[offsets.length - 1] ?? 0,
     slides,
   };
+}
+
+export const WRITING_OUTCOME_LIMIT = 4;
+
+/** A section's decisions and to-dos: short, distinct phrases, left out when the model gave none. */
+function outcomes(section: Record<string, unknown>, clean: (value: unknown, limit: number) => string) {
+  const list = (value: unknown) => Array.isArray(value)
+    ? [...new Set(value.map(item => clean(item, 120)).filter(Boolean))].slice(0, WRITING_OUTCOME_LIMIT)
+    : [];
+  const decisions = list(section.decisions);
+  const todos = list(section.todos);
+  return { ...(decisions.length ? { decisions } : {}), ...(todos.length ? { todos } : {}) };
 }
 
 export function writingSourceSeconds(

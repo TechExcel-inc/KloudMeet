@@ -98,3 +98,75 @@ export function captionSaid(full: string, shown: string, saidInFull: number): nu
   const cut = full.endsWith(shown) ? full.length - shown.length : 0;
   return Math.max(0, Math.min(shown.length, saidInFull - cut));
 }
+
+/** Seconds a topic's recap stays up at the end of the topic. */
+export const RECAP_SECONDS = 4.5;
+/** When each recap point appears, in seconds after the recap opens. */
+export function recapPointAt(index: number) {
+  return 0.35 + index * 0.5;
+}
+
+/** A number that rolls up from 0 to its value. */
+function RollNumber({ value, tone }: { value: number; tone?: 'amber' }) {
+  return (
+    <span className={s.roll} data-tone={tone} style={{ '--n': value } as CSSProperties}>
+      <span>
+        {Array.from({ length: value + 1 }, (_, n) => (
+          <i key={n}>{n}</i>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * End of a topic: what it settled, one checked point after another, and the number of decisions
+ * and to-dos rolling into place. Shows nothing for a count of zero.
+ */
+export function TopicRecap({
+  heading,
+  decisions,
+  todos,
+  decisionLabel,
+  todoLabel,
+}: {
+  heading: string;
+  decisions: readonly string[];
+  todos: readonly string[];
+  decisionLabel: string;
+  todoLabel: string;
+}) {
+  const points = [
+    ...decisions.map((text) => ({ text, kind: 'decision' as const })),
+    ...todos.map((text) => ({ text, kind: 'todo' as const })),
+  ];
+  return (
+    <div className={s.recap} aria-hidden="true">
+      <div className={s.recapPoints}>
+        <h3>
+          <BlurWords text={heading} />
+        </h3>
+        {points.map((point, index) => (
+          <p key={index} data-kind={point.kind} style={{ '--at': `${recapPointAt(index)}s` } as CSSProperties}>
+            <i>{point.kind === 'decision' ? '✓' : ''}</i>
+            {point.text}
+          </p>
+        ))}
+      </div>
+      <div className={s.recapCounts}>
+        {decisions.length > 0 && (
+          <div>
+            <RollNumber value={decisions.length} />
+            {decisionLabel}
+          </div>
+        )}
+        {todos.length > 0 && (
+          <div>
+            <RollNumber value={todos.length} tone="amber" />
+            {todoLabel}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

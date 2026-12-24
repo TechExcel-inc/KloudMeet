@@ -2142,5 +2142,17 @@
   "replay.write.managersCreate": "Only meeting managers can create AI Writes.",
   "replay.write.language.autoPill": "{language} · Auto",
   "replay.write.menu.changeSave": "Change and save",
-  "replay.write.menu.play": "Play"
+  "replay.write.menu.play": "Play",
+  "replay.motion.recap": "What this part settled",
+  "replay.motion.decision": "decision",
+  "replay.motion.decisions": "decisions",
+  "replay.motion.todo": "to-do",
+  "replay.motion.todos": "to-dos",
+  "replay.motion.level": "Motion",
+  "replay.motion.standard": "Standard",
+  "replay.motion.simple": "Simple",
+  "replay.motion.off": "Off",
+  "replay.motion.levelHint": "Simple keeps annotations and transitions. When your system is set to reduce motion, Standard plays as Simple.",
+  "replay.motion.sound": "Sound effects",
+  "replay.motion.soundHint": "A soft whoosh between topics, a tick for each recap point and a pen sound, kept under the narration."
 }

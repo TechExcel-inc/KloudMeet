@@ -24,7 +24,9 @@ import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
-import { Aurora, BlurWords, ChapterCard, SpeakerPlate, TitleIntro, captionSaid } from '@/lib/PlayMotion';
+import { Aurora, BlurWords, ChapterCard, RECAP_SECONDS, SpeakerPlate, TitleIntro, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
+import { effectiveMotion, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
+import { playSound } from '@/lib/playSounds';
 import { imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -65,6 +67,9 @@ export function SmartPlay({
   ) => ReactNode;
 }) {
   const { t } = useI18n();
+  const motionSettings = usePlayMotionSettings();
+  const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
+  const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
   const replayVisual = useRef<HTMLVideoElement>(null);
@@ -485,13 +490,31 @@ export function SmartPlay({
   })();
   const sectionElapsed = elapsed - timestamps[selection.index];
   const motion = !drawing.editing && !waitingForImage;
+  // Title, chapter, speaker and recap cards play only at the standard motion level.
+  const effects = motion && motionLevel === 'standard';
+  const recapStart = sectionSeconds - RECAP_SECONDS;
+  const recapPoints = (slide.decisions?.length ?? 0) + (slide.todos?.length ?? 0);
+  const recap = effects && recapPoints > 0 && recapStart >= 2 && sectionElapsed >= recapStart;
+  const recapShown = recap ? Array.from({ length: recapPoints }, (_, i) => i).filter(i => sectionElapsed >= recapStart + recapPointAt(i)).length : 0;
+  const soundOn = motionSettings.sound && playing && !buffering && !drawing.editing;
+  // Sound effects follow what the stage just started showing: a new topic, a pen, a recap point.
+  useEffect(() => {
+    const was = heard.current;
+    const now = { index: selection.index, line, points: recapShown };
+    heard.current = now;
+    if (!soundOn) return;
+    if (now.index !== was.index) {
+      if (now.index > 0) playSound('whoosh');
+    } else if (now.points > was.points) playSound('tick');
+    else if (now.line !== was.line && lineMarks.length) playSound('rustle');
+  });
   const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
   // A topic title alone in the middle of the stage: the play button goes under it, not over it.
   const textVisual = !diagram && !(shot && readyShotUrl) && !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual;
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-paused={!playing || buffering ? '' : undefined}>
+      <div className={s.smartVisual} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={illustration || sourceSeconds === null || !!shot || !!diagram}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} speaker={null} fill fillClass={s.smartLiveDocFrame}
@@ -541,14 +564,20 @@ export function SmartPlay({
             </span>
           </div>
         )}
-        {motion && intro && sectionElapsed < 5 && (
+        {effects && intro && sectionElapsed < 5 && (
           <TitleIntro key={'intro' + selection.revision} title={slide.title} meeting={presentation.title} />
         )}
-        {motion && !intro && selection.index > 0 && sectionElapsed < 3 && (
+        {effects && !intro && selection.index > 0 && sectionElapsed < 3 && (
           <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={slide.title}
             speaker={writingSpeakers(slide, transcript).join(', ') || undefined} />
         )}
-        {motion && cueName && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+        {effects && cueName && !recap && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+        {recap && (
+          <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={t('replay.motion.recap')}
+            decisions={slide.decisions ?? []} todos={slide.todos ?? []}
+            decisionLabel={t((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
+            todoLabel={t((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
+        )}
         {showPlay && !textVisual && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
           <div className={s.smartMarksNote} role="status">
