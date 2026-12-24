@@ -4,7 +4,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { ConnectionQuality, ParticipantEvent, type Room } from 'livekit-client';
 import { useI18n } from './i18n';
-import type { RecordingMode } from './recordingControls';
+import { recordingClock, type RecordingMode } from './recordingControls';
 import styles from '../styles/MeetingCornerStatus.module.css';
 
 /** The weak-connection hint stays this long after the connection recovers, so it doesn't flicker. */
@@ -45,6 +45,20 @@ export function useWeakConnection(room: Room | undefined): boolean {
   return weak;
 }
 
+/** Running length of the recording ("12:04"), ticking each second while it runs; held while paused. */
+export function useRecordingClock(active: boolean, timerStartMs?: number, pausedAtMs?: number): string | null {
+  const [now, setNow] = React.useState(() => Date.now());
+  const running = active && timerStartMs !== undefined && pausedAtMs === undefined;
+  React.useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  if (!active || timerStartMs === undefined) return null;
+  return recordingClock(((pausedAtMs ?? now) - timerStartMs) / 1000);
+}
+
 export interface MeetingCornerStatusProps {
   room: Room | undefined;
   isRecording: boolean;
@@ -53,6 +67,9 @@ export interface MeetingCornerStatusProps {
   mode?: RecordingMode;
   /** AI Taking Notes with no audio kept: the chip says so instead of "Recording" */
   notesOnly?: boolean;
+  /** Effective recording start and pause time, for the length in the dot's tooltip. */
+  timerStartMs?: number;
+  pausedAtMs?: number;
   /** Host / co-host: the chip opens the recording controls. Everyone else sees a status. */
   canControlRecording: boolean;
   controlsOpen: boolean;
@@ -76,6 +93,8 @@ export function MeetingCornerStatus({
   paused,
   mode = 'full',
   notesOnly = false,
+  timerStartMs,
+  pausedAtMs,
   canControlRecording,
   controlsOpen,
   onOpenRecordingControls,
@@ -95,6 +114,9 @@ export function MeetingCornerStatus({
   const recLabel = notes
     ? paused ? t('toolbar.notesPaused') : t('toolbar.takingNotes')
     : paused ? t('toolbar.recordingPaused') : t('toolbar.recording');
+  const clock = useRecordingClock(isRecording, timerStartMs, pausedAtMs);
+  // The dot carries no words: hover, long press and screen readers get the state and its length.
+  const recTitle = clock ? `${recLabel} · ${clock}` : recLabel;
 
   const clampPosition = React.useCallback((left: number, top: number) => {
     const box = corner.current?.getBoundingClientRect();
@@ -141,7 +163,7 @@ export function MeetingCornerStatus({
       if (drag.current?.pointerId === event.pointerId) drag.current = null;
     },
   };
-  const recClass = `${styles.rec} ${paused ? styles.recPaused : ''}`;
+  const recClass = `${styles.rec} ${notes ? styles.recNotes : ''} ${paused ? styles.recPaused : ''}`;
 
   return createPortal(
     <div
@@ -163,19 +185,14 @@ export function MeetingCornerStatus({
             }}
             aria-haspopup="menu"
             aria-expanded={controlsOpen}
-            aria-label={phone ? recLabel : undefined}
-            title={t('toolbar.recordingControls')}
+            aria-label={`${recTitle} · ${t('toolbar.recordingControls')}`}
+            title={recTitle}
           >
             <span className={styles.recDot} aria-hidden="true" />
-            <span className={styles.recLabel}>{recLabel}</span>
-            <svg className={styles.chevron} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-              <path d="M6 9l6 6 6-6" />
-            </svg>
           </button>
         ) : (
-          <span {...dragHandlers} className={recClass} role="status" aria-label={phone ? recLabel : undefined} title={phone ? recLabel : undefined}>
+          <span {...dragHandlers} className={recClass} role="status" aria-label={recTitle} title={recTitle}>
             <span className={styles.recDot} aria-hidden="true" />
-            <span className={styles.recLabel}>{recLabel}</span>
           </span>
         ))}
       {weak && (
