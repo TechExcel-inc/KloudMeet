@@ -919,6 +919,8 @@ export default function ReplayPage() {
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
   const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
+  const [annotationPanelHost, setAnnotationPanelHost] = useState<HTMLDivElement | null>(null);
+  const [annotationTimelineHost, setAnnotationTimelineHost] = useState<HTMLDivElement | null>(null);
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
   const [fullscreen, setFullscreen] = useState<'native' | 'fallback' | null>(null);
   const [meetingDialog, setMeetingDialog] = useState<'edit' | 'link' | null>(null);
@@ -1511,7 +1513,7 @@ export default function ReplayPage() {
         <section className={s.stage}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
-              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
+              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
                 presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
@@ -1631,6 +1633,7 @@ export default function ReplayPage() {
             </ReplayTransport>}
           </div>
 
+          {smartPlay && <div className={s.annotationTimelineHost} ref={setAnnotationTimelineHost} />}
           {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
             <StageViews
               speakers={realSpeakerSegments}
@@ -1643,6 +1646,7 @@ export default function ReplayPage() {
         {showPanel && !fullscreen && <ReplayPaneDivider width={panelWidth} onResize={setPanelWidth} panelId="replay-reading-panel" />}
         {showPanel && (
           <aside id="replay-reading-panel" data-recording-manager={sessionOn && canManage ? "yes" : "no"} className={s.panel} aria-label={t('replay.tabsLabel')}>
+            <div className={s.annotationPanelHost} ref={setAnnotationPanelHost} />
             <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
               recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
               canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}

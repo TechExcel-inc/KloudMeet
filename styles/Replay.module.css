@@ -2275,6 +2275,91 @@
   letter-spacing: 0.02em;
 }
 
+/* AI Play's motion level and sound effects (lib/PlayMotionMenu.tsx) */
+.motionMenu {
+  display: grid;
+  gap: 2px;
+  padding: 4px 0 2px;
+}
+
+.motionRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 6px 4px 10px;
+  color: var(--km-text);
+  font-size: 13px;
+}
+
+.motionSegments {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--km-text) 7%, var(--km-surface));
+}
+
+.writingActionMenu .motionSegments button {
+  width: auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--km-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.writingActionMenu .motionSegments button:hover {
+  background: transparent;
+  color: var(--km-text);
+}
+
+.writingActionMenu .motionSegments button[aria-checked='true'] {
+  background: var(--km-surface);
+  color: var(--km-primary);
+  box-shadow: 0 1px 3px #0002;
+}
+
+/* Standard is chosen but the system asks for less motion: it plays as Simple. */
+.writingActionMenu .motionSegments button[aria-checked='true'][data-reduced] {
+  color: var(--km-text-muted);
+}
+
+.writingActionMenu .motionSwitch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--km-text) 18%, var(--km-surface));
+  transition: background 160ms ease;
+}
+
+.writingActionMenu .motionSwitch:hover {
+  background: color-mix(in srgb, var(--km-text) 26%, var(--km-surface));
+}
+
+.motionSwitch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #0003;
+  transition: transform 160ms ease;
+}
+
+.writingActionMenu .motionSwitch[aria-checked='true'] {
+  background: var(--km-primary);
+}
+
+.motionSwitch[aria-checked='true'] i {
+  transform: translateX(14px);
+}
+
 /* AI Play with the narration voice beside it */
 .writingPlayRow {
   display: flex;
@@ -2955,7 +3040,26 @@
   display: grid;
   place-items: center;
   overflow: hidden;
-  animation: smart-shot-in 420ms ease both;
+  /* The next picture pushes in from a little further away, out of a slight blur. */
+  animation: smart-shot-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* A still picture keeps drifting slowly, so the frame never sits like a slide. */
+.smartShot[data-drift] > .smartShotFrame > * {
+  animation: smart-drift 14s ease-in-out infinite alternate;
+}
+
+[data-paused] .smartShot[data-drift] > .smartShotFrame > * {
+  animation-play-state: paused;
+}
+
+@keyframes smart-drift {
+  from {
+    transform: scale(1) translate(0, 0);
+  }
+  to {
+    transform: scale(1.045) translate(-1%, -0.6%);
+  }
 }
 
 .smartShotFrame {
@@ -2963,7 +3067,8 @@
   width: 100%;
   height: 100%;
   transform-origin: 0 0;
-  transition: transform 950ms cubic-bezier(0.33, 0, 0.2, 1);
+  /* Push in quickly (0.4 s) before the pen starts, easing in and out. */
+  transition: transform 400ms cubic-bezier(0.45, 0, 0.25, 1);
   will-change: transform;
 }
 
@@ -2977,12 +3082,28 @@
 }
 
 .smartShotFrame .docMark .docMarkGlow {
-  stroke-width: calc(13px / var(--zoom, 1));
+  stroke-width: calc(16px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMark .docMarkTail {
+  stroke-width: calc(11px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMark .docMarkShine {
+  stroke-width: calc(1.2px / var(--zoom, 1));
 }
 
 .smartShotFrame .docMarkLabel {
-  padding: calc(3px / var(--zoom, 1)) calc(10px / var(--zoom, 1));
+  gap: calc(8px / var(--zoom, 1));
+  padding: calc(7px / var(--zoom, 1)) calc(12px / var(--zoom, 1)) calc(7px / var(--zoom, 1)) calc(8px / var(--zoom, 1));
+  border-radius: calc(12px / var(--zoom, 1));
   font-size: calc(13px / var(--zoom, 1));
+}
+
+.smartShotFrame .docMarkLabelNo {
+  width: calc(22px / var(--zoom, 1));
+  height: calc(22px / var(--zoom, 1));
+  font-size: calc(12px / var(--zoom, 1));
 }
 
 .smartShotFrame .docMarkBadge {
@@ -2994,7 +3115,22 @@
 @keyframes smart-shot-in {
   from {
     opacity: 0;
+    filter: blur(6px);
+    transform: scale(0.94) translateY(2%);
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .smartShot[data-drift] > .smartShotFrame > * {
+    animation: none;
+  }
+}
+
+/* Motion levels (lib/playMotionSettings.ts): simple stops the drift, off also the push-in. */
+[data-motion='simple'] .smartShot[data-drift] > .smartShotFrame > *,
+[data-motion='off'] .smartShot[data-drift] > .smartShotFrame > *,
+[data-motion='off'] .smartShot {
+  animation: none;
 }
 
 .smartCueBadge {
@@ -3023,8 +3159,17 @@
 }
 
 .smartTextVisual {
-  max-width: 85%;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  padding: 0 7.5%;
   text-align: center;
+}
+
+.smartTextVisual > :not(:first-child) {
+  position: relative;
 }
 
 .smartTextVisual h3 {
@@ -3104,6 +3249,24 @@
 .smartCue {
   bottom: 64px;
   pointer-events: none;
+}
+
+/* A caption word that names a drawing, in the drawing's color, slightly larger */
+.smartCueWord {
+  display: inline-block;
+  margin-inline: 0.12em;
+  font-weight: 700;
+  filter: brightness(1.25);
+  transform: scale(1.06);
+  transition: opacity 200ms ease, transform 200ms ease;
+}
+
+/* Caption words still to come */
+.smartCueAhead,
+.smartCueWord[data-ahead] {
+  opacity: 0.45;
+  transform: none;
+  transition: opacity 200ms ease;
 }
 
 .videoCard[data-fullscreen] .smartCue {
@@ -4363,15 +4526,49 @@
 }
 
 .docMark .docMarkGlow {
-  stroke-width: 13px;
-  opacity: 0.3;
+  stroke-width: 16px;
+  opacity: 0;
+  filter: blur(5px);
+}
+
+/* The newest drawing glows once as the pen lifts. */
+.docMark[data-lit] .docMarkGlow {
+  animation: doc-mark-halo 300ms ease-out calc(var(--delay) + var(--draw)) both;
+  stroke-dashoffset: 0;
+}
+
+@keyframes doc-mark-halo {
+  0% { opacity: 0; }
+  40% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+/* A comet's tail behind the pen tip */
+.docMark .docMarkTail {
+  stroke-width: 11px;
+  stroke-dasharray: 0.1 2;
+  stroke-dashoffset: 0.1;
+  opacity: 0;
   filter: blur(3px);
 }
 
+/* A thin highlight along the stroke */
+.docMark .docMarkShine {
+  stroke: #fff;
+  stroke-width: 1.2px;
+  opacity: 0.38;
+}
+
 .docMark .docMarkHead {
-  stroke-width: 4px;
-  animation-duration: 220ms;
-  animation-delay: calc(var(--delay) + var(--draw));
+  stroke-width: 1px;
+  stroke-dasharray: none;
+  stroke-dashoffset: 0;
+  transform: scale(0);
+  animation: doc-mark-head 220ms cubic-bezier(0.3, 1.6, 0.5, 1) calc(var(--delay) + var(--draw)) forwards;
+}
+
+@keyframes doc-mark-head {
+  to { transform: scale(1); }
 }
 
 /* A brush: a wide, see-through highlighter stroke */
@@ -4396,7 +4593,23 @@
 }
 
 .docMark[data-old] {
-  opacity: 0.5;
+  opacity: 0.45;
+}
+
+/* Around the newest drawing the picture goes slightly soft; the drawing's own area stays sharp. */
+.docMarkBlur {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  mask-repeat: no-repeat;
+  mask-composite: exclude;
+  -webkit-mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-composite: xor;
+  animation: doc-mark-fade 600ms ease var(--delay) forwards;
 }
 
 /* A drawing's number, matching the badge beside the sentence */
@@ -4480,37 +4693,72 @@
   }
 }
 
-/* What the drawing points out, in its color */
+/* What the drawing points out: a frosted card with its number, joined to it by a thin line */
 .docMarkLabel {
   position: absolute;
-  max-width: 240px;
-  overflow: hidden;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--pen);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 260px;
+  padding: 7px 12px 7px 8px;
+  border: 1px solid color-mix(in srgb, var(--pen) 55%, transparent);
+  border-radius: 12px;
+  background: rgb(20 24 58 / 72%);
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
   color: #fff;
-  font: 600 12px/1.4 var(--km-font);
-  text-overflow: ellipsis;
-  text-shadow: 0 1px 1px rgb(0 0 0 / 35%);
-  white-space: nowrap;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 30%);
+  font: 650 13px/1.35 var(--km-font);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 35%);
   opacity: 0;
-  transform: translate(-50%, calc(-100% - 10px));
-  animation: doc-mark-label 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay) forwards;
+  transform: translate(-50%, calc(-100% - 22px));
+  animation: doc-mark-label 250ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--delay) forwards;
+}
+
+.docMarkLabel > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docMarkLabel::before {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--stem, 0px));
+  top: 100%;
+  width: 1.5px;
+  height: 22px;
+  background: color-mix(in srgb, var(--pen) 80%, transparent);
 }
 
 .docMarkLabel[data-below] {
-  transform: translate(-50%, 10px);
+  transform: translate(-50%, 22px);
+}
+
+.docMarkLabel[data-below]::before {
+  top: auto;
+  bottom: 100%;
+}
+
+.docMarkLabelNo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--pen);
+  color: #fff;
+  font: 800 12px/1 var(--km-font);
 }
 
 @keyframes doc-mark-label {
   from {
     opacity: 0;
-    margin-top: 6px;
+    scale: 0.86;
   }
   to {
     opacity: 1;
-    margin-top: 0;
+    scale: 1;
   }
 }
 
@@ -4527,7 +4775,8 @@
     transition: none;
   }
 
-  .docMarkPen {
+  .docMarkPen,
+  .docMarkTail {
     display: none;
   }
 }
@@ -4541,19 +4790,35 @@
   stroke-dashoffset: calc(1 - var(--progress, 0));
 }
 .docMarks[data-synced] .docMark .docMarkHead {
-  stroke-dashoffset: calc(1 - var(--head, 0));
+  stroke-dashoffset: 0;
+  transform: scale(var(--head, 0));
+}
+.docMarks[data-synced] .docMark .docMarkTail {
+  stroke-dashoffset: calc(0.1 - var(--progress, 0));
+  opacity: calc(var(--tip, 0) * 0.7);
+}
+.docMarks[data-synced] .docMark .docMarkGlow {
+  opacity: 0;
+  stroke-dashoffset: 0;
+}
+.docMarks[data-synced] .docMark[data-lit] .docMarkGlow {
+  opacity: calc(var(--head, 0) * (1 - var(--head, 0)) * 2.2);
 }
 .docMarks[data-synced] .docMarkPen {
   offset-distance: calc(100% * var(--progress, 0));
   opacity: var(--tip, 0);
 }
 .docMarks[data-synced] .docMarkShade,
+.docMarks[data-synced] .docMarkBlur,
 .docMarks[data-synced] .docMarkLabel,
 .docMarks[data-synced] .docMarkBadge {
   opacity: var(--progress, 0);
 }
 .docMarks[data-synced] .docMarkBadge {
   transform: translate(-50%, -50%);
+}
+.docMarks[data-synced] .docMarkLabel {
+  scale: calc(0.86 + 0.14 * var(--progress, 0));
 }
 
 .annotationHost {
@@ -4960,4 +5225,20 @@
   .writingSuggestionCard select, .writerSettings select, .writingFields textarea {
     font-size: 16px;
   }
+}
+
+/* While annotating, the reading panel shows the annotation themes instead. */
+.annotationPanelHost:empty,
+.annotationTimelineHost:empty {
+  display: none;
+}
+.annotationPanelHost {
+  flex: 1;
+  min-height: 0;
+}
+.panel:has(> .annotationPanelHost:not(:empty)) > :not(.annotationPanelHost) {
+  display: none;
+}
+.annotationTimelineHost {
+  flex: none;
 }

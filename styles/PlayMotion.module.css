@@ -1,0 +1,506 @@
+/* AI Play motion: entrances 250-400 ms with an ease-out curve, pops with a slight spring.
+   Everything pauses with playback through [data-paused] on the stage. */
+
+[data-paused] .intro *,
+[data-paused] .chapter,
+[data-paused] .chapter *,
+[data-paused] .speaker,
+[data-paused] .speaker *,
+[data-paused] .aurora i,
+[data-paused] .recap,
+[data-paused] .recap *,
+[data-paused] .word {
+  animation-play-state: paused !important;
+}
+
+/* Words that sharpen and rise */
+.word {
+  display: inline-block;
+  opacity: 0;
+  filter: blur(8px);
+  transform: translateY(0.35em);
+  animation: word-in 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--at, 0s) forwards;
+}
+
+@keyframes word-in {
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: none;
+  }
+}
+
+/* Opening title */
+.intro {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  gap: 12px;
+  padding: 0 10%;
+  text-align: center;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 30%, rgb(8 10 18 / 55%) 100%);
+  animation: intro-out 500ms ease 3.2s forwards;
+}
+
+.introTitle {
+  position: relative;
+  margin: 0;
+  color: #fff;
+  font: 800 clamp(22px, 4vw, 44px) / 1.15 var(--km-font);
+  text-shadow: 0 4px 24px rgb(0 0 0 / 45%);
+}
+
+.sweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 40%, rgb(255 255 255 / 45%) 50%, transparent 60%) no-repeat;
+  background-size: 300% 100%;
+  background-position: 100% 0;
+  mix-blend-mode: soft-light;
+  animation: sweep 900ms ease 0.8s forwards;
+}
+
+@keyframes sweep {
+  to {
+    background-position: 0 0;
+  }
+}
+
+.introMeeting {
+  margin: 0;
+  color: #c7d0ff;
+  font: 600 clamp(12px, 1.5vw, 16px) / 1.4 var(--km-font);
+  letter-spacing: 0.02em;
+  opacity: 0;
+  animation: fade-in 400ms ease 1.4s forwards;
+}
+
+@keyframes intro-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-in {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Chapter card: a frosted card in the lower left for 2.4 s */
+.chapter {
+  position: absolute;
+  left: 4%;
+  bottom: 22%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 70%;
+  padding: 12px 18px 12px 14px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 14px;
+  background: rgb(18 22 52 / 62%);
+  backdrop-filter: blur(14px) saturate(1.3);
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  animation: chapter-life 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.chapterNo {
+  color: #a5b4fc;
+  font: 800 clamp(20px, 2.6vw, 30px) / 1 var(--km-font);
+  font-variant-numeric: tabular-nums;
+  animation: slide-in 350ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chapterLine {
+  align-self: stretch;
+  width: 2px;
+  border-radius: 2px;
+  background: linear-gradient(#a5b4fc, #5552d9);
+  transform: scaleY(0);
+  animation: line-open 300ms ease 0.15s forwards;
+}
+
+.chapterText {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  opacity: 0;
+  animation: fade-in 350ms ease 0.3s forwards;
+}
+
+.chapterText strong {
+  overflow: hidden;
+  color: #fff;
+  font: 700 clamp(14px, 1.7vw, 19px) / 1.3 var(--km-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chapterText small {
+  color: #c7d0ff;
+  font: 500 12px / 1.3 var(--km-font);
+}
+
+@keyframes chapter-life {
+  0% {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  12%,
+  85% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes line-open {
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Speaker name plate, lower left, for 3.2 s */
+.speaker {
+  position: absolute;
+  left: 3%;
+  bottom: 4%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 5px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 999px;
+  background: rgb(18 22 52 / 66%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #fff;
+  font: 650 13px / 1 var(--km-font);
+  pointer-events: none;
+  animation: speaker-life 3.2s cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #8b5cf6, #5552d9);
+  font-weight: 800;
+}
+
+.speakerName {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+
+.wave i {
+  width: 3px;
+  height: 100%;
+  border-radius: 2px;
+  background: #7ef1da;
+  transform-origin: center;
+  animation: wave 900ms ease-in-out infinite;
+}
+
+.wave i:nth-child(2) {
+  animation-delay: -300ms;
+}
+
+.wave i:nth-child(3) {
+  animation-delay: -600ms;
+}
+
+.wave i:nth-child(4) {
+  animation-delay: -150ms;
+}
+
+@keyframes wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes speaker-life {
+  0% {
+    opacity: 0;
+    transform: translateX(-20px);
+  }
+  10%,
+  88% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Slowly drifting violet and blue light behind title frames */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, #141838 0%, #080a12 75%);
+  pointer-events: none;
+}
+
+.aurora::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 0 / 55%) 100%);
+}
+
+.aurora i {
+  position: absolute;
+  width: 55%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(60px);
+  opacity: 0.55;
+  animation: aurora 16s ease-in-out infinite alternate;
+}
+
+.aurora i:nth-child(1) {
+  left: -10%;
+  top: -20%;
+  background: #5552d9;
+}
+
+.aurora i:nth-child(2) {
+  right: -12%;
+  top: 10%;
+  background: #8b5cf6;
+  animation-duration: 19s;
+  animation-direction: alternate-reverse;
+}
+
+.aurora i:nth-child(3) {
+  left: 25%;
+  bottom: -35%;
+  background: #2563eb;
+  animation-duration: 22s;
+}
+
+@keyframes aurora {
+  to {
+    transform: translate(12%, 10%) scale(1.15);
+  }
+}
+
+
+/* Topic recap: checked points on the left, counts rolling into place on the right */
+.recap {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6%;
+  padding: 0 9%;
+  background: linear-gradient(135deg, rgb(21 26 72 / 88%), rgb(11 15 42 / 92%));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+  animation: fade-in 300ms ease both;
+}
+
+.recapPoints {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.4vw, 14px);
+  min-width: 0;
+  max-width: 62%;
+}
+
+.recapPoints h3 {
+  margin: 0 0 4px;
+  color: #fff;
+  font: 800 clamp(18px, 2.6vw, 26px) / 1.2 var(--km-font);
+}
+
+.recapPoints p {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: clamp(8px, 1.2vw, 12px) 14px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #eef0fc;
+  font: 700 clamp(12px, 1.5vw, 15px) / 1.35 var(--km-font);
+  opacity: 0;
+  animation: point-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--at, 0s) forwards;
+}
+
+.recapPoints p i {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #22c55e;
+  color: #fff;
+  font: normal 800 12px / 1 var(--km-font);
+}
+
+.recapPoints p[data-kind='todo'] i {
+  box-sizing: border-box;
+  border: 2px solid #ffb020;
+  background: transparent;
+}
+
+@keyframes point-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.recapCounts {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: clamp(12px, 2vw, 22px);
+}
+
+.recapCounts div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: #9aa1c6;
+  font: 700 clamp(12px, 1.5vw, 15px) / 1 var(--km-font);
+}
+
+.roll {
+  --line: clamp(40px, 6vw, 72px);
+  display: inline-block;
+  height: var(--line);
+  overflow: hidden;
+  color: #fff;
+  font: 800 calc(var(--line) * 0.9) / var(--line) var(--km-font);
+  font-variant-numeric: tabular-nums;
+}
+
+.roll[data-tone='amber'] {
+  color: #ffb020;
+}
+
+.roll > span {
+  display: block;
+  animation: roll 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.4s both;
+}
+
+.roll i {
+  display: block;
+  font-style: normal;
+}
+
+@keyframes roll {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(var(--n) * var(--line) * -1));
+  }
+}
+
+/* Motion levels on the stage (data-motion): simple keeps annotations and transitions, so the
+   title words and the glow hold still; off also drops the transitions (styles/Replay.module.css). */
+[data-motion='simple'] .word,
+[data-motion='off'] .word {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  animation: none;
+}
+
+[data-motion='simple'] .aurora i,
+[data-motion='off'] .aurora i {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Plain mode: annotations and transitions stay, the rest only fades. */
+  .word,
+  .chapterNo,
+  .chapterText {
+    filter: none;
+    transform: none;
+    animation-duration: 1ms;
+  }
+
+  .sweep,
+  .wave i,
+  .aurora i {
+    animation: none;
+  }
+
+  .chapter,
+  .speaker {
+    animation-name: fade-life;
+  }
+
+  .recapPoints p,
+  .roll > span {
+    animation-name: fade-in;
+    animation-duration: 1ms;
+  }
+
+  .roll > span {
+    transform: translateY(calc(var(--n) * var(--line) * -1));
+  }
+}
+
+@keyframes fade-life {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  88% {
+    opacity: 1;
+  }
+}
