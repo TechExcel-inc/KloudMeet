@@ -1,4 +1,5 @@
 import { MARK_SHAPES, type PlannedMark, type WritingMark } from './writingMarks';
+import { isWeight } from './annotationStyle';
 
 export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'text'] as const;
 export type DrawingTool = (typeof drawingTools)[number];
@@ -17,6 +18,8 @@ export type ReplayMark = {
   breaks?: number[];
   text?: string;
   color: string;
+  /** Stroke weight at the reference width: 3 thin, 5 medium (default), 8 thick */
+  width?: 3 | 5 | 8;
   // A reviewed AI mark supersedes its generated counterpart, including after deletion.
   ai?: string;
   hidden?: boolean;
@@ -91,6 +94,7 @@ export function joinPen(group: ReplayMark, stroke: ReplayMark): ReplayMark | nul
     group.section !== stroke.section ||
     group.timing?.pointMs !== stroke.timing?.pointMs ||
     group.color !== stroke.color ||
+    group.width !== stroke.width ||
     (group.breaks?.length ?? 0) >= 199 ||
     group.path!.length + stroke.path!.length > 32768
   )
@@ -183,6 +187,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       m.points.length !== 4 ||
       typeof m.color !== 'string' ||
       !/^#[a-f0-9]{6}$/i.test(m.color) ||
+      (m.width !== undefined && !isWeight(m.width)) ||
       (m.shape === 'text' &&
         (typeof m.text !== 'string' ||
           !m.text.trim() ||
@@ -214,6 +219,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       shape: m.shape,
       points: m.points,
       color: m.color,
+      ...(m.width !== undefined ? { width: m.width } : {}),
       ...(m.shape === 'text' ? { text: m.text } : {}),
       ...(m.shape === 'pen' ? { path: m.path } : {}),
       ...(m.breaks ? { breaks: m.breaks } : {}),
@@ -376,8 +382,27 @@ export function resizeHandles(mark: ReplayMark) {
   ];
 }
 
+// Corners first (0 top left, clockwise), then the middle of each side: top, right, bottom, left.
+export function selectionHandles(mark: ReplayMark) {
+  const corners = resizeHandles(mark);
+  if (corners.length === 2) return corners;
+  const [[l, t], , [r, b]] = corners;
+  return [...corners, [(l + r) / 2, t], [r, (t + b) / 2], [(l + r) / 2, b], [l, (t + b) / 2]];
+}
+
 export function resizeElement(mark: ReplayMark, handle: number, x: number, y: number): ReplayMark {
   const handles = resizeHandles(mark);
+  if (handle >= 4 && handles.length === 4) {
+    // A side handle moves one axis only: drag the corner it leads, keeping the other axis.
+    const [[l, t], , [r, b]] = handles;
+    return handle === 4
+      ? resizeElement(mark, 0, l, y)
+      : handle === 5
+        ? resizeElement(mark, 1, x, t)
+        : handle === 6
+          ? resizeElement(mark, 2, r, y)
+          : resizeElement(mark, 3, x, b);
+  }
   if (handles.length === 2) {
     const [a, b, c, d] = mark.points;
     return { ...mark, points: handle === 0 ? [x, y, c, d] : [a, b, x, y] };

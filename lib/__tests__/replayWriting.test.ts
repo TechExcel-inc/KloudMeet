@@ -17,6 +17,20 @@ describe('AI Write presentations', () => {
     }, transcript, 'Meeting', false, 'ko');
     expect(writing).toMatchObject({ language: 'ko', slides: [{ narration: '출시일을 금요일로 변경합니다.', startSec: 10, endSec: 18 }] });
   });
+  it('keeps a section\'s decisions and to-dos as short distinct phrases, and leaves them out when none were given', () => {
+    const writing = buildReplayWriting({
+      sections: [
+        { title: 'Launch date', text: 'The launch moves to Friday.', startSec: 10, endSec: 18,
+          decisions: [' Launch on Friday ', 'Launch on Friday', '', 7, 'Keep the beta list', 'a', 'b', 'c'],
+          todos: ['Update the checklist'] },
+        { title: 'Wrap up', text: 'Thanks, everyone.', startSec: 18, endSec: 18, decisions: [], todos: 'none' },
+      ],
+    }, transcript, 'Meeting')!;
+    expect(writing.slides[0].decisions).toEqual(['Launch on Friday', 'Keep the beta list', 'a', 'b']);
+    expect(writing.slides[0].todos).toEqual(['Update the checklist']);
+    expect(writing.slides[1]).not.toHaveProperty('decisions');
+    expect(writing.slides[1]).not.toHaveProperty('todos');
+  });
   it('uses the written paragraph verbatim as narration and grounds its timestamp', () => {
     const text = 'Avery moved the launch to Friday, and Casey will update the launch checklist.';
     const writing = buildReplayWriting({

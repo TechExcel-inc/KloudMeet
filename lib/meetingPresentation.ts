@@ -61,6 +61,10 @@ export interface PresentationSlide {
   nameMentions?: { key: string; start: number; end: number; spoken?: string }[];
   /** Coding and Testing Specs: which fixed part of the spec this section belongs to (lib/writingDocument.ts). */
   part?: string;
+  /** What this passage settled and the follow-ups someone took on, as short phrases. Writes
+   *  made before these were asked for have neither, and AI Play then shows no recap for them. */
+  decisions?: string[];
+  todos?: string[];
   /** Set by the writing service that actually authored the section. */
   author?: 'ead-pilot';
   /** 1 (background) to 5 (a decision, a commitment, a number): what the short version keeps */

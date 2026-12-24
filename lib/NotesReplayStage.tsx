@@ -45,6 +45,8 @@ export interface NotesReplayStageProps {
   onRegenerate: () => void;
   /** Stable colour for a speaker's avatar, same as the rest of the page */
   speakerColor: (name: string) => string;
+  /** The page's player buttons, joined into the presentation's control bar */
+  hostControls?: React.ReactNode;
 }
 
 export function NotesReplayStage(props: NotesReplayStageProps): JSX.Element {
@@ -92,6 +94,7 @@ export function NotesReplayStage(props: NotesReplayStageProps): JSX.Element {
         meetingSeconds={props.durationSeconds || presentation.content.meetingSeconds}
         memory={memory}
         modeSwitch={modeSwitch}
+        hostControls={props.hostControls}
         canManage={props.canManage}
         regenerating={props.regenerating}
         onRegenerate={props.onRegenerate}
@@ -157,7 +160,6 @@ export function NotesReplayStage(props: NotesReplayStageProps): JSX.Element {
 
   return (
     <div className={s.stage} data-mode={mode}>
-      <div className={s.glow} aria-hidden="true" />
       {view}
     </div>
   );

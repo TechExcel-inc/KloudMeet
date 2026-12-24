@@ -85,7 +85,8 @@ export function SmartShotStage({
     : undefined;
 
   return (
-    <div ref={stage} className={s.smartShot} style={opening ? {animation:'none'} : undefined}>
+    <div ref={stage} className={s.smartShot} style={opening ? {animation:'none'} : undefined}
+      data-drift={!opening && camera.scale <= 1 ? '' : undefined}>
       <div
         className={s.smartShotFrame}
         style={style}
