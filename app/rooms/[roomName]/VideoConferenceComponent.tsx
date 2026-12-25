@@ -3790,7 +3790,8 @@ export function VideoConferenceComponent(props: {
     hostOnly: recordingState.hostOnly,
   });
 
-  const pendingLivedocRecordingId = recordingState.active && recordingState.mode === 'ai_notes'
+  const pendingLivedocRecordingId = recordingState.active && !recordingState.paused
+    && (recordingState.mode === 'ai_notes' || !hasScreenShare)
     && !recordingState.livedocRecordingId ? recordingState.recordingId : undefined;
   const recordingUsername = props.userChoices.username;
 
@@ -4256,7 +4257,9 @@ export function VideoConferenceComponent(props: {
             >
               {isRecorderBot && <RecorderStage token={livekitConnected ? speakActivityToken : null}
                 title={props.meetingTitle} paused={recordingState.paused}
-                surface={showLiveDocStage || shouldDisplayDesign ? 'document' : hasScreenShare ? 'screen' : 'webcam'} />}
+                captureSpeaker={recordingState.active && recordingState.mode === 'full' &&
+                  !!recordingState.livedocRecordingId && showLiveDocStage && !hasScreenShare}
+                surface={showLiveDocStage ? 'document' : hasScreenShare || shouldDisplayDesign ? 'screen' : 'webcam'} />}
               {isRecorderBot && !hasScreenShare ? null : isToolbarMobile &&
               activeView === 'webcam' &&
               !hasScreenShare &&
@@ -4838,7 +4841,7 @@ export function VideoConferenceComponent(props: {
           )}
           {showRecordPopup && canRecordHere && (
             <RecordConsentModal
-              notesLive={recordingState.notesLive === true}
+              notesLive={recordingState.notesLive === true} suggestDesktop={!isDesktop && !isToolbarMobile}
               onClose={() => setShowRecordPopup(false)}
               onStart={(mode) => {
                 setShowRecordPopup(false);

@@ -16,8 +16,8 @@
 #   security add-generic-password -s kloudmeet-deploy -a administrator -w
 set -euo pipefail
 
-HOST=74.208.27.19
-PORT=10022
+HOST=45.126.209.119
+PORT=${KLOUDMEET_SSH_PORT:-10022}
 LOGIN=administrator
 PS1='C:\inetpub\deploy-kloudmeet.ps1'
 RELEASES='C:\inetpub\KloudMeet-releases'
@@ -52,9 +52,9 @@ if ! SSHPASS=$(security find-generic-password -s kloudmeet-deploy -a "$LOGIN" -w
 fi
 export SSHPASS
 opts=(-o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password -o PubkeyAuthentication=no -o LogLevel=ERROR -o ConnectTimeout=20 -o ServerAliveInterval=30)
-remote() { sshpass -e ssh -p "$PORT" "${opts[@]}" "$LOGIN@$HOST" "$1" | tr -d '\r'; }
+remote() { sshpass -e ssh -p "$PORT" "${opts[@]}" "$LOGIN@$HOST" "$1" | LC_ALL=C tr -d '\r'; }
 release_script() { remote "powershell -NoProfile -ExecutionPolicy Bypass -File $PS1 $*"; }
-build_id() { remote "type $RELEASES\\$1\\.next\\BUILD_ID" | tr -d '\n'; }
+build_id() { remote "type $RELEASES\\$1\\.next\\BUILD_ID" | LC_ALL=C tr -d '\n'; }
 
 status=$(release_script status)
 live=$(sed -n 's/^Live: *//p' <<< "$status")

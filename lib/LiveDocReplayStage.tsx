@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { SpeakerCamera, type CameraClock } from './livedoc/SpeakerCamera';
+import { cameraAt, type SpeakerCameraClip } from './livedoc/cameraClips';
 import { VoiceScene } from './VoiceScene';
 import { replayViewport, type ReplayViewport } from './replayAnnotations';
 import { authHeaders } from './kloudSession';
@@ -22,6 +24,8 @@ export interface LiveDocReplayInfo {
   kloudMeetingId: number;
   /** Kloud time (ms) = media time (ms) + offsetMs */
   offsetMs: number;
+  /** Independently recorded, silent speaker clips on the same document clock. */
+  cameras?: SpeakerCameraClip[];
   /** Screen shares on Kloud's timeline */
   screens: Array<{ url: string; startMs: number; endMs: number | null }>;
 }
@@ -31,12 +35,6 @@ export interface LiveDocReplayClock {
   playing: boolean;
   rate: number;
   seekId: number;
-}
-
-export interface ReplaySpeaker {
-  name: string;
-  photo?: string;
-  color?: string;
 }
 
 const TICK_MS = 200;
@@ -56,21 +54,20 @@ export function LiveDocReplayStage({
   clock,
   onFailure,
   viewerName,
-  speaker,
   shots = [],
   coverWithShots = false,
   fill = false,
   fillClass,
   boxClass,
-  onViewport, onReady, voiceTitle, voiceName,
+  onViewport, onReady, voiceTitle, voiceName, cameraClock,
   children,
 }: {
   info: LiveDocReplayInfo | null;
   mediaRef?: React.RefObject<HTMLVideoElement | null>;
   clock?: LiveDocReplayClock;
+  cameraClock?: CameraClock | null;
   onFailure?: (recordingId: number) => void;
   viewerName: string;
-  speaker: ReplaySpeaker | null;
   shots?: ShareShot[];
   /** 有共享截图的时间段用图片盖住活文档，不再让共享视频挡住 */
   coverWithShots?: boolean;
@@ -93,7 +90,7 @@ export function LiveDocReplayStage({
   const [src, setSrc] = React.useState<string | null>(null);
   const [ready, setReady] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [mediaMs, setMediaMs] = React.useState(0);
+  const [mediaClock, setMediaClock] = React.useState({ seconds: 0, playing: false, rate: 1 });
   const readyRef = React.useRef(false);
   const clockRef = React.useRef(clock);
   clockRef.current = clock;
@@ -192,16 +189,20 @@ export function LiveDocReplayStage({
   React.useEffect(() => {
     const media = mediaRef?.current;
     if (!media) return;
-    const onSeeked = () => {
-      if (readyRef.current) postTime(true);
+    const sync = (event?: Event) => {
+      const seconds = media.currentTime;
+      const playing = !media.paused && !media.ended && !media.seeking && media.readyState >= 3;
+      const rate = media.playbackRate;
+      setMediaClock(prev => prev.seconds === seconds && prev.playing === playing && prev.rate === rate
+        ? prev : { seconds, playing, rate });
+      if (readyRef.current) postTime(event?.type === 'seeked');
     };
-    media.addEventListener('seeked', onSeeked);
-    const timer = window.setInterval(() => {
-      setMediaMs(media.currentTime * 1000);
-      if (readyRef.current) postTime(false);
-    }, TICK_MS);
+    sync();
+    const events = ['seeking', 'seeked', 'pause', 'playing', 'waiting', 'ratechange'];
+    events.forEach(event => media.addEventListener(event, sync));
+    const timer = window.setInterval(sync, TICK_MS);
     return () => {
-      media.removeEventListener('seeked', onSeeked);
+      events.forEach(event => media.removeEventListener(event, sync));
       window.clearInterval(timer);
     };
   }, [mediaRef, postTime]);
@@ -216,8 +217,11 @@ export function LiveDocReplayStage({
     );
   }, [clock?.seconds, clock?.seekId, clock?.playing, clock?.rate, postTime]);
 
-  const playbackMs = clock ? clock.seconds * 1000 : mediaMs;
+  const playback = clock ?? mediaClock;
+  const playbackMs = playback.seconds * 1000;
   const onscreenMs = playbackMs + offsetMs;
+  // AI Play may hold a page while its speaker continues to talk.
+  const cameraMs = cameraClock ? cameraClock.seconds * 1000 + offsetMs : onscreenMs;
   const showDocument = !!info && onscreenMs >= 0;
   // Screen share: full view while one was on, kept on the clock (muted: the voice is the media)
   const shot = shotAt(shots, playbackMs);
@@ -233,15 +237,14 @@ export function LiveDocReplayStage({
   const displayShotUrl = useShotCache(shownShot?.url ?? null, preloadUrls);
   React.useEffect(() => {
     const video = screenRef.current;
-    const media = mediaRef?.current;
-    if (!video || (!media && !clock) || !screen) return;
+    if (!video || !screen) return;
     const target = (onscreenMs - screen.startMs) / 1000;
     if (Math.abs(video.currentTime - target) > SCREEN_DRIFT_S) video.currentTime = Math.max(0, target);
-    video.playbackRate = clock?.rate ?? media?.playbackRate ?? 1;
-    const playing = clock?.playing ?? (media ? !media.paused : false);
+    video.playbackRate = playback.rate;
+    const playing = playback.playing;
     if (!playing && !video.paused) video.pause();
     else if (playing && video.paused) void video.play().catch(() => undefined);
-  }, [screen, onscreenMs, mediaRef, clock]);
+  }, [screen, onscreenMs, playback.playing, playback.rate]);
 
   return (
     <div role="region" aria-label="LiveDoc" className={fill ? fillClass : boxClass} style={fill ? stageFillStyle : boxClass ? stageBoxStyle : stageStyle}>
@@ -274,19 +277,12 @@ export function LiveDocReplayStage({
           {!showDocument ? 'LiveDoc' : error ? `${t('livedoc.errorTitle')}: ${error}` : t('livedoc.loading')}
         </div>
       )}
-      {speaker && (
-        <div style={smartCamStyle} aria-live="polite">
-          {speaker.photo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={speaker.photo} alt="" style={smartCamAvatarStyle} />
-          ) : (
-            <span style={{ ...smartCamAvatarStyle, background: speaker.color || '#5552D9' }}>
-              {speaker.name.slice(0, 2).toUpperCase()}
-            </span>
-          )}
-          <span style={{ fontSize: 13, fontWeight: 500 }}>{speaker.name}</span>
-        </div>
-      )}
+      {ready && !error && showDocument && !screen && !shownShot && info?.cameras?.length && cameraClock !== null ? (
+        <SpeakerCamera recordingId={info.recordingId}
+          clip={cameraAt(info.cameras, cameraMs, cameraClock?.speakerKey)} ms={cameraMs}
+          playing={cameraClock?.playing ?? playback.playing}
+          rate={cameraClock?.rate ?? playback.rate} />
+      ) : null}
       {children}
     </div>
   );
@@ -315,28 +311,3 @@ const stageFillStyle: React.CSSProperties = {
   overflow: 'hidden',
 };
 const fillStyle: React.CSSProperties = { position: 'absolute', inset: 0, width: '100%', height: '100%' };
-const smartCamStyle: React.CSSProperties = {
-  position: 'absolute',
-  right: 12,
-  bottom: 12,
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  padding: '6px 12px 6px 6px',
-  borderRadius: 999,
-  background: 'rgba(15, 18, 26, 0.82)',
-  color: '#f1f5f9',
-  boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
-};
-const smartCamAvatarStyle: React.CSSProperties = {
-  width: 32,
-  height: 32,
-  borderRadius: '50%',
-  objectFit: 'cover',
-  display: 'inline-flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  fontSize: 12,
-  fontWeight: 600,
-  color: '#fff',
-};

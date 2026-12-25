@@ -10,7 +10,7 @@ function parseLoopbackFlag(): boolean | null {
 }
 
 /**
- * meet.kloud.cn and wss/api.peertime.cn share one host (74.208.27.19).
+ * Production installations can co-host SiMeet and wss/api.peertime.cn.
  * Node fetch via public DNS hairpins to the same box and often times out.
  * Default to loopback in production unless explicitly disabled.
  */

@@ -1,3 +1,5 @@
+import type { SpeakerCameraClip } from '@/lib/livedoc/cameraClips';
+import { parseKloudMemberIdFromIdentity } from '@/lib/meetingOwner';
 import { recordingTitles } from '@/lib/recordingTitles.server';
 import { notesTranscriptEnabled } from '@/lib/replayTranscriptSetting.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
@@ -106,7 +108,7 @@ export async function GET(
             },
           },
           teamMember: { select: { id: true, fullName: true, username: true } },
-          sections: { where: { kind: { in: ['screen', SHOT_KIND] }, status: 'READY' }, orderBy: { startMs: 'asc' } },
+          sections: { where: { kind: { in: ['screen', 'camera', SHOT_KIND] }, status: 'READY' }, orderBy: { startMs: 'asc' } },
         },
       });
 
@@ -149,22 +151,32 @@ export async function GET(
       recordingId: number;
       kloudMeetingId: number;
       offsetMs: number;
+      cameras: SpeakerCameraClip[];
       screens: Array<{ url: string; startMs: number; endMs: number | null }>;
     } | null = null;
     if (recording.kind === 'livedoc_full' && recording.livedocRecordingId && recording.meeting?.kloudMeetingId) {
       const offsetMs = recording.livedocStartedAt
         ? mediaStart.getTime() - recording.livedocStartedAt.getTime()
         : 0;
+      const cameras: SpeakerCameraClip[] = [];
       const screens = [];
       for (const section of recording.sections) {
-        if (section.kind !== 'screen' || section.startMs === null) continue;
+        if (section.startMs === null || (section.kind !== 'screen' && section.kind !== 'camera')) continue;
+        if (section.kind === 'camera' && (noMedia || notesOnly || !section.endMs || section.endMs <= section.startMs)) continue;
         try {
           const url = await getSignedUrl(
             s3,
             new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),
             { expiresIn: 3600 },
           );
-          screens.push({ url, startMs: section.startMs, endMs: section.endMs });
+          if (section.kind === 'camera' && section.endMs !== null) {
+            const memberId = parseKloudMemberIdFromIdentity(section.userId);
+            const attendee = memberId && recording.meeting.participants.find(p => p.teamMember?.id === memberId);
+            cameras.push({url, startMs: section.startMs, endMs: section.endMs,
+              ...(attendee ? { speakerKey: 'member:' + memberId, name: attendee.displayName } : {})});
+          } else {
+            screens.push({ url, startMs: section.startMs, endMs: section.endMs });
+          }
         } catch (e) {
           console.error('[replay summary] S3 presign failed for section', section.id, e);
         }
@@ -173,6 +185,7 @@ export async function GET(
         recordingId: recording.livedocRecordingId,
         kloudMeetingId: recording.meeting.kloudMeetingId,
         offsetMs,
+        cameras,
         screens,
       };
     }

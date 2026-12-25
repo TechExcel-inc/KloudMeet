@@ -1306,7 +1306,7 @@ export default function ReplayPage() {
   const linkedLiveDoc = recording.livedoc ?? null;
   const livedoc = linkedLiveDoc && linkedLiveDoc.recordingId !== failedLiveDocReplay
     && (notesPlayback || currentTime * 1000 + linkedLiveDoc.offsetMs >= 0) ? linkedLiveDoc : null;
-  const showLiveDocStage = notesPlayback || (!!livedoc && (!scene || scene.kind === 'document' || scene.kind === 'screen'));
+  const showLiveDocStage = notesPlayback || (!!livedoc && (!scene || scene.kind === 'document'));
   // AI Taking Notes keeps no media: whatever the option was, a recording without media is notes only.
   const recordingType = t(notesOnly || recording.hasMedia === false ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
   // Preview the first topic without seeking the meeting or skipping its opening remarks.
@@ -1540,7 +1540,6 @@ export default function ReplayPage() {
                 onFailure={onLiveDocFailure}
                 mediaRef={videoRef}
                 viewerName={userInfo?.displayName || ''}
-                speaker={null}
                 voiceTitle={realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle}
                 voiceName={replaySpeaker?.name}
                 boxClass={s.notesStage}

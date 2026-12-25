@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useSpeakingParticipants, useTracks, VideoTrack } from '@livekit/components-react';
-import { Track } from 'livekit-client';
+import { RecorderCamera } from './livedoc/RecorderCamera';
+import { RemoteVideoTrack, Track } from 'livekit-client';
 import { activeCamera, type Scene } from './replayScenes';
 import { isRecorderParticipant } from './recorderParticipant';
 import { VoiceScene } from './VoiceScene';
@@ -12,11 +13,13 @@ export function RecorderStage({
   surface,
   title,
   paused,
+  captureSpeaker,
 }: {
   token: string | null;
   surface: 'screen' | 'document' | 'webcam';
   title?: string;
   paused: boolean;
+  captureSpeaker: boolean;
 }) {
   const tracks = useTracks([Track.Source.Camera], { onlySubscribed: true });
   const speakers = useSpeakingParticipants();
@@ -49,6 +52,35 @@ export function RecorderStage({
       body: JSON.stringify({ token, kind, time: Date.now() }),
     }).catch(() => undefined);
   }, [kind, token, paused]);
+  // Only the speaking participant qualifies for the floating video. A short
+  // grace period bridges breaths, never an intervening speaker without video.
+  const talker = speakers.find((p) => !isRecorderParticipant(p));
+  const [recent, setRecent] = useState<string>();
+  const talking = talker?.identity;
+  useEffect(() => {
+    if (!captureSpeaker || paused) {
+      setRecent(undefined);
+      return;
+    }
+    if (talking) {
+      setRecent(talking);
+      return;
+    }
+    const timer = setTimeout(() => setRecent(undefined), 850);
+    return () => clearTimeout(timer);
+  }, [talking, captureSpeaker, paused]);
+  if (surface === 'document' && token && captureSpeaker && !paused) {
+    const active = cameras.find((t) => t.participant.identity === (talking ?? recent));
+    const video = active?.publication.track;
+    return active && video instanceof RemoteVideoTrack ? (
+      <RecorderCamera
+        key={active.publication.trackSid}
+        token={token}
+        track={video}
+        identity={active.participant.identity}
+      />
+    ) : null;
+  }
   if (surface !== 'webcam' || paused) return null;
   return camera ? (
     <VideoTrack

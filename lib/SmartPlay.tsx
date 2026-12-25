@@ -12,6 +12,7 @@ import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
 import { useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
+import { narratedCameraTime } from './livedoc/cameraClips';
 import { formatClock, narrationTokens, withoutLeadingName } from '@/lib/notesReplay/captions';
 import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
@@ -263,13 +264,13 @@ export function SmartPlay({
   const moment = writingSourceSeconds(slide, progress);
   const scene = sceneAt(scenes, moment);
   // Hold the captured page or a legible frame of a compressed screen demo for a sentence.
-  const holdPage = !!(cue?.page && liveDoc && !liveDocFailed);
+  const holdPage = !!(cue?.page && liveDoc && !liveDocFailed && (!scene || scene.kind === 'document'));
   const holdScreen = scene?.kind === 'screen' && from !== null && to !== null && to - from > 3 &&
     sceneAt(scenes, (from + to) / 2) === scene;
   const sourceSeconds = holdPage ? Math.max(cue!.sec, slide.startSec ?? 0)
     : holdScreen ? (from + to) / 2 : moment;
   const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
-    && (holdPage || !scene || scene.kind === 'document' || scene.kind === 'screen')
+    && (!scene || scene.kind === 'document')
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
   const recorded = !!visualVideoUrl && !videoFailed && scene?.kind !== 'voice' && sourceSeconds !== null;
   const liveCover = !!availableLiveDoc || (recorded && !!scene);
@@ -526,6 +527,10 @@ export function SmartPlay({
   const recapStart = sectionSeconds - RECAP_SECONDS;
   const recapPoints = (slide.decisions?.length ?? 0) + (slide.todos?.length ?? 0);
   const recap = effects && recapPoints > 0 && recapStart >= 2 && sectionElapsed >= recapStart;
+  const cameraTime = availableLiveDoc && !drawing.editing && !drawing.active.length &&
+    !recap && !diagram && !shot && !cover && !illustration
+    ? narratedCameraTime(availableLiveDoc.cameras, availableLiveDoc.offsetMs, slide, sectionElapsed)
+    : null;
   const recapShown = recap ? Array.from({ length: recapPoints }, (_, i) => i).filter(i => sectionElapsed >= recapStart + recapPointAt(i)).length : 0;
   const soundOn = motionSettings.sound && playing && !buffering && !drawing.editing;
   // Sound effects follow what the stage just started showing: a new topic, a pen, a recap point.
@@ -548,8 +553,9 @@ export function SmartPlay({
       <div className={s.smartVisual} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={illustration || sourceSeconds === null || !!shot || !!diagram}>
-            <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} speaker={null} fill fillClass={s.smartLiveDocFrame}
+            <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
               onFailure={onLiveDocFailure} onViewport={setViewport} onReady={onDocReady}
+              cameraClock={cameraTime ? { ...cameraTime, playing: playing && !buffering, rate } : null}
               clock={{
                 seconds: sourceSeconds ?? 0, playing: playing && !buffering && !diagram && !shot && sourceSpan > 0,
                 rate: visualRate,

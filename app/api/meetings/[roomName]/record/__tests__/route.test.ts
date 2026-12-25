@@ -234,8 +234,40 @@ describe('starting AI Notes Only', () => {
 });
 
 describe('Full Recording', () => {
-  it('is unchanged: a video file', async () => {
+  it('attaches the document timeline to a full video and flushes its speaker clip on stop', async () => {
+    db.state.meeting.kloudMeetingId = 42;
     await start('full');
+    await post({ action: 'pause' });
+    expect((await attach()).body.state?.livedocRecordingId).toBeNull();
+    await post({ action: 'resume' });
+    expect((await attach()).body.state).toMatchObject({ mode: 'full', option: 'livedoc_full', livedocRecordingId: 73 });
+    await attach();
+    expect(startKloudRecording).toHaveBeenCalledTimes(1);
+    expect((await post({ action: 'stop' })).status).toBe(200);
+    expect(notes.askRecorderToFlush).toHaveBeenCalledWith('room-1');
+    expect(notes.finishLiveNotes).not.toHaveBeenCalled();
+    expect(finishLivedocRecording).toHaveBeenCalledWith(expect.objectContaining({livedocRecordingId:73}),42,null);
+  });
+
+  it('closes a pending full video attachment even if Kloud answers after stop', async () => {
+    db.state.meeting.kloudMeetingId = 42;
+    await start('full');
+    let resolveStart!: (id: number) => void;
+    vi.mocked(startKloudRecording).mockImplementationOnce(async () => new Promise((resolve) => { resolveStart = resolve; }));
+    const pending = attach();
+    await vi.waitFor(() => expect(startKloudRecording).toHaveBeenCalledTimes(1));
+    await post({ action: 'stop' });
+    resolveStart(73);
+    expect((await pending).status).toBe(202);
+    expect(endKloudRecording).toHaveBeenCalledWith(42, 'token');
+    expect(db.state.recordings[0].livedocRecordingId).toBeNull();
+  });
+
+  it('keeps the full video file and only gives the upload token to the recorder', async () => {
+    const { body } = await start('full');
+    expect(body.recording).not.toHaveProperty('activityToken');
+    expect(body.recording).not.toHaveProperty('livedocToken');
+    expect(db.state.recordings[0].activityToken).toBeTruthy();
     expect(egress.startWebEgress).toHaveBeenCalledTimes(1);
     expect(egress.startWebEgress.mock.calls[0][1]).toBeInstanceOf(EncodedFileOutput);
     expect(egress.startWebEgress.mock.calls[0][2]).toEqual({ audioOnly: false, videoOnly: false });

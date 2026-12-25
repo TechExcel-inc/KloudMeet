@@ -183,7 +183,7 @@ export async function POST(
 
     if (action === 'attach-livedoc') {
       const active = await findActiveRecording(meeting.id);
-      if (!active || active.id !== body.recordingId || stateOf(meeting, active).mode !== 'ai_notes') {
+      if (!active || active.id !== body.recordingId || active.pausedAt) {
         return apiJson({ state: stateOf(meeting, active) });
       }
       if (active.livedocRecordingId) return apiJson({ state: stateOf(meeting, active) });
@@ -230,7 +230,7 @@ export async function POST(
     // The recording page saw a screen share start: record it (also without LiveKit's webhook).
     if (action === 'screen') {
       const active = await findActiveRecording(meeting.id);
-      if (active?.kind === 'livedoc_full' && recordingModeOf(active.mode) !== 'ai_notes') {
+      if (active?.kind === 'livedoc_full' && !active.activityToken && recordingModeOf(active.mode) !== 'ai_notes') {
         await startScreenSectionsForRoom(active, roomName);
       }
       return apiJson({ success: true });
@@ -266,12 +266,10 @@ export async function POST(
       if (!rec || (body.recordingId != null && body.recordingId !== rec.id)) {
         return apiJson({ state: stateOf(meeting, rec), alreadyStopped: true });
       }
-      if (stateOf(meeting, rec).mode === 'ai_notes') {
-        await closePendingLivedocAttachment({ id: rec.id });
-      }
+      if (!rec.livedocRecordingId) await closePendingLivedocAttachment({ id: rec.id });
 
-      // AI Taking Notes: let the recorder hand in the sentence being spoken before it is shut down.
-      if (hasNoMedia(rec) && !rec.pausedAt) {
+      // Let the bot finish its last sentence or silent speaker clip before egress exits.
+      if (!rec.pausedAt && (hasNoMedia(rec) || (rec.kind === 'livedoc_full' && stateOf(meeting, rec).mode === 'full'))) {
         await askRecorderToFlush(roomName);
       }
 
@@ -284,7 +282,7 @@ export async function POST(
         if (current?.id !== rec.id) {
           return apiJson({ state: stateOf(meeting, current), alreadyStopped: true });
         }
-        if (stateOf(meeting, rec).mode === 'ai_notes' && !rec.livedocRecordingId) {
+        if (!rec.livedocRecordingId) {
           await prisma.recording.updateMany({
             where: { id: rec.id, status: 'PROCESSING', livedocToken: '', livedocRecordingId: null },
             data: { livedocToken: null },
@@ -300,7 +298,7 @@ export async function POST(
           data: { pausedAt: null, pauseSpans: closePause(parsePauseSpans(rec.pauseSpans), rec.pausedAt, now).map(span => ({ ...span })) },
         });
       }
-      const latest = rec.kind === 'livedoc_full' || stateOf(meeting, rec).mode !== 'ai_notes'
+      const latest = rec.kind === 'livedoc_full'
         ? rec : await prisma.recording.findUnique({ where: { id: rec.id } }) ?? rec;
       if (latest.kind === 'livedoc_full') {
         await stopScreenSections(rec.id);
@@ -497,7 +495,7 @@ export async function POST(
     }
     return apiJson({
       success: true,
-      recording,
+      recording: { ...recording, activityToken: undefined, livedocToken: undefined },
       egressId: recording.storageKey,
       state: { ...stateOf(meeting, recording), mode },
     });
