@@ -3,7 +3,7 @@
 import React from 'react';
 import { SpeakerCamera, type CameraClock } from './livedoc/SpeakerCamera';
 import { cameraAt, type SpeakerCameraClip } from './livedoc/cameraClips';
-import { VoiceScene } from './VoiceScene';
+import { ReplayBrief } from './ReplayBrief';
 import { replayViewport, type ReplayViewport } from './replayAnnotations';
 import { authHeaders } from './kloudSession';
 import { useI18n } from './i18n';
@@ -59,7 +59,7 @@ export function LiveDocReplayStage({
   fill = false,
   fillClass,
   boxClass,
-  onViewport, onReady, voiceTitle, voiceName, cameraClock,
+  onViewport, onReady, voiceTitle, voiceName, voiceText, recordingKey, cameraClock,
   children,
 }: {
   info: LiveDocReplayInfo | null;
@@ -80,6 +80,8 @@ export function LiveDocReplayStage({
   onReady?: () => void;
   voiceTitle?: string;
   voiceName?: string;
+  voiceText?: string;
+  recordingKey?: string;
   onViewport?: (view: ReplayViewport | null) => void;
   /** 叠在舞台上的回放浮层（参会人） */
   children?: React.ReactNode;
@@ -230,11 +232,14 @@ export function LiveDocReplayStage({
       ? null
       : (info?.screens.find((sc) => onscreenMs >= sc.startMs && (sc.endMs === null || onscreenMs < sc.endMs)) ?? null);
   const shownShot = screen ? null : shot;
-  const preloadUrls = React.useMemo(
-    () => upcomingShots(shots, playbackMs, 3).map((item) => item.url),
+  const preload = React.useMemo(
+    () => upcomingShots(shots, playbackMs, 3),
     [shots, playbackMs],
   );
-  const displayShotUrl = useShotCache(shownShot?.url ?? null, preloadUrls);
+  const shotState = useShotCache(shownShot, preload, recordingKey);
+  const [failedShot, setFailedShot] = React.useState<string>();
+  const displayShotUrl = shotState === 'ready' && shownShot?.url !== failedShot ? shownShot?.url : undefined;
+  const showBrief = !screen && !displayShotUrl && (!!shownShot || !showDocument || !ready || !!error);
   React.useEffect(() => {
     const video = screenRef.current;
     if (!video || !screen) return;
@@ -265,14 +270,15 @@ export function LiveDocReplayStage({
         // eslint-disable-next-line @next/next/no-img-element
         <img
           src={displayShotUrl}
+          onError={() => setFailedShot(displayShotUrl)}
           alt=""
           loading="eager"
           decoding="sync"
           style={{ ...fillStyle, objectFit: 'contain', background: '#000', zIndex: 2 }}
         />
       )}
-      {!screen && !shownShot && !showDocument && voiceTitle && <VoiceScene title={voiceTitle} speaker={voiceName} />}
-      {!screen && !shownShot && (!showDocument || !ready || error) && (showDocument || !voiceTitle) && (
+      {showBrief && voiceTitle && <ReplayBrief title={voiceTitle} speaker={voiceName} excerpt={voiceText} />}
+      {showBrief && !voiceTitle && (
         <div style={{ ...fillStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#cbd5e1', fontSize: 14 }}>
           {!showDocument ? 'LiveDoc' : error ? `${t('livedoc.errorTitle')}: ${error}` : t('livedoc.loading')}
         </div>

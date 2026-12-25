@@ -331,10 +331,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 6%;
-  padding: 0 9%;
-  background: linear-gradient(135deg, rgb(21 26 72 / 88%), rgb(11 15 42 / 92%));
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  padding: 0 9% 6%;
+  container-type: size;
+  background: linear-gradient(125deg, #e0f6f3, #f8faff 48%, #e0e7ff);
   pointer-events: none;
   animation: fade-in 300ms ease both;
 }
@@ -342,15 +341,15 @@
 .recapPoints {
   display: flex;
   flex-direction: column;
-  gap: clamp(8px, 1.4vw, 14px);
+  gap: min(2cqh,14px);
   min-width: 0;
   max-width: 62%;
 }
 
 .recapPoints h3 {
   margin: 0 0 4px;
-  color: #fff;
-  font: 800 clamp(18px, 2.6vw, 26px) / 1.2 var(--km-font);
+  color: #17284d;
+  font: 800 min(5cqw, 9cqh) / 1.2 var(--km-font, system-ui);
 }
 
 .recapPoints p {
@@ -358,14 +357,14 @@
   align-items: center;
   gap: 12px;
   margin: 0;
-  padding: clamp(8px, 1.2vw, 12px) 14px;
-  border: 1px solid rgb(255 255 255 / 12%);
+  padding: 1.7cqh 1.8cqw;
+  border: 1px solid #d6e1f3;
   border-radius: 12px;
-  background: rgb(255 255 255 / 7%);
+  background: #ffffffdb;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  color: #eef0fc;
-  font: 700 clamp(12px, 1.5vw, 15px) / 1.35 var(--km-font);
+  color: #213459;
+  font: 700 min(3.15cqw, 5.6cqh) / 1.35 var(--km-font, system-ui);
   opacity: 0;
   animation: point-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) var(--at, 0s) forwards;
 }
@@ -374,17 +373,17 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 1.2em;
+  height: 1.2em;
   border-radius: 50%;
-  background: #22c55e;
+  background: #007c67;
   color: #fff;
-  font: normal 800 12px / 1 var(--km-font);
+  font-style: normal;
 }
 
 .recapPoints p[data-kind='todo'] i {
   box-sizing: border-box;
-  border: 2px solid #ffb020;
+  border: 2px solid #b56200;
   background: transparent;
 }
 
@@ -410,22 +409,22 @@
   display: flex;
   align-items: baseline;
   gap: 10px;
-  color: #9aa1c6;
-  font: 700 clamp(12px, 1.5vw, 15px) / 1 var(--km-font);
+  color: #536289;
+  font: 700 min(3.15cqw, 5.6cqh) / 1 var(--km-font, system-ui);
 }
 
 .roll {
-  --line: clamp(40px, 6vw, 72px);
+  --line: min(11cqw, 20cqh);
   display: inline-block;
   height: var(--line);
   overflow: hidden;
-  color: #fff;
-  font: 800 calc(var(--line) * 0.9) / var(--line) var(--km-font);
+  color: #17284d;
+  font: 800 calc(var(--line) * 0.9) / var(--line) var(--km-font, system-ui);
   font-variant-numeric: tabular-nums;
 }
 
 .roll[data-tone='amber'] {
-  color: #ffb020;
+  color: #b56200;
 }
 
 .roll > span {
@@ -437,6 +436,32 @@
   display: block;
   font-style: normal;
 }
+
+/* A seek into a paused recap should never freeze the initial transparent frame. */
+[data-paused] .recap,
+[data-paused] .recap .word,
+[data-paused] .recapPoints p {
+  animation: none;
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+[data-paused] .recap .roll > span {
+  animation: none;
+  transform: translateY(calc(var(--n) * var(--line) * -1));
+}
+.recapPoints p span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.recapPoints:has(p:nth-of-type(3)) p {
+  font-size: min(2.6cqw, 4.4cqh);
+  padding-block: 1cqh;
+}
+.recapPoints:has(p:nth-of-type(4)) p span { -webkit-line-clamp: 1; }
 
 @keyframes roll {
   from {

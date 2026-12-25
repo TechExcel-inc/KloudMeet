@@ -1,7 +1,8 @@
 'use client';
 
 import { sceneAt, representativeShot, cueAt, type Scene } from './replayScenes';
-import { VoiceScene } from './VoiceScene';
+import { ReplayBrief } from './ReplayBrief';
+import { inspectReplayFrame } from './replayFrame';
 import { OpeningIllustration } from './OpeningIllustration';
 import { useOpeningFrame } from './useOpeningFrame';
 import { reviewShots } from './specReview';
@@ -27,10 +28,10 @@ import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
-import { Aurora, BlurWords, ChapterCard, RECAP_SECONDS, SpeakerPlate, TitleIntro, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
+import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TitleIntro, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
 import { effectiveMotion, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
-import { imageLines, playbackSections } from '@/lib/writingPlayback';
+import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
@@ -282,11 +283,20 @@ export function SmartPlay({
   const useRecording = !cover && slide.preferRecording && recorded && !availableLiveDoc;
   const diagram = cover || useRecording ? undefined : slide.workflow;
   const shot = diagram || useRecording ? undefined : slide.specShotId ? viewed.find(item => item.id === slide.specShotId)
-    : cover ? (holdPage ? undefined : presentation.openingFrame?.shotId ? opening.image ?? usable : usable ?? opening.image) : usable ?? (intro && !availableLiveDoc && !recorded ? opening.image : undefined);
-  const illustration = intro && !shot && !diagram && !liveCover && (cover || !recorded);
+    : cover ? (holdPage ? undefined : presentation.openingFrame?.shotId ? opening.image ?? usable : usable ?? opening.image) : usable;
+  const illustration = cover && !shot && !diagram && !liveCover;
   const [docReady,setDocReady] = useState(false);
   const onDocReady = useCallback(()=>setDocReady(true),[]);
+  useEffect(() => { if (!availableLiveDoc) setDocReady(false); }, [availableLiveDoc]);
   const [videoReady,setVideoReady] = useState(false);
+  const [blankVideo, setBlankVideo] = useState(false);
+  const lastSample = useRef(-1);
+  const sampleVideo = (video: HTMLVideoElement, force = false) => {
+    if (video.readyState < 2 || video.seeking ||
+        (!force && Math.abs(lastSample.current - video.currentTime) < .8)) return;
+    lastSample.current = video.currentTime;
+    setBlankVideo(scene?.kind !== 'camera' && inspectReplayFrame(video) === true);
+  };
   const [coverTimeout,setCoverTimeout] = useState(false);
   const awaitingSource = cover && !shot && liveCover && !(availableLiveDoc ? docReady : videoReady);
   useEffect(()=>{
@@ -295,18 +305,22 @@ export function SmartPlay({
     return ()=>clearTimeout(timer);
   },[awaitingSource]);
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
-  const upcomingSmartShotUrls = useMemo(
-    () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3).map((item) => item.url),
+  const upcomingSmartShots = useMemo(
+    () => upcomingShots(shots, (sourceSeconds ?? 0) * 1000, 3),
     [shots, sourceSeconds],
   );
-  const cachedShotUrl = useShotCache(shot?.url ?? null, upcomingSmartShotUrls);
-  const readyShotUrl = cover ? shot?.url : cachedShotUrl;
+  const status = useShotCache(shot, upcomingSmartShots, recordingKey);
+  // An explicitly authored product screenshot is evidence even if deliberately sparse.
+  const noPicture = status === 'failed' || (status === 'empty' && !slide.specShotId)
+    || !!(shot && opening.failed.has(shot.url));
+  const readyShotUrl = !noPicture && status !== 'loading' ? shot?.url : undefined;
+  const blocks = useMemo(() => doc.groups.flatMap(group => group.sections)
+    .find(item => item.index === selection.index)?.blocks ?? [], [doc, selection.index]);
   const rawPlan = useMemo(() => {
     const drawn = shotKey ? marks?.shots[shotKey] : undefined;
     if (!drawn || drawn.section !== selection.index || !playSection) return null;
     let lines = shows ? shows.flatMap((show, n) => show.shot === shotKey ? [n] : []) : [];
     if (!lines.length) {
-      const blocks = doc.groups.flatMap(group => group.sections).find(item => item.index === selection.index)?.blocks ?? [];
       const image = blocks.findIndex(block => block.kind === 'image' && block.shot.key === shotKey);
       lines = image >= 0 ? imageLines(playSection, blocks, image) : [];
     }
@@ -314,12 +328,12 @@ export function SmartPlay({
     // A cue cannot be moved to a different sentence just because it uses the same shot.
     if (planned && shows) planned.marks = planned.marks.filter((mark,i) => mark.line === drawn.marks[i].line && shows[mark.line]?.shot === shotKey);
     return planned && (planned.ink.length || planned.marks.length) ? planned : null;
-  }, [marks, shotKey, selection.index, playSection, shows, doc]);
+  }, [marks, shotKey, selection.index, playSection, shows, blocks]);
   const [decoded, setDecoded] = useState<string | null>(null);
   const matched = shot && readyShotUrl === shot.url && decoded === shot.url;
   // Audio metadata often arrives before the image. Let the browser paint the opening first.
   const [painted, setPainted] = useState<string | null>(null);
-  const visual = cover && (!opening.pending || matched) ? (matched ? shot.url : illustration ? 'illustration'
+  const visual = cover && (!opening.pending || matched || noPicture) ? (matched ? shot.url : noPicture ? 'brief' : illustration ? 'illustration'
     : !shot && liveCover && (!awaitingSource || coverTimeout) ? 'source' : null) : null;
   useEffect(() => {
     if (!visual) { setPainted(null); return; }
@@ -329,10 +343,10 @@ export function SmartPlay({
   }, [visual]);
   const waitingForImage = cover && (!visual || painted !== visual);
   useEffect(() => {
-    if (!waitingForImage || !shot) return;
+    if (!waitingForImage || !shot || noPicture) return;
     const timer = setTimeout(()=>opening.reject(shot.url), 7000);
     return ()=>clearTimeout(timer);
-  }, [waitingForImage, shot?.url]);
+  }, [waitingForImage, shot?.url, noPicture]);
   const [viewport, setViewport] = useState<ReplayViewport | null>(null);
   const docMs = (sourceSeconds ?? 0) * 1000 + (availableLiveDoc?.offsetMs ?? 0);
   const page = !diagram && !shot && availableLiveDoc && viewport &&
@@ -344,8 +358,10 @@ export function SmartPlay({
     return starts;
   }, [0]), [slides, durations]);
   const showReplayVisual = Boolean(!illustration && !diagram && recorded && !shot && !availableLiveDoc && sourceSeconds !== null);
+  const brief = !diagram && !illustration && (shot ? !matched
+    : availableLiveDoc ? !docReady : !showReplayVisual || !videoReady || (blankVideo && scene?.kind !== 'camera'));
   // Titles and workflows fill the player, without a screenshot or document coordinate system.
-  const stageSurface = diagram ? 'workflow' : showReplayVisual ? 'video'
+  const stageSurface = diagram ? 'workflow' : showReplayVisual ? (brief ? null : 'video')
     : !shot && !availableLiveDoc ? 'title' : null;
   const stageFrame = stageSurface ? `stage:${stageSurface}:${selection.index}` : null;
   const drawing = useReplayDrawing({
@@ -545,12 +561,14 @@ export function SmartPlay({
     else if (now.line !== was.line && lineMarks.length) playSound('rustle');
   });
   const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
-  // A topic title alone in the middle of the stage: the play button goes under it, not over it.
-  const textVisual = !diagram && !(shot && readyShotUrl) && !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual;
+  const spoken = playSection?.lines[line];
+  const block = brief && spoken ? blocks[spoken.block] : undefined;
+  const excerpt = spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined;
+  const briefSpeaker = cueName || (slide.attribution === null ? undefined : slide.speaker || undefined);
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel}>
+      <div className={s.smartVisual} data-summary={brief || recap || undefined} data-recap={recap || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} hidden={illustration || sourceSeconds === null || !!shot || !!diagram}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
@@ -573,10 +591,16 @@ export function SmartPlay({
         )}
         {visualVideoUrl && !videoFailed && !availableLiveDoc && (
           <video ref={replayVisual} src={visualVideoUrl} muted playsInline hidden={!showReplayVisual}
-            onLoadedMetadata={syncReplayVisual} onSeeked={()=>setVideoReady(true)}
-            onLoadedData={event=>{if (Math.abs(event.currentTarget.currentTime-(sourceSeconds ?? 0))<0.3 && !event.currentTarget.seeking) setVideoReady(true);}} onError={() => setVideoFailed(true)} />
+            onLoadedMetadata={syncReplayVisual}
+            onTimeUpdate={event => sampleVideo(event.currentTarget)}
+            onSeeked={event => { sampleVideo(event.currentTarget, true); setVideoReady(true); }}
+            onLoadedData={event => {
+              const video = event.currentTarget;
+              sampleVideo(video, true);
+              if (Math.abs(video.currentTime - (sourceSeconds ?? 0)) < 0.3 && !video.seeking) setVideoReady(true);
+            }} onError={() => setVideoFailed(true)} />
         )}
-        {(illustration || awaitingSource || (cover && !!shot && !matched)) && <OpeningIllustration presentation={presentation} />}
+        {illustration && <OpeningIllustration presentation={presentation} />}
         {diagram ? <div className={s.workflowVisual} role="img" aria-label={t('replay.write.workflow')+' · '+diagram.join(' → ')}>
           <small>{t('replay.write.workflow')}</small>
           <strong>{slide.title}</strong>
@@ -590,14 +614,13 @@ export function SmartPlay({
                 width:(box[2]-box[0])*100+'%',height:(box[3]-box[1])*100+'%'}} />}
               {drawing.layer}</>} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
-        ) : !illustration && (!availableLiveDoc || sourceSeconds === null) && !showReplayVisual && (
-          <div className={s.smartTextVisual}>
-            {scene?.kind === 'voice' ? <VoiceScene title={slide.title} /> : <>
-            <Aurora />
-            <h3 key={selection.index}><BlurWords text={slide.title} /></h3>
-            </>}
-            {showPlay && <ReplayPlayButton onPlay={toggle} inline />}
-          </div>
+        ) : null}
+        {brief && !recap && (
+          <ReplayBrief title={slide.title || presentation.title} speaker={briefSpeaker}
+            excerpt={excerpt || slide.narration || slide.bullets?.[0]?.text}
+            decision={slide.decisions?.[0]} todo={slide.todos?.[0]} number={selection.index + 1} total={slides.length}>
+            {showPlay && <ReplayPlayButton onPlay={toggle} />}
+          </ReplayBrief>
         )}
         {stageFrame && drawing.layer}
         {!waitingForImage && !drawing.editing && captionsOpen && cueIndex >= 0 && (
@@ -614,21 +637,21 @@ export function SmartPlay({
           </div>
         )}
         {illustration && sectionElapsed === 0 && !playing && !drawing.editing && <strong className={s.coverTopic}>{slide.title}</strong>}
-        {effects && intro && !shot && !liveCover && sectionElapsed < 5 && (playing || sectionElapsed > 0) && (
+        {effects && illustration && sectionElapsed < 5 && (playing || sectionElapsed > 0) && (
           <TitleIntro key={'intro' + selection.revision} title={slide.title} meeting={presentation.title} />
         )}
-        {effects && !intro && selection.index > 0 && sectionElapsed < 3 && (
+        {effects && !brief && !intro && selection.index > 0 && sectionElapsed < 3 && (
           <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={slide.title}
             speaker={writingSpeakers(slide, transcript).join(', ') || undefined} />
         )}
-        {effects && cueName && !recap && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+        {effects && !brief && cueName && !recap && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {recap && (
           <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={t('replay.motion.recap')}
             decisions={slide.decisions ?? []} todos={slide.todos ?? []}
             decisionLabel={t((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
             todoLabel={t((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
         )}
-        {showPlay && !textVisual && <ReplayPlayButton onPlay={toggle} />}
+        {showPlay && (!brief || recap) && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
           <div className={s.smartMarksNote} role="status">
             {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}

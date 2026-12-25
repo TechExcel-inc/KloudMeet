@@ -3158,22 +3158,34 @@
   pointer-events: none;
 }
 
-.smartTextVisual {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  padding: 0 7.5%;
-  text-align: center;
+/* The summary carries its own text. Leave room for captions, playback and actions. */
+.smartVisual[data-recap] > .centerPlay {
+  top: 16%;
+  left: 92%;
+  width: clamp(30px, 6cqw, 60px);
+  height: clamp(30px, 6cqw, 60px);
 }
 
-.smartTextVisual > :not(:first-child) {
-  position: relative;
+@container (max-width: 640px) {
+  .smartVisual[data-summary] .smartCue {
+    font-size: clamp(11px, 3cqw, 14px);
+    line-height: 1.25;
+    max-width: 88%;
+    inset-inline: 6%;
+    padding: 4px 8px;
+    bottom: 6%;
+  }
 }
 
-.smartTextVisual h3 {
-  font-size: clamp(18px, 3vw, 30px);
+@media (max-width: 640px) {
+  .videoCard:not([data-fullscreen]) > .smartVisual ~ .replayTransport {
+    position: relative;
+    background: #121932;
+  }
+  .videoCard[data-fullscreen] .smartVisual[data-summary] .smartCue {
+    bottom: 64px;
+    font-size: 13px;
+  }
 }
 
 .smartScript section {

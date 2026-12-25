@@ -23,6 +23,9 @@ import { NotesReplayStage, type NotesStageMode } from '@/lib/NotesReplayStage';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { VoiceScene } from '@/lib/VoiceScene';
+import { useShotCache } from '@/lib/useShotCache';
+import { ReplayBrief } from '@/lib/ReplayBrief';
+import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -866,6 +869,28 @@ function InfoPanel({
 }
 
 /* ─── Main Page ──────────────────────────────────────────── */
+function ReplayStill({ recordingKey, shot, title, speaker, excerpt, children }: {
+  recordingKey: string; shot: ShareShot; title: string; speaker?: string; excerpt?: string; children: React.ReactNode;
+}) {
+  const status = useShotCache(shot, [], recordingKey);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className={s.shotFrame}>
+      {status === 'ready' && !failed ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className={s.shot} src={shot.url} alt="" onError={() => setFailed(true)} />
+          {children}
+        </>
+      ) : (
+        <div className={s.notesStage}>
+          <ReplayBrief title={title} speaker={speaker} excerpt={excerpt}>{children}</ReplayBrief>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ReplayPage() {
   const params = useParams();
   /** Set when opened by an AI Write's short address, which names the recording and the write */
@@ -875,6 +900,7 @@ export default function ReplayPage() {
   useStoredTheme();
 
   const [data, setData] = useState<ReplayData | null>(null);
+  const spokenLines = React.useMemo(() => timedLines(data?.meeting?.transcripts ?? []), [data?.meeting?.transcripts]);
   const segmentTitleRevision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1319,6 +1345,9 @@ export default function ReplayPage() {
   /** The presentation's own control bar is up, and carries the player buttons */
   const presentationReady = presentation.status === 'READY' && !!presentation.content?.slides.length;
   const showCaptionOverlay = !presenting && hasTranscripts;
+  const passage = captionAt(spokenLines, currentTime);
+  const topic = realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle;
+  const excerpt = passage.quiet ? undefined : passage.current?.content;
   // SmartCam: whoever is speaking now (from the transcript)
   const speakingNow = realSpeakerSegments.find((sp) =>
     sp.segments.some(([a, b]) => currentTime >= a && currentTime < b),
@@ -1540,8 +1569,10 @@ export default function ReplayPage() {
                 onFailure={onLiveDocFailure}
                 mediaRef={videoRef}
                 viewerName={userInfo?.displayName || ''}
-                voiceTitle={realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle}
-                voiceName={replaySpeaker?.name}
+                voiceTitle={topic}
+                recordingKey={id}
+                voiceText={excerpt}
+                voiceName={passage.quiet ? undefined : passage.current?.speakerName || replaySpeaker?.name}
                 boxClass={s.notesStage}
                 shots={recording.shots ?? []}
                 coverWithShots={notesPlayback}
@@ -1550,11 +1581,10 @@ export default function ReplayPage() {
               </LiveDocReplayStage>
             )}
             {!smartPlay && noteShot && !presenting && (
-              <div className={s.shotFrame}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className={s.shot} src={noteShot.url} alt="" />
+              <ReplayStill key={noteShot.url} recordingKey={id} shot={noteShot} title={topic}
+                speaker={passage.quiet ? undefined : passage.current?.speakerName} excerpt={excerpt}>
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
-              </div>
+              </ReplayStill>
             )}
             {!smartPlay && presenting && (
               <div className={s.notesReplay}>
@@ -1616,7 +1646,7 @@ export default function ReplayPage() {
               onPause={() => setPlaying(false)}
             />
             {!smartPlay && !presenting && !showLiveDocStage && !noteShot && scene?.kind === 'voice' && (
-              <VoiceScene title={realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle} speaker={replaySpeaker?.name} />
+              <VoiceScene title={topic} speaker={replaySpeaker?.name} />
             )}
             {!smartPlay && showCaptionOverlay && (
               <ReplayCaption lines={transcripts} time={currentTime} lift

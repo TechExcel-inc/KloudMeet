@@ -149,7 +149,7 @@ export function TopicRecap({
         {points.map((point, index) => (
           <p key={index} data-kind={point.kind} style={{ '--at': `${recapPointAt(index)}s` } as CSSProperties}>
             <i>{point.kind === 'decision' ? '✓' : ''}</i>
-            {point.text}
+            <span>{point.text}</span>
           </p>
         ))}
       </div>

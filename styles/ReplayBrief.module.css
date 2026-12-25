@@ -1,0 +1,130 @@
+.brief {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  display: grid;
+  align-items: center;
+  background:
+    radial-gradient(ellipse at 98% 0, #dce4ff 0, transparent 54%),
+    radial-gradient(ellipse at 0 100%, #d8f5ef 0, transparent 57%), #f7f9ff;
+  color: #15254a;
+  text-align: left;
+  overflow: hidden;
+  pointer-events: none;
+}
+.body {
+  width: 76%;
+  margin-left: 8%;
+  margin-bottom: max(12cqh, 72px);
+  display: grid;
+  gap: 3cqh;
+  overflow-wrap: anywhere;
+  font-family: var(--km-font, system-ui), sans-serif;
+}
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 1.3cqw;
+  color: #484ab4;
+  font-size: clamp(11px, 2.25cqw, 4.8cqh);
+}
+.meta strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.meta svg,
+.point svg {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+}
+.meta span {
+  margin-left: auto;
+  color: #52658a;
+  font-size: 0.88em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.body h3,
+.body p,
+.point span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+}
+.body h3 {
+  font-size: min(5.1cqw, 9.4cqh);
+  line-height: 1.15;
+  text-wrap: balance;
+  -webkit-line-clamp: 2;
+  letter-spacing: -0.02em;
+  font-weight: 750;
+  color: inherit;
+}
+.body p {
+  font-size: min(3cqw, 5.7cqh);
+  line-height: 1.45;
+  -webkit-line-clamp: 3;
+  text-wrap: balance;
+  color: #314564;
+}
+.point {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: 1.2cqw;
+  background: #ffffffcf;
+  border: 1px solid #d2dfee;
+  padding: 1.6cqh 2cqw;
+  border-radius: 1.4cqw;
+  font-size: min(2.5cqw, 4.6cqh);
+  line-height: 1.35;
+  font-weight: 600;
+}
+.point span {
+  -webkit-line-clamp: 1;
+}
+.point svg {
+  color: #007763;
+}
+.point[data-todo] svg {
+  color: #ae6104;
+}
+.brief > button,
+.brief + button[aria-label] {
+  pointer-events: auto;
+  top: 45%;
+  left: 92%;
+  width: clamp(32px, 7cqw, 68px);
+  height: clamp(32px, 7cqw, 68px);
+}
+@container (max-width: 640px) {
+  .body {
+    margin-bottom: 15cqh;
+    gap: 2.4cqh;
+  }
+  .point {
+    font-size: min(3.1cqw, 5.5cqh);
+  }
+  .body p {
+    -webkit-line-clamp: 2;
+    font-size: min(3.6cqw, 6cqh);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='standard'] .body p {
+    animation: settle 230ms ease-out;
+  }
+}
+@keyframes settle {
+  from {
+    transform: translateY(4px);
+    opacity: 0.7;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
