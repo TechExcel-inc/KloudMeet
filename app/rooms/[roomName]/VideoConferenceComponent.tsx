@@ -6,6 +6,7 @@ import { decodePassphrase } from '@/lib/client-utils';
 import { DebugMode } from '@/lib/Debug';
 import { initialBackgroundProcessor } from '@/lib/videoBackground';
 import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
+import { RecorderStage } from '@/lib/RecorderStage';
 import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { JoinRequestsPrompt } from '@/lib/JoinRequestsPrompt';
 import { MeetingTimeLimitBanner } from '@/lib/billing/MeetingTimeLimitBanner';
@@ -4253,7 +4254,10 @@ export function VideoConferenceComponent(props: {
                 overflow: 'hidden',
               }}
             >
-              {isToolbarMobile &&
+              {isRecorderBot && <RecorderStage token={livekitConnected ? speakActivityToken : null}
+                title={props.meetingTitle} paused={recordingState.paused}
+                surface={showLiveDocStage || shouldDisplayDesign ? 'document' : hasScreenShare ? 'screen' : 'webcam'} />}
+              {isRecorderBot && !hasScreenShare ? null : isToolbarMobile &&
               activeView === 'webcam' &&
               !hasScreenShare &&
               webcamLayoutMode === 'tile' ? (

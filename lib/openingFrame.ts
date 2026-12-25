@@ -1,4 +1,5 @@
 import type { MeetingPresentation } from './meetingPresentation';
+import { representativeShot } from './replayScenes';
 import type { ShareShot } from './shareShot';
 import type { EvidenceLine } from './meetingEvidence';
 
@@ -48,7 +49,7 @@ export function openingCapture(p: MeetingPresentation, shots: readonly ShareShot
     if (slide.startSec == null) continue;
     const start = slide.startSec*1000;
     const end = Math.max(start+1,(slide.endSec ?? slide.startSec)*1000);
-    const match = usable.find(s => s.startMs < end && (s.endMs == null || s.endMs > start));
+    const match = representativeShot(usable, start, end);
     if (match) return match;
   }
   // Older summaries sometimes omit source times, or describe a demo just before sharing starts.

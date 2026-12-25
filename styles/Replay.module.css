@@ -5242,3 +5242,66 @@
 .annotationTimelineHost {
   flex: none;
 }
+
+.voiceScene {
+  position:absolute;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3%;
+  padding:5% 10% 10%;
+  text-align:center;
+  color:#f5f7ff;
+  background:radial-gradient(ellipse at 28% 10%, #233d58, transparent 65%),
+    radial-gradient(ellipse at 85% 100%, #342963, transparent 67%), #0c1223;
+  container-type:inline-size;
+  pointer-events:none;
+}
+.voiceScene svg { width:62%; max-height:24%; }
+.voiceScene strong, .voiceScene span {
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+  line-height:1.18;
+  font-size:5.4cqw;
+}
+.voiceScene span { color:#93e7df; font-size:3.3cqw; -webkit-line-clamp:1; }
+.sceneNote {
+  position:absolute; left:3%; top:4%; max-width:58%; padding:.55em .9em;
+  color:white; background:#0d1933e8; border-left:3px solid #73ead7;
+  border-radius:0 8px 8px 0; font-size:clamp(12px,2.1cqw,24px);
+  pointer-events:none; overflow-wrap:anywhere; z-index:3;
+}
+.sceneHighlight {
+  position:absolute; pointer-events:none; border:3px solid #ffbf36;
+  border-radius:5px; box-shadow:0 0 0 2px #50310566;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .smartVisual[data-motion="standard"] :is(.sceneNote,.sceneHighlight) {
+    animation:sceneReveal .38s ease-out both;
+  }
+  .smartVisual[data-paused] :is(.sceneNote,.sceneHighlight) { animation-play-state:paused; }
+}
+@keyframes sceneReveal { from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:none} }
+
+.coverTopic {
+  position:absolute;
+  inset-inline:9%;
+  bottom:11%;
+  text-align:center;
+  font-size:clamp(15px,3.4cqw,38px);
+  line-height:1.16;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+  text-shadow:0 2px 12px #101126;
+}
+.sceneNote svg { vertical-align:middle; margin-right:.24em; }

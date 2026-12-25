@@ -1,4 +1,5 @@
 import { workflow } from './writingImprovements';
+import { visualCues } from './replayScenes';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
 import { isAttendeeSpeakerKey } from '@/lib/replaySpeakerIdentity';
 import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide } from '@/lib/meetingPresentation';
@@ -570,6 +571,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     ? stripEmoji(resolveWritingNames(value, roster, language)).trim().slice(0, limit) : '';
   const offsets = lines.flatMap((line) => line.offsetSeconds === null ? [] : [line.offsetSeconds]).sort((a, b) => a - b);
   const byId = new Map(lines.flatMap(line => line.id === undefined ? [] : [[line.id, line] as const]));
+  const events = lines.flatMap(line => line.evidence ?? []);
   const slides = raw.sections.slice(0, WRITING_SECTION_COUNT_LIMIT).flatMap((section: Record<string, unknown> | null): PresentationSlide[] => {
     if (!section || typeof section !== 'object') return [];
     const topic = clean(section.title, 140);
@@ -592,7 +594,9 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     });
     const startSec = sourceTimes.length ? Math.min(...sourceTimes) : snapToTranscript(section.startSec, offsets);
     const endSec = sourceTimes.length ? Math.max(...sourceTimes) : snapToTranscript(section.endSec, offsets);
+    const cues = visualCues(events, section.visualCues, narration, startSec, endSec);
     return [{
+      ...(cues.length && !section.part ? { visualCues: cues } : {}),
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),
       ...(requireAttribution || 'speakerKey' in section ? { attribution } : {}),

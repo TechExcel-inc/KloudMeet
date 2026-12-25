@@ -7,7 +7,7 @@ vi.mock('react-dom', async importOriginal => ({
   createPortal: (node: React.ReactNode) => node,
 }));
 
-const { MeetingCornerStatus } = await import('./MeetingCornerStatus');
+import { MeetingCornerStatus } from './MeetingCornerStatus';
 
 const START = Date.UTC(2026, 0, 1, 9, 0, 0);
 

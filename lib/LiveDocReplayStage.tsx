@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { VoiceScene } from './VoiceScene';
 import { replayViewport, type ReplayViewport } from './replayAnnotations';
 import { authHeaders } from './kloudSession';
 import { useI18n } from './i18n';
@@ -61,7 +62,7 @@ export function LiveDocReplayStage({
   fill = false,
   fillClass,
   boxClass,
-  onViewport,
+  onViewport, onReady, voiceTitle, voiceName,
   children,
 }: {
   info: LiveDocReplayInfo | null;
@@ -79,6 +80,9 @@ export function LiveDocReplayStage({
   fillClass?: string;
   /** 与普通回放视频同高，下面留出章节 */
   boxClass?: string;
+  onReady?: () => void;
+  voiceTitle?: string;
+  voiceName?: string;
   onViewport?: (view: ReplayViewport | null) => void;
   /** 叠在舞台上的回放浮层（参会人） */
   children?: React.ReactNode;
@@ -170,13 +174,14 @@ export function LiveDocReplayStage({
         readyRef.current = true;
         setReady(true);
         postTime(true);
+        onReady?.();
       } else if (data?.type === 'Kloud-ReplayError') {
         setError(data.message || 'LiveDoc replay failed');
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postTime, recordingId, src, onViewport]);
+  }, [postTime, recordingId, src, onViewport, onReady]);
   React.useEffect(() => {
     readyRef.current = false;
     setReady(false);
@@ -263,7 +268,8 @@ export function LiveDocReplayStage({
           style={{ ...fillStyle, objectFit: 'contain', background: '#000', zIndex: 2 }}
         />
       )}
-      {!screen && !shownShot && (!showDocument || !ready || error) && (
+      {!screen && !shownShot && !showDocument && voiceTitle && <VoiceScene title={voiceTitle} speaker={voiceName} />}
+      {!screen && !shownShot && (!showDocument || !ready || error) && (showDocument || !voiceTitle) && (
         <div style={{ ...fillStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#cbd5e1', fontSize: 14 }}>
           {!showDocument ? 'LiveDoc' : error ? `${t('livedoc.errorTitle')}: ${error}` : t('livedoc.loading')}
         </div>
