@@ -14,6 +14,14 @@
   background: var(--km-bg-subtle);
   color: var(--km-text);
   font-family: var(--km-font);
+  /* html is color-scheme: dark, so Windows drew thick dark native scrollbars on the light page.
+     Thin ones in the page's own text colour (scrollbar-color inherits; scrollbar-width does not). */
+  scrollbar-color: color-mix(in srgb, var(--km-text) 24%, transparent) transparent;
+}
+
+.page,
+.page * {
+  scrollbar-width: thin;
 }
 
 .page *,
@@ -2368,20 +2376,9 @@
   gap: 8px 12px;
 }
 
-/* Share: outlined secondary, as tall as AI Play, pushed to the row's end */
-.writingPlayRow .writingShareBtn {
-  height: 38px;
-  margin-left: auto;
-  padding: 0 14px;
-  border-color: var(--km-border);
-  background: transparent;
-  color: var(--km-text);
-  font-weight: 600;
-}
-
-.writingPlayRow .writingShareBtn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--km-primary) 45%, var(--km-border));
-  background: color-mix(in srgb, var(--km-primary) 10%, transparent);
+/* Holds SmartPlay's portalled AI Play button; its button lays out as a row item */
+.writingPlayHost {
+  display: contents;
 }
 
 .writingActionMenu button:disabled {
@@ -5241,4 +5238,216 @@
 }
 .annotationTimelineHost {
   flex: none;
+}
+
+/* ───────────── Board 18 (2026-12): replay page, day ─────────────
+   The day page was styled from the Google-grey pre-meeting tokens; board 18 uses blue-tinted greys,
+   one filled button (AI Play), Share inside ⋯, and section rows without boxes. Night keeps the
+   night boards (Replay, ShareNight), so everything below except the first rule is day-only. */
+
+/* Both themes: narration under each topic was 11px; the boards set it at 13px. */
+.smartScript p {
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+/* Both themes: ⋯ menu items inherited the page's 16px; the boards draw them at 13px, 34px tall. */
+.writingActionMenu > button {
+  min-height: 34px;
+  padding-block: 6px;
+  font-size: 13px;
+}
+:global(html:not([data-theme='dark'])) .page .writingActionMenu > button:not(.writingDanger) {
+  color: #2b3045;
+}
+:global(html:not([data-theme='dark'])) .page .writingActionMenu > button svg {
+  color: #5f657c;
+}
+
+:global(html:not([data-theme='dark'])) .page {
+  --km-bg-subtle: #f5f6fa;
+  --km-text: #1c2033;
+  --km-text-muted: #7a8098;
+  --km-border: #e8eaf1;
+  --rd-body: #565c73;
+  --rd-control-line: #e3e5ee;
+  --rd-soft: #efeffd;
+  --rd-soft-ink: #4744b8;
+  --rd-active: #f4f3fe;
+  --rd-divider: #eef0f5;
+}
+
+/* Header */
+:global(html:not([data-theme='dark'])) .page .header {
+  padding-inline: 24px;
+  border-bottom-color: var(--km-border);
+}
+:global(html:not([data-theme='dark'])) .page .title {
+  font-size: 17px;
+  font-weight: 700;
+}
+:global(html:not([data-theme='dark'])) .page .recordingType {
+  background: var(--rd-soft);
+  color: var(--rd-soft-ink);
+  font-weight: 700;
+}
+:global(html:not([data-theme='dark'])) .page .header .iconBtn {
+  border-color: var(--rd-control-line);
+  color: #4a5068;
+}
+
+/* Panel header: AI Write + New AI Write, the write picker, languages and ⋯ */
+:global(html:not([data-theme='dark'])) .page .writePickerHeader {
+  padding: 16px 18px 0;
+}
+:global(html:not([data-theme='dark'])) .page .writePickerHeader h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+:global(html:not([data-theme='dark'])) .page .writePickerHeader .writeNewBtn {
+  height: 32px;
+  padding: 0 12px;
+  gap: 6px;
+  border: 1px solid var(--rd-control-line);
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: none;
+  color: #2b3045;
+}
+:global(html:not([data-theme='dark'])) .page .writePickerHeader .writeNewBtn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--km-primary) 40%, var(--rd-control-line));
+  background: var(--rd-active);
+}
+.writeNewBtn svg {
+  width: 14px;
+  height: 14px;
+}
+:global(html:not([data-theme='dark'])) .page .writingToolbar {
+  position: relative;
+  padding: 12px 18px 14px;
+  border-bottom-color: var(--rd-divider);
+}
+:global(html:not([data-theme='dark'])) .page .writingSavedPicker .writingSavedTrigger {
+  min-height: 48px;
+  padding: 0 12px;
+  border-color: var(--rd-control-line);
+  border-radius: 10px;
+  background: #fafbfd;
+}
+:global(html:not([data-theme='dark'])) .page .writingPickerTitle {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+:global(html:not([data-theme='dark'])) .page .writingPickerMeta {
+  font-size: 11.5px;
+  color: var(--km-text-muted);
+}
+:global(html:not([data-theme='dark'])) .page .editionTags {
+  gap: 8px;
+  margin-top: 8px;
+}
+:global(html:not([data-theme='dark'])) .page .editionTags button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  color: #5f657c;
+  font-weight: 600;
+}
+:global(html:not([data-theme='dark'])) .page .editionTags button[aria-pressed=true] {
+  border-color: transparent;
+  background: var(--rd-soft);
+  color: var(--rd-soft-ink);
+}
+:global(html:not([data-theme='dark'])) .page .editionTags .manageLanguages {
+  border: 1px dashed #d3d6e2;
+  color: #5f657c;
+}
+/* With language pills, ⋯ sits at the end of their row and the picker keeps the full width. */
+:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.editionTags) .editionTags {
+  padding-inline-end: 44px;
+}
+:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.editionTags) > .writingActionPicker {
+  position: absolute;
+  inset-inline-end: 18px;
+  bottom: 14px;
+}
+:global(html:not([data-theme='dark'])) .page .writingActionPicker > summary.writingNew {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--rd-control-line);
+  border-radius: 9px;
+  background: #fff;
+  color: #4a5068;
+}
+:global(html:not([data-theme='dark'])) .page .writingActionPicker[open] > summary.writingNew {
+  border-color: #dcdafb;
+  background: var(--rd-soft);
+  color: var(--rd-soft-ink);
+}
+:global(html:not([data-theme='dark'])) .page .writingActionMenu {
+  border-color: var(--rd-control-line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(28, 32, 51, .14);
+}
+
+/* Panel body: title, description, AI Play with the voice, topics */
+:global(html:not([data-theme='dark'])) .page .writingContent {
+  padding: 18px;
+}
+:global(html:not([data-theme='dark'])) .page .writingHeading h2 {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+:global(html:not([data-theme='dark'])) .page .writingContent > p.muted:not(:last-child) {
+  font-size: 13.5px;
+  line-height: 1.75;
+  color: var(--rd-body);
+}
+:global(html:not([data-theme='dark'])) .page .writingPlayRow {
+  gap: 12px;
+}
+:global(html:not([data-theme='dark'])) .page .writingPlayRow .primaryBtn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-weight: 700;
+}
+:global(html:not([data-theme='dark'])) .page .writingPlayRow .muted {
+  font-size: 12px;
+}
+:global(html:not([data-theme='dark'])) .page .smartScript {
+  gap: 2px;
+  margin-inline: -8px;
+}
+:global(html:not([data-theme='dark'])) .page .smartScript section {
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 12px;
+}
+:global(html:not([data-theme='dark'])) .page .smartScript section[aria-current='true'] {
+  background: var(--rd-active);
+}
+:global(html:not([data-theme='dark'])) .page .smartScript h3 {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+:global(html:not([data-theme='dark'])) .page .smartScript .writingPlayTime {
+  color: var(--km-primary);
+  font-size: 12px;
+  font-weight: 600;
+}
+:global(html:not([data-theme='dark'])) .page .smartScript p {
+  color: var(--rd-body);
+}
+:global(html:not([data-theme='dark'])) .page .smartScript mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: #dcdafb;
+  color: #2e2b8f;
+}
+:global(html:not([data-theme='dark'])) .page .writingContent > p.muted:last-child {
+  font-size: 11.5px;
+  color: #8a90a6;
 }
