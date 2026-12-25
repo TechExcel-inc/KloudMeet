@@ -443,7 +443,7 @@ export async function POST(
       if (pending) return { pending: true };
       const reserved = await tx.recording.create({
         data: {
-          meetingId: meeting.id, teamMemberId, shareKey: newShareKey(), visibility: 'PRIVATE',
+          meetingId: meeting.id, teamMemberId, shareKey: newShareKey(),
           fileName: `${roomName}-${timestamp}.mp4`, storageProvider: provider,
           storageKey: '', status: 'STARTING', activityToken, mode, syncTranscript: meeting.recordingSyncTranscript,
         },

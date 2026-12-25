@@ -138,8 +138,6 @@ export function mayKnockAgain(respondedAt: Date | null, now = Date.now()): boole
 export interface RecordingFacts {
   /** The meeting's Meeting.accessLevel as stored (NULL = legacy). */
   level: string | null;
-  /** Recording.visibility: the host's "Anyone with the link" switch (PUBLIC) wins over the level. */
-  visibility: string;
   signedIn: boolean;
   /** Started the recording, or hosts the meeting. */
   isRecorderOrHost: boolean;
@@ -160,7 +158,6 @@ export type RecordingDecision =
   | { kind: 'refused' };
 
 export function decideRecordingView(f: RecordingFacts): RecordingDecision {
-  if (f.visibility === 'PUBLIC') return { kind: 'watch' };
   const level = parseAccessLevel(f.level);
 
   if (level === 'PUBLIC') return { kind: 'watch' };
@@ -170,6 +167,6 @@ export function decideRecordingView(f: RecordingFacts): RecordingDecision {
   if (level === 'PRIVATE') return { kind: 'refused' };
   if (level === 'PROTECTED' && (f.isCompanyMember || f.invited)) return { kind: 'watch' };
 
-  // Protected, or a private recording of a meeting from before access levels: others ask the host.
+  // Protected, or a meeting from before access levels: others ask the host.
   return f.approved ? { kind: 'watch' } : { kind: 'request' };
 }

@@ -77,7 +77,7 @@ type ListRecording = {
   title?: string;
   timerStartMs?: number; pausedAtMs?: number;
   id: number; shareKey?: string; storageProvider: string; mode: string; status: string;
-  durationSeconds: number | null; mediaStartedAt?: string; createdAt: string; visibility: string;
+  durationSeconds: number | null; mediaStartedAt?: string; createdAt: string;
 };
 
 const LIST_PLACE = 'skymeet-meeting-list-place';
@@ -1261,10 +1261,6 @@ export function DashboardView({
         cls: styles.statusFinished,
         rec: true,
         text: notesOnly ? tx('dash.tagAiNotes', 'AI Notes') : tx('dash.tagRecorded', 'Recorded'),
-        // Who can watch the recording is its own setting, apart from the meeting's access tag
-        title: `${t('dash.recordingShare')}: ${
-          recording.visibility === 'PUBLIC' ? t('dash.recordingPublic') : t('dash.recordingPrivate')
-        }`,
       };
     }
     else if (processingRecording) chip = { cls: styles.statusFinished, rec: true, text: t('common.processing') };

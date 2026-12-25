@@ -369,11 +369,6 @@
     "ja": "無効な表示です",
     "ko": "잘못된 보기입니다"
   },
-  "Invalid visibility": {
-    "zh": "无效的可见范围",
-    "ja": "無効な公開範囲です",
-    "ko": "잘못된 공개 범위입니다"
-  },
   "Join code or account ID required": {
     "zh": "请填写加入码或账号 ID",
     "ja": "参加コードまたはアカウント ID を入力してください",
@@ -788,11 +783,6 @@
     "zh": "私密会议需要公司账号",
     "ja": "非公開ミーティングには会社アカウントが必要です",
     "ko": "비공개 회의에는 회사 계정이 필요합니다"
-  },
-  "Public replay links are available on Pro and Team plans.": {
-    "zh": "公开回放链接仅在 Pro 和 Team 方案中提供。",
-    "ja": "公開リプレイリンクは Pro と Team プランで利用できます。",
-    "ko": "공개 다시보기 링크는 Pro와 Team 요금제에서 사용할 수 있습니다."
   },
   "Recording is not ready yet": {
     "zh": "录制还没准备好",

@@ -149,7 +149,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       // Only the subject spans recordings. Never import sibling evidence into a spec or narration.
       const segments = multiple && recommending ? await prisma.recording.findMany({
         where: { meetingId: recording.meetingId, deletedAt: null, status: 'READY',
-          teamMemberId: recording.teamMemberId, visibility: recording.visibility },
+          teamMemberId: recording.teamMemberId },
         orderBy: { createdAt: 'asc' },
       }) : [recording];
       const parts = await Promise.all(segments.map(part =>

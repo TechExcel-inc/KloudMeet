@@ -14,22 +14,10 @@ import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 import { evaluateRecordingView } from '@/lib/meetingAccess.server';
 import { apiJson } from '@/lib/apiMsg';
 
-export type RecordingVisibility = 'PRIVATE' | 'PUBLIC';
-
 const NUMERIC_KEY = /^\d+$/;
 
 export function newShareKey(): string {
   return crypto.randomBytes(32).toString('base64url');
-}
-
-export function isRecordingVisibility(value: unknown): value is RecordingVisibility {
-  return value === 'PRIVATE' || value === 'PUBLIC';
-}
-
-export function readVisibility(body: unknown): RecordingVisibility | null {
-  if (typeof body !== 'object' || body === null) return null;
-  const value = Reflect.get(body, 'visibility');
-  return isRecordingVisibility(value) ? value : null;
 }
 
 export async function findRecordingByKey(key: string): Promise<Recording | null> {
@@ -81,17 +69,9 @@ export async function fillShareKeys<T extends { id: number; shareKey: string | n
   });
 }
 
-export function recordingSharePayload(recording: { shareKey: string; visibility: string }) {
-  return {
-    shareKey: recording.shareKey,
-    visibility: recording.visibility,
-    sharePath: `/recordings/${recording.shareKey}`,
-  };
-}
-
 /**
  * Who may watch follows the meeting's access level (lib/meetingAccess.ts → decideRecordingView):
- * PUBLIC recordings (the host's "Anyone with the link") and Public meetings: anyone.
+ * Public meetings: anyone.
  * Otherwise sign in; then attendees, the recorder and host; for Protected meetings also the
  * company and invitees; everyone else asks the host (Private: attendees only).
  * 403 bodies carry `code` (REQUEST_ACCESS | ATTENDEES_ONLY) for the replay page.

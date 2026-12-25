@@ -77,7 +77,7 @@ export async function canAccessRecording(
   return attendance.some((a) => attendanceOverlapsRecording(a, recording));
 }
 
-/** Host or the member who started the recording may change visibility. */
+/** Host or the member who started the recording may manage the recording. */
 export async function canManageRecording(
   memberId: number,
   recording: { teamMemberId: number | null; meetingId: number },

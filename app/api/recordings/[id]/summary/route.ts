@@ -227,7 +227,6 @@ export async function GET(
         id: recording.id,
         segmentNumber, segmentTitle,
         shareKey,
-        visibility: recording.visibility,
         canManage,
         signedIn: access.memberId !== null,
         // No audio was kept, so there is nothing to transcribe afterwards.

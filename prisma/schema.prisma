@@ -341,7 +341,8 @@ model MeetUser {
 model Recording {
   id                 Int                      @id @default(autoincrement())
   shareKey           String?                  @unique(map: "Recording_shareKey_key")
-  visibility         String                   @default("PRIVATE")
+  /// Legacy column retained for existing databases. Meeting.accessLevel governs playback.
+  visibility         String                   @default("PRIVATE") @ignore
   meetingId          Int
   teamMemberId       Int
   fileName           String

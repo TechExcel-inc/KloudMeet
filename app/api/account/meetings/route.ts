@@ -19,13 +19,13 @@ const listRecordings = {
   where: { deletedAt: null, status: { in: ['PROCESSING', 'UPLOADING', 'READY'] } },
   orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   select: {
-    id: true, shareKey: true, visibility: true, mode: true, storageProvider: true, status: true,
+    id: true, shareKey: true, mode: true, storageProvider: true, status: true,
     durationSeconds: true, teamMemberId: true, createdAt: true, mediaStartedAt: true, pauseSpans: true, pausedAt: true,
   },
 } satisfies Prisma.Meeting$recordingsArgs;
 
 type ListMeeting = Prisma.MeetingGetPayload<{ select: {
-  id: true; createdByMemberId: true; recordings: typeof listRecordings;
+  id: true; createdByMemberId: true; accessLevel: true; recordings: typeof listRecordings;
 } }>;
 
 // Apply the same visibility rules before calculating counts or durations on both refresh paths.
@@ -37,7 +37,7 @@ async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
   const now = new Date();
   const visible = meetings.map(m => {
     const windows = attendance.filter(a => a.meetingId === m.id);
-    const rows = m.recordings.filter(r => m.createdByMemberId === memberId || r.visibility === 'PUBLIC' ||
+    const rows = m.recordings.filter(r => m.createdByMemberId === memberId || m.accessLevel === 'PUBLIC' ||
       r.teamMemberId === memberId || windows.some(w => attendanceOverlapsRecording(w, r, now)));
     return { id: m.id, rows };
   });
@@ -110,6 +110,7 @@ export async function GET(request: NextRequest) {
           rejoinableUntil: true,
           roomEmptyAt: true,
           createdByMemberId: true,
+          accessLevel: true,
           startedAt: true,
           recordings: listRecordings,
         },
