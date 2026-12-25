@@ -1787,8 +1787,11 @@ export function ReplayWritingPanel({
             <Check aria-hidden="true" /><span>{t('replay.write.applyRepair')}</span>
           </button>}
           {presenting ? <>
-            <div ref={playbackHostRef} />
-            <div className={s.writingPlayRow}>{shareButton}</div>
+            <div className={s.writingPlayRow}>
+              {/* SmartPlay mounts its AI Play / Pause button here, so it stays beside Share. */}
+              <div ref={playbackHostRef} className={s.writingPlayHost} />
+              {shareButton}
+            </div>
           </> : (
             <div className={s.writingPlayRow}>
               <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {

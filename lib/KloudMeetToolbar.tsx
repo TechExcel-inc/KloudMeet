@@ -3270,8 +3270,6 @@ export function KloudMeetToolbar({
           notesOnly={!!recordingState && takesNotesOnly(recordingState)}
           canControlRecording={canRecord}
           controlsOpen={activeSheet === 'recording'}
-          timerStartMs={recordingState?.timerStartMs}
-          pausedAtMs={recordingState?.pausedAtMs}
           onOpenRecordingControls={() => {
             recordingAnchor.current = 'corner';
             openSheet('recording');

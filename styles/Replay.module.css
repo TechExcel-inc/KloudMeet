@@ -14,6 +14,14 @@
   background: var(--km-bg-subtle);
   color: var(--km-text);
   font-family: var(--km-font);
+  /* html is color-scheme: dark, so Windows drew thick dark native scrollbars on the light page.
+     Thin ones in the page's own text colour (scrollbar-color inherits; scrollbar-width does not). */
+  scrollbar-color: color-mix(in srgb, var(--km-text) 24%, transparent) transparent;
+}
+
+.page,
+.page * {
+  scrollbar-width: thin;
 }
 
 .page *,
@@ -2366,6 +2374,11 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
+}
+
+/* Holds SmartPlay's portalled AI Play button; its button lays out as a row item */
+.writingPlayHost {
+  display: contents;
 }
 
 /* Share: outlined secondary, as tall as AI Play, pushed to the row's end */
