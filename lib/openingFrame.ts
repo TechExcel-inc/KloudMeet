@@ -7,7 +7,13 @@ export const subjects = ['recording','calendar','writing','code','testing','anal
 export type Subject = typeof subjects[number];
 export type OpeningFrame = { shotId?: number; feature?: string; product?: string; illustration: Subject[] };
 
-export const openingDirection = `Also return an "openingFrame" object for the first narrated topic. Choose "shotId" from an actual screen event's shot number, including later demonstrations of that topic. Prefer a clear usable product page. Never choose blank screens, captions, unrelated screens or invented IDs. Use null if none match. Give "product" and "feature" using exact names from the supplied feature maps only if relevant. Compose a wordless fallback illustration as "illustration": three distinct subjects, main subject first, then two related objects, chosen from ${subjects.join(', ')}.`;
+export const openingDirection = `The replay cover pairs the top-level "title" with the first section's "title". Write both in the output language. Give this recording a specific headline naming the central issue, change or outcome in about 6–12 words or 12–26 Chinese characters. Keep exact product names. Avoid generic summary labels, lists of agenda items and unsupported promises. Make the first section title a distinct short question that the opening addresses or a concrete takeaway it supports. Omit speaker prefixes.
+Also return an "openingFrame" object for the first narrated topic. Choose "shotId" from an actual screen event's shot number, including later demonstrations of that topic. Prefer one clear, recognizable product view, even at thumbnail size. Skip blank screens, captions and unrelated browser or meeting chrome. Never invent IDs. Use null if none match. Give "product" and "feature" using exact names from the supplied feature maps only if relevant. Compose a wordless fallback illustration as "illustration": three distinct subjects, main subject first, then two related objects, chosen from ${subjects.join(', ')}.`;
+
+/** Use the narration clock, including pending seeks. Never cover most of a short opening. */
+export function showReplayCover(index: number, slide: MeetingPresentation['slides'][number], seconds: number, progress: number) {
+  return index === 0 && !slide.specShotId && !slide.part && seconds < 2 && progress < 0.5;
+}
 
 export function readOpening(value: unknown, lines: readonly EvidenceLine[]): OpeningFrame | undefined {
   if (!value || typeof value !== 'object') return;

@@ -282,12 +282,12 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
-          brief: { context, ...(source?.presentation && isSummaryLevel(type) ? {
-            direction: [summaryDirection, openingDirection,
+          brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
+            direction: [summaryDirection, openingDirection, ...(source?.presentation && isSummaryLevel(type) ? [
               'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
               'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
               type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
-            ].join(' '),
+            ] : [])].join(' '),
           } : {}), ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
             original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
         }, { headers });

@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { openingCapture, readOpening } from '../openingFrame';
+import { openingCapture, readOpening, showReplayCover } from '../openingFrame';
+import { replayCoverText } from '../replayWriting';
+import { topicText } from '../replayScript';
 import type { MeetingPresentation } from '../meetingPresentation';
 
 const summary = { slides: [
@@ -10,6 +12,35 @@ const summary = { slides: [
 const demo = {id:32,url:'demo',startMs:72000,endMs:81000};
 const other = {id:55,url:'server',startMs:109000,endMs:null};
 const empty = new Set<string>();
+
+test('the title and a distinct first topic lead even with a later screen preview', () => {
+  const title = '多段录制独立处理，AI 写作与会后总结的改进方向';
+  const topic = topicText('xiaoyu：多段录制分别显示标题', 'xiaoyu');
+  const frame = { ...summary.slides[0], visualCues: [{sec: 1, shot: 32}] };
+  expect(showReplayCover(0, frame, 0, 0)).toBe(true);
+  expect(replayCoverText(title, topic)).toEqual({headline: title, subtitle: '多段录制分别显示标题', size: 'short'});
+  expect(replayCoverText('SiMeet 会中录制回看、AI 总结与 Coding 保存反馈', '当前会议的录制在哪里'))
+    .toMatchObject({subtitle: '当前会议的录制在哪里', size: 'short'});
+});
+
+test('a generic heading yields to the topic and the cover never echoes the headline', () => {
+  expect(replayCoverText('Meeting Summary Brief', 'Where are my recordings?'))
+    .toMatchObject({headline: 'Where are my recordings?', subtitle: ''});
+  expect(replayCoverText('会议总结', '录制回看')).toMatchObject({headline: '录制回看', subtitle: ''});
+  expect(replayCoverText('What changed?', 'what  changed！').subtitle).toBe('');
+  expect(replayCoverText('录制和回看'.repeat(11), '摘要')).toMatchObject({size:'long',subtitle:''});
+});
+
+test('the cover follows seeking, yields by the midpoint and leaves authored specs alone', () => {
+  const first = summary.slides[0];
+  expect(showReplayCover(0, first, 1.8, .2)).toBe(true);
+  expect(showReplayCover(0, first, 2, .25)).toBe(false);
+  expect(showReplayCover(0, first, .4, .5)).toBe(false);
+  expect(showReplayCover(1, first, 0, 0)).toBe(false);
+  expect(showReplayCover(0, {...first, specShotId: 32}, 0, 0)).toBe(false);
+  expect(showReplayCover(0, {...first, part: 'goal'}, 0, 0)).toBe(false);
+  expect(showReplayCover(0, first, 0, 0)).toBe(true);
+});
 
 test('an existing summary can open on a later demonstration of the same topic',()=>{
   expect(openingCapture(summary,[demo,other],empty)).toBe(demo);

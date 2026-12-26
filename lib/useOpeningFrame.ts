@@ -2,7 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import type { MeetingPresentation } from './meetingPresentation';
 import type { ShareShot } from './shareShot';
 import { openingCapture } from './openingFrame';
+import { useShotCache } from './useShotCache';
 import { authFetch } from './kloudSession';
+
+const noPreloads: ShareShot[] = [];
 
 export function useOpeningFrame(p: MeetingPresentation, shots: ShareShot[], recording: string, write: string, enabled: boolean) {
   const [failed, setFailed] = useState<Set<string>>(()=>new Set());
@@ -24,6 +27,7 @@ export function useOpeningFrame(p: MeetingPresentation, shots: ShareShot[], reco
     return ()=>{clearTimeout(timer);controller.abort();if(url)URL.revokeObjectURL(url);};
   },[lookup,recording,write]);
   const image = capture ?? (reference && !failed.has(reference) ? {url:reference,startMs:0,endMs:null} : undefined);
+  const status = useShotCache(enabled ? image : undefined, noPreloads, recording);
   const reject = (url: string) => setFailed(old=>new Set([...old,url]));
-  return {image, pending:lookup && reference===undefined, reject, failed};
+  return {preview: status === 'ready' ? image?.url : undefined, reject, failed};
 }

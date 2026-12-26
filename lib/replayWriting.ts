@@ -262,6 +262,19 @@ function isSummaryLevelTitle(name: string): boolean {
   return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
 }
 
+/** Preserve a saved subject. Older writes sometimes have only a level label for a title. */
+export function replayCoverText(subject: string, firstTopic: string) {
+  const title = (subject || '').trim().replace(/\s+/g, ' ');
+  const topic = firstTopic.trim().replace(/\s+/g, ' ');
+  const generic = (text: string) => isSummaryLevelTitle(text) || /^(?:meeting summary|会议总结|会议纪要)$/i.test(text);
+  const headline = generic(title) && topic ? topic : title;
+  const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
+  const subtitle = generic(topic) || words(headline) === words(topic) ? '' : topic;
+  // Wide characters need about twice as much horizontal space as Latin letters.
+  const width = Array.from(headline).reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.54 : 1), 0);
+  return { headline, subtitle, size: width > 48 ? 'long' : width > 32 ? 'medium' : 'short' };
+}
+
 /**
  * The meeting title taken from Meeting Summary data: the Brief title, otherwise the Detailed title.
  * A bare level word is skipped. The summary's own meeting title is used when both cards are only level words.
