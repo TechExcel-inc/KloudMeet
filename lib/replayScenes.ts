@@ -81,10 +81,12 @@ export function cueAt(cues: VisualCue[] | undefined, narration: string, progress
 
 // Favor the longest uninterrupted view in the sentence. An open capture
 // implicitly ends at the next capture, even on older incomplete timelines.
-export function representativeShot(shots: readonly ShareShot[], startMs: number, endMs: number) {
+export function representativeShot(shots: readonly ShareShot[], startMs: number, endMs: number,
+  excluded?: ReadonlySet<string>) {
   let best: ShareShot | undefined;
   let score = 0;
   for (const [index, shot] of shots.entries()) {
+    if (excluded?.has(shot.url)) continue;
     const until = shot.endMs ?? shots[index + 1]?.startMs ?? Infinity;
     const overlap = Math.min(until, Math.max(startMs + 1, endMs)) - Math.max(shot.startMs, startMs);
     if (overlap > score) {
@@ -117,4 +119,13 @@ export function activeCamera<
 
 export function isSceneKind(value: unknown): value is Scene['kind'] {
   return value === 'camera' || value === 'screen' || value === 'voice' || value === 'document';
+}
+
+// Notes-only captures can remain "open" until recording ends, even after
+// someone stopped presenting. Don't infer a new topic's visual from that
+// duration alone. A matching phrase or an actual screen event is evidence.
+export function staleCapture(shot: ShareShot, topicStart: number | null, scene: Scene | undefined, cue?: VisualCue) {
+  if (scene?.kind === 'screen' || topicStart == null) return false;
+  if (cue?.shot != null && cue.shot === shot.id && cue.phrase) return false;
+  return topicStart * 1000 - shot.startMs > 12000;
 }

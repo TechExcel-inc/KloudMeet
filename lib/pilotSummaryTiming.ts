@@ -1,5 +1,5 @@
 import { authFetch } from './kloudSession';
-import type { WritingProduct, WritingSuggestion } from './replayWriting';
+import { isSummaryLevel, type WritingProduct, type WritingSuggestion } from './replayWriting';
 
 const pilot = 'http://127.0.0.1:5197';
 
@@ -10,6 +10,12 @@ export const assistantNames = {
 export type Assistant = keyof typeof assistantNames;
 export const assistantIds = Object.keys(assistantNames) as Assistant[];
 export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: boolean };
+
+// New standard summaries have no assistant picker. Improve always has one.
+export function writingRoute(type: unknown, mode: string, meetingOnly: boolean) {
+  if (mode !== 'improve' && (mode !== 'new' || isSummaryLevel(type))) return 'default';
+  return meetingOnly ? 'meeting' : 'pilot';
+}
 
 export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> {
   const response = await fetch(pilot, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },

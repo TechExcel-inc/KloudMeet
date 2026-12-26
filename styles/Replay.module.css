@@ -270,6 +270,24 @@
   overflow-y: auto;
 }
 
+/* The timeline scrolls separately so a short window never crops the slide
+   when the player controls or current speaker receive focus. */
+@media (min-width: 961px) {
+  .page:not([data-fullscreen]) .stage[data-writing]:not(:has(.annotationTimelineHost:not(:empty))) {
+    container-type: size;
+    overflow: clip;
+  }
+  .stage[data-writing] .videoCard:not([data-fullscreen]) {
+    align-self: center;
+    width: min(100%, calc((100cqh - min(80px, 16cqh)) * 16 / 9));
+  }
+  .writingSpeakers {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 /* Right: reading panel fills the column; the left column scrolls on its own */
 .panel {
   position: static;

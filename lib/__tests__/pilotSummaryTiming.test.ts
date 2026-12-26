@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { authFetch } from '../kloudSession';
-import { analyzeImprovements, composeWithPilot, preferredAssistant, refineSummaryTiming } from '../pilotSummaryTiming';
+import { analyzeImprovements, composeWithPilot, preferredAssistant, refineSummaryTiming, writingRoute } from '../pilotSummaryTiming';
 
 vi.mock('../kloudSession', () => ({ authFetch: vi.fn() }));
 afterEach(() => {
@@ -97,4 +97,11 @@ it.each(['expired', 'denied'])('stops before composing when approval is %s', asy
     expect(writing).not.toHaveBeenCalled();
     expect(local).toHaveBeenCalledTimes(2);
   } finally { vi.useRealTimers(); }
+});
+
+it.each(['brief', 'detail'])('uses the chosen writer for improving %s while keeping new summaries independent', type => {
+  expect(writingRoute(type,'improve',false)).toBe('pilot');
+  expect(writingRoute(type,'improve',true)).toBe('meeting');
+  expect(writingRoute(type,'new',false)).toBe('default');
+  expect(writingRoute(type,'regenerate',false)).toBe('default');
 });

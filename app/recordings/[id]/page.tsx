@@ -1322,11 +1322,10 @@ export default function ReplayPage() {
         minute: '2-digit',
       })
     : '';
-  const metaLength = meeting?.actualDurationMinutes
-    ? t('replay.minutes', { n: meeting.actualDurationMinutes })
-    : recording.durationSeconds
-      ? fmtTime(recording.durationSeconds)
-      : '';
+  const recordedSeconds = recording.playableSeconds ?? recording.durationSeconds;
+  const metaLength = recordedSeconds
+    ? fmtTime(recordedSeconds)
+    : meeting?.actualDurationMinutes ? t('replay.minutes', { n: meeting.actualDurationMinutes }) : '';
   const viewPath = recordingReplayPath(recording.shareKey || id);
   const showPanel = panelVisible;
   const linkedLiveDoc = recording.livedoc ?? null;
@@ -1542,11 +1541,11 @@ export default function ReplayPage() {
 
       {/* ── Main: watch on the left, read on the right ── */}
       <main className={showPanel ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
-        <section className={s.stage}>
+        <section className={s.stage} data-writing={!!smartPlay || undefined}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
               <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
-                presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
+                presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
                 renderSpeakerChart={(lanes, duration, onSeek) => (
@@ -1664,7 +1663,7 @@ export default function ReplayPage() {
           </div>
 
           {smartPlay && <div className={s.annotationTimelineHost} ref={setAnnotationTimelineHost} />}
-          {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
+          {smartPlay ? <div className={s.writingSpeakers} ref={setChartHost} /> : hasTranscripts && (
             <StageViews
               speakers={realSpeakerSegments}
               duration={realDuration}

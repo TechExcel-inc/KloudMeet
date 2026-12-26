@@ -102,3 +102,25 @@ export function useShotCache(
   if (!url) return 'none';
   return cache.get(url)?.status ?? (result?.url === url ? result.status : 'loading');
 }
+
+/** Keep the same quality decision for the script thumbnails and the stage.
+ * Inspect only nearby sections, sharing the player's bounded decode cache. */
+export function useRejectedShots(shots: readonly ShareShot[], recordingKey: string) {
+  const [rejected, setRejected] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    let current = true;
+    async function inspectNearby() {
+      for (let i = 0; current && i < shots.length; i += 3) {
+        await Promise.all(shots.slice(i, i + 3).map(async shot => {
+          const status = await preload(shot, recordingKey).pending;
+          if (current && status === 'empty') {
+            setRejected(old => old.has(shot.url) ? old : new Set([...old, shot.url]));
+          }
+        }));
+      }
+    }
+    void inspectNearby();
+    return () => { current = false; };
+  }, [shots, recordingKey]);
+  return rejected;
+}

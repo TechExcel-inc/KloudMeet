@@ -1,6 +1,6 @@
 'use client';
 
-import { sceneAt, representativeShot, cueAt, type Scene } from './replayScenes';
+import { sceneAt, representativeShot, staleCapture, cueAt, type Scene } from './replayScenes';
 import { ReplayBrief } from './ReplayBrief';
 import { inspectReplayFrame } from './replayFrame';
 import { OpeningIllustration } from './OpeningIllustration';
@@ -11,14 +11,15 @@ import { createPortal } from 'react-dom';
 import { FileText, Pause, Play } from 'lucide-react';
 import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
-import { useI18n } from '@/lib/i18n';
+import { presentationLabel, useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import { narratedCameraTime } from './livedoc/cameraClips';
-import { formatClock, narrationTokens, withoutLeadingName } from '@/lib/notesReplay/captions';
-import { speakSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
+import { formatClock, withoutLeadingName } from '@/lib/notesReplay/captions';
+import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTurns, topicText } from './replayScript';
+import { type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
-import { useShotCache } from '@/lib/useShotCache';
+import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
@@ -38,13 +39,14 @@ import s from '@/styles/Replay.module.css';
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation, shots: meetingShots, transcript, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
+  recordingKey, writingId, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
   presentation: MeetingPresentation;
   shots: ShareShot[];
   transcript: readonly WritingTranscriptLine[];
+  members?: readonly ReplayMember[];
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   scriptHost: HTMLElement | null;
@@ -72,6 +74,9 @@ export function SmartPlay({
   ) => ReactNode;
 }) {
   const { t } = useI18n();
+  const presentation = useMemo(() => members?.length
+    ? { ...savedPresentation, slides: savedPresentation.slides.map(playbackNames(members)) }
+    : savedPresentation, [savedPresentation, members]);
   const motionSettings = usePlayMotionSettings();
   const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
   const heard = useRef({ index: -1, line: -1, points: 0 });
@@ -88,6 +93,7 @@ export function SmartPlay({
   const [seconds, setSeconds] = useState(0);
   const [rate, setRate] = useState(1);
   const [durations, setDurations] = useState<Record<number, number>>({});
+  const [timings, setTimings] = useState<Record<number, number[]>>({});
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
   const [ended, setEnded] = useState(false);
@@ -103,28 +109,9 @@ export function SmartPlay({
   const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
   const slides = presentation.slides;
   const slide = slides[selection.index];
-  const scripts = useMemo(() => slides.map(({ narration }) => {
-    const tokens = narrationTokens(narration);
-    let total = 0;
-    let phraseStart = 0;
-    let phraseStartSeconds = 0;
-    const phrases: { first: number; last: number; start: number; text: string }[] = [];
-    const boundaries = tokens.map((token, index) => {
-      total += Math.max(0.1, speakSeconds(token));
-      if (index === tokens.length - 1 || index - phraseStart >= 7 || /[.!?。！？,，;；]$/u.test(token.trimEnd())) {
-        phrases.push({
-          first: phraseStart,
-          last: index,
-          start: phraseStartSeconds,
-          text: tokens.slice(phraseStart, index + 1).join(''),
-        });
-        phraseStart = index + 1;
-        phraseStartSeconds = total;
-      }
-      return total;
-    });
-    return { tokens, boundaries, total, phrases };
-  }), [slides]);
+  const scripts = useMemo(() => slides.map(replayScript), [slides]);
+  const labelFor = (key: string) => presentationLabel(presentation.language, key);
+  const topic = topicText(slide.title, slide.attribution?.name ?? slide.speaker);
   // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
   // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
   const viewed = useMemo(() => viewShots(shots), [shots]);
@@ -147,7 +134,11 @@ export function SmartPlay({
       });
     });
   }, [doc, slides]);
-  const { tokens, boundaries, total, phrases } = scripts[selection.index];
+  const { tokens, boundaries, phrases } = scripts[selection.index];
+  const nearby = useMemo(() => sectionShots.slice(selection.index, selection.index + 2)
+    .flatMap((items, i) => slides[selection.index + i].specShotId ? [] : items.map(item => item.shot))
+    .slice(0, 10), [sectionShots, selection.index, slides]);
+  const rejected = useRejectedShots(nearby, recordingKey);
 
   // Read cached illustrations on load. Generation requires an explicit request.
   useEffect(() => {
@@ -190,6 +181,26 @@ export function SmartPlay({
     const timer = window.setTimeout(() => setMarksState(null), 6000);
     return () => window.clearTimeout(timer);
   }, [marksState]);
+
+  useEffect(() => {
+    if (slides.length < 2) return;
+    const controller = new AbortController();
+    void authFetch('/api/recordings/' + encodeURIComponent(recordingKey) + '/writing/narration', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ writingId, section: 0, lengthsOnly: true }),
+      signal: controller.signal,
+    }).then(response => response.ok ? response.json() : null).then(body => {
+      if (!controller.signal.aborted && body?.lengths) {
+        const measured: Record<number, number> = {};
+        slides.forEach((_, i) => {
+          const seconds = body.lengths[i];
+          if (Number.isFinite(seconds) && seconds > 0) measured[i] = seconds;
+        });
+        setDurations(current => ({ ...measured, ...current }));
+      }
+    }).catch(() => {}); // Older servers and pending writes still have estimates.
+    return () => controller.abort();
+  }, [recordingKey, writingId, slides]);
 
   const requestClip = useCallback((index: number, refresh = false) => {
     const existing = clips.current.get(index);
@@ -247,12 +258,17 @@ export function SmartPlay({
   }, [selection.index, scriptHost]);
 
   const progress = clip ? Math.min(1, seconds / clip.seconds) : selection.fraction;
-  const tokenIndex = boundaries.findIndex((boundary) => boundary > progress * total + 1e-7);
-  const cueIndex = tokenIndex === -1 ? tokens.length - 1 : tokenIndex;
-  const phraseIndex = phrases.findIndex(({ first, last }) => cueIndex >= first && cueIndex <= last);
   // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
   const playSection = queue.find(item => item.index === selection.index);
   const ends = useMemo(() => alignedEnds(playSection?.lines.map(item => item.end) ?? [], clip?.seconds ?? 0, clip?.pauses), [playSection, clip]);
+  useEffect(() => {
+    if (clip) setTimings(old => ({...old, [selection.index]: ends}));
+  }, [clip, ends, selection.index]);
+  const position = scriptPosition(scripts[selection.index], progress, ends);
+  const tokenIndex = boundaries.findIndex(boundary => boundary > position + 1e-7);
+  const cueIndex = tokenIndex === -1 ? tokens.length - 1 : tokenIndex;
+  const phraseIndex = phrases.findIndex(({ first, last }) => cueIndex >= first && cueIndex <= last);
+  const phrase = phrases[phraseIndex];
   const found = ends.findIndex(end => progress < end);
   const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
   const shows = marks?.sections[String(selection.index)];
@@ -279,7 +295,11 @@ export function SmartPlay({
   const directed = chosen ? viewed.find(item => item.key === chosen) : undefined;
   const timed = directed ?? (holdPage ? undefined : shots.find(item => cue?.shot != null && item.id === cue.shot)
     ?? (from != null && to != null ? representativeShot(shots, from * 1000, to * 1000) : undefined));
-  const usable = timed && !opening.failed.has(timed.url) ? timed : undefined;
+  // A directed screenshot can itself be a frozen player. Use a valid
+  // alternative only from the same sentence. Never transplant its marks.
+  const replacement = timed && rejected.has(timed.url) && from != null && to != null && !holdPage
+    ? representativeShot(shots, from * 1000, to * 1000, rejected) : undefined;
+  const usable = replacement ?? (timed && !opening.failed.has(timed.url) ? timed : undefined);
   const useRecording = !cover && slide.preferRecording && recorded && !availableLiveDoc;
   const diagram = cover || useRecording ? undefined : slide.workflow;
   const shot = diagram || useRecording ? undefined : slide.specShotId ? viewed.find(item => item.id === slide.specShotId)
@@ -311,7 +331,9 @@ export function SmartPlay({
   );
   const status = useShotCache(shot, upcomingSmartShots, recordingKey);
   // An explicitly authored product screenshot is evidence even if deliberately sparse.
-  const noPicture = status === 'failed' || (status === 'empty' && !slide.specShotId)
+  const stale = shot && !cover && !slide.specShotId && !directed &&
+    staleCapture(shot, slide.startSec, scene, cue);
+  const noPicture = stale || status === 'failed' || (status === 'empty' && !slide.specShotId)
     || !!(shot && opening.failed.has(shot.url));
   const readyShotUrl = !noPicture && status !== 'loading' ? shot?.url : undefined;
   const blocks = useMemo(() => doc.groups.flatMap(group => group.sections)
@@ -397,8 +419,9 @@ export function SmartPlay({
   const focus = cover || motionLevel === 'off' || drawing.editing || drawing.active.length ? null : contextBox ?? (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const totalSeconds = timestamps[slides.length];
-  const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps),
-    [slides, transcript, timestamps]);
+  const speakerLanes = useMemo(() => writingNarrationSpeakerLanes(slides, transcript, timestamps,
+    scripts.map((script, i) => speakerTurns(script, timings[i]))),
+    [slides, transcript, timestamps, scripts, timings]);
   const writeChapters = useMemo(() => slides.map((part, index) => ({
     id: index,
     startSec: timestamps[index] ?? 0,
@@ -411,7 +434,7 @@ export function SmartPlay({
   const activeNames = speakerLanes.flatMap(lane =>
     lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
       ? [lane.name] : []);
-  const cueName = [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
+  const cueName = phrase?.speaker?.name ?? [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
   const sourceSpan = holdPage || holdScreen ? 0 : Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
@@ -517,8 +540,8 @@ export function SmartPlay({
     else if (audio.current) playMedia(audio.current);
   }
 
-  const cueText = cueIndex >= 0 ? tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 12).join('') : '';
-  const cueSaid = cueIndex >= 0 ? tokens.slice(Math.max(0, cueIndex - 5), cueIndex + 1).join('').length : 0;
+  const cueText = phrase?.text.trimEnd() ?? '';
+  const cueSaid = phrase ? tokens.slice(phrase.first, cueIndex + 1).join('').length : 0;
   const cueShown = cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText;
   // Words already read stand out; those still to come wait in dim.
   const cueParts = (() => {
@@ -564,6 +587,7 @@ export function SmartPlay({
   const spoken = playSection?.lines[line];
   const block = brief && spoken ? blocks[spoken.block] : undefined;
   const excerpt = spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined;
+  const summaryText = excerpt && cueName ? withoutLeadingName(excerpt, [cueName]) : excerpt;
   const briefSpeaker = cueName || (slide.attribution === null ? undefined : slide.speaker || undefined);
   return (
     <>
@@ -601,9 +625,9 @@ export function SmartPlay({
             }} onError={() => setVideoFailed(true)} />
         )}
         {illustration && <OpeningIllustration presentation={presentation} />}
-        {diagram ? <div className={s.workflowVisual} role="img" aria-label={t('replay.write.workflow')+' · '+diagram.join(' → ')}>
-          <small>{t('replay.write.workflow')}</small>
-          <strong>{slide.title}</strong>
+        {diagram ? <div className={s.workflowVisual} role="img" aria-label={labelFor('replay.write.workflow')+' · '+diagram.join(' → ')}>
+          <small>{labelFor('replay.write.workflow')}</small>
+          <strong>{topic}</strong>
           <div>{diagram.map((step,i)=><span key={i} data-active={i===Math.min(diagram.length-1,Math.floor(progress*diagram.length))}>
             <b>{String(i+1).padStart(2,'0')}</b>{step}
           </span>)}</div>
@@ -616,8 +640,8 @@ export function SmartPlay({
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : null}
         {brief && !recap && (
-          <ReplayBrief title={slide.title || presentation.title} speaker={briefSpeaker}
-            excerpt={excerpt || slide.narration || slide.bullets?.[0]?.text}
+          <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker}
+            excerpt={summaryText || slide.narration || slide.bullets?.[0]?.text}
             decision={slide.decisions?.[0]} todo={slide.todos?.[0]} number={selection.index + 1} total={slides.length}>
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
@@ -625,7 +649,7 @@ export function SmartPlay({
         {stageFrame && drawing.layer}
         {!waitingForImage && !drawing.editing && captionsOpen && cueIndex >= 0 && (
           <div className={s.smartCue}>
-            {cueName && <span className={s.cueWho}>{cueName}</span>}
+            {cueName && (!brief || recap) && <span className={s.cueWho}>{cueName}</span>}
             {plan && lineMarks.map(mark => (
               <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
@@ -641,15 +665,15 @@ export function SmartPlay({
           <TitleIntro key={'intro' + selection.revision} title={slide.title} meeting={presentation.title} />
         )}
         {effects && !brief && !intro && selection.index > 0 && sectionElapsed < 3 && (
-          <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={slide.title}
-            speaker={writingSpeakers(slide, transcript).join(', ') || undefined} />
+          <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={topic}
+            speaker={!captionsOpen ? cueName : undefined} />
         )}
-        {effects && !brief && cueName && !recap && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+        {effects && !brief && cueName && !recap && !captionsOpen && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {recap && (
-          <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={t('replay.motion.recap')}
+          <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={labelFor('replay.motion.recap')}
             decisions={slide.decisions ?? []} todos={slide.todos ?? []}
-            decisionLabel={t((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
-            todoLabel={t((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
+            decisionLabel={labelFor((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
+            todoLabel={labelFor((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
         )}
         {showPlay && (!brief || recap) && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (
@@ -683,9 +707,9 @@ export function SmartPlay({
         const start = !onJump || part.specShotId ? null : part.startSec;
         const time = start === null
           ? `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`
-          : part.endSec === null ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
+          : part.endSec === null || formatClock(start) === formatClock(part.endSec) ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
         const script = scripts[index];
-        const thumbnails = sectionShots[index];
+        const thumbnails = sectionShots[index].filter(({shot}) => part.specShotId || !rejected.has(shot.url));
         const active = index === selection.index;
         return (
           <section key={index} ref={active ? activeText : undefined} aria-current={active || undefined}>
@@ -709,7 +733,7 @@ export function SmartPlay({
                 while (placed < thumbnails.length && (thumbnails[placed].offset <= covered || position === script.phrases.length - 1)) placed++;
                 return <span key={phrase.first}>
                   <button type="button" className={s.smartPhrase}
-                    onClick={() => playFrom(index, phrase.start / script.total)}>
+                    onClick={() => playFrom(index, phraseFraction(script, phrase, timings[index]))}>
                     {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
                   </button>{phrase.text.slice(label.length)}
                   {thumbnails.slice(from, placed).map(({ shot, fraction, seconds: shownAt }) => (

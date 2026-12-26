@@ -714,6 +714,7 @@ export function writingNarrationSpeakerLanes(
   slides: readonly WritingSource[],
   transcript: readonly WritingTranscriptLine[],
   timestamps: readonly number[],
+  turns?: readonly { key: string; name: string; from: number }[][],
 ): { key: string; name: string; segments: [number, number][] }[] {
   const lanes = new Map<string, { key: string; name: string; segments: [number, number][] }>();
   slides.forEach((slide, index) => {
@@ -723,9 +724,14 @@ export function writingNarrationSpeakerLanes(
     if (slide.attribution !== undefined) {
       const speaker = slide.attribution;
       if (speaker) {
-        const lane = lanes.get(speaker.key) ?? { ...speaker, segments: [] };
-        lane.segments.push([start, end]);
-        lanes.set(speaker.key, lane);
+        const changes = turns?.[index];
+        const people = changes?.length ? changes : [{ ...speaker, from: 0 }];
+        people.forEach(({ key, name, from }, i) => {
+          const lane = lanes.get(key) ?? { key, name, segments: [] };
+          const until = people[i+1]?.from ?? 1;
+          lane.segments.push([start + (end-start)*from, start + (end-start)*until]);
+          lanes.set(key, lane);
+        });
       }
       return;
     }

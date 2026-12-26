@@ -5,7 +5,7 @@ import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from 
 import { DEFAULT_WRITING_VOICE, isWritingId, isWritingLength, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { readPresentation } from '@/lib/meetingPresentation';
-import { smartPlayNarration } from '@/lib/smartPlayNarration.server';
+import { savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,9 +30,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const presentation = writing?.status === 'READY' ? readPresentation(writing.content) : null;
       const slide = presentation?.slides[input.section];
       if (!presentation || !slide?.narration.trim()) return apiJson({ error: 'Narration section not found' }, { status: 404, headers });
-      const narration = (await loadReplaySpokenNames(recording.meetingId, presentation.language))(slide);
+      const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
       const canGenerate = access.memberId !== null;
       const voice = isWritingVoice(writing?.voice) ? writing.voice : DEFAULT_WRITING_VOICE;
+      if (input.lengthsOnly === true) {
+        const lengths = await savedNarrationLengths(recording.id, presentation.slides.map(speak), presentation.language, voice);
+        return apiJson({ lengths }, { headers });
+      }
+      const narration = speak(slide);
       let clip = await smartPlayNarration(recording.id, narration, presentation.language, canGenerate, {
         voice,
         poll: input.poll === true,

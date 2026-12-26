@@ -26,6 +26,13 @@ export const LOCALE_OPTIONS: LocaleOption[] = [
 /* ────────── Dictionary map ────────── */
 const dictionaries: Record<Locale, Record<string, string>> = { en, zh, ja, ko };
 
+/** The video follows the spoken language even when the player controls use another locale. */
+export function presentationLabel(language: string, key: string) {
+  const lang = language.toLowerCase().split(/[-_]/)[0];
+  const locale = lang === 'zh' || lang === 'ja' || lang === 'ko' ? lang : 'en';
+  return dictionaries[locale][key] || dictionaries.en[key] || key;
+}
+
 /* ────────── Storage key ────────── */
 const STORAGE_KEY = 'kloud-locale';
 

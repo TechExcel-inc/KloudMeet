@@ -3,7 +3,7 @@
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
-import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
+import { PilotApprovalError, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { PilotApproval, SpecReview } from './SpecReviewPanel';
@@ -501,10 +501,11 @@ export function ReplayWritingPanel({
   function rememberAssistant() {
     if (assistant) try { localStorage.setItem(LAST_ASSISTANT, assistant); } catch {}
   }
-  async function writingPayload(input: { productId?: number; [key: string]: unknown }, usePilot = true) {
+  async function writingPayload(input: { productId?: number; [key: string]: unknown }, mode: Draft['mode'] = 'new') {
     const settings = input;
-    if (!usePilot || isSummaryLevel(input.type)) return settings;
-    if (meetingOnly) return { ...settings, productId: undefined, meetingOnly: true };
+    const writer = writingRoute(input.type, mode, meetingOnly);
+    if (writer === 'default') return settings;
+    if (writer === 'meeting') return { ...settings, productId: undefined, meetingOnly: true };
     if (!assistant) throw Error('Pilot X unavailable');
     setPilotFailed(false);
     const controller = new AbortController();
@@ -807,7 +808,7 @@ export function ReplayWritingPanel({
           ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, languages: entry.languages }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
-              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode === 'new' || entry.mode === 'improve')),
+              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();

@@ -6,7 +6,14 @@
  */
 export function emptyReplayFrame(pixels: Uint8ClampedArray, width: number, height: number) {
   if (pixels.length !== width * height * 4 || width < 64 || height < 36) return false;
-  function flat(left: number, top: number, right: number, bottom: number, nested = false) {
+  function flat(
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    nested = false,
+    loading = false,
+  ) {
     const x0 = Math.round(left * width),
       x1 = Math.round(right * width);
     const y0 = Math.round(top * height),
@@ -22,6 +29,7 @@ export function emptyReplayFrame(pixels: Uint8ClampedArray, width: number, heigh
     // Only look for a nested player on near-black surfaces. Don't suppress
     // a document with a wide blank margin and content in another column.
     if (nested && Math.max(...samples) > 62) return false;
+    if (loading && Math.min(...samples) < 215) return false;
     let details = 0;
     for (let y = y0; y < y1; y++) {
       for (let x = x0; x < x1; x++) {
@@ -31,25 +39,44 @@ export function emptyReplayFrame(pixels: Uint8ClampedArray, width: number, heigh
           Math.abs(pixels[i + 1] - samples[1]) > 12 ||
           Math.abs(pixels[i + 2] - samples[2]) > 12
         ) {
-          if (++details > area * (nested ? 0.004 : 0.0015)) return false;
+          // A light loading page only has a small, faint central spinner.
+          if (
+            loading &&
+            (Math.abs(x / width - 0.5) > 0.07 ||
+              Math.abs(y / height - 0.55) > 0.13 ||
+              Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) < 168)
+          )
+            return false;
+          if (++details > area * (loading ? 0.006 : nested ? 0.004 : 0.0015)) return false;
         }
       }
     }
-    return true;
+    // An empty lower margin alone is common on title slides.
+    return !loading || details > 0;
   }
   // Only crop away a side column when it actually looks like a separate
   // bright panel. Otherwise the omitted column could be the slide's text.
   const lightSidebar = (x: number) =>
-    [0.47, 0.56, 0.65, 0.74, 0.83].filter((y) => {
-      const i = 4 * (Math.floor(y * height) * width + Math.floor(x * width));
-      return pixels[i] > 150 && pixels[i + 1] > 150 && pixels[i + 2] > 150;
-    }).length >= 3;
+    [0.47, 0.56, 0.65, 0.74, 0.83].filter((y) =>
+      [-0.04, 0, 0.04].some((dx) => {
+        const i = 4 * (Math.floor(y * height) * width + Math.floor((x + dx) * width));
+        return pixels[i] > 150 && pixels[i + 1] > 150 && pixels[i + 2] > 150;
+      }),
+    ).length >= 3;
+  // In a captured browser the share controls sit above the play symbol
+  // and baked-in subtitles sit just below. Require a wide uninterrupted
+  // dark band and a separate notes panel. Keep dialogs over the player.
+  const insetPlayer = (left: number, right: number) =>
+    flat(left, 0.47, right, 0.78, true) && flat(left + 0.17, 0.36, right - 0.08, 0.73, true);
   return (
     flat(0.035, 0.06, 0.965, 0.94) ||
+    flat(0.04, 0.34, 0.96, 0.88, false, true) ||
     flat(0.06, 0.18, 0.94, 0.83, true) ||
     (lightSidebar(0.8) &&
-      (flat(0.045, 0.27, 0.655, 0.78, true) || flat(0.045, 0.435, 0.655, 0.855, true))) ||
-    (lightSidebar(0.2) && flat(0.345, 0.27, 0.955, 0.78, true))
+      (flat(0.045, 0.27, 0.655, 0.78, true) ||
+        flat(0.045, 0.435, 0.655, 0.855, true) ||
+        insetPlayer(0.055, 0.65))) ||
+    (lightSidebar(0.2) && (flat(0.345, 0.27, 0.955, 0.78, true) || insetPlayer(0.35, 0.945)))
   );
 }
 

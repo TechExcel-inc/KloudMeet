@@ -44,3 +44,32 @@ test('keeps content on both sides of a dark recap', () => {
 test('incomplete pixels are not evidence of an empty image', () => {
   expect(emptyReplayFrame(new Uint8ClampedArray(4), 192, 108)).toBe(false);
 });
+
+test('skips an embedded blank player with avatars, subtitle, browser tabs and a menu', () => {
+  const { rect, empty } = sample(249);
+  rect(0, 26, 133, 73, 26);
+  rect(0, 26, 42, 23, 68);
+  rect(55, 26, 47, 10, 255);
+  rect(67, 61, 2, 2, 250);
+  rect(48, 87, 45, 4, 180);
+  for (let i = 30; i < 90; i += 4) rect(153, i, 29, 2, 60);
+  expect(empty()).toBe(true);
+  rect(59, 23, 68, 64, 224);
+  rect(64, 51, 42, 5, 63);
+  expect(empty()).toBe(false);
+});
+
+test('a browser loading spinner is skipped but a short line of text stays', () => {
+  const { rect, empty } = sample(246);
+  rect(0, 12, 192, 15, 36);
+  rect(93, 53, 5, 5, 203);
+  expect(empty()).toBe(true);
+  rect(85, 56, 21, 1, 51);
+  expect(empty()).toBe(false);
+});
+
+test('preserves a light title page with content only in the upper third', () => {
+  const { rect, empty } = sample(255);
+  rect(28, 18, 98, 9, 56);
+  expect(empty()).toBe(false);
+});
