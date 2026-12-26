@@ -69,3 +69,24 @@ test('an introductory clause about the current speaker stays attached', () => {
   });
   expect(script.phrases.map((p) => p.text)).toEqual([narration]);
 });
+
+test('matches the spoken Play button before highlighting the later writing actions', () => {
+  const narration = '当前会议只要有录制，就应自动展开。接着，演示转向 Play 和 AI 总结，尝试生成两份 AI Writing，涵盖会议总结和代码改进建议。';
+  const workflow = ['播放已有录制', '尝试生成两份 AI Writing', '核对会议总结和代码改进建议'];
+  const script = replayScript({ narration });
+  const at = workflowTrack({ narration, workflow }, script)!;
+  const token = (word: string) => script.tokens.findIndex(t => t.trim() === word);
+  expect(at(token('录'))).toBeUndefined();
+  expect(at(token('Play'))).toBe(0);
+  expect(at(token('尝'))).toBe(1);
+  expect(at(token('涵'))).toBe(2);
+});
+
+test('changes step within a clause when the speaker connects two actions', () => {
+  const narration = '先打开录制片段，向大家展示此前讨论的课题和 AI 提出的改进建议。';
+  const workflow = ['打开录制片段', '回顾已讨论的课题', '展示 AI 改进建议'];
+  const script = replayScript({ narration });
+  const at = workflowTrack({ narration, workflow }, script)!;
+  expect(at(script.tokens.indexOf('课'))).toBe(1);
+  expect(at(script.tokens.findIndex(t => t.trim() === 'AI'))).toBe(2);
+});

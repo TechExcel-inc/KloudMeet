@@ -99,6 +99,14 @@ export function SmartPlay({
   const [timings, setTimings] = useState<Record<number, number[]>>({});
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
+  const [showBuffering, setShowBuffering] = useState(false);
+  useEffect(() => {
+    // A cached clip still fires waiting/canplay. Avoid flashing the loading
+    // notice at every section boundary while retaining real wait feedback.
+    if (!buffering) { setShowBuffering(false); return; }
+    const timer = window.setTimeout(() => setShowBuffering(true), 350);
+    return () => window.clearTimeout(timer);
+  }, [buffering]);
   const [ended, setEnded] = useState(false);
   const [seekId, setSeekId] = useState(0);
   const [liveDocFailed, setLiveDocFailed] = useState(false);
@@ -672,7 +680,7 @@ export function SmartPlay({
         {stageFrame && drawing.layer}
         {!waitingForImage && !drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
-            {cueName && (!brief || recap) && <span className={s.cueWho}>{cueName}</span>}
+            {cueName && (!brief || recap) && !cueShown.includes(cueName) && <span className={s.cueWho}>{cueName}</span>}
             {plan && lineMarks.map(mark => (
               <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
@@ -700,7 +708,7 @@ export function SmartPlay({
             {t(marksState === 'generating' ? 'replay.write.marksPreparing' : 'replay.write.marksUnavailable')}
           </div>
         )}
-        {(buffering || error) && (
+        {((buffering && showBuffering) || error) && (
           <div className={s.smartNotice} role={error ? 'alert' : 'status'}>
           {t(error === 'signIn' ? 'replay.write.voiceSignIn' :
               error === 'generation' ? 'replay.write.voiceGenerationFailed' :
@@ -814,7 +822,10 @@ export function SmartPlay({
         onEnded={() => {
           setPlaying(false);
           if (selection.index + 1 < slides.length) select(selection.index + 1);
-          else setEnded(true);
+          else {
+            wantsPlayback.current = false;
+            setEnded(true);
+          }
         }} />
       <ReplayTransport markers={drawing.timeline(totalSeconds)} mediaRef={audio} time={elapsed} expectedDuration={totalSeconds}
         playing={playing} silent={false} presenting={false}

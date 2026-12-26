@@ -112,8 +112,13 @@ export function ReplayTransport({
               <div className={s.transportMenuOptions}>
                 <label>
                   {t('replay.playbackSpeed')}
-                  <select value={rate} onChange={(event) => {
-                    if (mediaRef.current) mediaRef.current.playbackRate = Number(event.target.value);
+                  <select aria-label={t('replay.playbackSpeed')} value={rate} onChange={(event) => {
+                    const media = mediaRef.current;
+                    if (!media) return;
+                    const speed = Number(event.target.value);
+                    // Loading each new narration source restores the media default.
+                    media.defaultPlaybackRate = speed;
+                    media.playbackRate = speed;
                   }}>
                     {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
                       <option key={speed} value={speed}>{speed}×</option>

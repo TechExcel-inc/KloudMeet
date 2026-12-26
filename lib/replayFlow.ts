@@ -53,6 +53,12 @@ function anchors(text: string) {
       for (let i = 0; i < part.length - 1; i++) words.add(part.slice(i, i + 2));
     }
   }
+  // Chinese narration often uses the English button label verbatim.
+  // Match the action before a weaker mention of the object (e.g. 录制).
+  if (words.has('播放') || words.has('回放') || words.has('play')) {
+    words.add('play');
+    words.add('播放');
+  }
   return words;
 }
 
@@ -65,12 +71,35 @@ export function workflowTrack(
   // A short answer, date or isolated fact needs no two-box diagram.
   if (steps.length < 3 && script.total < 10) return;
   const words = steps.map(anchors);
+  const scoreFor = (step: Set<string>, terms: Set<string>) => {
+    let value = 0;
+    for (const term of step) {
+      if (terms.has(term))
+        value += (/[a-z]/.test(term) ? 2 : 1) / words.filter((w) => w.has(term)).length;
+    }
+    return value;
+  };
+  const bestStep = (from: number, to: number) => {
+    const terms = anchors(script.tokens.slice(from, to).join(''));
+    const scores = words.map(step => scoreFor(step, terms));
+    const best = Math.max(...scores);
+    return best > 0 ? scores.indexOf(best) : -1;
+  };
   const clauses: { from: number; to: number; sentence: number; terms: Set<string> }[] = [];
   let first = 0,
     sentence = 0;
   for (const [i, token] of script.tokens.entries()) {
     const last = script.boundaries[i] === script.lineEnds[sentence];
     if (!last && !/[,，;；：:]\s*$/.test(token)) continue;
+    // Keep compound labels together. Split at a conjunction only when
+    // each side supports a different action in the order shown.
+    for (let j = first + 1; j < i; j++) {
+      if (!/^(?:和|及|并|and|then)$/i.test(script.tokens[j].trim())) continue;
+      const left = bestStep(first, j);
+      if (left < 0 || bestStep(j + 1, i + 1) <= left) continue;
+      clauses.push({ from: first, to: j, sentence, terms: anchors(script.tokens.slice(first, j).join('')) });
+      first = j + 1;
+    }
     clauses.push({
       from: first,
       to: i,
@@ -86,11 +115,7 @@ export function workflowTrack(
     let score = 0,
       best = -1;
     for (let i = next; i < clauses.length; i++) {
-      let value = 0;
-      for (const term of terms)
-        if (clauses[i].terms.has(term)) {
-          value += (/[a-z]/.test(term) ? 2 : 1) / words.filter((w) => w.has(term)).length;
-        }
+      const value = scoreFor(terms, clauses[i].terms);
       if (value > score) {
         score = value;
         best = i;
