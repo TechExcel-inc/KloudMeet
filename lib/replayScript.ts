@@ -4,7 +4,7 @@ import { narrationTokens } from './notesReplay/captions';
 import { sentences } from './writingDocument';
 
 // A linked name can be a listener or an assignee. Switch speakers only for
-// explicit speech at a sentence boundary, never for a name in ordinary prose.
+// explicit speech at a sentence or clause boundary, never for a name in ordinary prose.
 const reports =
   /^(?:回答|答复|回应|回复|补充|确认|提醒|表示|强调|提出|解释|介绍|询问|指出|说明|汇报|建议|认为|提到|说|问|答|[：:]|(?:answered|responded|replied|asked|said|explained|confirmed|added|suggested|reported|noted)\b)/iu;
 
@@ -14,6 +14,7 @@ export type ScriptPhrase = {
   last: number;
   start: number;
   text: string;
+  passage?: string;
   sentence: number;
   speaker?: { key: string; name: string };
 };
@@ -35,23 +36,7 @@ export function replayScript(slide: Passage) {
   let cursor = 0;
   const lines = sentences(narration);
   const lineEnds: number[] = [];
-  for (const [sentence, line] of lines.entries()) {
-    const offset = narration.indexOf(line, cursor);
-    const mention = slide.nameMentions?.find((m) => m.start === offset);
-    if (
-      mention &&
-      slide.attribution &&
-      mention.end > offset &&
-      mention.end <= offset + line.length &&
-      reports.test(narration.slice(mention.end).trimStart())
-    ) {
-      speaker = { key: mention.key, name: narration.slice(offset, mention.end) };
-    }
-    cursor = offset + line.length;
-    const text = narration.slice(
-      sentence ? offset : 0,
-      lines[sentence + 1] ? narration.indexOf(lines[sentence + 1], cursor) : narration.length,
-    );
+  function addCaptions(text: string, sentence: number, split: boolean) {
     const pieces = narrationTokens(text);
     const wordEnds = new Set<number>();
     if (width(text) > 46 && segmenter) {
@@ -88,10 +73,42 @@ export function replayScript(slide: Passage) {
         last: tokens.length - 1,
         start,
         text: tokens.slice(first).join(''),
+        ...(split ? { passage: text.trim() } : {}),
         sentence,
         speaker,
       });
     }
+  }
+  for (const [sentence, line] of lines.entries()) {
+    const offset = narration.indexOf(line, cursor);
+    cursor = offset + line.length;
+    const end = lines[sentence + 1]
+      ? narration.indexOf(lines[sentence + 1], cursor)
+      : narration.length;
+    // A reply can be followed by another speaker's confirmation after a
+    // semicolon or comma. Keep both on the original sentence's audio clock.
+    const turns = slide.attribution
+      ? (slide.nameMentions ?? []).filter(
+          (mention) =>
+            mention.start >= offset &&
+            mention.end > mention.start &&
+            mention.end <= cursor &&
+            (mention.start === offset ||
+              /[,，;；]\s*$/u.test(narration.slice(offset, mention.start))) &&
+            reports.test(narration.slice(mention.end, cursor).trimStart()),
+        )
+      : [];
+    let from = sentence ? offset : 0;
+    const split = turns.some((turn) => turn.start > offset);
+    for (const turn of turns) {
+      if (turn.start < from) continue;
+      if (turn.start > offset) {
+        addCaptions(narration.slice(from, turn.start), sentence, true);
+        from = turn.start;
+      }
+      speaker = { key: turn.key, name: narration.slice(turn.start, turn.end) };
+    }
+    addCaptions(narration.slice(from, end), sentence, split);
     lineEnds.push(total);
   }
   return { tokens, boundaries, total, phrases, lineEnds };

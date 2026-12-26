@@ -82,6 +82,7 @@ export function SmartPlay({
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
+  const pendingSeek = useRef<number | null>(null);
   const replayVisual = useRef<HTMLVideoElement>(null);
   const activeText = useRef<HTMLElement>(null);
   const activePhrase = useRef<HTMLElement>(null);
@@ -257,7 +258,8 @@ export function SmartPlay({
     activeText.current?.scrollIntoView({ block: 'start' });
   }, [selection.index, scriptHost]);
 
-  const progress = clip ? Math.min(1, seconds / clip.seconds) : selection.fraction;
+  const progress = clip && pendingSeek.current === null
+    ? Math.min(1, seconds / clip.seconds) : selection.fraction;
   // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
   const playSection = queue.find(item => item.index === selection.index);
   const ends = useMemo(() => alignedEnds(playSection?.lines.map(item => item.end) ?? [], clip?.seconds ?? 0, clip?.pauses), [playSection, clip]);
@@ -460,6 +462,7 @@ export function SmartPlay({
 
   function select(index: number, fraction = 0, refresh = false, point?: number) {
     audio.current?.pause();
+    pendingSeek.current = point ?? (fraction * (durations[index] ?? slides[index].seconds));
     setClip(null);
     setSeconds(0);
     setPlaying(false);
@@ -480,6 +483,7 @@ export function SmartPlay({
   }
 
   function seekSection(media: HTMLAudioElement, time: number) {
+    pendingSeek.current = null;
     media.currentTime = time;
     setSeconds(media.currentTime);
     setSeekId((id) => id + 1);
@@ -586,7 +590,7 @@ export function SmartPlay({
   const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
   const spoken = playSection?.lines[line];
   const block = brief && spoken ? blocks[spoken.block] : undefined;
-  const excerpt = spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined;
+  const excerpt = phrase?.passage ?? (spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined);
   const summaryText = excerpt && cueName ? withoutLeadingName(excerpt, [cueName]) : excerpt;
   const briefSpeaker = cueName || (slide.attribution === null ? undefined : slide.speaker || undefined);
   return (
@@ -755,16 +759,29 @@ export function SmartPlay({
         onLoadedMetadata={(event) => {
           if (!clip) return;
           const media = event.currentTarget;
-          media.currentTime = selection.point ?? selection.fraction * clip.seconds;
-          setSeconds(media.currentTime);
-          setBuffering(false);
+          const target = selection.point ?? selection.fraction * clip.seconds;
+          pendingSeek.current = target;
+          if (target > 0) media.currentTime = target;
+          setSeconds(target);
           if (wantsPlayback.current) playMedia(media);
         }}
         onRateChange={(event) => setRate(event.currentTarget.playbackRate)}
         onTimeUpdate={(event) => setSeconds(event.currentTarget.currentTime)}
         onSeeking={() => setBuffering(true)}
         onSeeked={(event) => { setBuffering(false); setSeconds(event.currentTarget.currentTime); }}
-        onWaiting={() => setBuffering(true)} onCanPlay={() => setBuffering(false)}
+        onWaiting={() => setBuffering(true)}
+        onCanPlay={(event) => {
+          const media = event.currentTarget;
+          if (!clip || media.getAttribute('src') !== clip.url) return;
+          // A fresh WAV can have metadata before its requested range is
+          // seekable. Reconcile once, without rewinding subsequent user seeks.
+          const target = pendingSeek.current;
+          pendingSeek.current = null;
+          if (target !== null && target > 0 && Math.abs(media.currentTime - target) > 0.2)
+            media.currentTime = target;
+          setSeconds(media.currentTime);
+          setBuffering(false);
+        }}
         onPlaying={() => { setBuffering(false); setPlaying(true); }} onPause={event => {setSeconds(event.currentTarget.currentTime);setPlaying(false)}}
         onError={(event) => {
           if (!clip) return;

@@ -322,7 +322,7 @@
 }
 
 
-/* Topic recap: checked points on the left, counts rolling into place on the right */
+/* Topic recap: checked points on the left, totals on the right */
 .recap {
   position: absolute;
   inset: 0;
@@ -413,7 +413,7 @@
   font: 700 min(3.15cqw, 5.6cqh) / 1 var(--km-font, system-ui);
 }
 
-.roll {
+.count {
   --line: min(11cqw, 20cqh);
   display: inline-block;
   height: var(--line);
@@ -423,18 +423,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.roll[data-tone='amber'] {
+.count[data-tone='amber'] {
   color: #b56200;
-}
-
-.roll > span {
-  display: block;
-  animation: roll 900ms cubic-bezier(0.2, 0.8, 0.2, 1) 0.4s both;
-}
-
-.roll i {
-  display: block;
-  font-style: normal;
 }
 
 /* A seek into a paused recap should never freeze the initial transparent frame. */
@@ -445,10 +435,6 @@
   opacity: 1;
   transform: none;
   filter: none;
-}
-[data-paused] .recap .roll > span {
-  animation: none;
-  transform: translateY(calc(var(--n) * var(--line) * -1));
 }
 .recapPoints p span {
   display: -webkit-box;
@@ -462,15 +448,6 @@
   padding-block: 1cqh;
 }
 .recapPoints:has(p:nth-of-type(4)) p span { -webkit-line-clamp: 1; }
-
-@keyframes roll {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(calc(var(--n) * var(--line) * -1));
-  }
-}
 
 /* Motion levels on the stage (data-motion): simple keeps annotations and transitions, so the
    title words and the glow hold still; off also drops the transitions (styles/Replay.module.css). */
@@ -508,14 +485,9 @@
     animation-name: fade-life;
   }
 
-  .recapPoints p,
-  .roll > span {
+  .recapPoints p {
     animation-name: fade-in;
     animation-duration: 1ms;
-  }
-
-  .roll > span {
-    transform: translateY(calc(var(--n) * var(--line) * -1));
   }
 }
 

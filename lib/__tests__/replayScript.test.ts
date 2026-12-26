@@ -45,6 +45,33 @@ test('a named assignee is not a new speaker', () => {
   const script = replayScript({ ...slide, narration: 'Ari 询问如何保存。Lin 的账户还需要开通。' });
   expect(speakerTurns(script)).toEqual([{ ...lead, from: 0 }]);
 });
+test.each(['；', '，', '; ', ', '])(
+  'a verified response after %s gets its own speaker and caption',
+  (separator) => {
+    const question = 'Ari 询问保存方法。';
+    const reply = 'Lin 回答点击保存' + separator;
+    const confirm = 'Ari 确认操作。';
+    const text = question + reply + confirm;
+    const nameMentions = [lead, other, lead].map(({ key, name }, i) => {
+      const start = i === 2 ? text.lastIndexOf(name) : text.indexOf(name);
+      return { start, end: start + name.length, key };
+    });
+    const script = replayScript({ narration: text, nameMentions, attribution: lead });
+    expect(script.phrases.map((p) => p.text)).toEqual([question, reply, confirm]);
+    expect(script.phrases[2].passage).toBe(confirm);
+    expect(script.lineEnds.length).toBe(2);
+    const turns = speakerTurns(script, [0.4, 1]);
+    expect(turns.map((p) => p.name)).toEqual(['Ari', 'Lin', 'Ari']);
+    expect(turns[2].from).toBeGreaterThan(0.4);
+    expect(turns[2].from).toBeLessThan(1);
+    const assigned = replayScript({
+      narration: question + reply + 'Ari 负责复核。',
+      nameMentions,
+      attribution: lead,
+    });
+    expect(speakerTurns(assigned).map((p) => p.name)).toEqual(['Ari', 'Lin']);
+  },
+);
 test('stable Chinese captions stay within a sentence, preserve all words and allow seeking', () => {
   const text =
     '今天新增了两个模块，正在整理申请材料，并联系相关同事协调下一阶段的工作。The team will review it on Friday.';

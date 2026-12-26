@@ -106,22 +106,8 @@ export function recapPointAt(index: number) {
   return 0.35 + index * 0.5;
 }
 
-/** A number that rolls up from 0 to its value. */
-function RollNumber({ value, tone }: { value: number; tone?: 'amber' }) {
-  return (
-    <span className={s.roll} data-tone={tone} style={{ '--n': value } as CSSProperties}>
-      <span>
-        {Array.from({ length: value + 1 }, (_, n) => (
-          <i key={n}>{n}</i>
-        ))}
-      </span>
-    </span>
-  );
-}
-
 /**
- * End of a topic: what it settled, one checked point after another, and the number of decisions
- * and to-dos rolling into place. Shows nothing for a count of zero.
+ * Show the final counts immediately, even when seeking into the last second.
  */
 export function TopicRecap({
   heading,
@@ -156,13 +142,13 @@ export function TopicRecap({
       <div className={s.recapCounts}>
         {decisions.length > 0 && (
           <div>
-            <RollNumber value={decisions.length} />
+            <span className={s.count}>{decisions.length}</span>
             {decisionLabel}
           </div>
         )}
         {todos.length > 0 && (
           <div>
-            <RollNumber value={todos.length} tone="amber" />
+            <span className={s.count} data-tone="amber">{todos.length}</span>
             {todoLabel}
           </div>
         )}
