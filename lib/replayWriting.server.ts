@@ -2,6 +2,7 @@ import { summaryDirection } from './replayScenes';
 import { openingDirection, readOpening } from './openingFrame';
 import { reuseEditionVisuals, withEditionVisuals } from './editionVisuals';
 import { retireSummaryEditions } from './summaryEditions.server';
+import { forwardTopics } from './replayFlow';
 import { applySpokenHints, corrections } from './writingImprovements';
 import { withMeetingEvidence } from './meetingEvidence.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
@@ -335,6 +336,7 @@ export async function generateReplayWriting(
     let presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
     if (!presentation) throw new Error('AI returned no usable recap');
     if (summary) {
+      presentation.slides = forwardTopics(presentation.slides, lines);
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);
       if (opening) presentation.openingFrame = opening;
     }
@@ -350,7 +352,13 @@ export async function generateReplayWriting(
         [...options.source.presentation.slides.map(s=>s.title+' '+s.narration),...lines.map(l=>l.content)].join('\n'),
         presentation.slides.map(s=>s.title+' '+s.narration).join('\n'));
     }
-    const savedName = name || presentation.title;
+    // Improve passes the old subject as context. On a summary revision the
+    // new recording-specific subject must survive saving, including in a
+    // multi-recording meeting whose previous title covered other segments.
+    const revisedSubject = options.source && isSummaryLevel(options.type) && name === options.source.presentation.title
+      ? summaryMeetingTitle([{ type: options.type, name: presentation.title }])
+      : undefined;
+    const savedName = revisedSubject || name || presentation.title;
     const savedDescription = options.edit?.description ?? (options.fromPrompt && typeof fields.description === 'string'
       ? resolveWritingNames(fields.description, roster, presentation.language).trim().slice(0, WRITING_DESCRIPTION_LIMIT) || description : description);
     let savedMinutes = minutes;

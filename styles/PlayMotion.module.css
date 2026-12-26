@@ -443,11 +443,47 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.recapPoints:has(p:nth-of-type(3)) p {
-  font-size: min(2.6cqw, 4.4cqh);
-  padding-block: 1cqh;
+/* Longer action lists share the width of the frame. Leave the bottom
+   quarter clear for narration and controls, including when paused. */
+.recap:has(p:nth-of-type(3)) {
+  padding: 2% 6% 13%;
+  gap: 0;
 }
-.recapPoints:has(p:nth-of-type(4)) p span { -webkit-line-clamp: 1; }
+.recapPoints:has(p:nth-of-type(3)) {
+  width: 100%;
+  max-width: none;
+  gap: 1.5cqh;
+}
+.recapPoints:has(p:nth-of-type(3)) h3 {
+  font-size: 3.7cqw;
+  max-width: 48%;
+  margin-bottom: 1.5cqh;
+}
+.recapPoints:has(p:nth-of-type(3)) p {
+  font-size: min(2.35cqw, 4.6cqh);
+  line-height: 1.25;
+  gap: 1.25cqw;
+  padding: 1.45cqh 1.6cqw;
+  border-radius: 1.2cqw;
+}
+.recapPoints:has(p:nth-of-type(3)) + .recapCounts {
+  position: absolute;
+  right: 16%;
+  top: 5%;
+  flex-direction: row;
+  gap: 2cqw;
+}
+.recapPoints:has(p:nth-of-type(3)) + .recapCounts div {
+  gap: .75cqw;
+  font-size: 2.2cqw;
+}
+.recapPoints:has(p:nth-of-type(3)) + .recapCounts .count { --line: 4.4cqw; }
+.recapPoints:has(p:nth-of-type(5)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.recapPoints:has(p:nth-of-type(5)) h3 { grid-column: 1 / -1; }
+.recapPoints:has(p:nth-of-type(5)) p { font-size: min(2cqw,4cqh); }
 
 /* Motion levels on the stage (data-motion): simple keeps annotations and transitions, so the
    title words and the glow hold still; off also drops the transitions (styles/Replay.module.css). */

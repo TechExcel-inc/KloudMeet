@@ -24,7 +24,7 @@ export function ReplayTransport({
   download?: { url: string; fileName: string };
   children: ReactNode;
   markers?: ReactNode;
-  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean };
+  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean; pendingLength?: string };
 }) {
   const { t } = useI18n();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -77,7 +77,8 @@ export function ReplayTransport({
                 <path d={playing ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l12-7z'} />
               </svg>
             </button>
-            <span className={s.transportTime}>{timestamp(time)} / {timestamp(playbackDuration || expectedDuration)}</span>
+            <span className={s.transportTime}>{timestamp(time)}{playback?.pendingLength
+              ? ' · ' + playback.pendingLength : ' / ' + timestamp(playbackDuration || expectedDuration)}</span>
           </>
         )}
         <div className={s.transportRight}>

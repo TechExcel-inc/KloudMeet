@@ -17,12 +17,8 @@ export function OpeningIllustration({ presentation:p }: {presentation: MeetingPr
   const [Main, Left, Right] = [...new Set(scene.filter(v=>subjects.includes(v)))].map(v=>art[v]);
   return <svg viewBox="0 0 960 540" role="img" aria-label={first.title} style={{position:'absolute',inset:0,width:'100%',height:'100%'}}>
     <defs>
-      <radialGradient id={id+'sky'} cx=".45" cy=".35" r=".8"><stop stopColor="#434398"/><stop offset="1" stopColor="#11142e"/></radialGradient>
       <linearGradient id={id+'tile'} x2=".8" y2="1"><stop stopColor="#b49bff"/><stop offset="1" stopColor="#5f50d9"/></linearGradient>
-      <pattern id={id+'dots'} width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c9d4ff" opacity=".2"/></pattern>
     </defs>
-    <rect width="960" height="540" fill={'url(#'+id+'sky)'}/>
-    <rect width="960" height="540" fill={'url(#'+id+'dots)'}/>
     <g transform="translate(480 248) rotate(-12)" stroke="#c5ceff" fill="none">
       <ellipse rx="328" ry="120" opacity=".4"/><ellipse rx="379" ry="158" opacity=".18"/>
       <circle cx="-246" cy="-80" r="6" fill="#ffd59c"/><circle cx="250" cy="78" r="7" fill="#7ef1da"/>

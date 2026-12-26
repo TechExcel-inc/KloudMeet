@@ -4919,22 +4919,83 @@
 .writingFields .improveCard textarea { margin: 6px 0; line-height: 1.45; font-size: 14px; }
 .writingFields .improveCard .writingComingSoon { font-size: 12px; margin-left: 24px; }
 .writingFields .improveCard input[type=checkbox] { appearance: auto; border-radius: 4px; }
-.workflowVisual {
-  width: 100%; height: 100%; display: grid; align-content: center; justify-items: center;
-  gap: 3cqw; padding: 4% 5% 11%; box-sizing: border-box;
-  background: radial-gradient(ellipse at top,#282852,#0b1022 80%); text-align: center;
-}
 .smartVisual { container-type: inline-size; }
-.workflowVisual small { color: #b7b7ff; font-size: 1.7cqw; letter-spacing: .06em; }
-.workflowVisual strong { font-size: 3cqw; line-height: 1.25; overflow-wrap: anywhere; }
-.workflowVisual > div { display: flex; width: 100%; gap: 3cqw; justify-content: center; }
-.workflowVisual span {
-  flex: 1; max-width: 32%; min-width: 0; position: relative; border: 1px solid #555883; border-radius: 1.6cqw;
-  padding: 2cqw 1cqw; background: #1e2341; font-size: 2cqw; overflow-wrap: anywhere; transition: background .3s;
+.workflowVisual {
+  position: absolute;
+  inset: 0;
+  color: #16284e;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.5cqw;
+  padding: 3% 6% 14%;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 92% 0%, #dfe6ff, transparent 60%),
+    linear-gradient(145deg,#f9fbff 48%,#def5f1);
 }
-.workflowVisual span[data-active=true] { background: #4840af; border-color: #a5afff; }
-.workflowVisual span + span::before { position: absolute; top: 42%; left: -3cqw; width: 3cqw; content: '→'; color: #b7b7ff; }
-.workflowVisual b { display: block; color: #c5cbff; font-size: 1.5cqw; margin-bottom: 1cqw; }
+.workflowVisual small {
+  color: #4a49ac;
+  font-size: 1.95cqw;
+  font-weight: 600;
+}
+.workflowVisual strong {
+  font-size: 4cqw;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.workflowVisual > div {
+  display: flex;
+  width: 100%;
+  gap: 2.8cqw;
+  padding-top: 1cqw;
+}
+.workflowVisual span {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  border: 1px solid #cdd9eb;
+  border-radius: 1.45cqw;
+  padding: 1.6cqw;
+  background: #ffffffed;
+  font-size: 2.15cqw;
+  line-height: 1.36;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.workflowVisual span[data-active=true] {
+  color: white;
+  background: #4945c3;
+  border-color: #4945c3;
+  box-shadow: 0 .6cqw 1.5cqw #3839b21f;
+}
+.workflowVisual span + span::before {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: calc(-2.8cqw - 1px);
+  width: 2.8cqw;
+  text-align: center;
+  content: '→';
+  color: #676d97;
+}
+.workflowVisual b {
+  display: block;
+  color: #5956b6;
+  font-size: 1.8cqw;
+  margin-bottom: 1cqw;
+}
+.workflowVisual span[data-active=true] b { color: #e7e6ff; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="standard"] .workflowVisual span {
+    transition: background .2s, border-color .2s, color .2s;
+  }
+}
 
 .editionTags {
   position: relative;
@@ -5319,19 +5380,57 @@
 }
 @keyframes sceneReveal { from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:none} }
 
-.coverTopic {
-  position:absolute;
-  inset-inline:9%;
-  bottom:11%;
-  text-align:center;
-  font-size:clamp(15px,3.4cqw,38px);
-  line-height:1.16;
-  text-wrap:balance;
-  overflow-wrap:anywhere;
-  display:-webkit-box;
-  -webkit-line-clamp:2;
-  -webkit-box-orient:vertical;
-  overflow:hidden;
-  text-shadow:0 2px 12px #101126;
+.openingPoster {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 0 10% 7%;
+  background: radial-gradient(ellipse at 78% 42%, #48459d, transparent 57%),
+    linear-gradient(140deg, #141d40, #171738);
+  text-align: start;
 }
+.posterArt {
+  position: absolute;
+  width: 58%;
+  aspect-ratio: 16 / 9;
+  top: 43%;
+  right: -5%;
+  transform: translateY(-50%);
+}
+.posterText {
+  position: relative;
+  width: 50%;
+  display: grid;
+  gap: 1.8cqw;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.posterText strong,
+.posterText span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.posterText strong {
+  -webkit-line-clamp: 4;
+  font-size: 4.25cqw;
+  line-height: 1.26;
+  color: #fff;
+}
+.posterText span {
+  -webkit-line-clamp: 2;
+  font-size: 2.45cqw;
+  color: #d1d5ff;
+  line-height: 1.38;
+}
+.openingPoster > .centerPlay {
+  left: 76%;
+  top: 43%;
+  width: clamp(34px,8.5cqw,82px);
+  height: clamp(34px,8.5cqw,82px);
+  background: #13183de6;
+  border: 1px solid #ffffffa8;
+}
+.openingPoster > .centerPlay:hover { background: #3c38b5; }
 .sceneNote svg { vertical-align:middle; margin-right:.24em; }

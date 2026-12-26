@@ -99,11 +99,12 @@ export function replayScript(slide: Passage) {
         )
       : [];
     let from = sentence ? offset : 0;
-    const split = turns.some((turn) => turn.start > offset);
+    let split = false;
     for (const turn of turns) {
-      if (turn.start < from) continue;
+      if (turn.start < from || turn.key === speaker?.key) continue;
       if (turn.start > offset) {
         addCaptions(narration.slice(from, turn.start), sentence, true);
+        split = true;
         from = turn.start;
       }
       speaker = { key: turn.key, name: narration.slice(turn.start, turn.end) };

@@ -1770,9 +1770,13 @@ export function ReplayWritingPanel({
                 {p1WriteId && <button type="button" className={s.writingSwitch} onClick={fileSelectedSpec}>{t('replay.write.fileP1')}</button>}</dd>
             </>}
           </dl>}
-          {current.presentation?.termCorrections && <details className={s.improveCard}>
+          {!!current.presentation?.termCorrections?.length && <details className={s.improveCard}>
             <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
             {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
+          </details>}
+          {canManage && !!current.presentation?.reviewTerms?.length && <details className={s.improveCard}>
+            <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
+            <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
           </details>}
           {current.description && <p className={s.muted}>{current.description}</p>}
           {current.pdf && <div className={s.writingPdfAttachment}>
