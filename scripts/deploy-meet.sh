@@ -17,7 +17,7 @@
 set -euo pipefail
 
 HOST=45.126.209.119
-PORT=${KLOUDMEET_SSH_PORT:-10022}
+PORT=${KLOUDMEET_SSH_PORT:-22}
 LOGIN=administrator
 PS1='C:\inetpub\deploy-kloudmeet.ps1'
 RELEASES='C:\inetpub\KloudMeet-releases'
