@@ -5415,7 +5415,7 @@
   text-wrap: balance;
 }
 .posterText strong,
-.posterText span {
+.posterText > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   overflow: hidden;
@@ -5431,7 +5431,11 @@
   font-size: min(3.1cqw, 5.5cqh);
   -webkit-line-clamp: 5;
 }
-.posterText span {
+.posterText strong span:not(:only-child) {
+  display: inline-block;
+  max-width: 100%;
+}
+.posterText > span {
   -webkit-line-clamp: 2;
   font-size: min(2.55cqw, 4.5cqh);
   color: #d1d5ff;

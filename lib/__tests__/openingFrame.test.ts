@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { openingCapture, readOpening, showReplayCover } from '../openingFrame';
-import { replayCoverText } from '../replayWriting';
+import { coverPhrases, replayCoverText } from '../replayWriting';
 import { topicText } from '../replayScript';
 import type { MeetingPresentation } from '../meetingPresentation';
 
@@ -21,6 +21,15 @@ test('the title and a distinct first topic lead even with a later screen preview
   expect(replayCoverText(title, topic)).toEqual({headline: title, subtitle: '多段录制分别显示标题', size: 'short'});
   expect(replayCoverText('SiMeet 会中录制回看、AI 总结与 Coding 保存反馈', '当前会议的录制在哪里'))
     .toMatchObject({subtitle: '当前会议的录制在哪里', size: 'short'});
+});
+
+test('compact Chinese clauses stay intact without forcing line breaks on longer headings', () => {
+  const title = '多段录制独立处理，AI 写作与会后总结的改进方向';
+  expect(coverPhrases(title)).toEqual(['多段录制独立处理，', 'AI 写作与会后总结的', '改进方向']);
+  const longer = '如何在日程中快速找到本周项目讨论会的录制内容，如何回看';
+  expect(coverPhrases(longer)).toEqual([longer]);
+  const mixed = 'SiMeet 会中录制回看、AI 总结与 Coding 保存反馈';
+  expect(coverPhrases(mixed)).toEqual([mixed]);
 });
 
 test('a generic heading yields to the topic and the cover never echoes the headline', () => {

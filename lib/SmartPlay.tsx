@@ -19,7 +19,7 @@ import { narratedCameraTime } from './livedoc/cameraClips';
 import { formatClock, withoutLeadingName } from '@/lib/notesReplay/captions';
 import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTurns, topicText } from './replayScript';
 import { type MeetingPresentation } from '@/lib/meetingPresentation';
-import { replayCoverText, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
+import { coverPhrases, replayCoverText, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
 import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
@@ -638,7 +638,7 @@ export function SmartPlay({
             <OpeningIllustration presentation={presentation} preview={opening.preview} onFailed={opening.reject} />
           </div>
           <div className={s.posterText} data-size={poster.size}>
-            <strong>{poster.headline}</strong>
+            <strong>{coverPhrases(poster.headline).map((phrase, i) => <span key={i}>{phrase}</span>)}</strong>
             {poster.subtitle && <span>{poster.subtitle}</span>}
           </div>
           {showPlay && <ReplayPlayButton onPlay={toggle} />}

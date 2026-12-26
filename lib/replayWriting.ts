@@ -262,6 +262,19 @@ function isSummaryLevelTitle(name: string): boolean {
   return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
 }
 
+// Wide characters need about twice as much horizontal space as Latin letters.
+const coverWidth = (text: string) =>
+  Array.from(text).reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.54 : 1), 0);
+
+/** Keep short Chinese clauses together when they fit. Leave longer prose to the browser. */
+export function coverPhrases(headline: string) {
+  const phrases = headline.split(/(?<=[，：；！？])(?=\S)|(?<=的)(?=\p{Script=Han}{3,})/u);
+  return phrases.length > 1 && phrases.length <= 4 && phrases.every(phrase => {
+    const width = coverWidth(phrase);
+    return width >= 3 && width <= 10;
+  }) ? phrases : [headline];
+}
+
 /** Preserve a saved subject. Older writes sometimes have only a level label for a title. */
 export function replayCoverText(subject: string, firstTopic: string) {
   const title = (subject || '').trim().replace(/\s+/g, ' ');
@@ -270,8 +283,7 @@ export function replayCoverText(subject: string, firstTopic: string) {
   const headline = generic(title) && topic ? topic : title;
   const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
   const subtitle = generic(topic) || words(headline) === words(topic) ? '' : topic;
-  // Wide characters need about twice as much horizontal space as Latin letters.
-  const width = Array.from(headline).reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.54 : 1), 0);
+  const width = coverWidth(headline);
   return { headline, subtitle, size: width > 48 ? 'long' : width > 32 ? 'medium' : 'short' };
 }
 
