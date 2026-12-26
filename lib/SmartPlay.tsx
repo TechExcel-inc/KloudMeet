@@ -295,8 +295,10 @@ export function SmartPlay({
   const availableLiveDoc = liveDoc && !liveDocFailed && sourceSeconds !== null
     && (!scene || scene.kind === 'document')
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
+  const [docVisible, setDocVisible] = useState(false);
+  const liveContent = !!availableLiveDoc && docVisible;
   const recorded = !!visualVideoUrl && !videoFailed && scene?.kind !== 'voice' && sourceSeconds !== null;
-  const liveCover = !!availableLiveDoc || (recorded && !!scene);
+  const liveCover = liveContent || (!availableLiveDoc && recorded && !!scene);
   const opening = useOpeningFrame(presentation, shots, recordingKey, writingId, intro && !liveCover);
   const directed = chosen ? viewed.find(item => item.key === chosen) : undefined;
   const timed = directed ?? (holdPage ? undefined : shots.find(item => cue?.shot != null && item.id === cue.shot)
@@ -308,15 +310,12 @@ export function SmartPlay({
   const usable = replacement ?? (timed && !opening.failed.has(timed.url) ? timed : undefined);
   const useRecording = !cover && slide.preferRecording && recorded && !availableLiveDoc;
   const activeStep = workflow?.(cueIndex);
-  const diagram = cover || useRecording || slide.specShotId || availableLiveDoc ||
+  const diagram = cover || useRecording || slide.specShotId || liveContent ||
     (usable && !rejected.has(usable.url) && !staleCapture(usable, slide.startSec, scene, cue)) ||
     activeStep == null ? undefined : slide.workflow;
   const shot = diagram || useRecording ? undefined : slide.specShotId ? viewed.find(item => item.id === slide.specShotId)
     : cover ? (holdPage ? undefined : presentation.openingFrame?.shotId ? opening.image ?? usable : usable ?? opening.image) : usable;
   const illustration = cover && !shot && !diagram && !liveCover;
-  const [docReady,setDocReady] = useState(false);
-  const onDocReady = useCallback(()=>setDocReady(true),[]);
-  useEffect(() => { if (!availableLiveDoc) setDocReady(false); }, [availableLiveDoc]);
   const [videoReady,setVideoReady] = useState(false);
   const [blankVideo, setBlankVideo] = useState(false);
   const lastSample = useRef(-1);
@@ -327,7 +326,7 @@ export function SmartPlay({
     setBlankVideo(scene?.kind !== 'camera' && inspectReplayFrame(video) === true);
   };
   const [coverTimeout,setCoverTimeout] = useState(false);
-  const awaitingSource = cover && !shot && liveCover && !(availableLiveDoc ? docReady : videoReady);
+  const awaitingSource = cover && !shot && liveCover && !liveContent && !videoReady;
   useEffect(()=>{
     if (!awaitingSource) return;
     const timer = setTimeout(()=>setCoverTimeout(true),4000);
@@ -380,7 +379,7 @@ export function SmartPlay({
   }, [waitingForImage, shot?.url, noPicture]);
   const [viewport, setViewport] = useState<ReplayViewport | null>(null);
   const docMs = (sourceSeconds ?? 0) * 1000 + (availableLiveDoc?.offsetMs ?? 0);
-  const page = !diagram && !shot && availableLiveDoc && viewport &&
+  const page = !diagram && !shot && liveContent && availableLiveDoc && viewport &&
     Math.abs(viewport.ms - docMs) <= (playing ? 350 : 1) &&
     !availableLiveDoc.screens.some(sc => docMs >= sc.startMs && (sc.endMs === null || docMs < sc.endMs))
     ? viewport : null;
@@ -390,10 +389,10 @@ export function SmartPlay({
   }, [0]), [slides, durations]);
   const showReplayVisual = Boolean(!illustration && !diagram && recorded && !shot && !availableLiveDoc && sourceSeconds !== null);
   const brief = !diagram && !illustration && (shot ? !matched
-    : availableLiveDoc ? !docReady : !showReplayVisual || !videoReady || (blankVideo && scene?.kind !== 'camera'));
+    : availableLiveDoc ? !liveContent : !showReplayVisual || !videoReady || (blankVideo && scene?.kind !== 'camera'));
   // Titles and workflows fill the player, without a screenshot or document coordinate system.
   const stageSurface = diagram ? 'workflow' : showReplayVisual ? (brief ? null : 'video')
-    : !shot && !availableLiveDoc ? 'title' : null;
+    : !shot && !liveContent ? 'title' : null;
   const stageFrame = stageSurface ? `stage:${stageSurface}:${selection.index}` : null;
   const drawing = useReplayDrawing({
     audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
@@ -602,14 +601,17 @@ export function SmartPlay({
   const excerpt = phrase?.passage ?? (spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined);
   const summaryText = excerpt && cueName ? withoutLeadingName(excerpt, [cueName]) : excerpt;
   const briefSpeaker = cueName || (slide.attribution === null ? undefined : slide.speaker || undefined);
+  // Keep the viewer clock and layout running behind a speaker card so the
+  // first real page after a voice-only interval can report its dimensions.
+  const hideDocument = illustration || !!shot || !!diagram || (!liveContent && !cameraTime);
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
       <div className={s.smartVisual} data-summary={brief || recap || diagram || illustration ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel}>
         {availableLiveDoc && (
-          <div className={s.smartLiveDoc} hidden={illustration || sourceSeconds === null || !!shot || !!diagram}>
+          <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
-              onFailure={onLiveDocFailure} onViewport={setViewport} onReady={onDocReady}
+              onFailure={onLiveDocFailure} onViewport={setViewport} onContentChange={setDocVisible}
               cameraClock={cameraTime ? { ...cameraTime, playing: playing && !buffering, rate } : null}
               clock={{
                 seconds: sourceSeconds ?? 0, playing: playing && !buffering && !diagram && !shot && sourceSpan > 0,

@@ -3040,8 +3040,14 @@
 }
 
 .smartLiveDoc {
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
+}
+
+.smartLiveDoc[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .smartLiveDoc,
