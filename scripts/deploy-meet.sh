@@ -51,13 +51,16 @@ if ! SSHPASS=$(security find-generic-password -s kloudmeet-deploy -a "$LOGIN" -w
   exit 1
 fi
 export SSHPASS
-opts=(-o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password -o PubkeyAuthentication=no -o LogLevel=ERROR -o ConnectTimeout=20 -o ServerAliveInterval=30)
+opts=(-o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 -o PubkeyAuthentication=no -o LogLevel=ERROR -o ConnectTimeout=20 -o ServerAliveInterval=30)
 remote() { sshpass -e ssh -p "$PORT" "${opts[@]}" "$LOGIN@$HOST" "$1" | LC_ALL=C tr -d '\r'; }
 release_script() { remote "powershell -NoProfile -ExecutionPolicy Bypass -File $PS1 $*"; }
 build_id() { remote "type $RELEASES\\$1\\.next\\BUILD_ID" | LC_ALL=C tr -d '\n'; }
 
+# Windows logs can contain non-UTF-8 bytes. Match ASCII markers without
+# macOS sed rejecting the rest of the output.
+release_lines() { LC_ALL=C sed "$@"; }
 status=$(release_script status)
-live=$(sed -n 's/^Live: *//p' <<< "$status")
+live=$(release_lines -n 's/^Live: *//p' <<< "$status")
 step "Live: ${live:-none}; origin/main: $target ($(git log -1 --format=%s origin/main))"
 if [[ "$live" == *"-$target" ]]; then
   echo "origin/main is already live."
@@ -84,17 +87,17 @@ if [[ $build == 1 ]]; then
     echo "Server build failed; the live site was not changed. Full log: $LOG" >&2
     exit 1
   fi
-  release=$(sed -n 's/^Built release //p' "$LOG" | tail -1)
+  release=$(release_lines -n 's/^Built release //p' "$LOG" | tail -1)
   [[ -n "$release" ]] || { tail -20 "$LOG"; echo "The build did not report a release name. Full log: $LOG" >&2; exit 1; }
   echo "    Built $release"
-  if [[ -n "$migrations" ]] || grep -q '^New database migrations' "$LOG"; then
+  if [[ -n "$migrations" ]] || LC_ALL=C grep -q '^New database migrations' "$LOG"; then
     echo "New database migrations since the live release:"
-    { [[ -n "$migrations" ]] && cat <<< "$migrations"; sed -n '/^New database migrations/,/^Next:/p' "$LOG" | sed '1d;$d' | sed 's/^ *//'; } | sort -u | sed 's/^/    /'
+    { [[ -n "$migrations" ]] && cat <<< "$migrations"; release_lines -n '/^New database migrations/,/^Next:/p' "$LOG" | release_lines '1d;$d' | release_lines 's/^ *//'; } | LC_ALL=C sort -u | release_lines 's/^/    /'
     echo "Not switched: run these migrations on the database first, then: npm run deploy -- --switch" >&2
     exit 1
   fi
 else
-  release=$(release_script status | sed -n 's/^  \([0-9]\{8\}-[0-9]\{4\}-[0-9a-f]*\)$/\1/p' | tail -1)
+  release=$(release_script status | release_lines -n 's/^  \([0-9]\{8\}-[0-9]\{4\}-[0-9a-f]*\)$/\1/p' | tail -1)
   [[ "$release" == *"-$target" ]] || { echo "The newest release is ${release:-none}, not origin/main ($target). Run without --switch to build it." >&2; exit 1; }
 fi
 
@@ -102,7 +105,7 @@ expected=$(build_id "$release")
 [[ -n "$expected" ]] || { echo "Could not read the BUILD_ID of $release." >&2; exit 1; }
 
 step "Switching the site to $release"
-release_script "switch -Release $release" | sed 's/^/    /'
+release_script "switch -Release $release" | release_lines 's/^/    /'
 
 # The HTML names its build, and one of its scripts must load: a 200 alone can come from the old release.
 step "Checking $SITE serves $release"
