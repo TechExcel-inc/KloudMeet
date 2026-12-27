@@ -177,7 +177,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const quota = await checkAiSummaryQuota(memberId);
       if (quota) return quota;
-      if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
+      if (!lines.length) return apiJson({ code: 'TRANSCRIPT_REQUIRED', error: 'A transcript is required for AI Write' }, { status: 409, headers });
 
       if (planning) {
         // Proposal planning must work without a local Pilot or a reachable product catalog.

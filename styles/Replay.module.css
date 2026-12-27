@@ -4912,6 +4912,25 @@
 .writingDialog[data-improve] .writingActions {
   position: sticky; bottom: 0; padding: 12px 0; background: var(--km-surface); z-index: 1;
 }
+.writingDialog[data-improve] .summaryPilot > small { display: block; margin-top: 4px; }
+.improveFeedback {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--km-danger-text);
+  background: color-mix(in srgb, currentColor 9%, var(--km-surface));
+  font-size: 14px;
+  line-height: 1.4;
+}
+.writingFields .improveCard textarea[aria-invalid='true'] {
+  outline: 2px solid var(--km-danger-text);
+  outline-offset: 2px;
+}
 .improveSubject { font-size: 14px; overflow-wrap: anywhere; }
 .writingChecks .improveCard, .improveCard {
   border: 1px solid var(--km-border); border-radius: 10px;
