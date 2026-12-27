@@ -1,3 +1,4 @@
+import { pageDirection } from '@/lib/topicPage';
 import { openingDirection } from '@/lib/openingFrame';
 import { summaryDirection } from '@/lib/replayScenes';
 import { meetingSubject } from '@/lib/meetingSubject';
@@ -283,7 +284,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
           brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
-            direction: [summaryDirection, openingDirection, ...(source?.presentation && isSummaryLevel(type) ? [
+            direction: [summaryDirection, openingDirection, ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
               'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
               'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
               type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
@@ -313,7 +314,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const productContext = maps.length
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {

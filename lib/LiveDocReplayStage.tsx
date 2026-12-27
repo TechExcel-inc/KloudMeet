@@ -1,6 +1,8 @@
 'use client';
 
 import React from 'react';
+import { createPortal } from 'react-dom';
+import { ReplayPagePreview } from './livedoc/ReplayPagePreview';
 import { SpeakerCamera, type CameraClock } from './livedoc/SpeakerCamera';
 import { cameraAt, type SpeakerCameraClip } from './livedoc/cameraClips';
 import { ReplayBrief } from './ReplayBrief';
@@ -59,6 +61,7 @@ export function LiveDocReplayStage({
   viewerName,
   shots = [],
   coverWithShots = false,
+  preview,
   fill = false,
   fillClass,
   boxClass,
@@ -74,6 +77,7 @@ export function LiveDocReplayStage({
   shots?: ShareShot[];
   /** 有共享截图的时间段用图片盖住活文档，不再让共享视频挡住 */
   coverWithShots?: boolean;
+  preview?: { host: HTMLElement; frame: string; ms: number; onJump?: () => void };
   /** 占满容器高度 */
   fill?: boolean;
   /** fill 时的布局类（桌面限高、窄屏改回 16:9） */
@@ -281,6 +285,9 @@ export function LiveDocReplayStage({
 
   return (
     <div role="region" aria-label="LiveDoc" className={fill ? fillClass : boxClass} style={fill ? stageFillStyle : boxClass ? stageBoxStyle : stageStyle}>
+      {pageVisible && preview && info && src && createPortal(
+        <ReplayPagePreview key={preview.frame + ':' + preview.ms} src={src} recordingId={info.recordingId}
+          frame={preview.frame} ms={preview.ms} onJump={preview.onJump} />, preview.host)}
       {info && src && (
         <iframe
           ref={iframeRef}

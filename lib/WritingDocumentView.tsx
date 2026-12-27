@@ -1,5 +1,6 @@
 'use client';
 
+import { TopicPreview } from './TopicIllustration';
 import { CheckedReplayImage } from './CheckedReplayImage';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
@@ -63,7 +64,10 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
         data-reading-shot={showing ? '' : undefined}>
         <span className={s.docShotFrame}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={block.shot.url} onError={onError} alt={label} onLoad={()=>onDecoded?.(block.shot.url)} />
+          <img src={block.shot.url} onError={onError} alt={label} onLoad={event => {
+            event.currentTarget.dataset.topicCapture = 'ready';
+            onDecoded?.(block.shot.url);
+          }} />
           {showing && drawing?.layer}
           {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} clock={penClock} preview={drawing?.editing} />}
         </span>
@@ -73,7 +77,8 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
       <button key={key} type="button" className={s.writingDocThumb} title={t('replay.write.enlargeShot')}
         aria-label={`${t('replay.write.enlargeShot')}: ${label}`} onClick={() => setEnlarged({ shot: block.shot, seconds: block.seconds })}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={block.shot.url} onError={onError} alt="" loading="lazy" />
+        <img src={block.shot.url} onError={onError} alt="" loading="lazy"
+          onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />
         <span>{label}</span>
       </button>
     )}</CheckedReplayImage>;
@@ -137,6 +142,9 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
                   : <span className={s.writingPlayTime}>{time}</span>)}
               </div>
               {body(section)}
+              <TopicPreview page={section.page} language={doc.language} full={images === 'full'} index={section.index}
+                onSeek={onSeek} onPlay={onPlaySection ? () => onPlaySection(section.index)
+                  : start !== null && onSeek ? () => onSeek(start) : undefined} />
             </section>
           );
         })}

@@ -1,3 +1,13 @@
+export const assistantNames = {
+  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
+  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
+};
+
+export function draftAssistant(draft: unknown, route: unknown) {
+  return draft && typeof route === 'string' && Object.prototype.hasOwnProperty.call(assistantNames, route)
+    ? route as keyof typeof assistantNames : undefined;
+}
+
 export const improvementOptions = ['speakers', 'terms', 'visuals', 'product', 'other'] as const;
 export type ImprovementOption = (typeof improvementOptions)[number];
 export type Instructions = Partial<Record<ImprovementOption, string>>;

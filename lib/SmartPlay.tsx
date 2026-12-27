@@ -2,6 +2,8 @@
 
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
 import { CheckedReplayImage } from './CheckedReplayImage';
+import { TopicIllustration, TopicPreview } from './TopicIllustration';
+import { activePoint } from './topicPage';
 import { ReplayBrief } from './ReplayBrief';
 import { forwardTopics, workflowTrack } from './replayFlow';
 import { inspectReplayFrame } from './replayFrame';
@@ -89,6 +91,7 @@ export function SmartPlay({
   const pendingSeek = useRef<number | null>(null);
   const replayVisual = useRef<HTMLVideoElement>(null);
   const activeText = useRef<HTMLElement>(null);
+  const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   const activePhrase = useRef<HTMLElement>(null);
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
   const didPreload = useRef(new Set<number>());
@@ -132,13 +135,13 @@ export function SmartPlay({
   const viewed = useMemo(() => viewShots(shots), [shots]);
   const doc = useMemo(() => writingDocument({}, presentation, viewed), [presentation, viewed]);
   const queue = useMemo(() => playbackSections(doc), [doc]);
+  const sections = useMemo(() => doc.groups.flatMap(group => group.sections), [doc]);
   const sectionShots = useMemo(() => {
-    const sections = doc.groups.flatMap(group => group.sections);
     return slides.map((part, index) => {
       const start = part.startSec ?? 0;
       const span = Math.max(0, (part.endSec ?? start) - start);
       let offset = 0;
-      return (sections.find(section => section.index === index)?.blocks ?? []).flatMap(block => {
+      return sections[index].blocks.flatMap(block => {
         if (block.kind !== 'image') {
           offset += block.text.replace(/\s/g, '').length;
           return [];
@@ -148,7 +151,7 @@ export function SmartPlay({
         return [{ shot: block.shot, seconds: block.seconds, offset, fraction }];
       });
     });
-  }, [doc, slides]);
+  }, [sections, slides]);
   const { tokens, boundaries, phrases } = scripts[selection.index];
   const nearby = useMemo(() => sectionShots.slice(selection.index, selection.index + 2)
     .flatMap((items, i) => slides[selection.index + i].specShotId ? [] : items.map(item => item.shot))
@@ -299,8 +302,12 @@ export function SmartPlay({
   const elapsed = timestamps[selection.index] + progress * sectionSeconds;
   const sectionElapsed = pendingSeek.current ?? progress * sectionSeconds;
   const cover = showReplayCover(selection.index, slide, sectionElapsed, progress);
-  const blocks = useMemo(() => doc.groups.flatMap(group => group.sections)
-    .find(item => item.index === selection.index)?.blocks ?? [], [doc, selection.index]);
+  // The playback document is ungrouped, so topic order matches narration.
+  const section = sections[selection.index];
+  const blocks = section.blocks;
+  const illustration = section.page;
+  const focusPoint = illustration && phrase ? activePoint(illustration, slide.narration,
+    phrases.slice(0, phraseIndex + 1).reduce((size, p) => size + p.text.length, 0)) : undefined;
   const spoken = playSection?.lines[line];
   const block = spoken ? blocks[spoken.block] : undefined;
   const excerpt = phrase?.passage ?? (spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined);
@@ -602,6 +609,10 @@ export function SmartPlay({
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
+              preview={holdPage && page && pageHost && !hideDocument ? {
+                host: pageHost, frame: page.frame, ms: Math.round(docMs),
+                onJump: onJump && sourceSeconds !== null ? () => onJump(sourceSeconds) : undefined,
+              } : undefined}
               onFailure={onLiveDocFailure} onViewport={setViewport} onContentChange={setDocVisible}
               cameraClock={cameraTime ? { ...cameraTime, playing: playing && !buffering, rate } : null}
               clock={{
@@ -655,7 +666,11 @@ export function SmartPlay({
           </div>
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </div>}
-        {brief && !poster && !recap && (
+        {brief && !poster && !recap && (illustration?.points.length && !cameraTime ? <>
+          <TopicIllustration page={illustration} language={presentation.language} stage
+            number={selection.index + 1} total={slides.length} active={focusPoint} />
+          {showPlay && <ReplayPlayButton onPlay={toggle} />}
+        </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
             excerpt={summaryText || slide.narration || slide.bullets?.[0]?.text}
             decision={slide.decisions?.length === 1 ? slide.decisions[0] : undefined}
@@ -756,13 +771,17 @@ export function SmartPlay({
                       title={start === null ? screenLabel(presentation.language, shownAt) : t('replay.present.jump', { time: formatClock(shownAt) })}
                       onClick={() => start === null || !onJump ? playFrom(index, fraction) : onJump(shownAt)}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={shot.url} alt="" loading="lazy" onError={onError} />
+                      <img src={shot.url} alt="" loading="lazy" onError={onError}
+                        onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />
                     </button>
                     )}</CheckedReplayImage>
                   ))}
                 </span>;
               });
             })()}</p>
+            {active && liveDoc && <div ref={setPageHost} />}
+            <TopicPreview page={sections[index].page} language={presentation.language} index={index}
+              active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
           </section>
         );
       }), scriptHost)}

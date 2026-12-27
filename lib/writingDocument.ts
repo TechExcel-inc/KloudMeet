@@ -7,6 +7,7 @@
  * within a section), so the document shows a screen where playback shows it.
  */
 
+import { topicPage, type TopicPage } from './topicPage';
 import type { MeetingPresentation, PresentationSlide } from '@/lib/meetingPresentation';
 
 /** A shared-screen capture on the replay timeline. `key` identifies it across sections. */
@@ -47,6 +48,7 @@ export interface WritingSection<S extends WritingShot = WritingShot> {
   startSec: number | null;
   endSec: number | null;
   part?: WritingPart;
+  page?: TopicPage;
   blocks: WritingBlock<S>[];
 }
 
@@ -152,6 +154,7 @@ export function writingDocument<S extends WritingShot>(
     const part = laidOut && parts!.includes(slide.part ?? '') ? slide.part as WritingPart : undefined;
     return {
       index, title: slide.title, startSec: slide.startSec, endSec: slide.endSec, part,
+      page: isSpecType(writing.type) ? undefined : topicPage(slide),
       blocks: sectionBlocks(slide, slide.specShotId ? ordered.filter(shot => shot.key === String(slide.specShotId)) : sectionShots(slide, ordered, used), Boolean(part && CHECKLIST_PARTS.has(part))),
     };
   });

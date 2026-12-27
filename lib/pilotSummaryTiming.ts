@@ -1,12 +1,11 @@
 import { authFetch } from './kloudSession';
 import { isSummaryLevel, type WritingProduct, type WritingSuggestion } from './replayWriting';
 
+import { assistantNames } from './writingImprovements';
+
 const pilot = 'http://127.0.0.1:5197';
 
-export const assistantNames = {
-  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
-  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
-};
+export { assistantNames };
 export type Assistant = keyof typeof assistantNames;
 export const assistantIds = Object.keys(assistantNames) as Assistant[];
 export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: boolean };

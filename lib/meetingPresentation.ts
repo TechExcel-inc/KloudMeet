@@ -41,6 +41,8 @@ export interface PresentationSlide {
   /** Approved product evidence, separate from meeting captures. */
   specShotId?: number;
   workflow?: string[];
+  /** Selected excerpts for the illustrated version of this topic. */
+  visualPhrases?: string[];
   preferRecording?: boolean;
   visualCues?: import('./replayScenes').VisualCue[];
   kind: SlideKind;
@@ -75,6 +77,8 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  /** Assistant selected by the client when submitting an actual Pilot draft. */
+  writingAssistant?: keyof typeof import('./writingImprovements').assistantNames;
   openingFrame?: import('./openingFrame').OpeningFrame;
   /** Confirmed unusable by the writing pass. Uninspected captures remain eligible. */
   excludedShotIds?: number[];

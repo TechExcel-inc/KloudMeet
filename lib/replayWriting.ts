@@ -1,3 +1,4 @@
+import { visualPhrases } from './topicPage';
 import { workflow } from './writingImprovements';
 import { visualCues } from './replayScenes';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
@@ -623,7 +624,9 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     const startSec = sourceTimes.length ? Math.min(...sourceTimes) : snapToTranscript(section.startSec, offsets);
     const endSec = sourceTimes.length ? Math.max(...sourceTimes) : snapToTranscript(section.endSec, offsets);
     const cues = visualCues(events, section.visualCues, narration, startSec, endSec);
+    const points = improveVisuals && !section.part ? visualPhrases(section.visualPhrases, narration) : [];
     return [{
+      ...(points.length ? { visualPhrases: points } : {}),
       ...(cues.length && !section.part ? { visualCues: cues } : {}),
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),

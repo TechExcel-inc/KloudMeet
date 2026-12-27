@@ -1,0 +1,139 @@
+/* Only a decoded, inspected capture can displace the illustrated preview.
+   Lazy images, failed requests and empty sections keep their own visual. */
+section:has(img[data-topic-capture="ready"]) > .alternative { display: none; }
+.alternative { margin-top: 10px; max-width: 440px; }
+.alternative[data-full] { max-width: 760px; margin: 1.3em auto; }
+.preview {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.preview:hover, .preview:focus-visible { outline: 2px solid #9186ff; outline-offset: 2px; }
+.preview > .play {
+  position: absolute;
+  bottom: 6%;
+  left: 5%;
+  width: 6%;
+  height: auto;
+  color: var(--km-primary, #6253d1);
+  fill: currentColor;
+}
+.pageLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: 8px 6px 0 0;
+  padding: 5px 8px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--km-border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+button.pageLink { cursor: pointer; }
+.stage, .picture {
+  --tone: #5645ba;
+  --wash: #e4e1ff;
+  display: grid;
+  place-items: center;
+  container-type: size;
+  background: linear-gradient(122deg, var(--wash), #fafbff 72%);
+  overflow: hidden;
+  color: #192747;
+  text-align: start;
+  font-family: var(--km-font, system-ui), sans-serif;
+  pointer-events: none;
+}
+.stage { position: absolute; inset: 0; }
+.picture { width: 100%; aspect-ratio: 2; border-radius: 10px; }
+.stage[data-theme='teal'], .picture[data-theme='teal'] { --tone: #087579; --wash: #cff2ec; }
+.stage[data-theme='amber'], .picture[data-theme='amber'] { --tone: #a04c27; --wash: #ffe8d8; }
+.sheet {
+  display: grid;
+  width: min(90cqw, 180cqh);
+  gap: 2.4cqh;
+  container-type: inline-size;
+}
+.stage .sheet { margin-bottom: 12cqh; width: min(86cqw, 167cqh); }
+.meta {
+  display: flex;
+  align-items: baseline;
+  gap: 1em;
+  color: var(--tone);
+  font-weight: 650;
+  font-size: 3.4cqw;
+  line-height: 1.3;
+}
+.meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta span:last-child { margin-left: auto; font-variant-numeric: tabular-nums; flex: none; }
+.title, .point span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.title { margin-top: 1.3cqw; font-size: 5cqw; font-weight: 750; line-height: 1.2; letter-spacing: -.015em; }
+.map { display: grid; grid-template-columns: 34% 66%; align-items: center; color: var(--tone); }
+.map[data-single] { display: flex; justify-content: center; }
+.hub { width: 100%; height: auto; }
+.map[data-single] .hub { width: 34%; }
+.points { display: grid; grid-auto-rows: 1fr; gap: 1.2cqw; }
+.point {
+  box-sizing: border-box;
+  height: 9.1cqw;
+  display: flex;
+  align-items: center;
+  gap: 1.8cqw;
+  padding: 0 2cqw;
+  border: 1px solid #17285414;
+  border-radius: 2.2cqw;
+  background: #ffffffdb;
+  box-shadow: 0 .6cqw 1.5cqw #15244608;
+  font-size: 3.35cqw;
+  line-height: 1.18;
+  font-weight: 600;
+}
+.point span { color: #223253; }
+.point svg { flex: none; width: 4.6cqw; height: 4.6cqw; }
+.point[data-lit] { background: var(--tone); border-color: transparent; color: white; }
+.point[data-lit] span { color: white; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='standard']:not([data-paused]) .stage .point {
+    transition: background-color .22s, transform .22s;
+  }
+  [data-motion='standard'] .stage .point[data-lit] { transform: translateX(1cqw); }
+}
+
+.document {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  margin-top: 10px;
+  border-radius: 10px;
+}
+.document:not([data-doc-ready]) {
+  position: absolute;
+  width: 320px;
+  visibility: hidden;
+  pointer-events: none;
+}
+.document iframe, .document button {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.document iframe { pointer-events: none; }
+.document button { cursor: pointer; }
+section:has(.document[data-doc-ready]) > .alternative { display: none; }

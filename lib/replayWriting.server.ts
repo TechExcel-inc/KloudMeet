@@ -1,3 +1,5 @@
+import { pageDirection } from './topicPage';
+import { draftAssistant } from './writingImprovements';
 import { summaryDirection } from './replayScenes';
 import { openingDirection, readOpening } from './openingFrame';
 import { reuseEditionVisuals, withEditionVisuals } from './editionVisuals';
@@ -257,6 +259,7 @@ export async function generateReplayWriting(
     disableAfterSuccess?: string[];
     productContext?: string;
     pilotDraft?: unknown;
+    pilotRoute?: unknown;
     suggestedTopic?: boolean;
     suggested?: boolean;
     meetingSeconds?: number;
@@ -324,7 +327,7 @@ export async function generateReplayWriting(
         ? 'Use one consistent language for requirements and tests. Preserve exact UI strings, error messages and quoted acceptance criteria in their original language where needed for verification.'
         : 'Retain meaningful passages in another language when the source uses it and the original wording matters. Do not add translations or duplicate content.');
     const summary = isSummaryLevel(options.type) || options.type === 'recap';
-    const system = `${improvement} ${WRITER_PROMPT} ${summary ? openingDirection + ' ' + summaryDirection : ''} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
+    const system = `${improvement} ${WRITER_PROMPT} ${summary ? [openingDirection,summaryDirection,options.improveVisuals ? pageDirection : ''].join(' ') : ''} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${scope}`;
     // A write longer than one AI answer can hold is written in parts, each from its own stretch of
     // the meeting, and the parts' sections are put together in order.
     const parts = options.auto || previous ? 1 : Math.ceil(minutes / WRITING_PART_MINUTES);
@@ -335,6 +338,8 @@ export async function generateReplayWriting(
       : await callSummaryAI(system, prompt, options.auto ? 8100 : tokenBudget);
     let presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
     if (!presentation) throw new Error('AI returned no usable recap');
+    const route = draftAssistant(options.pilotDraft, options.pilotRoute);
+    if (route) presentation.writingAssistant = route;
     if (summary) {
       presentation.slides = forwardTopics(presentation.slides, lines);
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);

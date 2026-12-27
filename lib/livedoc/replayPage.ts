@@ -29,3 +29,10 @@ export function nextPageState(state: PageState, event: ReturnType<typeof replayP
   if (state === 'viewport' || state === 'noViewport') return event.visible ? state : 'noViewport';
   return event.visible ? 'page' : 'empty';
 }
+
+/** The inline viewer must confirm the exact recording, document revision,
+ * page and paused instant shown on stage. Ready alone can mean a blank page. */
+export function previewMatches(message: unknown, recordingId: number, frame: string, ms: number) {
+  const event = replayPageMessage(message, recordingId);
+  return event?.kind === 'viewport' && event.view?.frame === frame && Math.abs(event.view.ms - ms) <= 1;
+}

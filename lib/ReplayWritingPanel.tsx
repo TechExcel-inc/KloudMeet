@@ -516,7 +516,7 @@ export function ReplayWritingPanel({
       const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, undefined,
         () => setPilotPhase('composing'));
       rememberAssistant();
-      return { ...settings, pilotDraft };
+      return { ...settings, pilotDraft, pilotRoute: assistant };
     } catch (error) {
       if (error instanceof PilotApprovalError) setApprovalIssue(error.reason);
       else if (!controller.signal.aborted) setPilotFailed(true);
@@ -666,6 +666,7 @@ export function ReplayWritingPanel({
         checks = ['other'];
         prompts.other = item?.prompt || brief?.description || '';
       } else if (canReviewProduct) checks = ['product'];
+      else if (!checks.length && !isSpec(item)) checks = ['visuals'];
     }
     const suggestion = mode === 'new' && brief && availableSuggestions.find(row => row.id === brief.id);
     const prior = suggestion && suggestionSource(suggestion);
@@ -1778,6 +1779,8 @@ export function ReplayWritingPanel({
             <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
             <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
           </details>}
+          {current.presentation?.writingAssistant && assistantIds.includes(current.presentation.writingAssistant) &&
+            <span className={s.muted}><Sparkles size={14} aria-hidden="true" /> {assistantNames[current.presentation.writingAssistant]}</span>}
           {current.description && <p className={s.muted}>{current.description}</p>}
           {current.pdf && <div className={s.writingPdfAttachment}>
             <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel} onClick={() => {
