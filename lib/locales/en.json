@@ -1295,6 +1295,8 @@
   "replay.write.voice.marin": "Marin",
   "replay.write.voice.cedar": "Cedar",
   "replay.write.voiceSelected": "Narration voice · {voice}",
+  "replay.write.slideCount": "{n} slides",
+  "replay.write.playLength": "About {n} min",
   "replay.write.writer": "Writer",
   "replay.write.eadSoon": "EAD Pilot (coming soon)",
   "replay.write.cancel": "Cancel",

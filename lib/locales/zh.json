@@ -2064,6 +2064,8 @@
   "replay.write.startFailed": "无法开始 AI Write，请重试。",
   "replay.write.managersCreate": "只有会议管理员可以新建 AI 写作。",
   "replay.write.voiceSelected": "旁白声音 · {voice}",
+  "replay.write.slideCount": "{n} 页",
+  "replay.write.playLength": "约 {n} 分钟",
   "replay.write.language.autoPill": "{language} · 自动",
   "replay.write.menu.changeSave": "修改与保存",
   "replay.write.menu.play": "播放",

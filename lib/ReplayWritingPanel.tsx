@@ -23,7 +23,7 @@ import {
   type ReplayWriting, type SummaryLevel, type WritingBrief, type WritingProduct, type WritingLanguage, type WritingSuggestion, type WritingType, type WritingVoice, type WritingLength,
 } from '@/lib/replayWriting';
 import { PlaybackLanguages, WritingLanguageSelect } from '@/lib/WritingLanguageSelect';
-import type { MeetingPresentation } from '@/lib/meetingPresentation';
+import { slideSeconds, type MeetingPresentation } from '@/lib/meetingPresentation';
 import type { ShareShot } from '@/lib/shareShot';
 import { writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
@@ -1217,6 +1217,7 @@ export function ReplayWritingPanel({
     isSummaryLevel(item.type) ? t('replay.write.kind.' + item.type) :
       item.type ? t('replay.write.type.' + item.type) : item.suggestedTopic && t('replay.write.group.engineering'),
     item.product?.name, item.id === selected && current?.presentation ? null : languageLabel(item),
+    item.presentation ? t('replay.write.slideCount', { n: item.presentation.slides.length }) : null,
   ].filter(Boolean).join(' · ');
   function chooseItem(id: string) {
     if (id !== selected && activeWriting) onReturn();
@@ -1340,9 +1341,8 @@ export function ReplayWritingPanel({
             <div className={s.editionTags} role="group" aria-label={t('replay.write.saved.playback')}>
               {playbackDetails.map(({ item, details }) => <button key={item.id} type="button" aria-pressed={item.id === selected}
                 aria-description={details} onClick={() => chooseItem(item.id)}>
-                {item === original && editionLanguage(item) !== 'auto'
-                  ? t('replay.write.language.autoPill', { language: languageLabel(item) })
-                  : languageLabel(item)}
+                {item.id === selected && <Check aria-hidden="true" />}
+                {languageLabel(item)}
                 <span className={s.playbackDetails} aria-hidden="true">{details}</span>
               </button>)}
               {groups.jobs.map(item => <button key={item.id} type="button" aria-pressed={item.id === selected}
@@ -1747,9 +1747,6 @@ export function ReplayWritingPanel({
 
       {showingTranscript ? transcript : current?.presentation ? (
         <div className={s.scroll + ' ' + s.writingContent}>
-          <div className={s.writingHeading}>
-            <h2>{writeName(current)}</h2>
-          </div>
           {/* The type is in the write picker above; only the product and its spec filing stay here */}
           {current.type && current.product && <dl className={s.writingProps}>
             {current.product && <><dt>{t('replay.write.prop.product')}</dt><dd>{current.product.name}</dd></>}
@@ -1787,16 +1784,16 @@ export function ReplayWritingPanel({
           </button>}
           {presenting ? <>
             <div className={s.writingPlayRow}>
-              {/* SmartPlay mounts its AI Play / Pause button here, beside the narration voice. */}
+              {/* SmartPlay mounts its AI Play / Pause button here, beside how long it plays. */}
               <div ref={playbackHostRef} className={s.writingPlayHost} />
-              <span className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</span>
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
             </div>
           </> : (
             <div className={s.writingPlayRow}>
               <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {
                 if (current.presentation) onSmartPlay(current.id, current.presentation);
               }}><Play aria-hidden="true" /><span>{t('replay.write.aiPlay')}</span></button>
-              <span className={s.muted}>{t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}</span>
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
             </div>
           )}
           {presenting ? (
@@ -1835,4 +1832,11 @@ export function ReplayWritingPanel({
       )}
     </div>
   );
+}
+
+/** How long AI Play runs, in whole minutes; older writes have no stored seconds per slide. */
+function playMinutes(presentation: MeetingPresentation): number {
+  const seconds = presentation.slides.reduce((sum, slide) =>
+    sum + (Number.isFinite(slide.seconds) ? slide.seconds : slideSeconds(slide)), 0);
+  return Math.max(1, Math.round(seconds / 60));
 }

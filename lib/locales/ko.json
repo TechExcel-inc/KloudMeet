@@ -2078,6 +2078,8 @@
   "replay.write.startFailed": "AI Write를 시작하지 못했습니다. 다시 시도하세요.",
   "replay.write.managersCreate": "회의 관리자만 AI 작성을 만들 수 있습니다.",
   "replay.write.voiceSelected": "내레이션 음성 · {voice}",
+  "replay.write.slideCount": "{n}페이지",
+  "replay.write.playLength": "약 {n}분",
   "replay.write.language.autoPill": "{language} · 자동",
   "replay.write.menu.changeSave": "수정 및 저장",
   "replay.write.menu.play": "재생",
