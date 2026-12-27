@@ -923,7 +923,8 @@ export function MeetingDocumentPipPanel({
               </button>
             </div>
           ) : null}
-          <div className={styles.pill}>
+          {/* In the browser's mini window the window is the frame; only the desktop app's see-through window needs the pill's own. */}
+          <div className={`${styles.pill}${getDesktopMiniWindow() ? '' : ` ${styles.pillFlush}`}`}>
             {showMiniControls ? (
               renderControls(true)
             ) : (
@@ -933,7 +934,8 @@ export function MeetingDocumentPipPanel({
                     e.id === 'local' ? room.localParticipant : room.remoteParticipants.get(e.id);
                   const z = { zIndex: COLLAPSED_MAX - i + 1 };
                   const personClass = `${styles.pillPerson} ${styles[`tone${avatarToneById.get(e.id) ?? 0}`]}`;
-                  const mark = isSharer(e.id);
+                  // The share thumbnail already says who is sharing; the avatar badge only shows without it.
+                  const mark = isSharer(e.id) && !shareVideo;
                   if (!participant) {
                     return (
                       <div key={e.id} className={personClass} style={z}>
