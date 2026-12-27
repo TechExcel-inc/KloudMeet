@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import {
   activeCamera,
   cueAt,
+  passageCue,
   sceneAt,
   representativeShot,
   visualCues,
@@ -105,4 +106,29 @@ test('active camera switches with the speaker, holds through silence and drops s
   expect(activeCamera([a, { ...b, isSpeaking: false }], 'b')?.identity).toBe('b');
   expect(activeCamera([a], 'b')).toBe(a);
   expect(activeCamera([], 'a')).toBeUndefined();
+});
+
+test('a page follows the spoken passage and releases it for the next sentence', () => {
+  const picks = [{sec:4,page:5,phrase:'Sign in'}, {sec:18,shot:4,phrase:'Checklist'}];
+  expect(passageCue(picks, 'Sign in. Checklist.', .05, 'Checklist.')?.shot).toBe(4);
+  expect(passageCue(picks, 'Sign in. Checklist.', .86, 'Sign in.')?.page).toBe(5);
+  expect(passageCue(picks, 'Sign in. Checklist.', .86, 'An unrelated point')).toBeUndefined();
+});
+
+test('an image rejected by the writer cannot be selected as evidence; uninspected ones survive', () => {
+  const evidence: Event[] = [
+    {kind:'screen',shot:12,sec:0,elements:[]}, {kind:'screen',shot:13,sec:1},
+  ];
+  const write = buildReplayWriting(
+    {sections:[{title:'Topic',text:'We discussed the schedule',sourceLineIds:[1,2],visualCues:[{sec:0},{sec:1}]}]},
+    [{id:1,speakerName:'Lee',offsetSeconds:0,content:'Schedule',evidence},{id:2,speakerName:'Lee',offsetSeconds:5,content:'After'}],
+    'Summary',
+  );
+  expect(write?.excludedShotIds).toEqual([12]);
+  expect(write?.slides[0].visualCues).toEqual([{sec:1,shot:13}]);
+});
+
+test('a rejected capture never extends a previous open or overlapping capture into a new scene', () => {
+  const shots = [{startMs:0,endMs:25000,url:'before'}, {startMs:5000,endMs:16000,url:'idle'}];
+  expect(representativeShot(shots,8000,12000,new Set(['idle']))).toBeUndefined();
 });

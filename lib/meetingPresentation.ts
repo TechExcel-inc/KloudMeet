@@ -76,6 +76,8 @@ export interface PresentationSlide {
 
 export interface MeetingPresentation {
   openingFrame?: import('./openingFrame').OpeningFrame;
+  /** Confirmed unusable by the writing pass. Uninspected captures remain eligible. */
+  excludedShotIds?: number[];
   /** Recording-scoped chapters, never written over the meeting-wide summary. */
   segmentSummary?: StructuredSummary;
   version: number;

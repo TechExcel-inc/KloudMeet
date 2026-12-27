@@ -19,6 +19,7 @@ import { hasNoMedia, silenceUrl } from '@/lib/liveNotes';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { loadPresentation, loadSegmentPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
 import { SHOT_KIND, shotAnchor, type ShareShot } from '@/lib/shareShot';
+import { MEDIA_LIFETIME_SECONDS } from '@/lib/replayMedia';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
 import { isSceneKind, type Scene } from '@/lib/replayScenes';
 import { isInternalMember } from '@/lib/internalStaff.server';
@@ -138,7 +139,7 @@ export async function GET(
           Bucket: process.env.S3_BUCKET!,
           Key: recording.storageKey,
         });
-        streamUrl = await getSignedUrl(s3, command, { expiresIn: 3600 });
+        streamUrl = await getSignedUrl(s3, command, { expiresIn: MEDIA_LIFETIME_SECONDS });
       } catch (e) {
         console.error('[replay summary] S3 presign failed:', e);
       }
@@ -167,7 +168,7 @@ export async function GET(
           const url = await getSignedUrl(
             s3,
             new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),
-            { expiresIn: 3600 },
+            { expiresIn: MEDIA_LIFETIME_SECONDS },
           );
           if (section.kind === 'camera' && section.endMs !== null) {
             const memberId = parseKloudMemberIdFromIdentity(section.userId);
@@ -198,7 +199,7 @@ export async function GET(
         const url = await getSignedUrl(
           s3,
           new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),
-          { expiresIn: 3600 },
+          { expiresIn: MEDIA_LIFETIME_SECONDS },
         );
         shots.push({
           id: section.id,
@@ -209,6 +210,11 @@ export async function GET(
       } catch (e) {
         console.error('[replay summary] S3 presign failed for shot', section.id, e);
       }
+    }
+
+    if (req.nextUrl.searchParams.get('media') === '1') {
+      return apiJson({ recording: { id: recording.id, streamUrl, shots, livedoc } },
+        { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     // AI Taking Notes: the AI presentation of the meeting. It is made when the session ends; if

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { MeetingPresentation } from './meetingPresentation';
 import type { ShareShot } from './shareShot';
 import { openingCapture } from './openingFrame';
@@ -7,9 +7,9 @@ import { authFetch } from './kloudSession';
 
 const noPreloads: ShareShot[] = [];
 
-export function useOpeningFrame(p: MeetingPresentation, shots: ShareShot[], recording: string, write: string, enabled: boolean) {
+export function useOpeningFrame(p: MeetingPresentation, shots: ShareShot[], recording: string, write: string, enabled: boolean, rejected: ReadonlySet<string>) {
   const [failed, setFailed] = useState<Set<string>>(()=>new Set());
-  const capture = useMemo(()=>openingCapture(p,shots,failed),[p,shots,failed]);
+  const capture = useMemo(()=>openingCapture(p,shots,new Set([...rejected,...failed])),[p,shots,rejected,failed]);
   const [reference,setReference] = useState<string|null>();
   const lookup = enabled && !capture;
   useEffect(()=>{
@@ -28,6 +28,10 @@ export function useOpeningFrame(p: MeetingPresentation, shots: ShareShot[], reco
   },[lookup,recording,write]);
   const image = capture ?? (reference && !failed.has(reference) ? {url:reference,startMs:0,endMs:null} : undefined);
   const status = useShotCache(enabled ? image : undefined, noPreloads, recording);
-  const reject = (url: string) => setFailed(old=>new Set([...old,url]));
+  const reject = useCallback((url: string) => setFailed(old=>old.has(url) ? old : new Set([...old,url])), []);
+  const url = image?.url;
+  useEffect(() => {
+    if (enabled && url && (status === 'failed' || status === 'empty')) reject(url);
+  }, [enabled, url, status, reject]);
   return {preview: status === 'ready' ? image?.url : undefined, reject, failed};
 }

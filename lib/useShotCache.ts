@@ -34,13 +34,9 @@ async function inspect(image: HTMLImageElement, url: string, endpoint?: string):
       URL.revokeObjectURL(objectUrl);
     }
   } catch {
-    // A legacy server may only support display via the signed link.
-    image.removeAttribute('crossorigin');
-    image.src = url;
-    return image.decode().then(
-      () => 'ready' as const,
-      () => 'failed' as const,
-    );
+    // A cross-origin display-only retry would bypass inspection. Leave
+    // the passage visible until a checked capture is available.
+    return 'failed';
   }
 }
 
@@ -113,7 +109,7 @@ export function useRejectedShots(shots: readonly ShareShot[], recordingKey: stri
       for (let i = 0; current && i < shots.length; i += 3) {
         await Promise.all(shots.slice(i, i + 3).map(async shot => {
           const status = await preload(shot, recordingKey).pending;
-          if (current && status === 'empty') {
+          if (current && (status === 'empty' || status === 'failed')) {
             setRejected(old => old.has(shot.url) ? old : new Set([...old, shot.url]));
           }
         }));

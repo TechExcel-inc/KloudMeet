@@ -8,6 +8,7 @@ export function ReplayBrief({
   title,
   speaker,
   excerpt,
+  highlight,
   decision,
   todo,
   number,
@@ -17,6 +18,7 @@ export function ReplayBrief({
   title: string;
   speaker?: string;
   excerpt?: string;
+  highlight?: string;
   decision?: string;
   todo?: string;
   number?: number;
@@ -31,6 +33,8 @@ export function ReplayBrief({
       label && name.trim() === label ? text : all,
     );
   const detail = excerpt?.trim();
+  const phrase = highlight?.trim();
+  const at = phrase && detail ? detail.indexOf(phrase) : -1;
   const action = [decision, todo].find((text) => text && text !== topic && !detail?.includes(text));
   return (
     <div className={s.brief}>
@@ -45,7 +49,11 @@ export function ReplayBrief({
           ) : null}
         </div>
         <h3>{topic || detail}</h3>
-        {topic && detail && topic !== detail && <p key={detail}>{detail}</p>}
+        {topic && detail && topic !== detail && <p key={detail}>
+          {phrase && at >= 0 ? <>
+            {detail.slice(0, at)}<mark key={at}>{phrase}</mark>{detail.slice(at + phrase.length)}
+          </> : detail}
+        </p>}
         {action && (
           <div className={s.point} data-todo={action === todo || undefined}>
             {action === todo ? (

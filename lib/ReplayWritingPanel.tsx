@@ -1805,7 +1805,7 @@ export function ReplayWritingPanel({
           )}
           {presenting ? (
             <div ref={scriptHostRef} className={s.smartScript} aria-label={t('replay.write.script')} />
-          ) : currentDocument && <WritingDocumentView doc={currentDocument} images="thumbnail" onSeek={onSeek} />}
+          ) : currentDocument && <WritingDocumentView recordingKey={recordingKey} doc={currentDocument} images="thumbnail" onSeek={onSeek} />}
           <p className={s.muted}>{t('replay.aiNote')}</p>
         </div>
       ) : current?.status === 'GENERATING' ? (

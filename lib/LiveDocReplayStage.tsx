@@ -16,6 +16,7 @@ import {
 } from './livedoc/client';
 import { shotAt, upcomingShots, type ShareShot } from './shareShot';
 import { useShotCache } from './useShotCache';
+import { inspectReplayFrame } from './replayFrame';
 
 /** What the replay API returns for a LiveDoc Full recording. */
 export interface LiveDocReplayInfo {
@@ -36,6 +37,7 @@ export interface LiveDocReplayClock {
   playing: boolean;
   rate: number;
   seekId: number;
+  page?: number;
 }
 
 const TICK_MS = 200;
@@ -93,6 +95,7 @@ export function LiveDocReplayStage({
   const [src, setSrc] = React.useState<string | null>(null);
   const [ready, setReady] = React.useState(false);
   const [page, setPage] = React.useState<PageState>('empty');
+  const [pageNumber, setPageNumber] = React.useState<number>();
   const [loadedScreen, setLoadedScreen] = React.useState<string>();
   const [error, setError] = React.useState<string | null>(null);
   const [mediaClock, setMediaClock] = React.useState({ seconds: 0, playing: false, rate: 1 });
@@ -175,6 +178,8 @@ export function LiveDocReplayStage({
       const eventPage = recordingId && replayPageMessage(data, recordingId);
       if (eventPage) {
         setPage(previous => nextPageState(previous, eventPage));
+        setPageNumber(eventPage.kind === 'page' ? eventPage.number :
+          eventPage.view ? Number(eventPage.view.frame.split(':').pop()) : undefined);
         if (eventPage.kind === 'viewport') onViewport?.(eventPage.view);
         else if (!eventPage.visible) onViewport?.(null);
       } else if (data?.type === 'Kloud-ReplayReady') {
@@ -192,6 +197,7 @@ export function LiveDocReplayStage({
     readyRef.current = false;
     setReady(false);
     setPage('empty');
+    setPageNumber(undefined);
     return () => onViewport?.(null);
   }, [src, onViewport]);
 
@@ -235,11 +241,9 @@ export function LiveDocReplayStage({
   const showDocument = !!info && onscreenMs >= 0;
   // Screen share: full view while one was on, kept on the clock (muted: the voice is the media)
   const shot = shotAt(shots, playbackMs);
-  const screen =
-    shot && coverWithShots
-      ? null
-      : (info?.screens.find((sc) => onscreenMs >= sc.startMs && (sc.endMs === null || onscreenMs < sc.endMs)) ?? null);
-  const shownShot = screen ? null : shot;
+  const sourceScreen = info?.screens.find(sc => onscreenMs >= sc.startMs &&
+    (sc.endMs === null || onscreenMs < sc.endMs));
+  const shownShot = sourceScreen && !coverWithShots ? null : shot;
   const preload = React.useMemo(
     () => upcomingShots(shots, playbackMs, 3),
     [shots, playbackMs],
@@ -247,8 +251,17 @@ export function LiveDocReplayStage({
   const shotState = useShotCache(shownShot, preload, recordingKey);
   const [failedShot, setFailedShot] = React.useState<string>();
   const displayShotUrl = shotState === 'ready' && shownShot?.url !== failedShot ? shownShot?.url : undefined;
-  const pageVisible = showDocument && ready && !error && (page === 'page' || page === 'viewport');
-  const contentVisible = screen ? loadedScreen === screen.url : shownShot ? !!displayShotUrl : pageVisible;
+  const screen = displayShotUrl || clock?.page ? null : sourceScreen;
+  const pageVisible = showDocument && ready && !error && (page === 'page' || page === 'viewport') &&
+    (!clock?.page || clock.page === pageNumber) && !screen && !displayShotUrl;
+  const contentVisible = screen ? loadedScreen === screen.url : !!displayShotUrl || pageVisible;
+  const lastCheck = React.useRef(-1);
+  const checkScreen = (video: HTMLVideoElement, force = false) => {
+    if (!screen || video.readyState < 2 || video.seeking) return;
+    if (!force && Math.abs(video.currentTime - lastCheck.current) < .8) return;
+    lastCheck.current = video.currentTime;
+    setLoadedScreen(inspectReplayFrame(video) === true ? undefined : screen.url);
+  };
   const showBrief = !contentVisible;
   React.useEffect(() => {
     onContentChange?.(contentVisible);
@@ -273,16 +286,19 @@ export function LiveDocReplayStage({
           ref={iframeRef}
           src={src}
           title="LiveDoc replay"
-          aria-hidden={!pageVisible || !!screen || !!shownShot}
-          tabIndex={pageVisible && !screen && !shownShot ? 0 : -1}
-          style={{ ...fillStyle, border: 0, ...(!pageVisible || screen || shownShot ? { opacity: 0, pointerEvents: 'none' } : {}) }}
+          aria-hidden={!pageVisible}
+          tabIndex={pageVisible ? 0 : -1}
+          style={{ ...fillStyle, border: 0, ...(!pageVisible ? { opacity: 0, pointerEvents: 'none' } : {}) }}
           allow="autoplay *; fullscreen *; microphone 'none'"
           sandbox="allow-scripts allow-same-origin allow-popups"
         />
       )}
       {screen && (
         <video key={screen.url} ref={screenRef} src={screen.url} muted playsInline preload="auto"
-          onLoadedData={() => setLoadedScreen(screen.url)} onError={() => setLoadedScreen(undefined)}
+          onLoadedData={e => checkScreen(e.currentTarget, true)}
+          onSeeked={e => checkScreen(e.currentTarget, true)}
+          onTimeUpdate={e => checkScreen(e.currentTarget)}
+          onError={() => setLoadedScreen(undefined)}
           style={{ ...fillStyle, objectFit: 'contain', background: '#000', opacity: contentVisible ? 1 : 0 }} />
       )}
       {displayShotUrl && (

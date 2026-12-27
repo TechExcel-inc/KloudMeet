@@ -1,5 +1,6 @@
 'use client';
 
+import { CheckedReplayImage } from './CheckedReplayImage';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
@@ -28,8 +29,9 @@ export function viewShots(shots: readonly ShareShot[] | undefined): ViewShot[] {
  * document from there; `cue` is the sentence being read and its screenshot, and `marks` the
  * drawings played over screenshots (by screenshot key).
  */
-export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, marks, paused = false, drawing, penClock, onDecoded }: {
+export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, onPlaySection, marks, paused = false, drawing, penClock, onDecoded }: {
   doc: WritingDocument<ViewShot>;
+  recordingKey?: string;
   images: 'thumbnail' | 'full';
   onSeek?: (seconds: number) => void;
   cue?: PlaybackCue | null;
@@ -49,30 +51,32 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
     if (enlarged && !viewer.current?.open) viewer.current?.showModal();
   }, [enlarged]);
 
+  const enlargedShot = enlarged && doc.groups.flatMap(g => g.sections).flatMap(s => s.blocks)
+    .find(b => b.kind === 'image' && b.shot.key === enlarged.shot.key);
   function figure(block: Extract<WritingBlock<ViewShot>, { kind: 'image' }>, key: number, reading: PlaybackCue | null) {
     const label = screenLabel(doc.language, block.seconds);
     const showing = reading?.image === key;
     const plan = showing ? marks?.get(block.shot.key) : undefined;
-    if (images === 'full') return (
+    return <CheckedReplayImage key={key} shot={block.shot} recordingKey={recordingKey}>
+      {onError => images === 'full' ? (
       <figure key={key} className={showing ? `${s.writingDocFigure} ${s.docPlayShot}` : s.writingDocFigure}
         data-reading-shot={showing ? '' : undefined}>
         <span className={s.docShotFrame}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={block.shot.url} alt={label} onLoad={()=>onDecoded?.(block.shot.url)} />
+          <img src={block.shot.url} onError={onError} alt={label} onLoad={()=>onDecoded?.(block.shot.url)} />
           {showing && drawing?.layer}
           {plan && reading && <DocShotMarks plan={plan} line={reading.line} paused={paused} clock={penClock} preview={drawing?.editing} />}
         </span>
         <figcaption>{label}</figcaption>
       </figure>
-    );
-    return (
+    ) : (
       <button key={key} type="button" className={s.writingDocThumb} title={t('replay.write.enlargeShot')}
         aria-label={`${t('replay.write.enlargeShot')}: ${label}`} onClick={() => setEnlarged({ shot: block.shot, seconds: block.seconds })}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={block.shot.url} alt="" loading="lazy" />
+        <img src={block.shot.url} onError={onError} alt="" loading="lazy" />
         <span>{label}</span>
       </button>
-    );
+    )}</CheckedReplayImage>;
   }
 
   /** A block's text, with the sentence being read marked. */
@@ -158,7 +162,7 @@ export function WritingDocumentView({ doc, images, onSeek, cue, onPlaySection, m
           onClick={() => viewer.current?.close()}><X aria-hidden="true" /></button>
       </header>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={enlarged.shot.url} alt={screenLabel(doc.language, enlarged.seconds)} />
+      <img src={enlargedShot?.kind === 'image' ? enlargedShot.shot.url : enlarged.shot.url} onError={() => viewer.current?.close()} alt={screenLabel(doc.language, enlarged.seconds)} />
     </dialog>}
   </>;
 }

@@ -19,7 +19,7 @@ export function readOpening(value: unknown, lines: readonly EvidenceLine[]): Ope
   if (!value || typeof value !== 'object') return;
   const data = value as Record<string, unknown>;
   const shotId = typeof data.shotId === 'number' && Number.isSafeInteger(data.shotId) &&
-    lines.some(line => line.evidence?.some(e => e.kind === 'screen' && e.shot === data.shotId)) ? data.shotId : undefined;
+    lines.some(line => line.evidence?.some(e => e.kind === 'screen' && e.shot === data.shotId && e.elements?.length !== 0)) ? data.shotId : undefined;
   const clean = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 140) || undefined : undefined;
   const illustration = Array.isArray(data.illustration)
     ? [...new Set(data.illustration.filter((v): v is Subject => subjects.includes(v)))].slice(0,3) : [];
@@ -55,7 +55,14 @@ export function openingCapture(p: MeetingPresentation, shots: readonly ShareShot
     if (slide.startSec == null) continue;
     const start = slide.startSec*1000;
     const end = Math.max(start+1,(slide.endSec ?? slide.startSec)*1000);
-    const match = representativeShot(usable, start, end);
+    // Prefer a phrase grounded in an inspected screen, even when an
+    // unrelated desktop was on screen for more of the introduction.
+    for (const cue of slide.visualCues ?? []) {
+      if (!cue.shot || !cue.phrase || !slide.narration.includes(cue.phrase)) continue;
+      const illustrated = usable.find(item => item.id === cue.shot);
+      if (illustrated) return illustrated;
+    }
+    const match = representativeShot(shots, start, end, excluded);
     if (match) return match;
   }
   // Older summaries sometimes omit source times, or describe a demo just before sharing starts.

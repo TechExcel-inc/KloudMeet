@@ -70,6 +70,13 @@
   text-wrap: balance;
   color: #314564;
 }
+.body mark {
+  color: #202777;
+  border-radius: .16em;
+  background: linear-gradient(#e1e5ff, #d7dffc) left bottom / 100% 92% no-repeat;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
 .point {
   display: flex;
   align-items: center;
@@ -114,9 +121,19 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  [data-motion='standard'] .body mark {
+    animation: emphasize 260ms ease-out;
+  }
+  [data-paused] .body mark {
+    animation: none;
+  }
   [data-motion='standard'] .body p {
     animation: settle 230ms ease-out;
   }
+}
+@keyframes emphasize {
+  from { background-size: 0 92%; }
+  to { background-size: 100% 92%; }
 }
 @keyframes settle {
   from {

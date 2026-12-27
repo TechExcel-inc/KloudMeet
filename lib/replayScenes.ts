@@ -25,7 +25,7 @@ export function visualCues(
   if (start == null) return [];
   const candidates = events.filter(
     (e) =>
-      ((e.kind === 'document' && e.page) || (e.kind === 'screen' && e.shot)) &&
+      ((e.kind === 'document' && e.page) || (e.kind === 'screen' && e.shot && e.elements?.length !== 0)) &&
       e.sec <= (end ?? start) + 2 &&
       (e.until ?? e.sec + 2) > start,
   );
@@ -79,6 +79,17 @@ export function cueAt(cues: VisualCue[] | undefined, narration: string, progress
   return current;
 }
 
+/** A phrase on the current page beats an estimated timestamp. A phrase
+ * from a different sentence must never hold that page or its annotations. */
+export function passageCue(cues: VisualCue[] | undefined, narration: string, progress: number, passage: string) {
+  const clean = (s: string) => s.toLowerCase().replace(/\s+/g, '');
+  const text = clean(passage);
+  const current = cueAt(cues, narration, progress);
+  const matches = (c: VisualCue) => c.phrase && text.includes(clean(c.phrase));
+  if (current && matches(current)) return current;
+  return cues?.find(matches) ?? (current?.phrase && text ? undefined : current);
+}
+
 // Favor the longest uninterrupted view in the sentence. An open capture
 // implicitly ends at the next capture, even on older incomplete timelines.
 export function representativeShot(shots: readonly ShareShot[], startMs: number, endMs: number,
@@ -87,7 +98,7 @@ export function representativeShot(shots: readonly ShareShot[], startMs: number,
   let score = 0;
   for (const [index, shot] of shots.entries()) {
     if (excluded?.has(shot.url)) continue;
-    const until = shot.endMs ?? shots[index + 1]?.startMs ?? Infinity;
+    const until = Math.min(shot.endMs ?? Infinity, shots[index + 1]?.startMs ?? Infinity);
     const overlap = Math.min(until, Math.max(startMs + 1, endMs)) - Math.max(shot.startMs, startMs);
     if (overlap > score) {
       score = overlap;

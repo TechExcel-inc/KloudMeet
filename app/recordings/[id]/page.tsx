@@ -24,6 +24,7 @@ import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentati
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { VoiceScene } from '@/lib/VoiceScene';
 import { useShotCache } from '@/lib/useShotCache';
+import { watchMediaExpiry } from '@/lib/replayMedia';
 import { ReplayBrief } from '@/lib/ReplayBrief';
 import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
@@ -968,6 +969,7 @@ export default function ReplayPage() {
   );
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const restoreMedia = useRef<{ url: string; seconds: number; rate: number; playing: boolean }>();
   const pageRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1056,6 +1058,43 @@ export default function ReplayPage() {
       }
     })();
   }, [id, t, reloadKey, ownPath]);
+
+  const mediaId = data?.recording.id;
+  useEffect(() => {
+    if (!id || !mediaId) return;
+    const renewal = watchMediaExpiry(async signal => {
+      const response = await fetch(`/api/recordings/${encodeURIComponent(id)}/summary?media=1`, {
+        cache: 'no-store', headers: authHeaders(), signal,
+      });
+      if (signal.aborted) return false;
+      if ([401, 403, 404].includes(response.status)) {
+        setData(null);
+        setError(t('replay.noAccess'));
+        return false;
+      }
+      if (!response.ok) return false;
+      const { recording } = await response.json() as ReplayData;
+      if (signal.aborted || recording?.id !== mediaId || !recording.streamUrl) return false;
+      const { streamUrl, shots, livedoc } = recording;
+      const video = videoRef.current;
+      if (video && video.getAttribute('src') !== streamUrl) {
+        restoreMedia.current = { url: streamUrl, seconds: video.currentTime, rate: video.playbackRate,
+          playing: !video.paused && !video.ended };
+      }
+      setData(prev => prev?.recording.id === mediaId
+        ? { ...prev, recording: { ...prev.recording, streamUrl, shots, livedoc } } : prev);
+      return true;
+    }, () => !document.hidden || videoRef.current?.paused === false);
+    document.addEventListener('visibilitychange', renewal.check);
+    window.addEventListener('pageshow', renewal.check);
+    window.addEventListener('focus', renewal.check);
+    return () => {
+      renewal.stop();
+      document.removeEventListener('visibilitychange', renewal.check);
+      window.removeEventListener('pageshow', renewal.check);
+      window.removeEventListener('focus', renewal.check);
+    };
+  }, [id, mediaId, t]);
 
   const handleTranscribeDone = useCallback(() => {
     setRegenerateTranscript(false);
@@ -1625,6 +1664,14 @@ export default function ReplayPage() {
               muted={notesOnly}
               className={smartPlay || presenting || showLiveDocStage || noteShot ? s.notesClock : s.video}
               onLoadedMetadata={(e) => {
+                const saved = restoreMedia.current;
+                const el = e.currentTarget;
+                if (saved && saved.url === el.getAttribute('src')) {
+                  restoreMedia.current = undefined;
+                  el.currentTime = Math.min(saved.seconds, el.duration || saved.seconds);
+                  el.playbackRate = saved.rate;
+                  if (saved.playing && !smartPlay) void el.play().catch(() => undefined);
+                }
                 if (!notesOnly) return;
                 e.currentTarget.muted = true;
                 e.currentTarget.volume = 0;

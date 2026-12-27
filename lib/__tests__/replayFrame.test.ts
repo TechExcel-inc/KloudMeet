@@ -73,3 +73,42 @@ test('preserves a light title page with content only in the upper third', () => 
   rect(28, 18, 98, 9, 56);
   expect(empty()).toBe(false);
 });
+
+test('rejects a recorded LiveDoc welcome screen even with a toolbar, title and sharing controls', () => {
+  const { rect, empty } = sample(25);
+  rect(0,0,192,15,240);
+  rect(78,27,36,4,205);
+  rect(65,35,62,2,214);
+  rect(75,40,40,1,129);
+  rect(29,45,43,6,248);
+  rect(80,46,32,28,36);
+  rect(84,49,20,1,83);
+  rect(95,54,2,3,238);
+  rect(45,85,36,9,111);
+  expect(empty()).toBe(true);
+  // A real dark editor with a toolbar, code and a dialog remains usable.
+  for (let row = 20; row < 72; row += 5) rect(14,row,24 + row,2,187);
+  expect(empty()).toBe(false);
+});
+
+test('recognizes an idle playback window in the middle of a shared desktop', () => {
+  const {rect, empty} = sample(249);
+  rect(33,27,102,55,24);
+  rect(33,45,37,7,245);
+  rect(81,54,2,2,250);
+  rect(36,77,98,2,95);
+  expect(empty()).toBe(true);
+  rect(45,34,55,3,191);
+  expect(empty()).toBe(false);
+});
+
+test('rejects an obstructed, washed-out desktop without discarding light documents', () => {
+  const {rect, empty} = sample(250);
+  for (let y = 20; y < 68; y += 6) rect(17,y,62,1,184);
+  rect(116,48,30,10,30);
+  expect(empty()).toBe(false);
+  rect(0,101,192,7,23);
+  expect(empty()).toBe(true);
+  rect(20,28,74,18,24);
+  expect(empty()).toBe(false);
+});

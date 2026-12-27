@@ -268,7 +268,8 @@ const coverWidth = (text: string) =>
 
 /** Keep short Chinese clauses together when they fit. Leave longer prose to the browser. */
 export function coverPhrases(headline: string) {
-  const phrases = headline.split(/(?<=[，：；！？])(?=\S)|(?<=的)(?=\p{Script=Han}{3,})/u);
+  const phrases = headline.split(/(?<=[，、：；！？])(?=\S)|(?<=的)(?=\p{Script=Han}{3,})/u)
+    .flatMap(part => coverWidth(part) > 10 ? part.split(/(?=[与及][\p{Script=Han}A-Za-z]{3,})/u) : part);
   return phrases.length > 1 && phrases.length <= 4 && phrases.every(phrase => {
     const width = coverWidth(phrase);
     return width >= 3 && width <= 10;
@@ -597,6 +598,8 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
   const offsets = lines.flatMap((line) => line.offsetSeconds === null ? [] : [line.offsetSeconds]).sort((a, b) => a - b);
   const byId = new Map(lines.flatMap(line => line.id === undefined ? [] : [[line.id, line] as const]));
   const events = lines.flatMap(line => line.evidence ?? []);
+  const excludedShotIds = [...new Set(events.flatMap(e =>
+    e.kind === 'screen' && e.shot && e.elements?.length === 0 ? [e.shot] : []))];
   const slides = raw.sections.slice(0, WRITING_SECTION_COUNT_LIMIT).flatMap((section: Record<string, unknown> | null): PresentationSlide[] => {
     if (!section || typeof section !== 'object') return [];
     const topic = clean(section.title, 140);
@@ -639,6 +642,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
   return {
     version: PRESENTATION_VERSION,
     title: 'title' in raw ? clean(raw.title, 140) || meetingTitle : meetingTitle,
+    ...(excludedShotIds.length ? { excludedShotIds } : {}),
     language,
     speakers: [],
     meetingSeconds: offsets[offsets.length - 1] ?? 0,

@@ -35,3 +35,9 @@ test('once geometry is supported, missing, invalid or unrelated pages cannot tak
   expect(send('noViewport', page)).toBe('noViewport');
   expect(send('noViewport', viewport)).toBe('viewport');
 });
+
+test('a placeholder viewport cannot replace the passage even when it has dimensions', () => {
+  expect(send('page', { ...viewport, page: 0 })).toBe('noViewport');
+  expect(send('page', { ...viewport, documentId: '0' })).toBe('noViewport');
+  expect(replayPageMessage(page,7)).toMatchObject({ visible: true, number: 2 });
+});
