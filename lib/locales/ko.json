@@ -2219,5 +2219,9 @@
   "replay.video.delete": "동영상 삭제",
   "replay.video.deleteConfirm": "이 동영상을 삭제할까요? 되돌릴 수 없지만 다시 내보낼 수 있습니다.",
   "replay.video.unavailable": "이 동영상을 볼 수 없습니다.",
-  "replay.video.openPlay": "AI 재생 열기"
+  "replay.video.openPlay": "AI 재생 열기",
+  "replay.video.lengthLabel": "길이",
+  "replay.video.length.short": "하이라이트",
+  "replay.video.length.full": "전체",
+  "replay.video.skippedHint": "줄이 그어진 주제는 하이라이트에서 빠집니다."
 }

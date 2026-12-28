@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_VIDEO_OPTIONS, captionsSrt, frameTimeline, narrationAt, readRenderQuery, readStoredVideo, readVideoOptions,
+  DEFAULT_VIDEO_OPTIONS, captionsSrt, frameTimeline, highlightSections, keptStarts, narrationAt, readRenderQuery, readStoredVideo, readVideoOptions,
   renderQuery, videoFileName, videoViewport, wavBytes,
 } from '@/lib/videoExport';
 
@@ -15,6 +15,7 @@ describe('readVideoOptions', () => {
     expect(readVideoOptions([])).toBeNull();
     expect(readVideoOptions({ aspect: '4:3' })).toBeNull();
     expect(readVideoOptions({ quality: 480 })).toBeNull();
+    expect(readVideoOptions({ length: 'medium' })).toBeNull();
     expect(readVideoOptions({ look: 'retro' })).toBeNull();
     expect(readVideoOptions({ captions: 'yes' })).toBeNull();
     expect(readVideoOptions({ cover: 'no' })).toBeNull();
@@ -32,7 +33,8 @@ describe('videoViewport', () => {
 describe('render query', () => {
   it('round-trips the page options', () => {
     const options = { ...DEFAULT_VIDEO_OPTIONS, aspect: '1:1' as const, captions: 'off' as const, recap: false, marks: false };
-    expect(readRenderQuery('?' + renderQuery(options))).toEqual({ aspect: '1:1', captions: 'off', cover: true, recap: false, marks: false });
+    expect(readRenderQuery('?' + renderQuery(options))).toEqual({ aspect: '1:1', length: 'short', captions: 'off', cover: true, recap: false, marks: false });
+    expect(readRenderQuery('?' + renderQuery({ ...options, length: 'full' }))?.length).toBe('full');
   });
   it('is null outside recording', () => {
     expect(readRenderQuery('?write=x')).toBeNull();
@@ -105,5 +107,19 @@ describe('stored video', () => {
   it('makes a safe file name', () => {
     expect(videoFileName('Plan: Q3/Q4?', 'mp4')).toBe('Plan Q3Q4.mp4');
     expect(videoFileName('  ', 'srt')).toBe('AI Play.srt');
+  });
+});
+
+describe('highlights', () => {
+  it('keeps the opening and the weightiest half of the rest, in order', () => {
+    const plain = { importance: 3 };
+    expect(highlightSections([plain, plain, { decisions: ['a'] }, plain, { todos: ['b'] }, plain])).toEqual([0, 1, 2, 4]);
+    expect(highlightSections([plain, { importance: 1 }, { importance: 5 }, plain])).toEqual([0, 2, 3]);
+    expect(highlightSections([plain, { visualFigure: {} }, plain, plain, plain])).toEqual([0, 1, 2]);
+    expect(highlightSections([plain, plain])).toEqual([0, 1]);
+    expect(highlightSections([])).toEqual([]);
+  });
+  it('runs the clock over the kept sections only', () => {
+    expect(keptStarts([0, 10, 25, 30, 42], [0, 2, 3])).toEqual([0, 10, 15, 27]);
   });
 });

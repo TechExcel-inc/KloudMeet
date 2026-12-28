@@ -7,7 +7,7 @@ import { storeClient } from '@/lib/objectStore';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingRevision, writingState } from '@/lib/replayWriting.server';
-import { readStoredVideo, readVideoOptions, videoFileName } from '@/lib/videoExport';
+import { readStoredVideo, highlightSections, readVideoOptions, videoFileName } from '@/lib/videoExport';
 import { cancelVideo, clearVideoFailure, deleteVideo, startVideo, videoFailure, videoJob } from '@/lib/videoExport.server';
 
 export const runtime = 'nodejs';
@@ -68,7 +68,10 @@ export async function POST(req: NextRequest, { params }: Params) {
   const started = startVideo({
     recordingId: access.recording.id, recordingKey: access.shareKey, writingId: id, memberId: access.memberId,
     revision: writingRevision(write), title: write.name || write.presentation.title || 'AI Play',
-    sections: write.presentation.slides.length, options,
+    sections: options.length === 'short'
+      ? highlightSections(write.presentation.slides).length
+      : write.presentation.slides.length,
+    options,
   });
   if (!started) return apiJson({ error: 'A video is already being made', code: 'VIDEO_BUSY' }, { status: 409, headers });
   return apiJson({ job: videoJob(access.recording.id, id) }, { status: 202, headers });

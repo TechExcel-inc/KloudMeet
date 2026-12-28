@@ -13,9 +13,12 @@ export type VideoAspect = typeof VIDEO_ASPECTS[number];
 export const VIDEO_QUALITIES = [720, 1080] as const;
 export type VideoQuality = typeof VIDEO_QUALITIES[number];
 export type VideoCaptions = 'burn' | 'srt' | 'off';
+/** 'short': the opening and the most important topics. 'full': every topic. */
+export type VideoLength = 'short' | 'full';
 
 export type VideoOptions = {
   aspect: VideoAspect;
+  length: VideoLength;
   quality: VideoQuality;
   look: TopicLook;
   captions: VideoCaptions;
@@ -32,7 +35,7 @@ export type VideoOptions = {
 };
 
 export const DEFAULT_VIDEO_OPTIONS: VideoOptions = {
-  aspect: '16:9', quality: 1080, look: 'business', captions: 'burn',
+  aspect: '16:9', length: 'short', quality: 1080, look: 'business', captions: 'burn',
   cover: true, recap: true, marks: true, sound: false, end: false,
 };
 
@@ -44,6 +47,10 @@ export function readVideoOptions(value: unknown): VideoOptions | null {
   if (input.aspect !== undefined) {
     if (!VIDEO_ASPECTS.includes(input.aspect as VideoAspect)) return null;
     out.aspect = input.aspect as VideoAspect;
+  }
+  if (input.length !== undefined) {
+    if (input.length !== 'short' && input.length !== 'full') return null;
+    out.length = input.length;
   }
   if (input.quality !== undefined) {
     if (!VIDEO_QUALITIES.includes(input.quality as VideoQuality)) return null;
@@ -78,10 +85,11 @@ export function videoViewport(aspect: VideoAspect, quality: VideoQuality) {
 export function renderQuery(options: VideoOptions): URLSearchParams {
   const query = new URLSearchParams({ render: options.aspect, captions: options.captions });
   for (const key of ['cover', 'recap', 'marks'] as const) if (!options[key]) query.set(key, '0');
+  if (options.length === 'short') query.set('length', 'short');
   return query;
 }
 
-export type RenderOptions = Pick<VideoOptions, 'aspect' | 'captions' | 'cover' | 'recap' | 'marks'>;
+export type RenderOptions = Pick<VideoOptions, 'aspect' | 'length' | 'captions' | 'cover' | 'recap' | 'marks'>;
 
 /** Reads the render page's parameters. Null when the page is not being recorded. */
 export function readRenderQuery(search: string): RenderOptions | null {
@@ -91,6 +99,7 @@ export function readRenderQuery(search: string): RenderOptions | null {
   const captions = query.get('captions');
   return {
     aspect,
+    length: query.get('length') === 'short' ? 'short' : 'full',
     captions: captions === 'srt' || captions === 'off' ? captions : 'burn',
     cover: query.get('cover') !== '0',
     recap: query.get('recap') !== '0',
@@ -239,4 +248,32 @@ export function readStoredVideo(content: unknown): StoredVideo | null {
 /** A safe file name for the download, from the write's title. */
 export function videoFileName(title: string, extension: 'mp4' | 'srt') {
   return (title.replace(/[\x00-\x1f\\/:*?"<>|]/g, '').slice(0, 160).trim() || 'AI Play') + '.' + extension;
+}
+
+/** What a topic needs for the short video's choice: what it settled matters most. */
+export type HighlightTopic = { importance?: number; decisions?: readonly string[]; todos?: readonly string[]; visualFigure?: unknown };
+
+/** How much a topic belongs in the short video: decisions, then follow-ups, a key number, its importance. */
+export function highlightWeight(topic: HighlightTopic) {
+  return (topic.decisions?.length ?? 0) * 3 + (topic.todos?.length ?? 0) * 2 + (topic.visualFigure ? 1 : 0)
+    + (Number.isFinite(topic.importance) ? topic.importance! : 3) / 5;
+}
+
+/**
+ * The topics the short video plays, in order: the opening topic (it carries the cover), then the
+ * weightiest half of the rest, at least one. Ties go to the earlier topic.
+ */
+export function highlightSections(topics: readonly HighlightTopic[]): number[] {
+  if (topics.length <= 2) return topics.map((_, i) => i);
+  const rest = topics.slice(1).map((topic, i) => ({ value: highlightWeight(topic), index: i + 1 }));
+  const keep = Math.max(1, Math.ceil(rest.length / 2));
+  const kept = rest.sort((a, b) => b.value - a.value || a.index - b.index).slice(0, keep).map(item => item.index);
+  return [0, ...kept.sort((a, b) => a - b)];
+}
+
+/** The narration clock of only the kept sections: where each kept section starts, plus the end. */
+export function keptStarts(starts: readonly number[], kept: readonly number[]): number[] {
+  const out = [0];
+  for (const index of kept) out.push(out[out.length - 1] + Math.max(0, (starts[index + 1] ?? starts[index] ?? 0) - (starts[index] ?? 0)));
+  return out;
 }

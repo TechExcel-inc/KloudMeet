@@ -39,7 +39,7 @@ import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, reca
 import { effectiveMotion, resolveLook, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
-import { readRenderQuery } from '@/lib/videoExport';
+import { highlightSections, readRenderQuery } from '@/lib/videoExport';
 import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -132,6 +132,10 @@ export function SmartPlay({
   const [marksState, setMarksState] = useState<'generating' | 'unavailable' | null>(null);
   const slides = presentation.slides;
   const slide = slides[selection.index];
+  // A short video export plays only these sections; AI Play itself plays them all.
+  const kept = useMemo(() => render?.length === 'short' ? highlightSections(slides)
+    : slides.map((_, index) => index), [render, slides]);
+  const nextSection = (index: number) => kept.find(item => item > index) ?? -1;
   const scripts = useMemo(() => slides.map(replayScript), [slides]);
   const workflow = useMemo(() => workflowTrack(slide, scripts[selection.index]), [slide, scripts, selection.index]);
   const labelFor = (key: string) => presentationLabel(presentation.language, key);
@@ -267,15 +271,15 @@ export function SmartPlay({
   }, [requestClip, selection]);
 
   useEffect(() => {
-    if (!playing || selection.index + 1 >= slides.length || didPreload.current.has(selection.index)) return;
+    const next = kept.find(item => item > selection.index) ?? -1;
+    if (!playing || next < 0 || didPreload.current.has(selection.index)) return;
     didPreload.current.add(selection.index);
-    const next = selection.index + 1;
     let current = true;
     void requestClip(next).then((loaded) => {
       if (current) setDurations((values) => ({ ...values, [next]: loaded.seconds }));
     }).catch(() => undefined);
     return () => { current = false; };
-  }, [playing, requestClip, selection.index, slides.length]);
+  }, [playing, requestClip, selection.index, kept]);
 
   useEffect(() => {
     if (selection.index === 0 && !selection.revision && !playing) return;
@@ -582,7 +586,7 @@ export function SmartPlay({
   })();
   const renderLive = useRef<RenderLive | null>(null);
   renderLive.current = render && {
-    index: selection.index, sections: slides.length, starts: timestamps, loaded: !!clip,
+    index: selection.index, sections: slides.length, kept, starts: timestamps, loaded: !!clip,
     playing, buffering, ended, error,
     cue: poster || !cueShown ? '' : cueName ? cueName + ': ' + cueShown : cueShown,
     play: () => {
@@ -876,7 +880,8 @@ export function SmartPlay({
         }}
         onEnded={() => {
           setPlaying(false);
-          if (selection.index + 1 < slides.length) select(selection.index + 1);
+          const next = nextSection(selection.index);
+          if (next >= 0) select(next);
           else {
             wantsPlayback.current = false;
             setEnded(true);

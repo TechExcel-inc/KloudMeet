@@ -2204,5 +2204,9 @@
   "replay.video.delete": "删除视频",
   "replay.video.deleteConfirm": "删除这个视频？删除后无法恢复，可以重新导出。",
   "replay.video.unavailable": "这个视频不存在或还没生成。",
-  "replay.video.openPlay": "打开 AI 播放"
+  "replay.video.openPlay": "打开 AI 播放",
+  "replay.video.lengthLabel": "长度",
+  "replay.video.length.short": "精华",
+  "replay.video.length.full": "完整",
+  "replay.video.skippedHint": "划掉的段不放进精华版。"
 }

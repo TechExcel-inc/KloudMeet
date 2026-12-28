@@ -1,12 +1,14 @@
 'use client';
 
 import { onPlaySound, scheduleSound, type PlaySound } from '@/lib/playSounds';
-import { wavBytes, type CaptionChange, type ClockSample } from '@/lib/videoExport';
+import { keptStarts, wavBytes, type CaptionChange, type ClockSample } from '@/lib/videoExport';
 
 /** What AI Play tells the recorder on every render. */
 export type RenderLive = {
   index: number;
   sections: number;
+  /** The sections being recorded, in order (all of them unless the video is the short one) */
+  kept: number[];
   /** Where each section starts on the narration clock, plus the total at the end */
   starts: number[];
   loaded: boolean;
@@ -59,10 +61,13 @@ export function startRenderBridge(live: () => RenderLive, media: () => HTMLAudio
   let captions: CaptionChange[] = [];
   let sounds: RenderSoundEvent[] = [];
   let lastCue: string | null = null;
+  // The recorder's clock runs over the recorded sections only, so skipped ones leave no gap.
+  const clock = (now: RenderLive) => keptStarts(now.starts, now.kept);
+  const position = (now: RenderLive) => Math.max(0, now.kept.indexOf(now.index));
   const at = () => {
     const now = live();
     const audio = media();
-    return (now.starts[now.index] ?? 0) + (now.loaded && audio ? audio.currentTime : 0);
+    return (clock(now)[position(now)] ?? 0) + (now.loaded && audio ? audio.currentTime : 0);
   };
   let frame = 0;
   const tick = () => {
@@ -80,8 +85,9 @@ export function startRenderBridge(live: () => RenderLive, media: () => HTMLAudio
   window.__kmRender = {
     state: () => {
       const now = live();
-      return { loaded: now.loaded, index: now.index, sections: now.sections, at: at(),
-        total: now.starts[now.starts.length - 1] ?? 0, ended: now.ended, error: now.error };
+      const starts = clock(now);
+      return { loaded: now.loaded, index: position(now), sections: now.kept.length, at: at(),
+        total: starts[starts.length - 1] ?? 0, ended: now.ended, error: now.error };
     },
     play: () => live().play(),
     seek: seconds => live().seek(seconds),
@@ -94,8 +100,9 @@ export function startRenderBridge(live: () => RenderLive, media: () => HTMLAudio
     },
     narration: async () => {
       const now = live();
-      const clips = await Promise.all(Array.from({ length: now.sections }, (_, i) => now.clip(i)));
-      return { starts: live().starts, clips };
+      const clips = await Promise.all(now.kept.map(i => now.clip(i)));
+      const later = live();
+      return { starts: keptStarts(later.starts, later.kept), clips };
     },
     soundClips: async () => ({
       whoosh: await soundClip('whoosh'), tick: await soundClip('tick'), rustle: await soundClip('rustle'),

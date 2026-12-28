@@ -68,6 +68,7 @@
   cursor: pointer;
 }
 .strip button[aria-current] { background: #5645ba; color: #fff; }
+.strip button[data-skipped] { opacity: 0.4; text-decoration: line-through; }
 .hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--km-text-muted, #5a6488); }
 .options { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 6px; }

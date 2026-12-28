@@ -2225,5 +2225,9 @@
   "replay.video.delete": "Delete video",
   "replay.video.deleteConfirm": "Delete this video? It cannot be undone; you can export it again.",
   "replay.video.unavailable": "This video is not available.",
-  "replay.video.openPlay": "Open AI Play"
+  "replay.video.openPlay": "Open AI Play",
+  "replay.video.lengthLabel": "Length",
+  "replay.video.length.short": "Highlights",
+  "replay.video.length.full": "Full",
+  "replay.video.skippedHint": "Crossed-out topics are left out of the highlights."
 }

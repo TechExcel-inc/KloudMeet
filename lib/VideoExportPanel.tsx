@@ -10,8 +10,8 @@ import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { TopicIllustration } from '@/lib/TopicIllustration';
 import { writingDocument } from '@/lib/writingDocument';
 import {
-  DEFAULT_VIDEO_OPTIONS, VIDEO_ASPECTS, VIDEO_QUALITIES,
-  type VideoAspect, type VideoCaptions, type VideoFailure, type VideoJobState, type VideoOptions,
+  DEFAULT_VIDEO_OPTIONS, VIDEO_ASPECTS, VIDEO_QUALITIES, highlightSections,
+  type VideoAspect, type VideoCaptions, type VideoLength, type VideoFailure, type VideoJobState, type VideoOptions,
 } from '@/lib/videoExport';
 import rs from '@/styles/Replay.module.css';
 import s from '@/styles/VideoExport.module.css';
@@ -180,7 +180,7 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
 }
 
 function optionSummary(options: VideoOptions, t: (key: string, values?: Record<string, string | number>) => string) {
-  return [t('replay.video.aspect.' + options.aspect.replace(':', 'x')), options.quality + 'p', t('replay.look.' + options.look)].join(' · ');
+  return [t('replay.video.aspect.' + options.aspect.replace(':', 'x')), t('replay.video.length.' + options.length), options.quality + 'p', t('replay.look.' + options.look)].join(' · ');
 }
 
 /** Choose how the video should look, with a live preview of the topic pages. */
@@ -198,7 +198,13 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const sections = useMemo(() => writingDocument({}, presentation, []).groups.flatMap(group => group.sections), [presentation]);
-  const seconds = presentation.slides.reduce((sum, slide) => sum + slide.seconds, 0) + (options.end ? 3 : 0);
+  const highlights = useMemo(() => new Set(highlightSections(presentation.slides)), [presentation]);
+  const lengths = useMemo(() => {
+    const full = presentation.slides.reduce((sum, slide) => sum + slide.seconds, 0);
+    const short = presentation.slides.reduce((sum, slide, i) => sum + (highlights.has(i) ? slide.seconds : 0), 0);
+    return { short, full };
+  }, [presentation, highlights]);
+  const seconds = lengths[options.length] + (options.end ? 3 : 0);
   const megabytes = Math.max(1, Math.round(seconds * (options.quality === 1080 ? 0.25 : 0.12)));
   const wait = Math.max(1, Math.round((seconds * 1.35 + 30) / 60));
   const set = <K extends keyof VideoOptions>(key: K, value: VideoOptions[K]) => setOptions(current => ({ ...current, [key]: value }));
@@ -230,15 +236,18 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
         <ol className={s.strip} aria-label={t('replay.video.sections')}>
           {presentation.slides.map((item, i) => <li key={i}>
             <button type="button" aria-current={i === section || undefined} title={item.title}
+              data-skipped={options.length === 'short' && !highlights.has(i) || undefined}
               style={{ flexGrow: Math.max(1, item.seconds) }} onClick={() => setSection(i)}>
               <span>{String(i + 1).padStart(2, '0')}</span>
             </button>
           </li>)}
         </ol>
-        <p className={s.hint}>{t('replay.video.previewHint')}</p>
+        <p className={s.hint}>{t('replay.video.previewHint')}{options.length === 'short' && highlights.size < presentation.slides.length ? ' ' + t('replay.video.skippedHint') : ''}</p>
       </div>
       <div className={s.options}>
         {segment(t('replay.video.aspectLabel'), options.aspect, VIDEO_ASPECTS, (value: VideoAspect) => t('replay.video.aspect.' + value.replace(':', 'x')), value => set('aspect', value))}
+        {segment(t('replay.video.lengthLabel'), options.length, ['short', 'full'] as const,
+          (value: VideoLength) => t('replay.video.length.' + value) + ' · ' + minutes(lengths[value]), value => set('length', value))}
         <div className={s.field}>
           <label className={s.label} htmlFor="video-export-look">{t('replay.look.label')}</label>
           <span className={s.row}>

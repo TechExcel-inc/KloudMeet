@@ -2219,5 +2219,9 @@
   "replay.video.delete": "動画を削除",
   "replay.video.deleteConfirm": "この動画を削除しますか？元に戻せませんが、もう一度書き出せます。",
   "replay.video.unavailable": "この動画はありません。",
-  "replay.video.openPlay": "AI 再生を開く"
+  "replay.video.openPlay": "AI 再生を開く",
+  "replay.video.lengthLabel": "長さ",
+  "replay.video.length.short": "ハイライト",
+  "replay.video.length.full": "フル",
+  "replay.video.skippedHint": "取り消し線のトピックはハイライトに入りません。"
 }
