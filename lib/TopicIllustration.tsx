@@ -35,8 +35,8 @@ function symbolFor(text: string, fallback: LucideIcon) {
 
 /** A topic map, not a reconstruction of the shared screen. Labels come from
  * the spoken copy. The playback clock controls emphasis even after seeking. */
-export function TopicIllustration({ page, language, active, stage, number, total }: {
-  page: TopicPage; language: string; active?: number; stage?: boolean; number: number; total?: number;
+export function TopicIllustration({ page, language, active, stage }: {
+  page: TopicPage; language: string; active?: number; stage?: boolean;
 }) {
   const label = presentationLabel(language, 'replay.write.topicImage');
   const Main = symbolFor(page.title, symbolFor(page.points.join(' '), MessageSquare));
@@ -46,12 +46,7 @@ export function TopicIllustration({ page, language, active, stage, number, total
   return <span role="img" className={stage ? s.stage : s.picture} data-theme={theme}
     aria-label={[label, page.title, ...page.points].join(' · ')}>
     <span className={s.sheet}>
-      <span className={s.heading}>
-        <span className={s.meta}>{label} <span>{page.speaker}</span>
-          <span>{String(number).padStart(2,'0')}{total ? ' / ' + String(total).padStart(2,'0') : ''}</span>
-        </span>
-        <span className={s.title}>{page.title}</span>
-      </span>
+      <span className={s.title}>{page.title}</span>
       <span className={s.map} data-single={!count || undefined}>
         <svg className={s.hub} viewBox="0 0 200 180" aria-hidden="true">
           <ellipse cx="88" cy="144" rx="69" ry="15" fill="currentColor" opacity=".1"/>
@@ -81,13 +76,13 @@ export function TopicIllustration({ page, language, active, stage, number, total
   </span>;
 }
 
-export function TopicPreview({ page, language, index, onPlay, onSeek, active, full }: {
-  page?: TopicPage; language: string; index: number; active?: number; full?: boolean;
+export function TopicPreview({ page, language, onPlay, onSeek, active, full }: {
+  page?: TopicPage; language: string; active?: number; full?: boolean;
   onPlay?: () => void; onSeek?: (seconds: number) => void;
 }) {
   const { t } = useI18n();
   if (!page) return null;
-  const image = <TopicIllustration page={page} language={language} number={index+1} active={active}/>;
+  const image = <TopicIllustration page={page} language={language} active={active}/>;
   return <>
     {page.pages.map(({ page: n, sec, phrase }) => {
       const title = 'LiveDoc · ' + n + (phrase ? ' · ' + phrase : '') + ' · ' + clock(sec);

@@ -668,14 +668,13 @@ export function SmartPlay({
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </div>}
         {brief && !poster && !recap && (illustration?.points.length && !cameraTime ? <>
-          <TopicIllustration page={illustration} language={presentation.language} stage
-            number={selection.index + 1} total={slides.length} active={focusPoint} />
+          <TopicIllustration page={illustration} language={presentation.language} stage active={focusPoint} />
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
             excerpt={summaryText || slide.narration || slide.bullets?.[0]?.text}
             decision={slide.decisions?.length === 1 ? slide.decisions[0] : undefined}
-            todo={slide.todos?.length === 1 ? slide.todos[0] : undefined} number={selection.index + 1} total={slides.length}>
+            todo={slide.todos?.length === 1 ? slide.todos[0] : undefined}>
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
         )}
@@ -790,7 +789,7 @@ export function SmartPlay({
               });
             })()}</p>
             {active && liveDoc && <div ref={setPageHost} />}
-            <TopicPreview page={sections[index].page} language={presentation.language} index={index}
+            <TopicPreview page={sections[index].page} language={presentation.language}
               active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
             </div>
           </section>

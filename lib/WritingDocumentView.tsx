@@ -142,7 +142,7 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
                   : <span className={s.writingPlayTime}>{time}</span>)}
               </div>
               {body(section)}
-              <TopicPreview page={section.page} language={doc.language} full={images === 'full'} index={section.index}
+              <TopicPreview page={section.page} language={doc.language} full={images === 'full'}
                 onSeek={onSeek} onPlay={onPlaySection ? () => onPlaySection(section.index)
                   : start !== null && onSeek ? () => onSeek(start) : undefined} />
             </section>
