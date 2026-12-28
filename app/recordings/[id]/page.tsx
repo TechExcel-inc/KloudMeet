@@ -1457,6 +1457,8 @@ export default function ReplayPage() {
   return (
     <AvatarContext.Provider value={{ photos: avatarPhotos, tones: avatarTones }}>
     <div ref={pageRef} className={s.page} data-fullscreen={fullscreen ?? undefined}>
+      {/* Dark theme: the same drifting light as the home page (.km-night-drift in globals.css) */}
+      <div className={`${s.nightBackdrop} km-night-drift`} aria-hidden="true" />
       {/* ── Header ── */}
       <header className={s.header}>
         <Link href="/" className={s.backBtn} aria-label={t('replay.back')} title={t('replay.back')}>

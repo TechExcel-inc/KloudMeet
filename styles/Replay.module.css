@@ -6046,12 +6046,74 @@
   width: 92cqw;
 }
 
-/* Dark theme: the playing topic is lifted with a neutral tone and the accent bar, not tinted purple,
-   and the sentence being read is marked in the accent at low strength with light text. */
+/* ── Kloud Night: in the dark theme the replay page continues the home page. The same night
+   ground and drifting light, panels lit from beneath with a brighter top edge, glowing primary
+   buttons (tokens in styles/tokens.css). ── */
+.nightBackdrop { display: none; }
+:global(html[data-theme='dark']) .page { isolation: isolate; background: var(--km-night-ground); }
+:global(html[data-theme='dark']) .nightBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+}
+:global(html[data-theme='dark']) .header {
+  background: transparent;
+  border-bottom-color: var(--km-night-edge);
+}
+:global(html[data-theme='dark']) .panel {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+  box-shadow: var(--km-night-panel-shadow);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  backdrop-filter: blur(24px) saturate(150%);
+}
+:global(html[data-theme='dark']) .videoCard { box-shadow: 0 0 0 1px var(--km-night-edge), var(--km-night-panel-shadow); }
+:global(html[data-theme='dark']) .primaryBtn {
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
+}
+:global(html[data-theme='dark']) .primaryBtn:hover:not(:disabled) { background: var(--km-night-primary-hover); }
+:global(html[data-theme='dark']) .replayBtn {
+  border-color: var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.26);
+  background: var(--km-night-chip);
+}
+:global(html[data-theme='dark']) .replayBtn:hover:not(:disabled) { background: var(--km-night-chip-hover); }
+/* Topics in the text: quiet glass cards; the playing one glows from beneath like a chip. */
+:global(html[data-theme='dark']) .smartScript section {
+  border-color: var(--km-night-edge);
+  background: linear-gradient(180deg, rgba(20, 26, 64, 0.32), rgba(8, 10, 30, 0.4));
+}
 :global(html[data-theme='dark']) .smartScript section[aria-current='true'] {
-  background: color-mix(in srgb, var(--km-text) 6%, var(--km-surface));
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-chip);
 }
 :global(html[data-theme='dark']) .smartScript mark {
-  background: linear-gradient(color-mix(in srgb, var(--km-primary) 34%, transparent), color-mix(in srgb, var(--km-primary) 34%, transparent)) no-repeat 0 0 / 100% 100%;
-  color: var(--km-text);
+  background: linear-gradient(rgba(120, 126, 255, 0.32), rgba(120, 126, 255, 0.32)) no-repeat 0 0 / 100% 100%;
+  color: #fff;
+}
+:global(html[data-theme='dark']) .writingDialog {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel), #070a1e;
+  box-shadow: var(--km-night-panel-shadow);
+}
+/* The write picker reads like the home page's code field; its menu is a night panel. */
+:global(html[data-theme='dark']) .writingSavedPicker .writingSavedTrigger {
+  border-color: var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.26);
+  background: linear-gradient(180deg, rgba(8, 10, 30, 0.7), rgba(4, 5, 15, 0.8));
+}
+:global(html[data-theme='dark']) .writingSavedPicker[open] .writingSavedTrigger,
+:global(html[data-theme='dark']) .writingSavedPicker .writingSavedTrigger:hover { border-color: color-mix(in srgb, var(--km-primary) 60%, transparent); }
+:global(html[data-theme='dark']) .writingMenu {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel), #070a1e;
+  box-shadow: var(--km-night-panel-shadow);
 }
