@@ -5894,6 +5894,38 @@
   color: #d1d5ff;
   line-height: 1.38;
 }
+/* Looks (data-look on the stage): the opening cover takes on the look of the topic pages. */
+.smartVisual[data-look='neon'] .openingPoster {
+  background: radial-gradient(circle at 78% 42%, #1b3a8a, transparent 50%), radial-gradient(circle at 20% 90%, #5b22b8, transparent 45%), #060a1d;
+}
+.smartVisual[data-look='neon'] .posterText strong { color: #fff; text-shadow: 0 0 2.5cqw #5ef2ff66; }
+.smartVisual[data-look='neon'] .posterText > span { color: #7ff3ff; }
+.smartVisual[data-look='sketch'] .openingPoster { background: radial-gradient(#e2d6b8 1.2px, transparent 1.4px) 0 0 / 2.8cqw 2.8cqw, #fbf6ea; }
+.smartVisual[data-look='sketch'] .posterText { font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', cursive; }
+.smartVisual[data-look='sketch'] .posterText strong { color: #3d2c06; }
+.smartVisual[data-look='sketch'] .posterText strong span { background: linear-gradient(transparent 60%, #ffe38a 60%); }
+.smartVisual[data-look='sketch'] .posterText > span { color: #7a5a1e; }
+.smartVisual[data-look='sketch'] .posterArt { rotate: 2deg; filter: drop-shadow(.6cqw .8cqw 0 #0002); }
+.smartVisual[data-look='cinema'] .openingPoster { background: linear-gradient(#000 0 10.5%, transparent 10.5% 89.5%, #000 89.5%), radial-gradient(ellipse at 70% 40%, #4a3424, #1a120c 55%, #0a0806); }
+.smartVisual[data-look='cinema'] .posterText { font-family: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif; }
+.smartVisual[data-look='cinema'] .posterText strong { color: #f6efe4; letter-spacing: .04em; }
+.smartVisual[data-look='cinema'] .posterText > span { color: #e6c37a; letter-spacing: .2em; }
+.smartVisual[data-look='cinema'] .posterArt { filter: sepia(.35) brightness(.9); }
+.smartVisual[data-look='poster'] .openingPoster { background: radial-gradient(circle at 100% 0, #ff7a59 0 30%, transparent 30.2%), radial-gradient(circle at 70% 125%, #2b1a8f 0 26%, transparent 26.2%), #4b2bd6; }
+.smartVisual[data-look='poster'] .posterText strong { color: #fff; font-weight: 900; }
+.smartVisual[data-look='poster'] .posterText > span { color: #ffd2c4; }
+.smartVisual[data-look='editorial'] .openingPoster { background: linear-gradient(90deg, #1a1a1a14 1px, transparent 1px) 0 0 / 12.5% 100%, #f4f1ea; }
+.smartVisual[data-look='editorial'] .openingPoster::before { content: ''; position: absolute; left: 0; top: 16%; width: 40%; height: 2.2cqh; background: #e4322b; }
+.smartVisual[data-look='editorial'] .posterText { font-family: 'Helvetica Neue', 'Arial', var(--km-font, system-ui), sans-serif; }
+.smartVisual[data-look='editorial'] .posterText strong { color: #1a1a1a; font-weight: 900; letter-spacing: -.01em; }
+.smartVisual[data-look='editorial'] .posterText > span { color: #555; letter-spacing: .12em; }
+.smartVisual:is([data-look='sketch'], [data-look='editorial']) .openingPoster[data-enter] .posterText strong > span {
+  background-image: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: inherit;
+}
+.smartVisual[data-look='sketch'] .openingPoster[data-enter] .posterText strong > span { background: linear-gradient(transparent 60%, #ffe38a 60%); }
 /* The title and illustration share a single keyboard-accessible play target. */
 .openingPoster > .centerPlay {
   inset: 0;
