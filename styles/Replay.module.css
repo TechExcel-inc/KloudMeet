@@ -720,7 +720,8 @@
 }
 
 .cueLift {
-  bottom: 64px;
+  bottom: 60px;
+  transition: bottom 240ms ease;
 }
 
 .cuePlaced {
@@ -734,11 +735,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px 8px 12px;
-  border-radius: 12px;
-  background: rgba(15, 18, 26, 0.86);
+  padding: 4px 10px;
+  border-radius: 8px;
+  /* Light enough to see the picture through; the shadow keeps the words readable. */
+  background: #0a0d18a8;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   color: #f8fafc;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  text-shadow: 0 1px 2px #000c;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -752,7 +756,11 @@
   margin: 0;
   min-width: 0;
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .cueWho {
@@ -2015,15 +2023,15 @@
 }
 
 .videoCard[data-fullscreen] .cue {
-  max-width: min(720px, calc(100% - 32px));
+  max-width: min(1080px, calc(100% - 32px));
 }
 
 .videoCard[data-fullscreen] .cueLine {
-  font-size: clamp(16px, 1.65vw, 21px);
+  font-size: clamp(15px, 1.35vw, 19px);
 }
 
 .videoCard[data-fullscreen] .cueBar {
-  padding: 9px 12px 9px 14px;
+  padding: 5px 12px;
 }
 
 .meetingDialog {
@@ -3321,8 +3329,43 @@
 }
 
 .smartCue {
-  bottom: 64px;
+  bottom: 60px;
+  inset-inline: 8%;
+  max-width: 84%;
+  padding: 4px 10px;
+  border-radius: 6px;
+  /* Light enough to see the picture through; the shadow keeps the words readable. */
+  background: #0a0d18a8;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  line-height: 1.4;
+  text-shadow: 0 1px 2px #000c;
+  /* Two lines at most, so a long line never climbs up the picture. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   pointer-events: none;
+  transition: bottom 240ms ease;
+}
+
+/* While playing with the pointer away, the playback bar fades and captions move down into its place. */
+@media (hover: hover) {
+  .replayTransport {
+    transition: opacity 240ms ease;
+  }
+  .replayTransport[data-idle] {
+    opacity: 0;
+  }
+  .replayTransport[data-idle] * {
+    pointer-events: none;
+  }
+  .videoCard:has(.replayTransport[data-idle]) :is(.smartCue, .cueLift) {
+    bottom: 14px;
+  }
+  .videoCard:has(.replayTransport[data-idle]) {
+    cursor: none;
+  }
 }
 
 /* A caption word that names a drawing, in the drawing's color, slightly larger */
@@ -3344,7 +3387,7 @@
 }
 
 .videoCard[data-fullscreen] .smartCue {
-  font-size: clamp(16px, 1.65vw, 21px);
+  font-size: clamp(15px, 1.35vw, 19px);
 }
 
 .replayControl:disabled {
