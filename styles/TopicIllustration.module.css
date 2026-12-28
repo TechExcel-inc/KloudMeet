@@ -174,10 +174,11 @@ button.pageLink { cursor: pointer; }
 /* The pictures in the AI Write text are part of the interface: in the dark theme they turn dark too. */
 :global(html[data-theme='dark']) .picture[data-look='business'] {
   --tone: var(--km-primary);
-  --wash: color-mix(in srgb, var(--km-primary) 18%, var(--km-surface));
+  --wash: color-mix(in srgb, var(--km-primary) 22%, var(--km-surface));
   --ink: var(--km-text);
   --muted: var(--km-text-muted);
-  background: linear-gradient(122deg, var(--wash), var(--km-surface) 72%);
+  background: var(--km-surface);
+  box-shadow: inset 0 0 0 1px var(--km-border);
 }
 :global(html[data-theme='dark']) .picture[data-look='business'][data-theme='teal'] { --tone: #4fd1c5; --wash: color-mix(in srgb, #4fd1c5 14%, var(--km-surface)); }
 :global(html[data-theme='dark']) .picture[data-look='business'][data-theme='amber'] { --tone: #f0a070; --wash: color-mix(in srgb, #f0a070 14%, var(--km-surface)); }

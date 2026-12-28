@@ -5906,7 +5906,7 @@
 .smartVisual[data-look='sketch'] .posterText strong span { background: linear-gradient(transparent 60%, #ffe38a 60%); }
 .smartVisual[data-look='sketch'] .posterText > span { color: #7a5a1e; }
 .smartVisual[data-look='sketch'] .posterArt { rotate: 2deg; filter: drop-shadow(.6cqw .8cqw 0 #0002); }
-.smartVisual[data-look='cinema'] .openingPoster { background: linear-gradient(#000 0 10.5%, transparent 10.5% 89.5%, #000 89.5%), radial-gradient(ellipse at 70% 40%, #4a3424, #1a120c 55%, #0a0806); }
+.smartVisual[data-look='cinema'] .openingPoster { background: radial-gradient(ellipse at 70% 40%, #4a3424, #1a120c 55%, #0a0806); }
 .smartVisual[data-look='cinema'] .posterText { font-family: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif; }
 .smartVisual[data-look='cinema'] .posterText strong { color: #f6efe4; letter-spacing: .04em; }
 .smartVisual[data-look='cinema'] .posterText > span { color: #e6c37a; letter-spacing: .2em; }
@@ -6044,4 +6044,14 @@
   top: 68%;
   left: 50%;
   width: 92cqw;
+}
+
+/* Dark theme: the playing topic is lifted with a neutral tone and the accent bar, not tinted purple,
+   and the sentence being read is marked in the accent at low strength with light text. */
+:global(html[data-theme='dark']) .smartScript section[aria-current='true'] {
+  background: color-mix(in srgb, var(--km-text) 6%, var(--km-surface));
+}
+:global(html[data-theme='dark']) .smartScript mark {
+  background: linear-gradient(color-mix(in srgb, var(--km-primary) 34%, transparent), color-mix(in srgb, var(--km-primary) 34%, transparent)) no-repeat 0 0 / 100% 100%;
+  color: var(--km-text);
 }
