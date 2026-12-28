@@ -139,7 +139,17 @@ export function reviewShots(
   key: string,
   original: readonly ShareShot[] | undefined,
 ) {
-  if (!p.slides.some((s) => s.specShotId)) return original;
+  if (!p.slides.some((s) => s.specShotId)) {
+    if (!p.excludedShotIds?.length || !original) return original;
+    const excluded = new Set(p.excludedShotIds);
+    return original.flatMap((shot, index) => {
+      if (shot.id && excluded.has(shot.id)) return [];
+      // Removing a capture must not extend its predecessor into the gap.
+      const next = original[index+1];
+      return [next && (shot.endMs === null || shot.endMs > next.startMs)
+        ? { ...shot, endMs: next.startMs } : shot];
+    });
+  }
   return p.slides.flatMap((s) =>
     s.specShotId
       ? [

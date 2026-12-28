@@ -24,7 +24,7 @@ export function ReplayTransport({
   download?: { url: string; fileName: string };
   children: ReactNode;
   markers?: ReactNode;
-  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean };
+  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean; pendingLength?: string };
 }) {
   const { t } = useI18n();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -77,7 +77,8 @@ export function ReplayTransport({
                 <path d={playing ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l12-7z'} />
               </svg>
             </button>
-            <span className={s.transportTime}>{timestamp(time)} / {timestamp(playbackDuration || expectedDuration)}</span>
+            <span className={s.transportTime}>{timestamp(time)}{playback?.pendingLength
+              ? ' · ' + playback.pendingLength : ' / ' + timestamp(playbackDuration || expectedDuration)}</span>
           </>
         )}
         <div className={s.transportRight}>
@@ -111,8 +112,13 @@ export function ReplayTransport({
               <div className={s.transportMenuOptions}>
                 <label>
                   {t('replay.playbackSpeed')}
-                  <select value={rate} onChange={(event) => {
-                    if (mediaRef.current) mediaRef.current.playbackRate = Number(event.target.value);
+                  <select aria-label={t('replay.playbackSpeed')} value={rate} onChange={(event) => {
+                    const media = mediaRef.current;
+                    if (!media) return;
+                    const speed = Number(event.target.value);
+                    // Loading each new narration source restores the media default.
+                    media.defaultPlaybackRate = speed;
+                    media.playbackRate = speed;
                   }}>
                     {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
                       <option key={speed} value={speed}>{speed}×</option>

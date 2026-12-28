@@ -1,3 +1,13 @@
+export const assistantNames = {
+  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
+  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
+};
+
+export function draftAssistant(draft: unknown, route: unknown) {
+  return draft && typeof route === 'string' && Object.prototype.hasOwnProperty.call(assistantNames, route)
+    ? route as keyof typeof assistantNames : undefined;
+}
+
 export const improvementOptions = ['speakers', 'terms', 'visuals', 'product', 'other'] as const;
 export type ImprovementOption = (typeof improvementOptions)[number];
 export type Instructions = Partial<Record<ImprovementOption, string>>;
@@ -9,6 +19,39 @@ export function combinePrompts(checks: ImprovementOption[], prompts: Instruction
     .map((k) => prompts[k]?.trim())
     .filter(Boolean)
     .join('\n\n');
+}
+
+type ImprovementIssue = {
+  reason: 'chooseImprovement' | 'missingInstruction' | 'tooLong' | 'liveUnavailable' |
+    'checkPilot' | 'pilotRetry' | 'signInRequired' | 'readOnly' | 'noTranscript';
+  area?: ImprovementOption;
+};
+
+/** Keep the action available. Validate in display order before starting any work. */
+export function improvementIssue(
+  draft: { checks: ImprovementOption[]; prompts?: Instructions },
+  context: {
+    signedIn: boolean; canManage: boolean; hasTranscript: boolean; canReviewProduct: boolean;
+    writerReady: boolean; checking: boolean; limit: number;
+  },
+): ImprovementIssue | undefined {
+  if (!context.signedIn) return { reason: 'signInRequired' };
+  if (!context.canManage) return { reason: 'readOnly' };
+  if (!context.hasTranscript) return { reason: 'noTranscript' };
+  const areas = improvementOptions.filter(area => draft.checks.includes(area));
+  if (!areas.length) return { reason: 'chooseImprovement' };
+  const prompts = draft.prompts ?? {};
+  const missing = areas.find(area => !prompts[area]?.trim());
+  if (missing) return { reason: 'missingInstruction', area: missing };
+  if (combinePrompts(areas, prompts).length > context.limit) {
+    const longest = areas.reduce((a, b) => prompts[a]!.trim().length >= prompts[b]!.trim().length ? a : b);
+    return { reason: 'tooLong', area: longest };
+  }
+  if (areas.includes('product')) {
+    if (!context.canReviewProduct) return { reason: 'liveUnavailable', area: 'product' };
+  } else if (!context.writerReady) {
+    return { reason: context.checking ? 'checkPilot' : 'pilotRetry' };
+  }
 }
 
 export function corrections(value: unknown, source: string, output?: string): Correction[] {

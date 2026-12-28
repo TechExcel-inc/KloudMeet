@@ -2264,6 +2264,7 @@ export function KloudMeetToolbar({
    * in the middle of the toolbar). A dot on the chevron shows either one is on.
    */
   const renderShareSegment = (shareTip: string, shareConflict: boolean) => {
+    const suggestDesktop = !isDesktop && canSwitchViews && !hasScreenShare && !screenShareActive;
     const shareButton = (extraClass: string) => (
       <button
         type="button"
@@ -2274,8 +2275,9 @@ export function KloudMeetToolbar({
           handleShareScreenClick();
         }}
         aria-pressed={activeView === 'shareScreen'}
-        aria-label={shareTip}
-        data-tip={shareTip}
+        aria-label={suggestDesktop ? shareTip + '. ' + t('toolbar.cleanShareHint') : shareTip}
+        data-tip={suggestDesktop ? t('toolbar.cleanShareHint') : shareTip}
+        data-share-hint={suggestDesktop || undefined}
       >
         {shareConflict && <span className={styles.segConflictDot} aria-hidden="true" />}
         {screenShareActive && (

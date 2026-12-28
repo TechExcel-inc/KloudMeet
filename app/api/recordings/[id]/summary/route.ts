@@ -1,3 +1,5 @@
+import type { SpeakerCameraClip } from '@/lib/livedoc/cameraClips';
+import { parseKloudMemberIdFromIdentity } from '@/lib/meetingOwner';
 import { recordingTitles } from '@/lib/recordingTitles.server';
 import { notesTranscriptEnabled } from '@/lib/replayTranscriptSetting.server';
 import { recordingTranscriptWhere, segmentLines } from '@/lib/recordingTranscript';
@@ -17,8 +19,9 @@ import { hasNoMedia, silenceUrl } from '@/lib/liveNotes';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { loadPresentation, loadSegmentPresentation, schedulePresentation } from '@/lib/meetingPresentationServer';
 import { SHOT_KIND, shotAnchor, type ShareShot } from '@/lib/shareShot';
+import { MEDIA_LIFETIME_SECONDS } from '@/lib/replayMedia';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
-import { isPresenceKind, type PresenceEvent } from '@/lib/livedoc/presence';
+import { isSceneKind, type Scene } from '@/lib/replayScenes';
 import { isInternalMember } from '@/lib/internalStaff.server';
 import {
   authorizeRecordingView,
@@ -106,7 +109,7 @@ export async function GET(
             },
           },
           teamMember: { select: { id: true, fullName: true, username: true } },
-          sections: { where: { kind: { in: ['screen', SHOT_KIND] }, status: 'READY' }, orderBy: { startMs: 'asc' } },
+          sections: { where: { kind: { in: ['screen', 'camera', SHOT_KIND] }, status: 'READY' }, orderBy: { startMs: 'asc' } },
         },
       });
 
@@ -136,7 +139,7 @@ export async function GET(
           Bucket: process.env.S3_BUCKET!,
           Key: recording.storageKey,
         });
-        streamUrl = await getSignedUrl(s3, command, { expiresIn: 3600 });
+        streamUrl = await getSignedUrl(s3, command, { expiresIn: MEDIA_LIFETIME_SECONDS });
       } catch (e) {
         console.error('[replay summary] S3 presign failed:', e);
       }
@@ -149,22 +152,32 @@ export async function GET(
       recordingId: number;
       kloudMeetingId: number;
       offsetMs: number;
+      cameras: SpeakerCameraClip[];
       screens: Array<{ url: string; startMs: number; endMs: number | null }>;
     } | null = null;
     if (recording.kind === 'livedoc_full' && recording.livedocRecordingId && recording.meeting?.kloudMeetingId) {
       const offsetMs = recording.livedocStartedAt
         ? mediaStart.getTime() - recording.livedocStartedAt.getTime()
         : 0;
+      const cameras: SpeakerCameraClip[] = [];
       const screens = [];
       for (const section of recording.sections) {
-        if (section.kind !== 'screen' || section.startMs === null) continue;
+        if (section.startMs === null || (section.kind !== 'screen' && section.kind !== 'camera')) continue;
+        if (section.kind === 'camera' && (noMedia || notesOnly || !section.endMs || section.endMs <= section.startMs)) continue;
         try {
           const url = await getSignedUrl(
             s3,
             new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),
-            { expiresIn: 3600 },
+            { expiresIn: MEDIA_LIFETIME_SECONDS },
           );
-          screens.push({ url, startMs: section.startMs, endMs: section.endMs });
+          if (section.kind === 'camera' && section.endMs !== null) {
+            const memberId = parseKloudMemberIdFromIdentity(section.userId);
+            const attendee = memberId && recording.meeting.participants.find(p => p.teamMember?.id === memberId);
+            cameras.push({url, startMs: section.startMs, endMs: section.endMs,
+              ...(attendee ? { speakerKey: 'member:' + memberId, name: attendee.displayName } : {})});
+          } else {
+            screens.push({ url, startMs: section.startMs, endMs: section.endMs });
+          }
         } catch (e) {
           console.error('[replay summary] S3 presign failed for section', section.id, e);
         }
@@ -173,6 +186,7 @@ export async function GET(
         recordingId: recording.livedocRecordingId,
         kloudMeetingId: recording.meeting.kloudMeetingId,
         offsetMs,
+        cameras,
         screens,
       };
     }
@@ -185,7 +199,7 @@ export async function GET(
         const url = await getSignedUrl(
           s3,
           new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),
-          { expiresIn: 3600 },
+          { expiresIn: MEDIA_LIFETIME_SECONDS },
         );
         shots.push({
           id: section.id,
@@ -196,6 +210,11 @@ export async function GET(
       } catch (e) {
         console.error('[replay summary] S3 presign failed for shot', section.id, e);
       }
+    }
+
+    if (req.nextUrl.searchParams.get('media') === '1') {
+      return apiJson({ recording: { id: recording.id, streamUrl, shots, livedoc } },
+        { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     // AI Taking Notes: the AI presentation of the meeting. It is made when the session ends; if
@@ -249,7 +268,7 @@ export async function GET(
         transcribe: transcribeStateOf(recording),
         livedoc,
         shots,
-        presence: await loadPresence(recording.id, recording.kind),
+        scenes: notesOnly ? [] : await loadScenes(recording.id, recording.createdAt.getTime() - mediaStart.getTime()),
       },
       meeting: recording.meeting
         ? {
@@ -299,22 +318,18 @@ export async function GET(
   });
 }
 
-/** LiveDoc Full presence. Missing table (SQL not applied yet) leaves the replay without the people window. */
-async function loadPresence(recordingId: number, kind: string): Promise<PresenceEvent[]> {
-  if (kind !== 'livedoc_full') return [];
+// Scene events are measured from reservation. Convert once to the media clock.
+async function loadScenes(recordingId: number, offset: number): Promise<Scene[]> {
   try {
     const rows = await prisma.recordingPresence.findMany({
-      where: { recordingId },
+      where: { recordingId, kind: 'scene' },
       orderBy: [{ atMs: 'asc' }, { id: 'asc' }],
-      select: { identity: true, name: true, kind: true, on: true, atMs: true },
+      select: { name: true, atMs: true },
     });
-    return rows.flatMap((row): PresenceEvent[] =>
-      isPresenceKind(row.kind)
-        ? [{ identity: row.identity, name: row.name, kind: row.kind, on: row.on, atMs: row.atMs }]
-        : [],
-    );
+    return rows.flatMap(row => isSceneKind(row.name)
+      ? [{kind: row.name, atMs: Math.max(0, row.atMs + offset)}] : []);
   } catch (err) {
-    console.error('[replay summary] presence failed', err);
+    console.error('[replay summary] scenes unavailable', err);
     return [];
   }
 }

@@ -1,4 +1,6 @@
+import { visualPhrases } from './topicPage';
 import { workflow } from './writingImprovements';
+import { visualCues } from './replayScenes';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
 import { isAttendeeSpeakerKey } from '@/lib/replaySpeakerIdentity';
 import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide } from '@/lib/meetingPresentation';
@@ -259,6 +261,32 @@ function isSummaryLevelTitle(name: string): boolean {
   if (!text) return true;
   if (SUMMARY_LEVEL_TITLES.has(text.toLowerCase()) || SUMMARY_LEVEL_TITLES.has(text)) return true;
   return text.replace(SUMMARY_LEVEL_WORD, '').replace(/[\s·•\-—_:：,，.。]+/g, '').length === 0;
+}
+
+// Wide characters need about twice as much horizontal space as Latin letters.
+const coverWidth = (text: string) =>
+  Array.from(text).reduce((sum, ch) => sum + (ch.charCodeAt(0) < 128 ? 0.54 : 1), 0);
+
+/** Keep short Chinese clauses together when they fit. Leave longer prose to the browser. */
+export function coverPhrases(headline: string) {
+  const phrases = headline.split(/(?<=[，、：；！？])(?=\S)|(?<=的)(?=\p{Script=Han}{3,})/u)
+    .flatMap(part => coverWidth(part) > 10 ? part.split(/(?=[与及][\p{Script=Han}A-Za-z]{3,})/u) : part);
+  return phrases.length > 1 && phrases.length <= 4 && phrases.every(phrase => {
+    const width = coverWidth(phrase);
+    return width >= 3 && width <= 10;
+  }) ? phrases : [headline];
+}
+
+/** Preserve a saved subject. Older writes sometimes have only a level label for a title. */
+export function replayCoverText(subject: string, firstTopic: string) {
+  const title = (subject || '').trim().replace(/\s+/g, ' ');
+  const topic = firstTopic.trim().replace(/\s+/g, ' ');
+  const generic = (text: string) => isSummaryLevelTitle(text) || /^(?:meeting summary|会议总结|会议纪要)$/i.test(text);
+  const headline = generic(title) && topic ? topic : title;
+  const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
+  const subtitle = generic(topic) || words(headline) === words(topic) ? '' : topic;
+  const width = coverWidth(headline);
+  return { headline, subtitle, size: width > 48 ? 'long' : width > 32 ? 'medium' : 'short' };
 }
 
 /**
@@ -570,6 +598,9 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     ? stripEmoji(resolveWritingNames(value, roster, language)).trim().slice(0, limit) : '';
   const offsets = lines.flatMap((line) => line.offsetSeconds === null ? [] : [line.offsetSeconds]).sort((a, b) => a - b);
   const byId = new Map(lines.flatMap(line => line.id === undefined ? [] : [[line.id, line] as const]));
+  const events = lines.flatMap(line => line.evidence ?? []);
+  const excludedShotIds = [...new Set(events.flatMap(e =>
+    e.kind === 'screen' && e.shot && e.elements?.length === 0 ? [e.shot] : []))];
   const slides = raw.sections.slice(0, WRITING_SECTION_COUNT_LIMIT).flatMap((section: Record<string, unknown> | null): PresentationSlide[] => {
     if (!section || typeof section !== 'object') return [];
     const topic = clean(section.title, 140);
@@ -592,7 +623,11 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     });
     const startSec = sourceTimes.length ? Math.min(...sourceTimes) : snapToTranscript(section.startSec, offsets);
     const endSec = sourceTimes.length ? Math.max(...sourceTimes) : snapToTranscript(section.endSec, offsets);
+    const cues = visualCues(events, section.visualCues, narration, startSec, endSec);
+    const points = improveVisuals && !section.part ? visualPhrases(section.visualPhrases, narration) : [];
     return [{
+      ...(points.length ? { visualPhrases: points } : {}),
+      ...(cues.length && !section.part ? { visualCues: cues } : {}),
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),
       ...(requireAttribution || 'speakerKey' in section ? { attribution } : {}),
@@ -610,6 +645,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
   return {
     version: PRESENTATION_VERSION,
     title: 'title' in raw ? clean(raw.title, 140) || meetingTitle : meetingTitle,
+    ...(excludedShotIds.length ? { excludedShotIds } : {}),
     language,
     speakers: [],
     meetingSeconds: offsets[offsets.length - 1] ?? 0,
@@ -710,6 +746,7 @@ export function writingNarrationSpeakerLanes(
   slides: readonly WritingSource[],
   transcript: readonly WritingTranscriptLine[],
   timestamps: readonly number[],
+  turns?: readonly { key: string; name: string; from: number }[][],
 ): { key: string; name: string; segments: [number, number][] }[] {
   const lanes = new Map<string, { key: string; name: string; segments: [number, number][] }>();
   slides.forEach((slide, index) => {
@@ -719,9 +756,14 @@ export function writingNarrationSpeakerLanes(
     if (slide.attribution !== undefined) {
       const speaker = slide.attribution;
       if (speaker) {
-        const lane = lanes.get(speaker.key) ?? { ...speaker, segments: [] };
-        lane.segments.push([start, end]);
-        lanes.set(speaker.key, lane);
+        const changes = turns?.[index];
+        const people = changes?.length ? changes : [{ ...speaker, from: 0 }];
+        people.forEach(({ key, name, from }, i) => {
+          const lane = lanes.get(key) ?? { key, name, segments: [] };
+          const until = people[i+1]?.from ?? 1;
+          lane.segments.push([start + (end-start)*from, start + (end-start)*until]);
+          lanes.set(key, lane);
+        });
       }
       return;
     }

@@ -41,7 +41,10 @@ export interface PresentationSlide {
   /** Approved product evidence, separate from meeting captures. */
   specShotId?: number;
   workflow?: string[];
+  /** Selected excerpts for the illustrated version of this topic. */
+  visualPhrases?: string[];
   preferRecording?: boolean;
+  visualCues?: import('./replayScenes').VisualCue[];
   kind: SlideKind;
   title: string;
   /** What the presenter says while the slide shows (also read aloud when the voice is on) */
@@ -74,7 +77,11 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  /** Assistant selected by the client when submitting an actual Pilot draft. */
+  writingAssistant?: keyof typeof import('./writingImprovements').assistantNames;
   openingFrame?: import('./openingFrame').OpeningFrame;
+  /** Confirmed unusable by the writing pass. Uninspected captures remain eligible. */
+  excludedShotIds?: number[];
   /** Recording-scoped chapters, never written over the meeting-wide summary. */
   segmentSummary?: StructuredSummary;
   version: number;
@@ -123,6 +130,7 @@ Rules:
 - Write in the same language as the transcript. No emoji anywhere.
 - One entry per section, with the same "index" as given. Do not add or merge sections.
 - "headline" states the result, not the subject: "Launch moves to March", not "Launch date". At most 12 words (or 24 Chinese characters).
+- Tell the story in third person. Open with the most consequential finding, connect each question to its answer and identify speakers by their supplied names when they change. Never infer pronouns, invent roles, or introduce yourself as an AI.
 - "narration" is spoken aloud: plain sentences, names of who said or decided what, at most 60 words (or 110 Chinese characters). Say what was concluded, not everything that was said.
 - "importance": 5 for a decision, commitment, deadline or number that others need; 3 for a useful discussion; 1 for background. Use the whole range.
 - "skip": true only for greetings, sound checks, waiting for people, and talk unrelated to the meeting.

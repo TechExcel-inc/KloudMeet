@@ -8,6 +8,8 @@ vi.mock('react-dom', async importOriginal => ({
   createPortal: (node: React.ReactNode) => node,
 }));
 
+const START = Date.UTC(2026, 0, 1, 9, 0, 0);
+
 function render(props: Partial<React.ComponentProps<typeof MeetingCornerStatus>> = {}) {
   return renderToStaticMarkup(
     <MeetingCornerStatus

@@ -18,7 +18,7 @@ import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId: initialId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, canManage }: {
+export function SharedWritingView({ recordingKey, writingId: initialId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, scenes, canManage }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
@@ -29,6 +29,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   visualVideoUrl?: string;
+  scenes?: import('./replayScenes').Scene[];
   canManage: boolean;
 }) {
   const { t } = useI18n();
@@ -250,7 +251,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
         <div className={s.videoCard}>
           <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
             shots={shots} transcript={transcript} liveDoc={liveDoc} viewerName={viewerName}
-            visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
+            scenes={scenes} visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
             playbackHost={null} renderSpeakerChart={() => null}>{null}</SmartPlay>
         </div>
       </section>

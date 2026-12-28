@@ -1,0 +1,62 @@
+import { previewMatches } from '../livedoc/replayPage';
+import { expect, it } from 'vitest';
+import { readPresentation } from '../meetingPresentation';
+import { buildReplayWriting } from '../replayWriting';
+import { activePoint, topicPage, visualPhrases } from '../topicPage';
+import { writingDocument } from '../writingDocument';
+import { draftAssistant } from '../writingImprovements';
+
+const text = '域名已迁移，证书已更新。接口仍需验证。';
+const raw = { sections: [{ title: 'Cloud 配置', text,
+  visualPhrases: ['接口仍需验证', '未讨论的产品', '域名已迁移', '域名已迁移', '证书已更新'] }] };
+const brief = buildReplayWriting(raw, [], 'Cloud', false, 'zh', true)!;
+
+it('persists only quoted visual phrases and restores their spoken order', () => {
+  const slide = readPresentation(JSON.parse(JSON.stringify(brief)))!.slides[0];
+  expect(slide.visualPhrases).toEqual(['域名已迁移', '证书已更新', '接口仍需验证']);
+  const page = topicPage(slide)!;
+  expect(activePoint(page, text, 1)).toBe(0);
+  expect(activePoint(page, text, text.length)).toBe(2);
+  expect(activePoint(page, text, 8)).toBe(1);
+  expect(visualPhrases(['<svg>', 'https://example.org', '192.0.2.1', false, {}],
+    '<svg> https://example.org 192.0.2.1')).toEqual([]);
+});
+
+it('illustrates older summaries without changing saved content, speech or evidence', () => {
+  const old = buildReplayWriting(raw, [], 'Cloud', false, 'zh')!;
+  const section = writingDocument({}, old, []).groups[0].sections[0];
+  expect(old.slides[0].visualPhrases).toBeUndefined();
+  expect(section.page?.points).toEqual(['域名已迁移', '证书已更新', '接口仍需验证']);
+  expect(section.blocks).toEqual([{ kind: 'text', text }]);
+  expect(topicPage({ ...old.slides[0], title: 'Li：Cloud 配置', speaker: 'Li' })?.title).toBe('Cloud 配置');
+  expect(topicPage({ ...old.slides[0], specShotId: 100 })).toBeUndefined();
+  expect(topicPage({ ...old.slides[0], part: 'expected' })).toBeUndefined();
+});
+
+it('keeps genuine screenshots and page links separate from the fallback image', () => {
+  const doc = writingDocument({}, { ...brief, slides: [{ ...brief.slides[0],
+    startSec: 4, endSec: 38, visualCues: [{ page: 3, sec: 5 }, { shot: 23, sec: 15 }, { page: 0, sec: 20 }],
+  }] }, [{ key: '23', startMs: 15000, endMs: 22000 }]);
+  const section = doc.groups[0].sections[0];
+  expect(section.page?.pages).toEqual([{ page: 3, sec: 5 }]);
+  expect(section.blocks.filter(block => block.kind === 'image')).toMatchObject([{ shot: { key: '23' }, seconds: 15 }]);
+  expect(section.page?.points).toHaveLength(3);
+});
+
+it('only identifies a known assistant when a Pilot draft was supplied', () => {
+  expect(draftAssistant(raw, 'pilot')).toBe('pilot');
+  expect(draftAssistant(undefined, 'pilot')).toBeUndefined();
+  expect(draftAssistant(raw, 'unknown')).toBeUndefined();
+  expect(draftAssistant(raw, 'constructor')).toBeUndefined();
+});
+
+it('does not reveal a welcome screen or the wrong document at the same page number', () => {
+  const viewport = { type: 'Kloud-ReplayViewport', ready: true, recordingId: 12, documentId: 4,
+    revision: 7, page: 3, ms: 9000, width: 1, height: 1, left: 0, top: 0 };
+  const check = (change: object) => previewMatches({ ...viewport, ...change }, 12, 'doc:12:4:7:3', 9000);
+  expect(check({})).toBe(true);
+  for (const change of [{ ready: false }, { recordingId: 13 }, { page: 0 }, { page: 2 },
+    { documentId: 0 }, { documentId: 9 }, { revision: 8 }, { ms: 7000 }, { width: 0 }]) {
+    expect(check(change)).toBe(false);
+  }
+});

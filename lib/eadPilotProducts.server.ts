@@ -2,7 +2,7 @@ import type { NextRequest } from 'next/server';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 import { ensureKloudMembership } from '@/lib/kloudSubsystem.server';
 import { fetchKloudUserId } from '@/lib/kloudAuth';
-import { EAD_PILOT_WEB_ORIGIN, EAD_PILOT_WEB_URL, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
+import { EAD_PILOT_WEB_ORIGIN, EAD_PILOT_WEB_URL, type EadPilotMapNode, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
 import type { WritingProduct } from '@/lib/replayWriting';
 
 /** The signed-in person's Kloud user token: their SSO cookie when it is theirs, else one from SiMeet's Kloud subsystem. */
@@ -107,7 +107,7 @@ export async function loadEadPilotProductP1Link(req: NextRequest, productId: num
   return readP1Link(await response.json());
 }
 
-export async function loadEadPilotSetup(req: NextRequest): Promise<EadPilotSetupState> {
+export async function loadEadPilotSetup(req: NextRequest, includeProducts = false): Promise<EadPilotSetupState> {
   const configuredWorkspace = process.env.EAD_PILOT_WORKSPACE_URL?.trim();
   let webUrl = EAD_PILOT_WEB_URL;
   if (configuredWorkspace) {
@@ -130,8 +130,39 @@ export async function loadEadPilotSetup(req: NextRequest): Promise<EadPilotSetup
     const plan = Number.isSafeInteger(effectivePlan?.planId) && typeof effectivePlan?.name === 'string' && effectivePlan.name.trim()
       ? { id: effectivePlan.planId, name: effectivePlan.name.trim().slice(0, 120) } : null;
     const products = await readProducts(catalog);
-    return { status: 'connected', webUrl, plan, productCount: products.filter(product => product.coding || product.testing).length };
+    const eligible = products.filter(product => product.coding || product.testing);
+    return { status: 'connected', webUrl, plan, productCount: eligible.length, ...(includeProducts ? { products: eligible } : {}) };
   } catch {
     return { status: 'unavailable', webUrl };
   }
+}
+
+export async function loadEadPilotProductMap(req: NextRequest, productId: number) {
+  const account = await openEadPilotAccount(req);
+  if (!account) return { status: 403 as const };
+  const products = await readProducts(await account.get('/api/products'));
+  if (!products.some(product => product.id === productId && (product.coding || product.testing))) {
+    return { status: 403 as const };
+  }
+  const response = await account.get(`/api/pfm-maps/product/${productId}/active`);
+  if (response.status === 404) return { status: 200 as const, root: null };
+  if (!response.ok) throw new Error('EAD Pilot product map unavailable');
+  const { rootNode } = await response.json();
+  let remaining = 1500;
+  function readNode(value: unknown, depth = 0): EadPilotMapNode | null {
+    if (!value || typeof value !== 'object' || depth > 40 || remaining <= 0) return null;
+    const node = value as Record<string, unknown>;
+    if (typeof node.nodeId !== 'number' || !Number.isSafeInteger(node.nodeId) ||
+      typeof node.nodeName !== 'string' || node.isActive === false) return null;
+    remaining--;
+    return {
+      id: node.nodeId, name: node.nodeName.slice(0, 200),
+      description: typeof node.description === 'string' ? node.description.slice(0, 4000) : '',
+      children: Array.isArray(node.children) ? node.children.flatMap(child => {
+        const parsed = readNode(child, depth + 1);
+        return parsed ? [parsed] : [];
+      }) : [],
+    };
+  }
+  return { status: 200 as const, root: readNode(rootNode) };
 }

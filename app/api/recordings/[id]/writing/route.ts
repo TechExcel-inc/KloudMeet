@@ -1,3 +1,6 @@
+import { pageDirection } from '@/lib/topicPage';
+import { openingDirection } from '@/lib/openingFrame';
+import { summaryDirection } from '@/lib/replayScenes';
 import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
@@ -5,7 +8,7 @@ import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
-import { readMeetingScreens } from '@/lib/meetingEvidence.server';
+import { readMeetingScreens, reuseMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
@@ -174,7 +177,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const quota = await checkAiSummaryQuota(memberId);
       if (quota) return quota;
-      if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
+      if (!lines.length) return apiJson({ code: 'TRANSCRIPT_REQUIRED', error: 'A transcript is required for AI Write' }, { status: 409, headers });
 
       if (planning) {
         // Proposal planning must work without a local Pilot or a reachable product catalog.
@@ -280,7 +283,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
-          brief: { context, ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
+          brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
+            direction: [summaryDirection, openingDirection, ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
+              'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
+              'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
+              type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
+            ] : [])].join(' '),
+          } : {}), ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
             original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
         }, { headers });
       }
@@ -297,14 +306,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       if (startedAt) after(async () => {
-        if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        const maps = isSummaryLevel(type) && !pilotDraft
+        if (pilotDraft) reuseMeetingScreens(recording, evidence);
+        else await readMeetingScreens(recording, evidence, detailed);
+        const maps = isSummaryLevel(type) && !pilotDraft && body.meetingOnly !== true
           ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, writingTranscript(evidence))
               .then(context => context.maps).catch(() => []) : [];
         const productContext = maps.length
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -359,10 +369,10 @@ async function applyRepair(recordingId: number, repairId: string) {
       },
     });
 
-    const repaired = repairedContent(draft, prior.name, prior);
+    const repaired = repairedContent(draft, summary ? draft.title : prior.name, prior);
     await tx.recordingWriting.update({
       where: key(original.id),
-      data: { ...(summary ? {status:'READY', startedAt:new Date()} : {}), content: repaired as unknown as Prisma.InputJsonValue },
+      data: { ...(summary ? {status:'READY', startedAt:new Date(), name: draft.title, description: repair.description} : {}), content: repaired as unknown as Prisma.InputJsonValue },
     });
     await tx.recordingWriting.update({
       where: key(repairId),

@@ -101,6 +101,21 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(writingState(rows.get(originalId)!)).toEqual(original);
   });
 
+  it('keeps a new segment title when improving a meeting-wide summary', async () => {
+    const source = writingState(rows.get(originalId)!)!;
+    const row = rows.get(repairId)!;
+    row.status = 'GENERATING';
+    await generateReplayWriting({ id: 1, meetingId: 5 },
+      { id: repairId, name: source.name, description: 'Summarize this recording', minutes: 5, voice: 'marin' },
+      row.startedAt, 7, lines, { auto:false, fromPrompt:true, type:'brief',
+        source:{ id: originalId, revision: writingRevision(source), presentation: source.presentation! },
+        pilotDraft:{ title:'关机确认', description:'确认关机计划。', sections:[{title:'确认', text:'guifu 确认关机。',sourceLineIds:[2]}] } });
+    expect(writingState(rows.get(repairId)!)).toMatchObject({
+      name:'关机确认', description:'确认关机计划。', presentation:{ title:'关机确认' },
+    });
+    expect(writingState(rows.get(originalId)!)).toEqual(source);
+  });
+
   it('keeps the revision when caches are saved on the write', () => {
     const row = rows.get(originalId)!;
     const before = writingRevision(writingState(row)!);

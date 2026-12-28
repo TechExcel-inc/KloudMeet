@@ -2749,3 +2749,13 @@
     animation: none;
   }
 }
+
+.desktopBar .viewSwitch .seg[data-share-hint][data-tip]:is(:hover, :focus-visible)::after {
+  display: block;
+  width: min(260px, 40vw);
+  white-space: normal;
+  text-align: start;
+  text-wrap: pretty;
+  line-height: 1.45;
+  padding: 10px 12px;
+}

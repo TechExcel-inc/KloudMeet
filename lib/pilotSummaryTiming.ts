@@ -1,15 +1,20 @@
 import { authFetch } from './kloudSession';
-import type { WritingProduct, WritingSuggestion } from './replayWriting';
+import { isSummaryLevel, type WritingProduct, type WritingSuggestion } from './replayWriting';
+
+import { assistantNames } from './writingImprovements';
 
 const pilot = 'http://127.0.0.1:5197';
 
-export const assistantNames = {
-  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
-  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
-};
+export { assistantNames };
 export type Assistant = keyof typeof assistantNames;
 export const assistantIds = Object.keys(assistantNames) as Assistant[];
 export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: boolean };
+
+// New standard summaries have no assistant picker. Improve always has one.
+export function writingRoute(type: unknown, mode: string, meetingOnly: boolean) {
+  if (mode !== 'improve' && (mode !== 'new' || isSummaryLevel(type))) return 'default';
+  return meetingOnly ? 'meeting' : 'pilot';
+}
 
 export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> {
   const response = await fetch(pilot, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
@@ -25,10 +30,34 @@ export function preferredAssistant(available: Ready[], last: string | null) {
   return candidates.find(item => item.route === last)?.route ?? candidates.find(item => item.route === 'pilot')?.route ?? candidates[0]?.route ?? '';
 }
 
-  async function read(response: Response) {
-    if (!response.ok) throw Error('Timing request failed');
-    return response.json();
+async function read(response: Response) {
+  if (!response.ok) throw Error('Timing request failed');
+  return response.json();
+}
+
+// Only the Meet endpoint can tell us that the recording manager must sign in.
+// A rejected local Pilot grant has a different recovery path.
+export class WritingRequestError extends Error {
+  constructor(readonly reason: 'signInRequired' | 'readOnly' | 'writeChanged' | 'noTranscript' |
+    'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit') {
+    super(reason);
   }
+}
+
+export async function readWritingResponse(response: Response) {
+  if (response.ok) return response.json();
+  const { status } = response;
+  if (status === 401) throw new WritingRequestError('signInRequired');
+  if (status === 402) throw new WritingRequestError('summaryLimit');
+  if (status === 403) throw new WritingRequestError('readOnly');
+  if (status === 429) throw new WritingRequestError('tryLater');
+  if (status === 400) throw new WritingRequestError('invalidSettings');
+  if (status === 409) {
+    const data = await response.json().catch(() => null);
+    if (data?.code === 'TRANSCRIPT_REQUIRED') throw new WritingRequestError('noTranscript');
+  }
+  throw new WritingRequestError(status === 409 || status === 404 ? 'writeChanged' : 'startFailed');
+}
 
 export class PilotApprovalError extends Error {
   constructor(readonly reason: 'expired' | 'denied') { super('Pilot approval ' + reason); }
@@ -98,7 +127,7 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
-  }).then(read);
+  }).then(readWritingResponse);
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   signal.throwIfAborted();
   onWriting?.();
@@ -111,7 +140,7 @@ export async function analyzeImprovements(endpoint:string, settings:object, rout
   const {pilotAccount,transcript,brief} = await authFetch(endpoint,{
     method:'POST',headers:{'Content-Type':'application/json'},signal,
     body:JSON.stringify({...settings,pilotPrepare:true}),
-  }).then(read);
+  }).then(readWritingResponse);
   const send=await authorizedPilot(pilotAccount,signal,showApproval);
   const result=await send('improvementPlan',{route,transcript,brief});
   if (!result?.prompts || typeof result.prompts!=='object') throw Error('Missing improvement prompts');

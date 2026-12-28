@@ -22,7 +22,11 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { NotesReplayStage, type NotesStageMode } from '@/lib/NotesReplayStage';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { shotAt, type ShareShot } from '@/lib/shareShot';
-import { ReplayPeople } from '@/lib/ReplayPeople';
+import { VoiceScene } from '@/lib/VoiceScene';
+import { useShotCache } from '@/lib/useShotCache';
+import { watchMediaExpiry } from '@/lib/replayMedia';
+import { ReplayBrief } from '@/lib/ReplayBrief';
+import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -31,7 +35,7 @@ import { ReplayWritingPanel } from '@/lib/ReplayWritingPanel';
 import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
-import type { PresenceEvent } from '@/lib/livedoc/presence';
+import { representativeShot, sceneAt, type Scene } from '@/lib/replayScenes';
 import {
   RecordingAccessBlocked,
   RecordingRequestsBar,
@@ -149,8 +153,7 @@ interface ReplayData {
     livedoc?: LiveDocReplayInfo | null;
     /** AI Notes Only：共享画面有变化时存下的图，时间在播放时钟上 */
     shots?: ShareShot[];
-    /** LiveDoc Full: join, leave, microphone and camera, on the LiveDoc clock */
-    presence?: PresenceEvent[];
+    scenes?: Scene[];
   };
   meeting: {
     id: number;
@@ -867,6 +870,28 @@ function InfoPanel({
 }
 
 /* ─── Main Page ──────────────────────────────────────────── */
+function ReplayStill({ recordingKey, shot, title, speaker, excerpt, children }: {
+  recordingKey: string; shot: ShareShot; title: string; speaker?: string; excerpt?: string; children: React.ReactNode;
+}) {
+  const status = useShotCache(shot, [], recordingKey);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className={s.shotFrame}>
+      {status === 'ready' && !failed ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className={s.shot} src={shot.url} alt="" onError={() => setFailed(true)} />
+          {children}
+        </>
+      ) : (
+        <div className={s.notesStage}>
+          <ReplayBrief title={title} speaker={speaker} excerpt={excerpt}>{children}</ReplayBrief>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ReplayPage() {
   const params = useParams();
   /** Set when opened by an AI Write's short address, which names the recording and the write */
@@ -876,6 +901,7 @@ export default function ReplayPage() {
   useStoredTheme();
 
   const [data, setData] = useState<ReplayData | null>(null);
+  const spokenLines = React.useMemo(() => timedLines(data?.meeting?.transcripts ?? []), [data?.meeting?.transcripts]);
   const segmentTitleRevision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -943,6 +969,7 @@ export default function ReplayPage() {
   );
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const restoreMedia = useRef<{ url: string; seconds: number; rate: number; playing: boolean }>();
   const pageRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
 
@@ -1031,6 +1058,43 @@ export default function ReplayPage() {
       }
     })();
   }, [id, t, reloadKey, ownPath]);
+
+  const mediaId = data?.recording.id;
+  useEffect(() => {
+    if (!id || !mediaId) return;
+    const renewal = watchMediaExpiry(async signal => {
+      const response = await fetch(`/api/recordings/${encodeURIComponent(id)}/summary?media=1`, {
+        cache: 'no-store', headers: authHeaders(), signal,
+      });
+      if (signal.aborted) return false;
+      if ([401, 403, 404].includes(response.status)) {
+        setData(null);
+        setError(t('replay.noAccess'));
+        return false;
+      }
+      if (!response.ok) return false;
+      const { recording } = await response.json() as ReplayData;
+      if (signal.aborted || recording?.id !== mediaId || !recording.streamUrl) return false;
+      const { streamUrl, shots, livedoc } = recording;
+      const video = videoRef.current;
+      if (video && video.getAttribute('src') !== streamUrl) {
+        restoreMedia.current = { url: streamUrl, seconds: video.currentTime, rate: video.playbackRate,
+          playing: !video.paused && !video.ended };
+      }
+      setData(prev => prev?.recording.id === mediaId
+        ? { ...prev, recording: { ...prev.recording, streamUrl, shots, livedoc } } : prev);
+      return true;
+    }, () => !document.hidden || videoRef.current?.paused === false);
+    document.addEventListener('visibilitychange', renewal.check);
+    window.addEventListener('pageshow', renewal.check);
+    window.addEventListener('focus', renewal.check);
+    return () => {
+      renewal.stop();
+      document.removeEventListener('visibilitychange', renewal.check);
+      window.removeEventListener('pageshow', renewal.check);
+      window.removeEventListener('focus', renewal.check);
+    };
+  }, [id, mediaId, t]);
 
   const handleTranscribeDone = useCallback(() => {
     setRegenerateTranscript(false);
@@ -1259,7 +1323,7 @@ export default function ReplayPage() {
   const notesOnly = !!recording.notesOnly;
   const notesReplay = recording.hasMedia === false;
   const notesPlayback = notesOnly || notesReplay;
-  const showReplayPeople = !notesPlayback && !!recording.presence?.length;
+  const scene = sceneAt(recording.scenes, currentTime);
   const showTranscript = !notesOnly || recording.transcriptTab === true;
   const canManage = recording.canManage === true;
 
@@ -1297,25 +1361,31 @@ export default function ReplayPage() {
         minute: '2-digit',
       })
     : '';
-  const metaLength = meeting?.actualDurationMinutes
-    ? t('replay.minutes', { n: meeting.actualDurationMinutes })
-    : recording.durationSeconds
-      ? fmtTime(recording.durationSeconds)
-      : '';
+  const recordedSeconds = recording.playableSeconds ?? recording.durationSeconds;
+  const metaLength = recordedSeconds
+    ? fmtTime(recordedSeconds)
+    : meeting?.actualDurationMinutes ? t('replay.minutes', { n: meeting.actualDurationMinutes }) : '';
   const viewPath = recordingReplayPath(recording.shareKey || id);
   const showPanel = panelVisible;
   const linkedLiveDoc = recording.livedoc ?? null;
   const livedoc = linkedLiveDoc && linkedLiveDoc.recordingId !== failedLiveDocReplay
     && (notesPlayback || currentTime * 1000 + linkedLiveDoc.offsetMs >= 0) ? linkedLiveDoc : null;
-  const showLiveDocStage = notesPlayback || !!livedoc;
+  const showLiveDocStage = notesPlayback || (!!livedoc && (!scene || scene.kind === 'document'));
   // AI Taking Notes keeps no media: whatever the option was, a recording without media is notes only.
   const recordingType = t(notesOnly || recording.hasMedia === false ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
-  const noteShot = showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000);
+  // Preview the first topic without seeking the meeting or skipping its opening remarks.
+  const poster = !playing && currentTime === 0 && !livedoc
+    ? representativeShot(recording.shots ?? [], 0, Math.min(realChapters[0]?.endSec ?? 60, 90) * 1000)
+    : undefined;
+  const noteShot = poster ?? (showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000));
   const notesMode = stageMode;
   const presenting = notesPlayback && notesMode === 'presentation';
   /** The presentation's own control bar is up, and carries the player buttons */
   const presentationReady = presentation.status === 'READY' && !!presentation.content?.slides.length;
   const showCaptionOverlay = !presenting && hasTranscripts;
+  const passage = captionAt(spokenLines, currentTime);
+  const topic = realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle;
+  const excerpt = passage.quiet ? undefined : passage.current?.content;
   // SmartCam: whoever is speaking now (from the transcript)
   const speakingNow = realSpeakerSegments.find((sp) =>
     sp.segments.some(([a, b]) => currentTime >= a && currentTime < b),
@@ -1379,7 +1449,7 @@ export default function ReplayPage() {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
       viewerName={userInfo?.displayName ?? ''} canManage={canManage}
-      visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
+      scenes={recording.scenes} visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
   }
 
   return (
@@ -1510,11 +1580,11 @@ export default function ReplayPage() {
 
       {/* ── Main: watch on the left, read on the right ── */}
       <main className={showPanel ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
-        <section className={s.stage}>
+        <section className={s.stage} data-writing={!!smartPlay || undefined}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
               <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
-                presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
+                presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
                 renderSpeakerChart={(lanes, duration, onSeek) => (
@@ -1526,38 +1596,33 @@ export default function ReplayPage() {
                     onSeek={onSeek}
                   />
                 )}
-                visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
+                scenes={recording.scenes} visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
                 {playerButtons}
               </SmartPlay>
             )}
-            {!smartPlay && showLiveDocStage && !presenting && (
+            {!smartPlay && showLiveDocStage && !noteShot && !presenting && (
               <LiveDocReplayStage
                 key={linkedLiveDoc?.recordingId ?? id}
                 info={livedoc}
                 onFailure={onLiveDocFailure}
                 mediaRef={videoRef}
                 viewerName={userInfo?.displayName || ''}
-                speaker={showReplayPeople ? null : replaySpeaker}
+                voiceTitle={topic}
+                recordingKey={id}
+                voiceText={excerpt}
+                voiceName={passage.quiet ? undefined : passage.current?.speakerName || replaySpeaker?.name}
                 boxClass={s.notesStage}
                 shots={recording.shots ?? []}
                 coverWithShots={notesPlayback}
               >
-                {showReplayPeople && livedoc && recording.presence && (
-                  <ReplayPeople
-                    events={recording.presence}
-                    atMs={currentTime * 1000 + livedoc.offsetMs}
-                    speaking={replaySpeaker?.name ?? ''}
-                  />
-                )}
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
               </LiveDocReplayStage>
             )}
             {!smartPlay && noteShot && !presenting && (
-              <div className={s.shotFrame}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className={s.shot} src={noteShot.url} alt="" />
+              <ReplayStill key={noteShot.url} recordingKey={id} shot={noteShot} title={topic}
+                speaker={passage.quiet ? undefined : passage.current?.speakerName} excerpt={excerpt}>
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
-              </div>
+              </ReplayStill>
             )}
             {!smartPlay && presenting && (
               <div className={s.notesReplay}>
@@ -1599,6 +1664,14 @@ export default function ReplayPage() {
               muted={notesOnly}
               className={smartPlay || presenting || showLiveDocStage || noteShot ? s.notesClock : s.video}
               onLoadedMetadata={(e) => {
+                const saved = restoreMedia.current;
+                const el = e.currentTarget;
+                if (saved && saved.url === el.getAttribute('src')) {
+                  restoreMedia.current = undefined;
+                  el.currentTime = Math.min(saved.seconds, el.duration || saved.seconds);
+                  el.playbackRate = saved.rate;
+                  if (saved.playing && !smartPlay) void el.play().catch(() => undefined);
+                }
                 if (!notesOnly) return;
                 e.currentTarget.muted = true;
                 e.currentTarget.volume = 0;
@@ -1618,6 +1691,9 @@ export default function ReplayPage() {
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
             />
+            {!smartPlay && !presenting && !showLiveDocStage && !noteShot && scene?.kind === 'voice' && (
+              <VoiceScene title={topic} speaker={replaySpeaker?.name} />
+            )}
             {!smartPlay && showCaptionOverlay && (
               <ReplayCaption lines={transcripts} time={currentTime} lift
                 open={captionsOpen} />
@@ -1634,7 +1710,7 @@ export default function ReplayPage() {
           </div>
 
           {smartPlay && <div className={s.annotationTimelineHost} ref={setAnnotationTimelineHost} />}
-          {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
+          {smartPlay ? <div className={s.writingSpeakers} ref={setChartHost} /> : hasTranscripts && (
             <StageViews
               speakers={realSpeakerSegments}
               duration={realDuration}

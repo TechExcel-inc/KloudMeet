@@ -278,6 +278,24 @@
   overflow-y: auto;
 }
 
+/* The timeline scrolls separately so a short window never crops the slide
+   when the player controls or current speaker receive focus. */
+@media (min-width: 961px) {
+  .page:not([data-fullscreen]) .stage[data-writing]:not(:has(.annotationTimelineHost:not(:empty))) {
+    container-type: size;
+    overflow: clip;
+  }
+  .stage[data-writing] .videoCard:not([data-fullscreen]) {
+    align-self: center;
+    width: min(100%, calc((100cqh - min(80px, 16cqh)) * 16 / 9));
+  }
+  .writingSpeakers {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 /* Right: reading panel fills the column; the left column scrolls on its own */
 .panel {
   position: static;
@@ -3019,8 +3037,14 @@
 }
 
 .smartLiveDoc {
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
+}
+
+.smartLiveDoc[aria-hidden="true"] {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .smartLiveDoc,
@@ -3155,22 +3179,34 @@
   pointer-events: none;
 }
 
-.smartTextVisual {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  padding: 0 7.5%;
-  text-align: center;
+/* The summary carries its own text. Leave room for captions, playback and actions. */
+.smartVisual[data-recap] > .centerPlay {
+  top: 16%;
+  left: 92%;
+  width: clamp(30px, 6cqw, 60px);
+  height: clamp(30px, 6cqw, 60px);
 }
 
-.smartTextVisual > :not(:first-child) {
-  position: relative;
+@container (max-width: 640px) {
+  .smartVisual[data-summary] .smartCue {
+    font-size: clamp(11px, 3cqw, 14px);
+    line-height: 1.25;
+    max-width: 88%;
+    inset-inline: 6%;
+    padding: 4px 8px;
+    bottom: 6%;
+  }
 }
 
-.smartTextVisual h3 {
-  font-size: clamp(18px, 3vw, 30px);
+@media (max-width: 640px) {
+  .videoCard:not([data-fullscreen]) > .smartVisual ~ .replayTransport {
+    position: relative;
+    background: #121932;
+  }
+  .videoCard[data-fullscreen] .smartVisual[data-summary] .smartCue {
+    bottom: 64px;
+    font-size: 13px;
+  }
 }
 
 .smartScript section {
@@ -4873,6 +4909,25 @@
 .writingDialog[data-improve] .writingActions {
   position: sticky; bottom: 0; padding: 12px 0; background: var(--km-surface); z-index: 1;
 }
+.writingDialog[data-improve] .summaryPilot > small { display: block; margin-top: 4px; }
+.improveFeedback {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: var(--km-danger-text);
+  background: color-mix(in srgb, currentColor 9%, var(--km-surface));
+  font-size: 14px;
+  line-height: 1.4;
+}
+.writingFields .improveCard textarea[aria-invalid='true'] {
+  outline: 2px solid var(--km-danger-text);
+  outline-offset: 2px;
+}
 .improveSubject { font-size: 14px; overflow-wrap: anywhere; }
 .writingChecks .improveCard, .improveCard {
   border: 1px solid var(--km-border); border-radius: 10px;
@@ -4886,22 +4941,83 @@
 .writingFields .improveCard textarea { margin: 6px 0; line-height: 1.45; font-size: 14px; }
 .writingFields .improveCard .writingComingSoon { font-size: 12px; margin-left: 24px; }
 .writingFields .improveCard input[type=checkbox] { appearance: auto; border-radius: 4px; }
-.workflowVisual {
-  width: 100%; height: 100%; display: grid; align-content: center; justify-items: center;
-  gap: 3cqw; padding: 4% 5% 11%; box-sizing: border-box;
-  background: radial-gradient(ellipse at top,#282852,#0b1022 80%); text-align: center;
-}
 .smartVisual { container-type: inline-size; }
-.workflowVisual small { color: #b7b7ff; font-size: 1.7cqw; letter-spacing: .06em; }
-.workflowVisual strong { font-size: 3cqw; line-height: 1.25; overflow-wrap: anywhere; }
-.workflowVisual > div { display: flex; width: 100%; gap: 3cqw; justify-content: center; }
-.workflowVisual span {
-  flex: 1; max-width: 32%; min-width: 0; position: relative; border: 1px solid #555883; border-radius: 1.6cqw;
-  padding: 2cqw 1cqw; background: #1e2341; font-size: 2cqw; overflow-wrap: anywhere; transition: background .3s;
+.workflowVisual {
+  position: absolute;
+  inset: 0;
+  color: #16284e;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.5cqw;
+  padding: 3% 6% 14%;
+  box-sizing: border-box;
+  background: radial-gradient(ellipse at 92% 0%, #dfe6ff, transparent 60%),
+    linear-gradient(145deg,#f9fbff 48%,#def5f1);
 }
-.workflowVisual span[data-active=true] { background: #4840af; border-color: #a5afff; }
-.workflowVisual span + span::before { position: absolute; top: 42%; left: -3cqw; width: 3cqw; content: '→'; color: #b7b7ff; }
-.workflowVisual b { display: block; color: #c5cbff; font-size: 1.5cqw; margin-bottom: 1cqw; }
+.workflowVisual small {
+  color: #4a49ac;
+  font-size: 1.95cqw;
+  font-weight: 600;
+}
+.workflowVisual strong {
+  font-size: 4cqw;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.workflowVisual > div {
+  display: flex;
+  width: 100%;
+  gap: 2.8cqw;
+  padding-top: 1cqw;
+}
+.workflowVisual span {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  border: 1px solid #cdd9eb;
+  border-radius: 1.45cqw;
+  padding: 1.6cqw;
+  background: #ffffffed;
+  font-size: 2.15cqw;
+  line-height: 1.36;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.workflowVisual span[data-active=true] {
+  color: white;
+  background: #4945c3;
+  border-color: #4945c3;
+  box-shadow: 0 .6cqw 1.5cqw #3839b21f;
+}
+.workflowVisual span + span::before {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: calc(-2.8cqw - 1px);
+  width: 2.8cqw;
+  text-align: center;
+  content: '→';
+  color: #676d97;
+}
+.workflowVisual b {
+  display: block;
+  color: #5956b6;
+  font-size: 1.8cqw;
+  margin-bottom: 1cqw;
+}
+.workflowVisual span[data-active=true] b { color: #e7e6ff; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="standard"] .workflowVisual span {
+    transition: background .2s, border-color .2s, color .2s;
+  }
+}
 
 .editionTags {
   position: relative;
@@ -5592,3 +5708,131 @@
   from { opacity: 0; transform: translateY(8px) scale(.98); }
   to { opacity: 1; transform: none; }
 }
+
+.voiceScene {
+  position:absolute;
+  inset:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:3%;
+  padding:5% 10% 10%;
+  text-align:center;
+  color:#f5f7ff;
+  background:radial-gradient(ellipse at 28% 10%, #233d58, transparent 65%),
+    radial-gradient(ellipse at 85% 100%, #342963, transparent 67%), #0c1223;
+  container-type:inline-size;
+  pointer-events:none;
+}
+.voiceScene svg { width:62%; max-height:24%; }
+.voiceScene strong, .voiceScene span {
+  overflow:hidden;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:3;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+  line-height:1.18;
+  font-size:5.4cqw;
+}
+.voiceScene span { color:#93e7df; font-size:3.3cqw; -webkit-line-clamp:1; }
+.sceneNote {
+  position:absolute; left:3%; top:4%; max-width:58%; padding:.55em .9em;
+  color:white; background:#0d1933e8; border-left:3px solid #73ead7;
+  border-radius:0 8px 8px 0; font-size:clamp(12px,2.1cqw,24px);
+  pointer-events:none; overflow-wrap:anywhere; z-index:3;
+}
+.sceneHighlight {
+  position:absolute; pointer-events:none; border:3px solid #ffbf36;
+  border-radius:5px; box-shadow:0 0 0 2px #50310566;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .smartVisual[data-motion="standard"] :is(.sceneNote,.sceneHighlight) {
+    animation:sceneReveal .38s ease-out both;
+  }
+  .smartVisual[data-paused] :is(.sceneNote,.sceneHighlight) { animation-play-state:paused; }
+}
+@keyframes sceneReveal { from {opacity:0;transform:translateY(5px)} to {opacity:1;transform:none} }
+
+.openingPoster {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  container-type: size;
+  background: radial-gradient(ellipse at 78% 42%, #48459d, transparent 57%),
+    linear-gradient(140deg, #141d40, #171738);
+  text-align: start;
+}
+.posterArt {
+  position: absolute;
+  width: min(58cqw, 108cqh);
+  aspect-ratio: 16 / 9;
+  top: 44%;
+  left: 76%;
+  transform: translate(-50%, -50%);
+}
+.posterText {
+  position: absolute;
+  top: 40%;
+  left: 7%;
+  transform: translateY(-50%);
+  width: 46.5%;
+  display: grid;
+  gap: min(1.8cqw, 3cqh);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.posterText strong,
+.posterText > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.posterText strong {
+  -webkit-line-clamp: 4;
+  font-size: min(4.25cqw, 7.55cqh);
+  line-height: 1.26;
+  color: #fff;
+}
+.posterText[data-size="medium"] strong { font-size: min(3.65cqw, 6.5cqh); }
+.posterText[data-size="long"] strong {
+  font-size: min(3.1cqw, 5.5cqh);
+  -webkit-line-clamp: 5;
+}
+.posterText strong span:not(:only-child) {
+  display: inline-block;
+  max-width: 100%;
+}
+.posterText > span {
+  -webkit-line-clamp: 2;
+  font-size: min(2.55cqw, 4.5cqh);
+  color: #d1d5ff;
+  line-height: 1.38;
+}
+/* The title and illustration share a single keyboard-accessible play target. */
+.openingPoster > .centerPlay {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  padding: 0;
+  transform: none;
+  background: transparent;
+  box-shadow: none;
+}
+.openingPoster > .centerPlay svg {
+  position: absolute;
+  left: 76%;
+  top: 40.5%;
+  transform: translate(-50%, -50%);
+  width: clamp(36px, 9cqw, 94px);
+  height: clamp(36px, 9cqw, 94px);
+  border-radius: 50%;
+  background: #191949ed;
+  border: 2px solid #ffffffd9;
+  box-shadow: 0 6px 20px #090c304d;
+}
+.openingPoster > .centerPlay:is(:hover, :focus-visible) svg { background: #5043db; }
+.openingPoster > .centerPlay:focus-visible { outline: 3px solid #c4c0ff; outline-offset: -4px; }
+.sceneNote svg { vertical-align:middle; margin-right:.24em; }

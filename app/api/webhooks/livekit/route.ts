@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (recording) {
-        if (!recording.livedocRecordingId && (hasNoMedia(recording) || recording.mode === 'ai_notes')) {
+        if (!recording.livedocRecordingId) {
           await closePendingLivedocAttachment({ id: recording.id });
           recording = await prisma.recording.findUnique({ where: { id: recording.id } }) ?? recording;
         }
@@ -243,7 +243,7 @@ export async function POST(request: NextRequest) {
       }
       if (meeting) {
         // LiveDoc Full Recording: everyone left, so end Kloud's recording (stop may never come).
-        await closePendingLivedocAttachment({ meetingId: meeting.id, mode: 'ai_notes' });
+        await closePendingLivedocAttachment({ meetingId: meeting.id });
         const livedocRecordings = await prisma.recording.findMany({
           where: { meetingId: meeting.id, kind: 'livedoc_full', livedocToken: { not: null } },
         });
