@@ -485,6 +485,24 @@ button.pageLink { cursor: pointer; }
 :is(.stage, .picture)[data-look='editorial'] .stop[data-at='2'] i { order: 0; }
 :is(.stage, .picture)[data-look='editorial'] .traveller { width: calc(var(--u) * 2.6); aspect-ratio: 1; border-radius: 50%; background: #2b1d0e; box-shadow: 0 0 0 calc(var(--u) * 1) #2b1d0e22; transform: translate(-50%, -50%); }
 
+/* ── Small stages (phones): secondary text gets a readable floor. Main text keeps each look's
+   own scale, which is already large enough. ── */
+@container (max-width: 560px) {
+  :is(.stage, .picture)[data-look] .head { font-size: max(10px, calc(var(--u) * 2.1)); letter-spacing: .04em; }
+  :is(.stage, .picture)[data-look] :is(.who, .tag, .decisionTag, .nowLabel, .stop small) { font-size: max(10px, calc(var(--u) * 1.9)); }
+  :is(.stage, .picture)[data-look]:not([data-look='poster']) .quoteText { font-size: max(12px, calc(var(--u) * 2.7)); -webkit-line-clamp: 2; }
+  :is(.stage, .picture)[data-look] .itemText { -webkit-line-clamp: 1; }
+  :is(.stage, .picture)[data-look] .stop .itemText { font-size: max(11px, calc(var(--u) * 2.5)); }
+  :is(.stage, .picture)[data-look] .tileMain { font-size: max(11px, calc(var(--u) * 2.6)); -webkit-line-clamp: 2; }
+  :is(.stage, .picture)[data-look] .tile { padding: max(6px, calc(var(--u) * 1.6)); }
+  :is(.stage, .picture)[data-look] .tile[data-tile='quote'] .quoteText { font-size: max(11px, calc(var(--u) * 2.5)); }
+  :is(.stage, .picture)[data-look] .kinetic ~ .list .item { font-size: max(10px, calc(var(--u) * 1.9)); }
+  :is(.stage, .picture)[data-look] .spine { font-size: max(16px, calc(var(--u) * 5.5)); }
+  :is(.stage, .picture)[data-look] .spine[data-long] { font-size: max(12px, calc(var(--u) * 3.6)); }
+  :is(.stage, .picture)[data-look] .dots { display: none; }
+  :is(.stage, .picture)[data-look] .figure:has(.dots) .figureLabel { grid-row: span 2; }
+}
+
 /* ══ Motion ══
    Each page builds itself up once when playback reaches its topic, then holds. Everything
    freezes with playback; Simple only fades the page in; Off and reduced motion are static. */
