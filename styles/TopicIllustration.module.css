@@ -639,3 +639,6 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
   :is(.stage, .picture)[data-look] > * { --u: min(1.3cqw, 1.3cqh); }
   :is(.stage, .picture)[data-look] .sheet { inset: 10% 7% 22%; }
 }
+
+/* In the AI Write text the playing topic already has an accent bar; the picture needs no second one. */
+.alternative .picture[data-look='business'] .backdrop::before { display: none; }
