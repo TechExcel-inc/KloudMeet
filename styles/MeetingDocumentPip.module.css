@@ -80,6 +80,13 @@
   overflow: visible;
 }
 
+.pillFlush {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 12px;
+}
+
 .stack {
   display: flex;
   align-items: center;
@@ -276,7 +283,7 @@
   justify-content: center;
   cursor: pointer;
   color: #fff;
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
 }
 
 .pillMic:hover {
@@ -296,7 +303,7 @@
   justify-content: center;
   cursor: pointer;
   color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
 }
 
 .chevron:hover {
@@ -308,7 +315,7 @@
 .chevron:disabled {
   cursor: default;
   color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
 }
 
 .overflow:disabled {
