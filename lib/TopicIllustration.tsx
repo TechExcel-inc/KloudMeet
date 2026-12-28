@@ -3,9 +3,11 @@
 import { Bug, CalendarDays, ChartColumn, Cloud, Code2, Database, FileText, Globe, KeyRound,
   Link2, ListChecks, MessageSquare, MonitorPlay, Paperclip, Play, Rocket, Server, Settings,
   ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import { presentationLabel, useI18n } from './i18n';
 import { clock } from './writingDocument';
 import type { TopicPage } from './topicPage';
+import type { TopicLook } from './playMotionSettings';
 import s from '@/styles/TopicIllustration.module.css';
 
 const subjects: [RegExp, LucideIcon][] = [
@@ -33,61 +35,105 @@ function symbolFor(text: string, fallback: LucideIcon) {
   return subjects.find(([pattern]) => pattern.test(text))?.[1] ?? fallback;
 }
 
-/** A topic map, not a reconstruction of the shared screen. Labels come from
- * the spoken copy. The playback clock controls emphasis even after seeking. */
-export function TopicIllustration({ page, language, active, stage, number, total }: {
+const pad = (n: number) => String(n).padStart(2, '0');
+const rollable = (value: string) => /^\d{1,5}$/.test(value) ? Number(value) : undefined;
+
+/** A topic page told from the section's own data, in one of four layouts (lib/topicPage.ts)
+ * and one of five looks. Every word on it comes from the write: the narration, its decisions,
+ * or a transcript line quoted as said. The playback clock controls emphasis, even after seeking. */
+export function TopicIllustration({ page, language, active, stage, number, total, enter, look = 'business' }: {
   page: TopicPage; language: string; active?: number; stage?: boolean; number: number; total?: number;
+  /** Set on the replay stage when playback reaches this topic: the page builds itself up once. */
+  enter?: '';
+  look?: TopicLook;
 }) {
-  const label = presentationLabel(language, 'replay.write.topicImage');
+  const label = (key: string) => presentationLabel(language, key);
   const Main = symbolFor(page.title, symbolFor(page.points.join(' '), MessageSquare));
-  const count = page.points.length;
   const theme = [Cloud, Database, Server, Globe, Link2].includes(Main) ? 'teal'
     : [Bug, Paperclip, KeyRound, ShieldCheck].includes(Main) ? 'amber' : 'violet';
-  return <span role="img" className={stage ? s.stage : s.picture} data-theme={theme}
-    aria-label={[label, page.title, ...page.points].join(' · ')}>
+  const { layout, figure, contrast, quote, decision } = page;
+  const counter = pad(number) + (total ? ' / ' + pad(total) : '');
+  const headline = layout === 'quote' ? decision ?? page.title : undefined;
+  const said = layout === 'figure' && figure ? [figure.value + figure.unit, figure.label]
+    : layout === 'contrast' && contrast ? [label('replay.topic.before'), contrast.before, label('replay.topic.after'), contrast.after]
+    : layout === 'quote' ? [decision ? label('replay.topic.decision') + ' ' + decision : '', quote ? quote.speaker + ': ' + quote.text : '']
+    : page.points;
+  const roll = figure && rollable(figure.value);
+  const dots = roll && roll <= 100 ? roll : 0;
+  return <span role="img" className={stage ? s.stage : s.picture} data-look={look} data-layout={layout}
+    data-theme={theme} data-enter={enter}
+    aria-label={[label('replay.write.topicImage'), page.title, ...said].filter(Boolean).join(' · ')}>
+    <span className={s.backdrop} aria-hidden="true" />
     <span className={s.sheet}>
-      <span className={s.heading}>
-        <span className={s.meta}>{label} <span>{page.speaker}</span>
-          <span>{String(number).padStart(2,'0')}{total ? ' / ' + String(total).padStart(2,'0') : ''}</span>
+      <span className={s.head}>
+        <span className={s.counter}>{counter}</span>
+        {(layout !== 'quote' || decision) && <span className={s.topic}>{page.title}</span>}
+      </span>
+      {layout === 'figure' && figure && <span className={s.figure}>
+        <span className={s.dial}>
+          <svg className={s.ring} viewBox="0 0 120 120" aria-hidden="true">
+            <circle className={s.track} cx="60" cy="60" r="52" pathLength={1} />
+            <circle className={s.arc} cx="60" cy="60" r="52" pathLength={1} />
+          </svg>
+          <span className={s.amount}>
+            <b className={s.value} data-roll={roll ? '' : undefined} style={roll ? { '--to': roll } as CSSProperties : undefined}>
+              <span>{figure.value}</span>
+            </b>
+            <span className={s.unit}>{figure.unit}</span>
+          </span>
         </span>
-        <span className={s.title}>{page.title}</span>
-      </span>
-      <span className={s.map} data-single={!count || undefined}>
-        <svg className={s.hub} viewBox="0 0 200 180" aria-hidden="true">
-          <ellipse cx="88" cy="144" rx="69" ry="15" fill="currentColor" opacity=".1"/>
-          <circle cx="88" cy="90" r="75" stroke="currentColor" fill="none" opacity=".4" strokeDasharray="2 6"/>
-          <circle cx="88" cy="90" r="61" fill="currentColor" opacity=".1"/>
-          <rect x="38" y="44" width="100" height="100" rx="28" fill="currentColor" opacity=".2"/>
-          <rect x="38" y="38" width="100" height="100" rx="28" fill="currentColor"/>
-          <Main x="58" y="58" width="60" height="60" strokeWidth={1.65} color="#fff"/>
-          <circle cx="25" cy="49" r="6" fill="#faac61"/>
-          <circle cx="145" cy="139" r="5" fill="#21b7ac"/>
-          {page.points.map((point, i) => {
-            const y = 180 * (i + .5) / count;
-            return <path key={point} d={`M138 88 C174 88 165 ${y} 200 ${y}`} fill="none" stroke="currentColor"
-              strokeWidth={i === active ? 4 : 2} opacity={i === active ? 1 : .4}/>;
-          })}
-        </svg>
-        {count > 0 && <span className={s.points}>
-          {page.points.map((point, i) => {
-            const Icon = symbolFor(point, [FileText, MessageSquare, ListChecks][i]);
-            return <span key={point} className={s.point} data-lit={i === active || undefined}>
-              <Icon aria-hidden="true" /><span>{point}</span>
-            </span>;
-          })}
+        <span className={s.figureLabel}>{figure.label}</span>
+        {dots > 0 && <span className={s.dots} aria-hidden="true">
+          {Array.from({ length: dots }, (_, i) => <i key={i} style={{ '--i': i } as CSSProperties} />)}
         </span>}
-      </span>
+      </span>}
+      {layout === 'quote' && <span className={s.quoteBody}>
+        {decision && <span className={s.decisionTag}>{label('replay.topic.decision')}</span>}
+        <span className={s.headline}>{headline}</span>
+        <span className={s.rule} />
+        {quote && <span className={s.quote}>
+          <span className={s.quoteText}>{quote.text}</span>
+          <span className={s.who}>{quote.speaker} · {clock(quote.sec)}</span>
+        </span>}
+      </span>}
+      {layout === 'contrast' && contrast && <span className={s.contrast}>
+        <span className={s.before}>
+          <span className={s.tag}>{label('replay.topic.before')}</span>
+          <span className={s.cText}>{contrast.before}
+            <svg className={s.strike} viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M2 7 C30 2 62 9 98 3" pathLength={1} />
+            </svg>
+          </span>
+        </span>
+        <svg className={s.arrow} viewBox="0 0 48 24" aria-hidden="true">
+          <path d="M3 12 H43 M35 4 L44 12 L35 20" pathLength={1} />
+        </svg>
+        <span className={s.after}>
+          <span className={s.tag}>{label('replay.topic.after')}</span>
+          <span className={s.cText}>{contrast.after}</span>
+        </span>
+      </span>}
+      {layout === 'list' && <span className={s.list} data-single={page.points.length < 2 || undefined}
+        style={{ '--count': Math.max(1, page.points.length) } as CSSProperties}>
+        {(page.points.length ? page.points : [page.title]).map((point, i) => (
+          <span key={point} className={s.item} style={{ '--i': i, '--rank': active === undefined ? i : i - active } as CSSProperties}
+            data-state={active === undefined ? undefined : i < active ? 'done' : i === active ? 'now' : 'next'}>
+            <span className={s.mark} aria-hidden="true" />
+            <span className={s.itemText}>{point}</span>
+          </span>
+        ))}
+      </span>}
     </span>
   </span>;
 }
 
-export function TopicPreview({ page, language, index, onPlay, onSeek, active, full }: {
-  page?: TopicPage; language: string; index: number; active?: number; full?: boolean;
+export function TopicPreview({ page, language, index, onPlay, onSeek, active, full, look }: {
+  page?: TopicPage; language: string; index: number; active?: number; full?: boolean; look?: TopicLook;
   onPlay?: () => void; onSeek?: (seconds: number) => void;
 }) {
   const { t } = useI18n();
   if (!page) return null;
-  const image = <TopicIllustration page={page} language={language} number={index+1} active={active}/>;
+  const image = <TopicIllustration page={page} language={language} number={index+1} active={active} look={look}/>;
   return <>
     {page.pages.map(({ page: n, sec, phrase }) => {
       const title = 'LiveDoc · ' + n + (phrase ? ' · ' + phrase : '') + ' · ' + clock(sec);

@@ -36,7 +36,7 @@ import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
 import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
-import { effectiveMotion, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
+import { effectiveMotion, resolveLook, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
@@ -86,6 +86,7 @@ export function SmartPlay({
   }, [savedPresentation, members, transcript]);
   const motionSettings = usePlayMotionSettings();
   const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
+  const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId);
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
@@ -598,6 +599,16 @@ export function SmartPlay({
     else if (now.line !== was.line && lineMarks.length) playSound('rustle');
   });
   const showPlay = !drawing.editing && !playing && !!clip && !buffering && !error;
+  // A topic page plays its entrance once, when playback reaches the start of
+  // that topic. Pausing freezes it; seeking into the middle shows it settled.
+  const [entered, setEntered] = useState(-1);
+  const starting = playing && !buffering && sectionElapsed < 1.5;
+  useEffect(() => {
+    if (starting) setEntered(selection.index);
+  }, [starting, selection.index]);
+  const enter = motionLevel !== 'off' && !drawing.editing && (starting || entered === selection.index) ? '' : undefined;
+  const hasPage = !!illustration && (illustration.points.length > 0 || illustration.layout !== 'list');
+  const topicStage = !!brief && !poster && !recap && hasPage && !cameraTime;
   const summaryText = excerpt && cueName ? withoutLeadingName(excerpt, [cueName]) : excerpt;
   const briefSpeaker = cueName || (slide.attribution === null ? undefined : slide.speaker || undefined);
   // Keep the viewer clock and layout running behind a speaker card so the
@@ -657,7 +668,7 @@ export function SmartPlay({
               {drawing.layer}</>} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : null}
-        {poster && <div className={s.openingPoster}>
+        {poster && <div className={s.openingPoster} data-enter={enter}>
           <div className={s.posterArt} aria-hidden="true">
             <OpeningIllustration presentation={presentation} preview={opening.preview} onFailed={opening.reject} />
           </div>
@@ -667,9 +678,9 @@ export function SmartPlay({
           </div>
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </div>}
-        {brief && !poster && !recap && (illustration?.points.length && !cameraTime ? <>
-          <TopicIllustration page={illustration} language={presentation.language} stage
-            number={selection.index + 1} total={slides.length} active={focusPoint} />
+        {brief && !poster && !recap && (illustration && hasPage && !cameraTime ? <>
+          <TopicIllustration key={'topic' + selection.index} page={illustration} language={presentation.language} stage
+            number={selection.index + 1} total={slides.length} active={focusPoint} enter={enter} look={look} />
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
@@ -697,7 +708,8 @@ export function SmartPlay({
           <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={topic}
             speaker={!captionsOpen ? cueName : undefined} />
         )}
-        {effects && !poster && !brief && cueName && !recap && !captionsOpen && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+        {effects && !poster && (!brief || topicStage && cueName !== illustration?.speaker) && cueName && !recap && !captionsOpen
+          && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {recap && (
           <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={labelFor('replay.motion.recap')}
             decisions={slide.decisions ?? []} todos={slide.todos ?? []}
@@ -790,7 +802,7 @@ export function SmartPlay({
               });
             })()}</p>
             {active && liveDoc && <div ref={setPageHost} />}
-            <TopicPreview page={sections[index].page} language={presentation.language} index={index}
+            <TopicPreview page={sections[index].page} language={presentation.language} index={index} look={look}
               active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
             </div>
           </section>

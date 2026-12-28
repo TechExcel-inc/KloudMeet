@@ -11,14 +11,20 @@ import { useSyncExternalStore } from 'react';
  */
 export const MOTION_LEVELS = ['standard', 'simple', 'off'] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
+/** The look of AI Play's topic pages. Auto picks one per write; shuffle moves Auto along. */
+export const TOPIC_LOOKS = ['business', 'neon', 'sketch', 'cinema', 'poster'] as const;
+export type TopicLook = (typeof TOPIC_LOOKS)[number];
+export type LookChoice = 'auto' | TopicLook;
 export interface PlayMotionSettings {
   motion: MotionLevel;
   sound: boolean;
+  look: LookChoice;
+  shuffle: number;
 }
 
 const KEY = 'km.aiPlay.motion';
 const CHANGED = 'km-ai-play-motion';
-const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false };
+const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0 };
 
 export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
   try {
@@ -26,10 +32,21 @@ export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
     return {
       motion: MOTION_LEVELS.includes(value?.motion) ? value.motion : DEFAULTS.motion,
       sound: value?.sound === true,
+      look: value?.look === 'auto' || TOPIC_LOOKS.includes(value?.look) ? value.look : DEFAULTS.look,
+      shuffle: Number.isSafeInteger(value?.shuffle) && value.shuffle >= 0 ? value.shuffle : 0,
     };
   } catch {
     return DEFAULTS;
   }
+}
+
+/** The look a write plays in: the chosen one, or for Auto one that stays put for that write
+ * until the person asks for another. */
+export function resolveLook(choice: LookChoice, shuffle: number, writingId: string): TopicLook {
+  if (choice !== 'auto') return choice;
+  let hash = 0;
+  for (const char of writingId) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+  return TOPIC_LOOKS[(hash + shuffle) % TOPIC_LOOKS.length];
 }
 
 /** The level that actually plays, once the system's reduce-motion setting is applied. */

@@ -2154,5 +2154,17 @@
   "replay.motion.off": "Off",
   "replay.motion.levelHint": "Simple keeps annotations and transitions. When your system is set to reduce motion, Standard plays as Simple.",
   "replay.motion.sound": "Sound effects",
-  "replay.motion.soundHint": "A soft whoosh between topics, a tick for each recap point and a pen sound, kept under the narration."
+  "replay.motion.soundHint": "A soft whoosh between topics, a tick for each recap point and a pen sound, kept under the narration.",
+  "replay.look.label": "Style",
+  "replay.look.auto": "Auto",
+  "replay.look.business": "Business",
+  "replay.look.neon": "Neon",
+  "replay.look.sketch": "Hand-drawn",
+  "replay.look.cinema": "Cinematic",
+  "replay.look.poster": "Poster",
+  "replay.look.shuffle": "Try another style",
+  "replay.look.hint": "How topic pages look in AI Play. Auto picks one for each write. Try another changes the look and motion, never the narration or captions.",
+  "replay.topic.before": "Before",
+  "replay.topic.after": "Now",
+  "replay.topic.decision": "Decision"
 }

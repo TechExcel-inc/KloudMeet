@@ -2386,6 +2386,47 @@
   transform: translateX(14px);
 }
 
+/* Topic page look: a compact select and a Try another button */
+.lookControls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lookSelect {
+  max-width: 9.5em;
+  padding: 4px 22px 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--km-text) 7%, var(--km-surface))
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' fill='none' stroke='%23888' stroke-width='1.6'%3E%3Cpath d='M1 1l4 4 4-4'/%3E%3C/svg%3E") no-repeat right 8px center;
+  color: var(--km-text);
+  font: 600 12px/1.3 inherit;
+  appearance: none;
+  cursor: pointer;
+}
+
+.lookSelect:focus-visible,
+.writingActionMenu .lookShuffle:focus-visible {
+  outline: 2px solid var(--km-primary);
+  outline-offset: 1px;
+}
+
+.writingActionMenu .lookShuffle {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--km-text-muted);
+}
+
+.writingActionMenu .lookShuffle:hover {
+  background: color-mix(in srgb, var(--km-text) 8%, var(--km-surface));
+  color: var(--km-primary);
+}
+
 /* AI Play with the narration voice beside it */
 .writingPlayRow {
   display: flex;
@@ -5835,4 +5876,43 @@
 }
 .openingPoster > .centerPlay:is(:hover, :focus-visible) svg { background: #5043db; }
 .openingPoster > .centerPlay:focus-visible { outline: 3px solid #c4c0ff; outline-offset: -4px; }
+/* Opening motion. The cover builds itself up as it appears: the title rises
+   phrase by phrase and sharpens, then the meeting line fades in. When playback
+   starts, a light sweeps across the title once and the picture pushes in
+   slowly while the cover stays. Pausing freezes the push-in. */
+.smartVisual[data-paused] .openingPoster[data-enter] .posterArt,
+.smartVisual[data-paused] .openingPoster[data-enter] .posterText strong > span {
+  animation-play-state: paused !important;
+}
+.smartVisual[data-motion='simple'] .posterText { animation: poster-fade 360ms ease both; }
+@media (prefers-reduced-motion: no-preference) {
+  .smartVisual[data-motion='standard'] .posterText strong { animation: poster-rise 560ms cubic-bezier(.22, 1, .36, 1) 120ms both; }
+  .smartVisual[data-motion='standard'] .posterText strong > span { animation: poster-fade 420ms ease both; }
+  .smartVisual[data-motion='standard'] .posterText strong > span:nth-child(2) { animation-delay: 260ms; }
+  .smartVisual[data-motion='standard'] .posterText strong > span:nth-child(3) { animation-delay: 400ms; }
+  .smartVisual[data-motion='standard'] .posterText strong > span:nth-child(n+4) { animation-delay: 540ms; }
+  .smartVisual[data-motion='standard'] .posterText > span { animation: poster-fade 420ms ease 760ms both; }
+  .smartVisual[data-motion='standard'] .posterArt { animation: poster-art 620ms cubic-bezier(.22, 1, .36, 1) both; }
+  .smartVisual[data-motion='standard'] .openingPoster[data-enter] .posterText strong > span {
+    background: linear-gradient(105deg, #fff 38%, #b4adff 50%, #fff 62%) no-repeat;
+    background-size: 320% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: poster-sweep 900ms ease 200ms both;
+  }
+  .smartVisual[data-motion='standard'] .openingPoster[data-enter] .posterText strong > span:nth-child(2) { animation-delay: 380ms; }
+  .smartVisual[data-motion='standard'] .openingPoster[data-enter] .posterText strong > span:nth-child(n+3) { animation-delay: 560ms; }
+  .smartVisual[data-motion='standard'] .openingPoster[data-enter] .posterArt {
+    animation: poster-push 14s linear both;
+  }
+}
+@keyframes poster-fade { from { opacity: 0; } }
+@keyframes poster-rise { from { opacity: 0; filter: blur(8px); transform: translateY(.5em); } }
+@keyframes poster-art { from { opacity: 0; transform: translate(-50%, -50%) scale(.94); } }
+@keyframes poster-push { to { transform: translate(-50%, -50%) scale(1.06); } }
+@keyframes poster-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
 .sceneNote svg { vertical-align:middle; margin-right:.24em; }

@@ -43,6 +43,12 @@ export interface PresentationSlide {
   workflow?: string[];
   /** Selected excerpts for the illustrated version of this topic. */
   visualPhrases?: string[];
+  /** A count from the narration and what it counts, both verbatim. */
+  visualFigure?: { phrase: string; label: string };
+  /** A problem and what was done about it, both verbatim from the narration. */
+  visualContrast?: { before: string; after: string };
+  /** One transcript line from the section speaker, word for word, with its time on the recording. */
+  visualQuote?: { text: string; speaker: string; sec: number };
   preferRecording?: boolean;
   visualCues?: import('./replayScenes').VisualCue[];
   kind: SlideKind;

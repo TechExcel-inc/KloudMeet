@@ -1,4 +1,4 @@
-import { visualPhrases } from './topicPage';
+import { visualContrast, visualFigure, visualPhrases } from './topicPage';
 import { workflow } from './writingImprovements';
 import { visualCues } from './replayScenes';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
@@ -625,8 +625,19 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     const endSec = sourceTimes.length ? Math.max(...sourceTimes) : snapToTranscript(section.endSec, offsets);
     const cues = visualCues(events, section.visualCues, narration, startSec, endSec);
     const points = improveVisuals && !section.part ? visualPhrases(section.visualPhrases, narration) : [];
+    const figure = improveVisuals && !section.part ? visualFigure(section.visualFigure, narration) : undefined;
+    const contrast = improveVisuals && !section.part ? visualContrast(section.visualContrast, narration) : undefined;
+    // A quote is the cited line as transcribed, from the verified speaker the section belongs to.
+    const quoteLine = improveVisuals && !section.part && attribution && typeof section.quoteLineId === 'number'
+      && sourceLineIds.includes(section.quoteLineId) ? byId.get(section.quoteLineId) : undefined;
+    const quoteText = quoteLine?.speakerKey === attribution?.key ? stripEmoji(quoteLine?.content ?? '').trim() : '';
+    const quote = attribution && quoteLine?.offsetSeconds != null && quoteText.length >= 6 && quoteText.length <= 140
+      ? { text: quoteText, speaker: attribution.name, sec: quoteLine.offsetSeconds } : undefined;
     return [{
       ...(points.length ? { visualPhrases: points } : {}),
+      ...(figure ? { visualFigure: figure } : {}),
+      ...(contrast ? { visualContrast: contrast } : {}),
+      ...(quote ? { visualQuote: quote } : {}),
       ...(cues.length && !section.part ? { visualCues: cues } : {}),
       kind: 'topic', title, narration, bullets: [], speaker: attribution?.name ?? null, quote: null,
       ...(byId.size ? { sourceLineIds, nameMentions } : {}),

@@ -2,7 +2,7 @@ import { previewMatches } from '../livedoc/replayPage';
 import { expect, it } from 'vitest';
 import { readPresentation } from '../meetingPresentation';
 import { buildReplayWriting } from '../replayWriting';
-import { activePoint, topicPage, visualPhrases } from '../topicPage';
+import { activePoint, spokenCount, topicPage, varyLayouts, visualContrast, visualFigure, visualPhrases, type TopicPage } from '../topicPage';
 import { writingDocument } from '../writingDocument';
 import { draftAssistant } from '../writingImprovements';
 
@@ -60,3 +60,45 @@ it('does not reveal a welcome screen or the wrong document at the same page numb
     expect(check(change)).toBe(false);
   }
 });
+
+it('finds a spoken count, but not a year, a date, a time or a version', () => {
+  expect(spokenCount('这次一共清理了 78 台服务器')).toEqual({ value: '78', unit: '台' });
+  expect(spokenCount('About 1,200 users signed in')).toEqual({ value: '1,200', unit: 'users' });
+  expect(spokenCount('转化率提升 12.5%')).toEqual({ value: '12.5', unit: '%' });
+  expect(spokenCount('只有 1 个问题')).toBeUndefined();
+  expect(spokenCount('2026年12月28日上线')).toBeUndefined();
+  expect(spokenCount('v2.3 版本 10:30 开会')).toBeUndefined();
+});
+
+it('keeps a figure or a before and after only when the words were said', () => {
+  const said = '我们清理了 78 台服务器，之前权限混乱，现在统一由管理员分配。';
+  expect(visualFigure({ phrase: '78 台服务器', label: '清理了' }, said)).toEqual({ phrase: '78 台服务器', label: '清理了' });
+  expect(visualFigure({ phrase: '80 台服务器', label: '清理了' }, said)).toBeUndefined();
+  expect(visualFigure({ phrase: '清理了', label: '之前权限混乱' }, said)).toBeUndefined();
+  expect(visualContrast({ before: '之前权限混乱', after: '现在统一由管理员分配' }, said))
+    .toEqual({ before: '之前权限混乱', after: '现在统一由管理员分配' });
+  expect(visualContrast({ before: '之前权限混乱', after: '之前权限混乱' }, said)).toBeUndefined();
+  expect(visualContrast({ before: '权限很好', after: '现在统一由管理员分配' }, said)).toBeUndefined();
+  expect(visualContrast('之前权限混乱', said)).toBeUndefined();
+});
+
+it('lets the content pick the layout: number, settled point, change, then list', () => {
+  const narration = '我们清理了 78 台服务器，之前权限混乱，现在统一由管理员分配。';
+  const base = { title: '服务器清理', narration, speaker: '桂芙' };
+  expect(topicPage({ ...base, visualFigure: { phrase: '78 台服务器', label: '清理了' } })!.layout).toBe('figure');
+  const settled = topicPage({ ...base, visualPhrases: ['清理了'], decisions: ['统一由管理员分配'],
+    visualContrast: { before: '之前权限混乱', after: '现在统一由管理员分配' } })!;
+  expect(settled.layouts).toEqual(['quote', 'contrast', 'list']);
+  expect(settled.decision).toBe('统一由管理员分配');
+  expect(topicPage({ ...base, visualPhrases: ['清理了'] })!.layout).toBe('list');
+  // Writes made before the new fields still get a number from the narration itself.
+  expect(topicPage(base)!.figure).toMatchObject({ value: '78', unit: '台' });
+});
+
+it('does not show the same layout twice in a row when another one fits', () => {
+  const page = (layouts: TopicPage['layouts']): { page: TopicPage } =>
+    ({ page: { title: 't', points: ['a'], pages: [], layouts, layout: layouts[0] } });
+  const result = varyLayouts([page(['figure', 'list']), page(['figure', 'list']), page(['figure']), page(['list'])]);
+  expect(result.map(s => s.page.layout)).toEqual(['figure', 'list', 'figure', 'list']);
+});
+
