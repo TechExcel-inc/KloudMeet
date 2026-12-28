@@ -2092,6 +2092,8 @@
   "replay.write.startFailed": "AI Write を開始できませんでした。もう一度お試しください。",
   "replay.write.managersCreate": "AI ライティングを作成できるのは会議の管理者だけです。",
   "replay.write.voiceSelected": "ナレーションの声 · {voice}",
+  "replay.write.slideCount": "{n} ページ",
+  "replay.write.playLength": "約 {n} 分",
   "replay.write.language.autoPill": "{language} · 自動",
   "replay.write.menu.changeSave": "変更と保存",
   "replay.write.menu.play": "再生",

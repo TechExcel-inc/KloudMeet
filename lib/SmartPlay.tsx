@@ -23,6 +23,7 @@ import { formatClock, withoutLeadingName } from '@/lib/notesReplay/captions';
 import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTurns, topicText } from './replayScript';
 import { type MeetingPresentation } from '@/lib/meetingPresentation';
 import { coverPhrases, replayCoverText, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
+import { getInitials } from '@/lib/getInitials';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
 import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
 import { screenLabel, writingDocument } from '@/lib/writingDocument';
@@ -737,17 +738,26 @@ export function SmartPlay({
           ? `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`
           : part.endSec === null || formatClock(start) === formatClock(part.endSec) ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
         const script = scripts[index];
-        const thumbnails = sectionShots[index].filter(({shot}) => part.specShotId || !excluded.has(shot.url));
+        // Screenshots open under the topic being played; the others stay a single readable line of text.
+        const thumbnails = index === selection.index
+          ? sectionShots[index].filter(({shot}) => part.specShotId || !excluded.has(shot.url)) : [];
         const active = index === selection.index;
+        const speakers = writeChapters[index]?.speaker ? writeChapters[index].speaker.split(', ') : part.speaker ? [part.speaker] : [];
+        // The speaker has a row of its own, so "name: question" titles keep only the question.
+        const title = withoutLeadingName(part.title, speakers);
         return (
           <section key={index} ref={active ? activeText : undefined} aria-current={active || undefined}>
-            <div className={s.writingPlayHead}>
+            <button type="button" className={s.writingPlayTime}
+              title={start === null ? time : t('replay.present.jump', { time })}
+              onClick={() => start === null || !onJump ? playFrom(index) : onJump(start)}>{time.split('–')[0]}</button>
+            <div className={s.writingPlayBody}>
+              {speakers.length > 0 && <div className={s.writingPlaySpeakers}>
+                {speakers.map(name => <span key={name} className={s.writingPlaySpeaker}>
+                  <span className={s.writingPlayAvatar} data-tone={toneOf(name)} aria-hidden="true">{getInitials(name)}</span>{name}
+                </span>)}
+              </div>}
               <h3><button type="button" title={t('replay.jumpHere')}
-                onClick={() => playFrom(index)}>{part.title}</button></h3>
-              <button type="button" className={s.writingPlayTime}
-                title={start === null ? undefined : t('replay.present.jump', { time })}
-                onClick={() => start === null || !onJump ? playFrom(index) : onJump(start)}>{time}</button>
-            </div>
+                onClick={() => playFrom(index)}>{title}</button></h3>
             <p>{(() => {
               let covered = 0;
               let placed = 0;
@@ -782,6 +792,7 @@ export function SmartPlay({
             {active && liveDoc && <div ref={setPageHost} />}
             <TopicPreview page={sections[index].page} language={presentation.language} index={index}
               active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
+            </div>
           </section>
         );
       }), scriptHost)}
@@ -845,3 +856,9 @@ export function SmartPlay({
   );
 }
 
+/** One of six calm avatar tones, stable per name, so a speaker keeps a colour across topics. */
+function toneOf(name: string): number {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 6;
+}

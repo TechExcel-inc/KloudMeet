@@ -40,14 +40,6 @@
 }
 
 .rec {
-  /* Recording is only a small dot: the toolbar's Record button carries the length and controls */
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border-color: transparent;
-  background: rgba(8, 10, 30, 0.62);
-  box-shadow: none;
   cursor: grab;
   touch-action: none;
   user-select: none;
@@ -77,6 +69,11 @@
   padding: 0;
 }
 
+.cornerPhone .recLabel,
+.cornerPhone .chevron {
+  display: none;
+}
+
 .cornerPhone .recButton {
   -webkit-tap-highlight-color: transparent;
 }
@@ -88,13 +85,7 @@
   border-radius: 50%;
   background: #f28b82;
   box-shadow: 0 0 0 3px rgba(242, 139, 130, 0.22);
-  animation: km-corner-rec-breathe 2.4s ease-in-out infinite;
-}
-
-/* AI Taking Notes: the dot is purple */
-.recNotes .recDot {
-  background: #a8a6ff;
-  box-shadow: 0 0 0 3px rgba(168, 166, 255, 0.24);
+  animation: km-corner-rec-blink 1.6s infinite;
 }
 
 .recPaused .recDot {
@@ -104,7 +95,10 @@
 }
 
 .recButton {
+  padding-right: 8px;
   font: inherit;
+  font-size: 13px;
+  font-weight: 500;
   transition: background 0.15s ease;
 }
 
@@ -116,6 +110,17 @@
 .recButton:focus-visible {
   outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
   outline-offset: 2px;
+}
+
+.chevron {
+  width: 14px;
+  height: 14px;
+  color: var(--km-stage-muted, #9aa0a6);
+  transition: transform 0.15s ease;
+}
+
+.recButtonOpen .chevron {
+  transform: rotate(180deg);
 }
 
 .weak {
@@ -133,14 +138,13 @@
   opacity: 0.3;
 }
 
-/* A slow breath, not a blink */
-@keyframes km-corner-rec-breathe {
+@keyframes km-corner-rec-blink {
   0%,
   100% {
     opacity: 1;
   }
   50% {
-    opacity: 0.45;
+    opacity: 0.35;
   }
 }
 
@@ -149,7 +153,8 @@
     animation: none;
   }
 
-  .recButton {
+  .recButton,
+  .chevron {
     transition: none;
   }
 }
