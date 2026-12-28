@@ -1,11 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clapperboard, Download, Link2, MoreHorizontal, Shuffle, X } from 'lucide-react';
+import { Check, Clapperboard, Download, Link2, MoreHorizontal, X } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
-import { TOPIC_LOOKS, resolveLook, usePlayMotionSettings, type TopicLook } from '@/lib/playMotionSettings';
+import { resolveLook, usePlayMotionSettings } from '@/lib/playMotionSettings';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { TopicIllustration } from '@/lib/TopicIllustration';
 import { writingDocument } from '@/lib/writingDocument';
@@ -190,9 +190,9 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
 }) {
   const { t } = useI18n();
   const settings = usePlayMotionSettings();
-  const [options, setOptions] = useState<VideoOptions>(() => initial ?? {
-    ...DEFAULT_VIDEO_OPTIONS, look: resolveLook(settings.look, settings.shuffle, writingId),
-  });
+  const [picked, setOptions] = useState<VideoOptions>(() => initial ?? DEFAULT_VIDEO_OPTIONS);
+  // The video always looks like AI Play does on this page: the style comes from AI Play's settings.
+  const options = { ...picked, look: resolveLook(settings.look, settings.shuffle, writingId) };
   const [section, setSection] = useState(0);
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -208,28 +208,28 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
   const megabytes = Math.max(1, Math.round(seconds * (options.quality === 1080 ? 0.25 : 0.12)));
   const wait = Math.max(1, Math.round((seconds * 1.35 + 30) / 60));
   const set = <K extends keyof VideoOptions>(key: K, value: VideoOptions[K]) => setOptions(current => ({ ...current, [key]: value }));
-  const shuffle = () => set('look', TOPIC_LOOKS[(TOPIC_LOOKS.indexOf(options.look) + 1) % TOPIC_LOOKS.length]);
   const shown = sections[section];
   const slide = presentation.slides[section];
-  const segment = <T extends string | number>(label: string, value: T, choices: readonly T[], name: (value: T) => string, onPick: (value: T) => void) =>
-    <div className={s.field} role="radiogroup" aria-label={label}>
-      <span className={s.label}>{label}</span>
-      <span className={s.seg}>{choices.map(choice => <button key={String(choice)} type="button" role="radio" aria-checked={choice === value}
-        onClick={() => onPick(choice)}>{name(choice)}</button>)}</span>
-    </div>;
-  const check = (key: 'cover' | 'recap' | 'marks' | 'sound' | 'end') => <label className={s.check} key={key}>
+  const choose = <T extends string | number>(id: string, label: string, value: T, choices: readonly T[], name: (value: T) => string, onPick: (value: T) => void) =>
+    <label htmlFor={id}>{label}
+      <select id={id} value={String(value)}
+        onChange={event => onPick(choices.find(choice => String(choice) === event.currentTarget.value)!)}>
+        {choices.map(choice => <option key={String(choice)} value={String(choice)}>{name(choice)}</option>)}
+      </select>
+    </label>;
+  const check = (key: 'cover' | 'recap' | 'marks' | 'sound' | 'end') => <label key={key}>
     <input type="checkbox" checked={options[key]} onChange={event => set(key, event.currentTarget.checked)} />
-    {t('replay.video.include.' + key)}
+    <span>{t('replay.video.include.' + key)}</span>
   </label>;
-  return <dialog ref={dialog} className={s.dialog} aria-labelledby="video-export-title" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <header className={s.head}>
+  return <dialog ref={dialog} className={`${rs.writingDialog} ${s.dialog}`} aria-labelledby="video-export-title" onCancel={event => { event.preventDefault(); onClose(); }}>
+    <div className={`${rs.writingDialogHeader} ${s.head}`}>
       <h2 id="video-export-title">{t('replay.video.title')}</h2>
-      <button type="button" className={rs.iconBtn} aria-label={t('replay.write.close')} onClick={onClose}><X aria-hidden="true" /></button>
-    </header>
+      <button type="button" className={rs.replayBtn} aria-label={t('replay.write.close')} onClick={onClose}><X aria-hidden="true" /></button>
+    </div>
     <div className={s.body}>
       <div className={s.preview}>
         <div className={s.frame} data-aspect={options.aspect}>
-          {shown?.page ? <TopicIllustration page={shown.page} language={presentation.language} number={section + 1} look={options.look} />
+          {shown?.page ? <TopicIllustration stage page={shown.page} language={presentation.language} number={section + 1} total={presentation.slides.length} look={options.look} />
             : <span className={s.titleCard} data-look={options.look}><small>{String(section + 1).padStart(2, '0')}</small>{slide?.title}</span>}
           {options.captions === 'burn' && slide && <span className={s.cue}>{slide.narration.slice(0, 40)}</span>}
         </div>
@@ -244,27 +244,23 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
         </ol>
         <p className={s.hint}>{t('replay.video.previewHint')}{options.length === 'short' && highlights.size < presentation.slides.length ? ' ' + t('replay.video.skippedHint') : ''}</p>
       </div>
-      <div className={s.options}>
-        {segment(t('replay.video.aspectLabel'), options.aspect, VIDEO_ASPECTS, (value: VideoAspect) => t('replay.video.aspect.' + value.replace(':', 'x')), value => set('aspect', value))}
-        {segment(t('replay.video.lengthLabel'), options.length, ['short', 'full'] as const,
+      <fieldset className={`${rs.writingFields} ${s.options}`} disabled={busy}>
+        {choose('video-export-aspect', t('replay.video.aspectLabel'), options.aspect, VIDEO_ASPECTS,
+          (value: VideoAspect) => t('replay.video.aspect.' + value.replace(':', 'x')), value => set('aspect', value))}
+        {choose('video-export-length', t('replay.video.lengthLabel'), options.length, ['short', 'full'] as const,
           (value: VideoLength) => t('replay.video.length.' + value) + ' · ' + minutes(lengths[value]), value => set('length', value))}
-        <div className={s.field}>
-          <label className={s.label} htmlFor="video-export-look">{t('replay.look.label')}</label>
-          <span className={s.row}>
-            <select id="video-export-look" className={s.select} value={options.look}
-              onChange={event => set('look', event.currentTarget.value as TopicLook)}>
-              {TOPIC_LOOKS.map(look => <option key={look} value={look}>{t('replay.look.' + look)}</option>)}
-            </select>
-            <button type="button" className={s.ghost} onClick={shuffle}><Shuffle aria-hidden="true" />{t('replay.look.shuffle')}</button>
-          </span>
-        </div>
-        {segment(t('replay.video.captionsLabel'), options.captions, ['burn', 'srt', 'off'] as const,
+        <p className={s.style}>
+          <span>{t('replay.look.label')}</span>
+          <strong>{t('replay.look.' + options.look)}</strong>
+          <small>{t('replay.video.styleHint')}</small>
+        </p>
+        {choose('video-export-captions', t('replay.video.captionsLabel'), options.captions, ['burn', 'srt', 'off'] as const,
           (value: VideoCaptions) => t('replay.video.captions.' + value), value => set('captions', value))}
-        <div className={s.field}>
-          <span className={s.label}>{t('replay.video.includeLabel')}</span>
-          <span className={s.checks}>{(['cover', 'recap', 'marks', 'sound', 'end'] as const).map(check)}</span>
+        {choose('video-export-quality', t('replay.video.qualityLabel'), options.quality, VIDEO_QUALITIES, value => value + 'p', value => set('quality', value))}
+        <div className={s.include}>
+          <span>{t('replay.video.includeLabel')}</span>
+          <div className={rs.writingChecks}>{(['cover', 'recap', 'marks', 'sound', 'end'] as const).map(check)}</div>
         </div>
-        {segment(t('replay.video.qualityLabel'), options.quality, VIDEO_QUALITIES, value => value + 'p', value => set('quality', value))}
         <div className={s.foot}>
           <span>{t('replay.video.estimate', { length: minutes(seconds), size: megabytes, wait })}</span>
           {failed && <span role="alert" className={s.error}>{t('replay.video.startFailed')}</span>}
@@ -278,7 +274,7 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
             }}><Check aria-hidden="true" />{t('replay.video.start')}</button>
           </span>
         </div>
-      </div>
+      </fieldset>
     </div>
   </dialog>;
 }

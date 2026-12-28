@@ -155,6 +155,10 @@ button.pageLink { cursor: pointer; }
 /* ── List: what was said, following the narration ── */
 .list { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 1.8); }
 .item { display: flex; align-items: center; gap: calc(var(--u) * 1.8); font-size: calc(var(--u) * 3.1); font-weight: 600; line-height: 1.3; }
+/* Fewer points get bigger type, so a short list fills its page instead of hugging one corner. */
+.list { --fit: clamp(3.1, calc(14 / var(--count, 4)), 4.6); }
+.list .item { font-size: calc(var(--u) * var(--fit)); }
+.list .item[data-state='now'] { font-size: calc(var(--u) * (var(--fit) + .7)); }
 .mark { flex: none; box-sizing: border-box; width: calc(var(--u) * 2.7); aspect-ratio: 1; border-radius: 50%; border: max(2px, calc(var(--u) * .25)) solid var(--tone); }
 .itemText { -webkit-line-clamp: 2; }
 .item[data-state='done'] .mark {
@@ -167,6 +171,20 @@ button.pageLink { cursor: pointer; }
 
 /* ══ Business: light, a fine accent bar, dots that count ══ */
 :is(.stage, .picture)[data-look='business'] .backdrop::before { left: 0; top: 0; bottom: 0; width: max(4px, calc(var(--u) * .8)); background: var(--tone); }
+/* The pictures in the AI Write text are part of the interface: in the dark theme they turn dark too. */
+:global(html[data-theme='dark']) .picture[data-look='business'] {
+  --tone: var(--km-primary);
+  --wash: color-mix(in srgb, var(--km-primary) 18%, var(--km-surface));
+  --ink: var(--km-text);
+  --muted: var(--km-text-muted);
+  background: linear-gradient(122deg, var(--wash), var(--km-surface) 72%);
+}
+:global(html[data-theme='dark']) .picture[data-look='business'][data-theme='teal'] { --tone: #4fd1c5; --wash: color-mix(in srgb, #4fd1c5 14%, var(--km-surface)); }
+:global(html[data-theme='dark']) .picture[data-look='business'][data-theme='amber'] { --tone: #f0a070; --wash: color-mix(in srgb, #f0a070 14%, var(--km-surface)); }
+:global(html[data-theme='dark']) .picture[data-look='business'] .quote,
+:global(html[data-theme='dark']) .picture[data-look='business'] .before { background: color-mix(in srgb, var(--km-text) 6%, var(--km-surface)); border-color: var(--km-border); color: var(--km-text-muted); box-shadow: none; }
+:global(html[data-theme='dark']) .picture[data-look='business'] .after { background: var(--km-surface); box-shadow: none; }
+:global(html[data-theme='dark']) .picture[data-look='business'] .decisionTag { color: var(--km-surface); }
 
 /* ══ Neon: dark glass, glowing ring, timeline ══ */
 :is(.stage, .picture)[data-look='neon'] {
@@ -216,7 +234,7 @@ button.pageLink { cursor: pointer; }
 }
 :is(.stage, .picture)[data-look='neon'] .mark { position: relative; background: #060a1d; }
 :is(.stage, .picture)[data-look='neon'] .item[data-state='done'] .mark { background-color: var(--tone); border-color: var(--tone); }
-:is(.stage, .picture)[data-look='neon'] .item[data-state='now'] { font-size: calc(var(--u) * 3.8); text-shadow: 0 0 calc(var(--u) * 2) #5ef2ff66; }
+:is(.stage, .picture)[data-look='neon'] .item[data-state='now'] { font-size: calc(var(--u) * (var(--fit, 3.1) + .7)); text-shadow: 0 0 calc(var(--u) * 2) #5ef2ff66; }
 :is(.stage, .picture)[data-look='neon'] .item[data-state='now'] .mark { background: #060a1d; box-shadow: 0 0 0 0 #5ef2ff88; }
 :is(.stage, .picture)[data-look='neon'] .itemText { color: #c8d8f6; }
 :is(.stage, .picture)[data-look='neon'] .item[data-state='now'] .itemText { color: #fff; }
@@ -279,6 +297,9 @@ button.pageLink { cursor: pointer; }
 :is(.stage, .picture)[data-look='cinema'] .backdrop::before { left: 0; right: 0; top: 0; height: 10.5%; background: #000; }
 :is(.stage, .picture)[data-look='cinema'] .backdrop::after { left: 0; right: 0; bottom: 0; height: 10.5%; background: #000; }
 :is(.stage, .picture)[data-look='cinema'] .sheet { top: 17%; left: 9%; right: 9%; }
+/* In the player and the video the page fills its box: no film bars eating the top and bottom. */
+.stage[data-look='cinema'] .backdrop::before, .stage[data-look='cinema'] .backdrop::after { display: none; }
+.stage[data-look='cinema'] .sheet { top: 12%; }
 :is(.stage, .picture)[data-look='cinema'] .head { font-size: calc(var(--u) * 1.7); letter-spacing: .3em; }
 :is(.stage, .picture)[data-look='cinema'] .topic { color: var(--tone); opacity: .8; letter-spacing: .3em; }
 :is(.stage, .picture)[data-look='cinema'] .value { color: var(--tone); }
@@ -297,7 +318,7 @@ button.pageLink { cursor: pointer; }
 :is(.stage, .picture)[data-look='cinema'] .mark { width: calc(var(--u) * 3); height: 1.5px; aspect-ratio: auto; border: 0; border-radius: 0; background: var(--tone); }
 :is(.stage, .picture)[data-look='cinema'] .item[data-state] .mark { background: var(--tone); }
 :is(.stage, .picture)[data-look='cinema'] .item { color: #b9a88f; }
-:is(.stage, .picture)[data-look='cinema'] .item[data-state='now'] { color: var(--ink); font-size: calc(var(--u) * 3.8); }
+:is(.stage, .picture)[data-look='cinema'] .item[data-state='now'] { color: var(--ink); font-size: calc(var(--u) * (var(--fit, 3.1) + .7)); }
 
 /* ══ Poster: bold colour blocks, giant type ══ */
 :is(.stage, .picture)[data-look='poster'] {
@@ -501,6 +522,12 @@ button.pageLink { cursor: pointer; }
   :is(.stage, .picture)[data-look] .spine[data-long] { font-size: max(12px, calc(var(--u) * 3.6)); }
   :is(.stage, .picture)[data-look] .dots { display: none; }
   :is(.stage, .picture)[data-look] .figure:has(.dots) .figureLabel { grid-row: span 2; }
+}
+
+/* A small picture (the AI Write text on a narrow panel) has room for the headline or the quote, not both. */
+@container (max-width: 380px) {
+  :is(.stage, .picture)[data-look] .quoteBody:has(.headline) .quote { display: none; }
+  :is(.stage, .picture)[data-look] .quoteBody .headline { font-size: max(13px, calc(var(--u) * 6)); -webkit-line-clamp: 2; }
 }
 
 /* ══ Motion ══

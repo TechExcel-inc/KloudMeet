@@ -2208,5 +2208,6 @@
   "replay.video.lengthLabel": "长度",
   "replay.video.length.short": "精华",
   "replay.video.length.full": "完整",
-  "replay.video.skippedHint": "划掉的段不放进精华版。"
+  "replay.video.skippedHint": "划掉的段不放进精华版。",
+  "replay.video.styleHint": "跟随 AI 播放里选的风格。"
 }

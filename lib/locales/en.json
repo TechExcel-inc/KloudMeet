@@ -2229,5 +2229,6 @@
   "replay.video.lengthLabel": "Length",
   "replay.video.length.short": "Highlights",
   "replay.video.length.full": "Full",
-  "replay.video.skippedHint": "Crossed-out topics are left out of the highlights."
+  "replay.video.skippedHint": "Crossed-out topics are left out of the highlights.",
+  "replay.video.styleHint": "Follows the style chosen in AI Play."
 }

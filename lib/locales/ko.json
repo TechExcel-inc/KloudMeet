@@ -2223,5 +2223,6 @@
   "replay.video.lengthLabel": "길이",
   "replay.video.length.short": "하이라이트",
   "replay.video.length.full": "전체",
-  "replay.video.skippedHint": "줄이 그어진 주제는 하이라이트에서 빠집니다."
+  "replay.video.skippedHint": "줄이 그어진 주제는 하이라이트에서 빠집니다.",
+  "replay.video.styleHint": "AI 재생에서 고른 스타일을 따릅니다."
 }

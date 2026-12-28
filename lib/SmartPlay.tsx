@@ -831,7 +831,8 @@ export function SmartPlay({
               });
             })()}</p>
             {active && liveDoc && <div ref={setPageHost} />}
-            <TopicPreview page={sections[index].page} language={presentation.language} index={index} look={look}
+            {/* In the text the picture matches the light AI Write panel; the player and the video use the chosen style. */}
+            <TopicPreview page={sections[index].page} language={presentation.language} index={index}
               active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
             </div>
           </section>

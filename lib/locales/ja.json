@@ -2223,5 +2223,6 @@
   "replay.video.lengthLabel": "長さ",
   "replay.video.length.short": "ハイライト",
   "replay.video.length.full": "フル",
-  "replay.video.skippedHint": "取り消し線のトピックはハイライトに入りません。"
+  "replay.video.skippedHint": "取り消し線のトピックはハイライトに入りません。",
+  "replay.video.styleHint": "AI 再生で選んだスタイルに従います。"
 }
