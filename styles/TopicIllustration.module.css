@@ -589,3 +589,25 @@ button.pageLink { cursor: pointer; }
 .document iframe { pointer-events: none; }
 .document button { cursor: pointer; }
 section:has(.document[data-doc-ready]) > .alternative { display: none; }
+
+/* ── Portrait stages (9:16 video export): a larger scale, and every layout stacked top to bottom ── */
+@container (max-aspect-ratio: 4/5) {
+  :is(.stage, .picture)[data-look] > * { --u: min(1.8cqw, 1.02cqh); }
+  :is(.stage, .picture)[data-look] .sheet { inset: 13% 8% 24%; justify-content: center; }
+  :is(.stage, .picture)[data-look] .figure { grid-template-columns: 1fr; justify-items: start; align-content: center; row-gap: calc(var(--u) * 4); }
+  :is(.stage, .picture)[data-look] .dial { grid-row: auto; }
+  :is(.stage, .picture)[data-look] .figure .figureLabel { grid-row: auto; font-size: calc(var(--u) * 4.8); -webkit-line-clamp: 4; }
+  :is(.stage, .picture)[data-look] .dots { display: none; }
+  :is(.stage, .picture)[data-look] .contrast { grid-template-columns: 1fr; grid-template-rows: auto calc(var(--u) * 7) auto; align-content: center; }
+  :is(.stage, .picture)[data-look] .arrow { width: calc(var(--u) * 7); justify-self: center; transform: rotate(90deg); }
+  :is(.stage, .picture)[data-look] .headline { -webkit-line-clamp: 5; }
+  :is(.stage, .picture)[data-look] .quoteText { -webkit-line-clamp: 5; font-size: calc(var(--u) * 3.2); }
+  :is(.stage, .picture)[data-look] .item { font-size: calc(var(--u) * 3.8); }
+  :is(.stage, .picture)[data-look] .itemText { -webkit-line-clamp: 3; }
+  :is(.stage, .picture)[data-look] .list { gap: calc(var(--u) * 3); }
+}
+/* Square stages (1:1 video export): a little larger than a wide stage of the same width */
+@container (min-aspect-ratio: 4/5) and (max-aspect-ratio: 5/4) {
+  :is(.stage, .picture)[data-look] > * { --u: min(1.3cqw, 1.3cqh); }
+  :is(.stage, .picture)[data-look] .sheet { inset: 10% 7% 22%; }
+}

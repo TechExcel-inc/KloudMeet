@@ -29,6 +29,8 @@ import { writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
+import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
+import { Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
@@ -207,6 +209,7 @@ export function ReplayWritingPanel({
     setPdfViewerOpen(true);
   }, [pdfViewer]);
   const [pdfExport, setPdfExport] = useState<PdfExport>();
+  const [videoDialog, setVideoDialog] = useState(false);
   const pdfBusy = pdfExport?.stage === 'render' || pdfExport?.stage === 'upload' || pdfExport?.stage === 'link';
   const [shareOpen, setShareOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState<string>();
@@ -346,6 +349,7 @@ export function ReplayWritingPanel({
     if (!transcriptEnabled || !hasTranscript) setReadingTranscript(false);
   }, [transcriptEnabled, hasTranscript]);
   const current = showingTranscript ? undefined : writings.find(item => item.id === selected);
+  const video = useVideoExport(recordingKey, current?.presentation ? current.id : undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -1416,6 +1420,13 @@ export function ReplayWritingPanel({
               }} title={t('replay.write.pdfPlayHint')}>
                 <FileDown aria-hidden="true" /><span>{t('replay.write.pdfPlay')}</span>
               </button>}
+              {(canManage || video.status?.video) && <button type="button" onClick={() => {
+                closeActions();
+                if (canManage) setVideoDialog(true);
+                else void video.fileUrl('mp4').then(url => { if (url) window.location.assign(url); });
+              }} title={t('replay.video.menuHint')}>
+                <Clapperboard aria-hidden="true" /><span>{t(canManage ? 'replay.video.menu' : 'replay.video.download')}</span>
+              </button>}
               <PlayMotionMenu />
             </>}
             {canManage && <>
@@ -1517,6 +1528,12 @@ export function ReplayWritingPanel({
           <span className={s.visuallyHidden} role="status">{copiedLink ? t('replay.write.linkCopied') : ''}</span>
         </div>
       </dialog>}
+      {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
+        shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl}
+        onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
+      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id}
+        initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}
+        onStart={video.start} onClose={() => setVideoDialog(false)} />}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>
         {pdfBusy ? <WritingProgressCard
           title={t(pdfExport.kind === 'markdown' ? 'replay.write.saveMarkdownDoc' : pdfExport.play ? 'replay.write.pdfPlay' : 'replay.write.exportPdf')}

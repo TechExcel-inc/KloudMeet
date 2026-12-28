@@ -690,3 +690,18 @@
 [data-look='editorial'] .recapCounts div { color: #555; font-family: inherit; }
 [data-look='editorial'] .count { color: #1a1a1a; font-family: 'Archivo Black', 'Arial Black', sans-serif; }
 [data-look='editorial'] .count[data-tone='amber'] { color: #e4322b; }
+
+/* 9:16 export: the recap stacks its points above the counts, at a phone-video size */
+:global(html[data-render='9:16']) .recap.recap {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 5cqw;
+  padding: 0 8% 24%;
+}
+:global(html[data-render='9:16']) .recap.recap .recapPoints { max-width: none; width: 100%; gap: 2.6cqw; }
+:global(html[data-render='9:16']) .recap.recap .recapPoints h3 { font-size: 8.4cqw; }
+:global(html[data-render='9:16']) .recap.recap .recapPoints p { font-size: 5cqw; padding: 3cqw 3.6cqw; }
+:global(html[data-render='9:16']) .recap.recap .recapCounts { flex-direction: row; gap: 8cqw; }
+:global(html[data-render='9:16']) .recap.recap .recapCounts div { font-size: 4.6cqw; }
+:global(html[data-render='9:16']) .recap.recap .count { --line: 12cqw; }

@@ -21,7 +21,7 @@ function audio(): AudioContext | null {
   return context;
 }
 
-function noise(ctx: AudioContext, seconds: number) {
+function noise(ctx: BaseAudioContext, seconds: number) {
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
   const data = buffer.getChannelData(0);
   for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -30,9 +30,8 @@ function noise(ctx: AudioContext, seconds: number) {
   return source;
 }
 
-function envelope(ctx: AudioContext, peak: number, attack: number, length: number) {
+function envelope(ctx: BaseAudioContext, peak: number, attack: number, length: number, now: number) {
   const gain = ctx.createGain();
-  const now = ctx.currentTime;
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.exponentialRampToValueAtTime(peak, now + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + length);
@@ -40,16 +39,26 @@ function envelope(ctx: AudioContext, peak: number, attack: number, length: numbe
   return gain;
 }
 
+/** Notified of each effect AI Play plays: the video export mixes them into its soundtrack. */
+let listener: ((kind: PlaySound) => void) | null = null;
+export function onPlaySound(next: ((kind: PlaySound) => void) | null) {
+  listener = next;
+}
+
 export function playSound(kind: PlaySound) {
+  listener?.(kind);
   const ctx = audio();
-  if (!ctx) return;
-  const now = ctx.currentTime;
+  if (ctx) scheduleSound(ctx, kind, ctx.currentTime);
+}
+
+/** Schedules one effect on any audio context, live or offline, at `now` seconds on its clock. */
+export function scheduleSound(ctx: BaseAudioContext, kind: PlaySound, now: number) {
   if (kind === 'tick') {
     const tone = ctx.createOscillator();
     tone.type = 'triangle';
     tone.frequency.setValueAtTime(1800, now);
     tone.frequency.exponentialRampToValueAtTime(900, now + 0.05);
-    tone.connect(envelope(ctx, SOUND_GAIN.tick, 0.004, 0.08));
+    tone.connect(envelope(ctx, SOUND_GAIN.tick, 0.004, 0.08, now));
     tone.start(now);
     tone.stop(now + 0.1);
     return;
@@ -66,7 +75,7 @@ export function playSound(kind: PlaySound) {
     filter.type = 'highpass';
     filter.frequency.value = 3200;
   }
-  filter.connect(envelope(ctx, SOUND_GAIN[kind], kind === 'whoosh' ? 0.12 : 0.03, length));
+  filter.connect(envelope(ctx, SOUND_GAIN[kind], kind === 'whoosh' ? 0.12 : 0.03, length, now));
   source.connect(filter);
   source.start(now);
   source.stop(now + length);

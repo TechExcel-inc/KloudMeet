@@ -1,0 +1,299 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Check, Clapperboard, Download, Link2, MoreHorizontal, Shuffle, X } from 'lucide-react';
+import { authFetch } from '@/lib/kloudSession';
+import { useI18n } from '@/lib/i18n';
+import type { MeetingPresentation } from '@/lib/meetingPresentation';
+import { TOPIC_LOOKS, resolveLook, usePlayMotionSettings, type TopicLook } from '@/lib/playMotionSettings';
+import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { TopicIllustration } from '@/lib/TopicIllustration';
+import { writingDocument } from '@/lib/writingDocument';
+import {
+  DEFAULT_VIDEO_OPTIONS, VIDEO_ASPECTS, VIDEO_QUALITIES,
+  type VideoAspect, type VideoCaptions, type VideoFailure, type VideoJobState, type VideoOptions,
+} from '@/lib/videoExport';
+import rs from '@/styles/Replay.module.css';
+import s from '@/styles/VideoExport.module.css';
+
+export type VideoStatus = {
+  job: VideoJobState | null;
+  failure: VideoFailure | null;
+  video: { bytes: number; seconds: number; options: VideoOptions; createdAt: string; srt: boolean; stale: boolean } | null;
+};
+
+const endpoint = (recordingKey: string, writingId: string) =>
+  `/api/recordings/${encodeURIComponent(recordingKey)}/writing/video?write=${encodeURIComponent(writingId)}`;
+
+/** The AI Play video of one write: its state, kept current while one is being made. */
+export function useVideoExport(recordingKey: string, writingId: string | undefined) {
+  const [status, setStatus] = useState<VideoStatus | null>(null);
+  const [requestFailed, setRequestFailed] = useState(false);
+  const [lastOptions, setLastOptions] = useState<VideoOptions | null>(null);
+  const timer = useRef(0);
+  const load = useCallback(async () => {
+    if (!writingId) return;
+    const response = await authFetch(endpoint(recordingKey, writingId), { cache: 'no-store' }).catch(() => null);
+    if (!response?.ok) return;
+    const next = await response.json() as VideoStatus;
+    setStatus(next);
+    window.clearTimeout(timer.current);
+    if (next.job) timer.current = window.setTimeout(() => void load(), 2000);
+  }, [recordingKey, writingId]);
+  useEffect(() => {
+    setStatus(null);
+    setRequestFailed(false);
+    void load();
+    return () => window.clearTimeout(timer.current);
+  }, [load]);
+  const start = useCallback(async (options: VideoOptions) => {
+    if (!writingId) return false;
+    setRequestFailed(false);
+    setLastOptions(options);
+    const response = await authFetch(endpoint(recordingKey, writingId), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options),
+    }).catch(() => null);
+    if (!response?.ok && response?.status !== 409) {
+      setRequestFailed(true);
+      return false;
+    }
+    await load();
+    return true;
+  }, [recordingKey, writingId, load]);
+  const remove = useCallback(async (what: 'cancel' | 'failure' | 'video') => {
+    if (!writingId) return;
+    await authFetch(endpoint(recordingKey, writingId) + (what === 'failure' ? '&failure=1' : ''), { method: 'DELETE' }).catch(() => null);
+    await load();
+  }, [recordingKey, writingId, load]);
+  const fileUrl = useCallback(async (file: 'mp4' | 'srt') => {
+    if (!writingId) return null;
+    const response = await authFetch(endpoint(recordingKey, writingId) + `&file=${file}&link=1`, { cache: 'no-store' }).catch(() => null);
+    if (!response?.ok) return null;
+    const body = await response.json().catch(() => null) as { url?: string } | null;
+    return typeof body?.url === 'string' ? body.url : null;
+  }, [recordingKey, writingId]);
+  return { status, start, remove, fileUrl, requestFailed, lastOptions, refresh: load };
+}
+
+const STAGE_PCT: Record<VideoJobState['stage'], number> = { queued: 0, opening: 2, recording: 5, encoding: 82, saving: 96 };
+
+function minutes(seconds: number) {
+  const whole = Math.max(0, Math.round(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** Progress, result or failure of the video export, shown in the AI Write panel. */
+export function VideoExportCard({ status, canManage, title, shareKey, writingId, onRestart, onRemove, fileUrl }: {
+  status: VideoStatus; canManage: boolean; title: string; shareKey: string; writingId: string;
+  onRestart: () => void; onRemove: (what: 'cancel' | 'failure' | 'video') => void;
+  fileUrl: (file: 'mp4' | 'srt') => Promise<string | null>;
+}) {
+  const { t } = useI18n();
+  const [more, setMore] = useState(false);
+  const [notice, setNotice] = useState<'copied' | 'downloadFailed' | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const { job, failure, video } = status;
+  if (job) {
+    const pct = Math.round(Math.max(STAGE_PCT[job.stage], job.progress * 100));
+    const left = job.stage === 'recording' ? ` · ${t('replay.video.sectionOf', { n: job.section + 1, total: job.sections })}` : '';
+    return <div className={rs.writingPdfStatus}>
+      <div className={rs.writingProgress} role="status">
+        <div className={rs.writingProgressHead}>
+          <span className={rs.writingProgressOrb} aria-hidden="true" />
+          <div>
+            <strong>{t('replay.video.making')}</strong>
+            <p>{t('replay.video.stage.' + job.stage) + left}</p>
+          </div>
+          <span className={rs.writingProgressPct}>{pct}%</span>
+        </div>
+        <div className={rs.writingProgressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
+          aria-label={t('replay.video.making')}><span style={{ width: `${pct}%` }} /></div>
+        <ol className={s.sections} aria-hidden="true">
+          {Array.from({ length: job.sections }, (_, i) => <li key={i}
+            data-state={job.stage === 'queued' || job.stage === 'opening' ? undefined
+              : job.stage !== 'recording' || i < job.section ? 'done' : i === job.section ? 'now' : undefined}>
+            {String(i + 1).padStart(2, '0')}</li>)}
+        </ol>
+        <div className={s.cardFoot}>
+          <span>{optionSummary(job.options, t)}</span>
+          {canManage && <button type="button" className={s.textBtn} onClick={() => onRemove('cancel')}>{t('replay.video.cancel')}</button>}
+        </div>
+        <p className={s.hint}>{t('replay.video.leaveHint')}</p>
+      </div>
+    </div>;
+  }
+  if (failure && canManage) return <div className={rs.writingPdfStatus}>
+    <div className={`${rs.writingProgress} ${s.failed}`} role="alert">
+      <strong>{t('replay.video.failed')}</strong>
+      <p>{failure.section !== undefined
+        ? t('replay.video.reason.' + failure.reason + 'At', { n: String(failure.section + 1).padStart(2, '0') })
+        : t('replay.video.reason.' + failure.reason)}</p>
+      <div className={rs.writingPdfStatusActions}>
+        <button type="button" className={rs.primaryBtn} onClick={onRestart}>{t('replay.write.retry')}</button>
+        <button type="button" className={rs.replayBtn} onClick={() => onRemove('failure')}>{t('replay.write.close')}</button>
+      </div>
+    </div>
+  </div>;
+  if (!video) return null;
+  const download = async (file: 'mp4' | 'srt') => {
+    setNotice(null);
+    const url = await fileUrl(file);
+    if (url) window.location.assign(url);
+    else setNotice('downloadFailed');
+  };
+  const copyLink = async () => {
+    const url = window.location.origin + recordingReplayPath(shareKey, writingId) + '&view=video';
+    await navigator.clipboard.writeText(url).catch(() => undefined);
+    setNotice('copied');
+  };
+  return <div className={rs.writingPdfStatus}>
+    <div className={`${rs.writingProgress} ${s.done}`}>
+      <div className={s.doneHead}>
+        <span className={s.thumb} data-look={video.options.look} aria-hidden="true"><Clapperboard /><small>{minutes(video.seconds)}</small></span>
+        <div>
+          <strong title={title}>{t('replay.video.ready')}</strong>
+          <p>{optionSummary(video.options, t)} · {(video.bytes / 1048576).toFixed(1)} MB</p>
+          {video.stale && <p className={s.stale}>{t('replay.video.stale')}</p>}
+        </div>
+      </div>
+      <div className={s.doneActions}>
+        <button type="button" className={rs.primaryBtn} onClick={() => void download('mp4')}><Download aria-hidden="true" />{t('replay.video.download')}</button>
+        {video.srt && <button type="button" className={s.ghost} onClick={() => void download('srt')}>{t('replay.video.downloadSrt')}</button>}
+        <button type="button" className={s.ghost} onClick={() => void copyLink()}><Link2 aria-hidden="true" />{t('replay.video.copyLink')}</button>
+        {canManage && <span className={s.moreWrap}>
+          <button type="button" className={s.ghost} aria-expanded={more} aria-label={t('replay.video.more')} title={t('replay.video.more')}
+            onClick={() => setMore(open => !open)}><MoreHorizontal aria-hidden="true" /></button>
+          {more && <span className={s.moreMenu} role="menu">
+            <button type="button" role="menuitem" onClick={() => { setMore(false); onRestart(); }}>{t('replay.video.again')}</button>
+            <button type="button" role="menuitem" onClick={() => { setMore(false); setConfirmDelete(true); }}>{t('replay.video.delete')}</button>
+          </span>}
+        </span>}
+      </div>
+      {confirmDelete && <div className={s.confirm} role="alertdialog" aria-label={t('replay.video.deleteConfirm')}>
+        <p>{t('replay.video.deleteConfirm')}</p>
+        <button type="button" className={rs.primaryBtn} onClick={() => { setConfirmDelete(false); onRemove('video'); }}>{t('replay.video.delete')}</button>
+        <button type="button" className={s.ghost} onClick={() => setConfirmDelete(false)}>{t('replay.write.cancel')}</button>
+      </div>}
+      {notice && <p className={s.hint} role="status">{t(notice === 'copied' ? 'replay.write.linkCopied' : 'replay.video.downloadFailed')}</p>}
+    </div>
+  </div>;
+}
+
+function optionSummary(options: VideoOptions, t: (key: string, values?: Record<string, string | number>) => string) {
+  return [t('replay.video.aspect.' + options.aspect.replace(':', 'x')), options.quality + 'p', t('replay.look.' + options.look)].join(' · ');
+}
+
+/** Choose how the video should look, with a live preview of the topic pages. */
+export function VideoExportDialog({ presentation, writingId, initial, onStart, onClose, failed }: {
+  presentation: MeetingPresentation; writingId: string; initial?: VideoOptions | null;
+  onStart: (options: VideoOptions) => Promise<boolean>; onClose: () => void; failed: boolean;
+}) {
+  const { t } = useI18n();
+  const settings = usePlayMotionSettings();
+  const [options, setOptions] = useState<VideoOptions>(() => initial ?? {
+    ...DEFAULT_VIDEO_OPTIONS, look: resolveLook(settings.look, settings.shuffle, writingId),
+  });
+  const [section, setSection] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const sections = useMemo(() => writingDocument({}, presentation, []).groups.flatMap(group => group.sections), [presentation]);
+  const seconds = presentation.slides.reduce((sum, slide) => sum + slide.seconds, 0) + (options.end ? 3 : 0);
+  const megabytes = Math.max(1, Math.round(seconds * (options.quality === 1080 ? 0.25 : 0.12)));
+  const wait = Math.max(1, Math.round((seconds * 1.35 + 30) / 60));
+  const set = <K extends keyof VideoOptions>(key: K, value: VideoOptions[K]) => setOptions(current => ({ ...current, [key]: value }));
+  const shuffle = () => set('look', TOPIC_LOOKS[(TOPIC_LOOKS.indexOf(options.look) + 1) % TOPIC_LOOKS.length]);
+  const shown = sections[section];
+  const slide = presentation.slides[section];
+  const segment = <T extends string | number>(label: string, value: T, choices: readonly T[], name: (value: T) => string, onPick: (value: T) => void) =>
+    <div className={s.field} role="radiogroup" aria-label={label}>
+      <span className={s.label}>{label}</span>
+      <span className={s.seg}>{choices.map(choice => <button key={String(choice)} type="button" role="radio" aria-checked={choice === value}
+        onClick={() => onPick(choice)}>{name(choice)}</button>)}</span>
+    </div>;
+  const check = (key: 'cover' | 'recap' | 'marks' | 'sound' | 'end') => <label className={s.check} key={key}>
+    <input type="checkbox" checked={options[key]} onChange={event => set(key, event.currentTarget.checked)} />
+    {t('replay.video.include.' + key)}
+  </label>;
+  return <dialog ref={dialog} className={s.dialog} aria-labelledby="video-export-title" onCancel={event => { event.preventDefault(); onClose(); }}>
+    <header className={s.head}>
+      <h2 id="video-export-title">{t('replay.video.title')}</h2>
+      <button type="button" className={rs.iconBtn} aria-label={t('replay.write.close')} onClick={onClose}><X aria-hidden="true" /></button>
+    </header>
+    <div className={s.body}>
+      <div className={s.preview}>
+        <div className={s.frame} data-aspect={options.aspect}>
+          {shown?.page ? <TopicIllustration page={shown.page} language={presentation.language} number={section + 1} look={options.look} />
+            : <span className={s.titleCard} data-look={options.look}><small>{String(section + 1).padStart(2, '0')}</small>{slide?.title}</span>}
+          {options.captions === 'burn' && slide && <span className={s.cue}>{slide.narration.slice(0, 40)}</span>}
+        </div>
+        <ol className={s.strip} aria-label={t('replay.video.sections')}>
+          {presentation.slides.map((item, i) => <li key={i}>
+            <button type="button" aria-current={i === section || undefined} title={item.title}
+              style={{ flexGrow: Math.max(1, item.seconds) }} onClick={() => setSection(i)}>
+              <span>{String(i + 1).padStart(2, '0')}</span>
+            </button>
+          </li>)}
+        </ol>
+        <p className={s.hint}>{t('replay.video.previewHint')}</p>
+      </div>
+      <div className={s.options}>
+        {segment(t('replay.video.aspectLabel'), options.aspect, VIDEO_ASPECTS, (value: VideoAspect) => t('replay.video.aspect.' + value.replace(':', 'x')), value => set('aspect', value))}
+        <div className={s.field}>
+          <label className={s.label} htmlFor="video-export-look">{t('replay.look.label')}</label>
+          <span className={s.row}>
+            <select id="video-export-look" className={s.select} value={options.look}
+              onChange={event => set('look', event.currentTarget.value as TopicLook)}>
+              {TOPIC_LOOKS.map(look => <option key={look} value={look}>{t('replay.look.' + look)}</option>)}
+            </select>
+            <button type="button" className={s.ghost} onClick={shuffle}><Shuffle aria-hidden="true" />{t('replay.look.shuffle')}</button>
+          </span>
+        </div>
+        {segment(t('replay.video.captionsLabel'), options.captions, ['burn', 'srt', 'off'] as const,
+          (value: VideoCaptions) => t('replay.video.captions.' + value), value => set('captions', value))}
+        <div className={s.field}>
+          <span className={s.label}>{t('replay.video.includeLabel')}</span>
+          <span className={s.checks}>{(['cover', 'recap', 'marks', 'sound', 'end'] as const).map(check)}</span>
+        </div>
+        {segment(t('replay.video.qualityLabel'), options.quality, VIDEO_QUALITIES, value => value + 'p', value => set('quality', value))}
+        <div className={s.foot}>
+          <span>{t('replay.video.estimate', { length: minutes(seconds), size: megabytes, wait })}</span>
+          {failed && <span role="alert" className={s.error}>{t('replay.video.startFailed')}</span>}
+          <span className={s.row}>
+            <button type="button" className={rs.replayBtn} onClick={onClose}>{t('replay.write.cancel')}</button>
+            <button type="button" className={rs.primaryBtn} disabled={busy} onClick={async () => {
+              setBusy(true);
+              const started = await onStart(options);
+              setBusy(false);
+              if (started) onClose();
+            }}><Check aria-hidden="true" />{t('replay.video.start')}</button>
+          </span>
+        </div>
+      </div>
+    </div>
+  </dialog>;
+}
+
+/** A shared link to the finished video: plays it, with a download button. */
+export function SharedVideoView({ recordingKey, writingId }: { recordingKey: string; writingId: string }) {
+  const { t } = useI18n();
+  const { status, fileUrl } = useVideoExport(recordingKey, writingId);
+  const [url, setUrl] = useState<string | null>();
+  useEffect(() => {
+    if (!status) return;
+    if (!status.video) { setUrl(null); return; }
+    void fileUrl('mp4').then(setUrl);
+  }, [status, fileUrl]);
+  return <main className={s.player}>
+    <h1>{t('replay.video.ready')}</h1>
+    {url === undefined ? <p role="status">{t('replay.loading')}</p>
+      : url === null ? <p role="alert">{t('replay.video.unavailable')}</p>
+      : <>
+        <video src={url} controls playsInline preload="metadata" />
+        <span className={s.row}>
+          <a className={rs.primaryBtn} href={url}><Download aria-hidden="true" />{t('replay.video.download')}</a>
+          <a className={s.ghost} href={recordingReplayPath(recordingKey, writingId, 'playback')}>{t('replay.video.openPlay')}</a>
+        </span>
+      </>}
+  </main>;
+}

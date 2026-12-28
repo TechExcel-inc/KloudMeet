@@ -38,6 +38,8 @@ import { tintCaption } from '@/lib/captionTint';
 import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
 import { effectiveMotion, resolveLook, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
+import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
+import { readRenderQuery } from '@/lib/videoExport';
 import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
@@ -87,6 +89,8 @@ export function SmartPlay({
   const motionSettings = usePlayMotionSettings();
   const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
   const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId);
+  // Being recorded for a video export: the export's choices apply, and the recorder reads the clock.
+  const [render] = useState(() => typeof window === 'undefined' ? null : readRenderQuery(window.location.search));
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
@@ -303,7 +307,7 @@ export function SmartPlay({
   const sectionSeconds = timestamps[selection.index + 1] - timestamps[selection.index];
   const elapsed = timestamps[selection.index] + progress * sectionSeconds;
   const sectionElapsed = pendingSeek.current ?? progress * sectionSeconds;
-  const cover = showReplayCover(selection.index, slide, sectionElapsed, progress);
+  const cover = (!render || render.cover) && showReplayCover(selection.index, slide, sectionElapsed, progress);
   // The playback document is ungrouped, so topic order matches narration.
   const section = sections[selection.index];
   const blocks = section.blocks;
@@ -429,7 +433,7 @@ export function SmartPlay({
     requestAI: matched && !marks ? () => {setMarksState('generating');setWantMarks(n=>n+1)} : undefined,
     busy: marksState === 'generating',
   });
-  const plan = matched ? replayPlan(rawPlan, drawing) : null;
+  const plan = matched && (!render || render.marks) ? replayPlan(rawPlan, drawing) : null;
   const clock = useMemo(() => clip ? {
     audio, start: (ends[line-1] ?? 0) * clip.seconds, end: (ends[line] ?? 1) * clip.seconds,
   } : undefined, [clip, ends, line]);
@@ -437,7 +441,7 @@ export function SmartPlay({
   const marked = drawing.active.length || lineMarks.length || plan?.ink.length || cue?.box;
   const poster = cover && !drawing.editing && (sectionElapsed === 0 || (!marked && line === 0))
     ? replayCoverText(presentation.title, topic) : null;
-  const box = matched && cue?.shot && shot.id === cue.shot && !plan && !poster && !drawing.editing && !drawing.active.length && motionLevel !== 'off' ? cue.box : undefined;
+  const box = (!render || render.marks) && matched && cue?.shot && shot.id === cue.shot && !plan && !poster && !drawing.editing && !drawing.active.length && motionLevel !== 'off' ? cue.box : undefined;
   // Leave the controls around a highlighted item visible, even for a very small label.
   const contextBox: typeof box = box && [box[0]-.22,box[1]-.22,box[2]+.22,box[3]+.22];
   const focus = poster || motionLevel === 'off' || drawing.editing || drawing.active.length ? null : contextBox ?? (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
@@ -576,11 +580,32 @@ export function SmartPlay({
     }
     return out;
   })();
+  const renderLive = useRef<RenderLive | null>(null);
+  renderLive.current = render && {
+    index: selection.index, sections: slides.length, starts: timestamps, loaded: !!clip,
+    playing, buffering, ended, error,
+    cue: poster || !cueShown ? '' : cueName ? cueName + ': ' + cueShown : cueShown,
+    play: () => {
+      wantsPlayback.current = true;
+      if (clip && audio.current && audio.current.readyState >= 1) playMedia(audio.current);
+    },
+    seek: time => seek(time),
+    clip: index => requestClip(index),
+  };
+  useEffect(() => {
+    if (!render) return;
+    const root = document.documentElement;
+    root.dataset.render = render.aspect;
+    root.dataset.renderCaptions = render.captions;
+    root.style.overflow = 'hidden';
+    document.body.style.overflow = 'hidden';
+    return startRenderBridge(() => renderLive.current!, () => audio.current);
+  }, [render]);
   // Title, chapter, speaker and recap cards play only at the standard motion level.
   const effects = !drawing.editing && motionLevel === 'standard';
   const recapStart = sectionSeconds - RECAP_SECONDS;
   const recapPoints = (slide.decisions?.length ?? 0) + (slide.todos?.length ?? 0);
-  const recap = effects && recapPoints > 0 && recapStart >= 2 && sectionElapsed >= recapStart;
+  const recap = effects && (!render || render.recap) && recapPoints > 0 && recapStart >= 2 && sectionElapsed >= recapStart;
   const cameraTime = availableLiveDoc && !drawing.editing && !drawing.active.length &&
     !recap && !diagram && !shot && !poster
     ? narratedCameraTime(availableLiveDoc.cameras, availableLiveDoc.offsetMs, slide, sectionElapsed)
