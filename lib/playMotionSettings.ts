@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react';
 export const MOTION_LEVELS = ['standard', 'simple', 'off'] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
 /** The look of AI Play's topic pages. Auto picks one per write; shuffle moves Auto along. */
-export const TOPIC_LOOKS = ['business', 'neon', 'sketch', 'cinema', 'poster'] as const;
+export const TOPIC_LOOKS = ['business', 'neon', 'sketch', 'cinema', 'poster', 'editorial'] as const;
 export type TopicLook = (typeof TOPIC_LOOKS)[number];
 export type LookChoice = 'auto' | TopicLook;
 export interface PlayMotionSettings {

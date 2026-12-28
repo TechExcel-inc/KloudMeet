@@ -18,11 +18,33 @@ export type TopicPage = {
   quote?: { text: string; speaker: string; sec: number };
   figure?: { value: string; unit: string; label: string };
   contrast?: { before: string; after: string };
+  /** The first to-do, for pages that show the whole topic at once. */
+  todo?: string;
+  /** When the narration names a day or date for a point, that phrase as said, by point. */
+  times?: (string | undefined)[];
 };
 
 // Chinese measure words written as escapes, then English units.
 const UNITS = '\\u4e2a|\\u6b21|\\u9879|\\u6761|\\u4eba|\\u4f4d|\\u53f0|\\u5bb6|\\u5929|\\u5468|\\u4e2a\\u6708|\\u5c0f\\u65f6|\\u5206\\u949f|\\u79d2|\\u500d|%|\\uff05|\\u4e07|\\u9875|\\u5f20|\\u4efd|\\u5904|\\u79cd|\\u8f6e|\\u6279|\\u5143|items?|times|people|users|customers|days|hours|minutes|weeks|percent';
 const COUNT = new RegExp(`(?<![\\d.:/vV-])(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)\\s*(${UNITS})(?![A-Za-z])`, 'u');
+
+// Days and dates as spoken; Chinese written as escapes.
+const TIME = new RegExp([
+  '(?:\\u4e0b|\\u672c|\\u8fd9)?(?:\\u5468|\\u661f\\u671f)[\\u4e00\\u4e8c\\u4e09\\u56db\\u4e94\\u516d\\u65e5\\u5929]',
+  '\\d{1,2}\\u6708\\d{1,2}(?:\\u65e5|\\u53f7)',
+  '\\u660e\\u5929|\\u540e\\u5929|\\u6708\\u5e95|\\u6708\\u521d',
+  '\\b(?:next |this )?(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\\b|\\btomorrow\\b',
+].join('|'), 'giu');
+
+/** For each point, the one day or date said in the same clause; none when the clause has two. */
+export function pointTimes(points: string[], narration: string): (string | undefined)[] {
+  const clauses = narration.split(/[\u3002\uff01\uff1f\uff1b\uff0c;,]|[.!?](?:\s|$)|\n/u);
+  return points.map(point => {
+    const clause = clauses.find(text => text.includes(point));
+    const said = clause ? [...clause.matchAll(TIME)].map(m => m[0]) : [];
+    return said.length === 1 ? said[0] : undefined;
+  });
+}
 
 /** A number with its unit, as said. Years, dates, times and version numbers are not counts. */
 export function spokenCount(text: string): { value: string; unit: string } | undefined {
@@ -68,7 +90,7 @@ export function visualPhrases(input: unknown, narration: string): string[] {
 }
 
 type Source = Pick<PresentationSlide, 'title' | 'narration' | 'speaker' | 'attribution' |
-  'part' | 'specShotId' | 'visualPhrases' | 'visualCues' | 'decisions' | 'visualFigure' | 'visualContrast' | 'visualQuote'>;
+  'part' | 'specShotId' | 'visualPhrases' | 'visualCues' | 'decisions' | 'todos' | 'visualFigure' | 'visualContrast' | 'visualQuote'>;
 
 // Older writes have no writer-selected labels. Keep clauses intact and independent:
 // numbered steps or causal arrows would imply an order the speaker may never have given.
@@ -106,9 +128,12 @@ export function topicPage(slide: Source): TopicPage | undefined {
     ...(points.length ? ['list' as const] : []),
   ];
   if (!layouts.length) layouts.push('list');
+  const times = pointTimes(points, slide.narration);
+  const todo = slide.todos?.[0];
   return { title, speaker, points, pages, layouts, layout: layouts[0],
     ...(decision ? { decision } : {}), ...(quote ? { quote } : {}),
-    ...(figure ? { figure } : {}), ...(contrast ? { contrast } : {}) };
+    ...(figure ? { figure } : {}), ...(contrast ? { contrast } : {}), ...(todo ? { todo } : {}),
+    ...(times.filter(Boolean).length >= 2 ? { times } : {}) };
 }
 
 /** Neighbouring topics do not repeat a layout when another one fits. */

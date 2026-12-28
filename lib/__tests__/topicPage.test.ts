@@ -2,7 +2,7 @@ import { previewMatches } from '../livedoc/replayPage';
 import { expect, it } from 'vitest';
 import { readPresentation } from '../meetingPresentation';
 import { buildReplayWriting } from '../replayWriting';
-import { activePoint, spokenCount, topicPage, varyLayouts, visualContrast, visualFigure, visualPhrases, type TopicPage } from '../topicPage';
+import { activePoint, pointTimes, spokenCount, topicPage, varyLayouts, visualContrast, visualFigure, visualPhrases, type TopicPage } from '../topicPage';
 import { writingDocument } from '../writingDocument';
 import { draftAssistant } from '../writingImprovements';
 
@@ -100,5 +100,16 @@ it('does not show the same layout twice in a row when another one fits', () => {
     ({ page: { title: 't', points: ['a'], pages: [], layouts, layout: layouts[0] } });
   const result = varyLayouts([page(['figure', 'list']), page(['figure', 'list']), page(['figure']), page(['list'])]);
   expect(result.map(s => s.page.layout)).toEqual(['figure', 'list', 'figure', 'list']);
+});
+
+it('ties a day or date to a point only when its clause says exactly one', () => {
+  const plan = 'ying 安排下周三完成回放页改版，周五做一次全员试用，并收集手机端反馈。';
+  expect(pointTimes(['完成回放页改版', '全员试用', '收集手机端反馈'], plan)).toEqual(['下周三', '周五', undefined]);
+  expect(pointTimes(['ship it', 'review'], 'We ship it next Monday and review on Friday.')).toEqual([undefined, undefined]);
+  const page = topicPage({ title: '下周计划', narration: plan, speaker: 'ying', visualPhrases: ['完成回放页改版', '全员试用', '收集手机端反馈'], todos: ['发通知'] })!;
+  expect(page.times).toEqual(['下周三', '周五', undefined]);
+  expect(page.todo).toBe('发通知');
+  // One dated point is not a route.
+  expect(topicPage({ title: 't', narration: '周五试用，然后收集反馈。', speaker: 'ying', visualPhrases: ['试用', '收集反馈'] })!.times).toBeUndefined();
 });
 
