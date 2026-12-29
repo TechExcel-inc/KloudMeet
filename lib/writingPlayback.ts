@@ -148,3 +148,11 @@ export function followScrollTop(view: { top: number; height: number }, target: F
   if (markInView && headingInView) return null;
   return settle(view, want);
 }
+
+/** Loading a section temporarily pauses the media element during a seek. */
+export function continueAfterSeek(
+  media: Pick<HTMLMediaElement, 'readyState' | 'paused' | 'ended'> | null,
+  requested: boolean,
+): boolean {
+  return media && media.readyState >= 1 ? !media.paused && !media.ended : requested;
+}

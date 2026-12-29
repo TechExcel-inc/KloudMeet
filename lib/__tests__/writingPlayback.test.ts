@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WritingBlock, WritingDocument } from '@/lib/writingDocument';
-import { cueSpan, followScrollTop, imageLines, playbackCue, playbackSections } from '@/lib/writingPlayback';
+import { continueAfterSeek, cueSpan, followScrollTop, imageLines, playbackCue, playbackSections } from '@/lib/writingPlayback';
 
 const image: WritingBlock = { kind: 'image', shot: { key: 'a', startMs: 0, endMs: null }, seconds: 0 };
 const section = (index: number, blocks: WritingBlock[]) => ({ index, title: `S${index}`, startSec: 0, endSec: 40, blocks });
@@ -83,5 +83,21 @@ describe('followScrollTop', () => {
 
   it('ignores a screenshot far above the sentence', () => {
     expect(followScrollTop(view, { markTop: 1300, markBottom: 1330, shotTop: 400, shotBottom: 900 })).toBeNull();
+  });
+});
+
+describe('continueAfterSeek', () => {
+  it('respects a loaded player even if a previous play request is stale', () => {
+    const media = { readyState: 4, paused: true, ended: false };
+    expect(continueAfterSeek(media, true)).toBe(false);
+    expect(continueAfterSeek({ ...media, paused: false }, false)).toBe(true);
+    expect(continueAfterSeek({ ...media, paused: false, ended: true }, true)).toBe(false);
+  });
+
+  it('keeps the requested state across repeated seeks while loading', () => {
+    for (const requested of [true, false]) {
+      const pending = continueAfterSeek(null, requested);
+      expect(continueAfterSeek({ readyState: 0, paused: true, ended: false }, pending)).toBe(requested);
+    }
   });
 });

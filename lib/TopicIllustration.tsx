@@ -171,9 +171,9 @@ export function TopicIllustration({ page: source, language, active, stage, enter
   </span>;
 }
 
-export function TopicPreview({ page, language, onPlay, onSeek, active, full, look }: {
+export function TopicPreview({ page, language, onPlay, onNavigate, onSeek, active, full, look }: {
   page?: TopicPage; language: string; active?: number; full?: boolean; look?: TopicLook;
-  onPlay?: () => void; onSeek?: (seconds: number) => void;
+  onPlay?: () => void; onNavigate?: () => void; onSeek?: (seconds: number) => void;
 }) {
   const { t } = useI18n();
   if (!page) return null;
@@ -186,8 +186,8 @@ export function TopicPreview({ page, language, onPlay, onSeek, active, full, loo
         : <span key={sec} className={s.pageLink}><FileText size={15}/>{title}</span>;
     })}
     <div className={s.alternative} data-full={full || undefined}>
-      {onPlay ? <button type="button" className={s.preview} onClick={onPlay}
-        title={t('replay.write.playSection')}>{image}<Play aria-hidden="true" className={s.play} /></button> : image}
+      {onNavigate || onPlay ? <button type="button" className={s.preview} onClick={onNavigate ?? onPlay}
+        title={t(onNavigate ? 'replay.jumpHere' : 'replay.write.playSection')}>{image}{!onNavigate && <Play aria-hidden="true" className={s.play} />}</button> : image}
     </div>
   </>;
 }

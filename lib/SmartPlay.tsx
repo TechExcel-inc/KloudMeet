@@ -43,11 +43,13 @@ import { playSound } from '@/lib/playSounds';
 import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
 import { highlightSections, readRenderQuery } from '@/lib/videoExport';
-import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
+import { continueAfterSeek, blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
 import { marksFocus, planLineMarks, readWritingMarks, type WritingMarks } from '@/lib/writingMarks';
 import s from '@/styles/Replay.module.css';
 
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
+
+export type SmartPlayControls = { play: () => void; playing: () => boolean; sourceSeconds: number | null };
 
 export function SmartPlay({
   recordingKey, writingId, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
@@ -67,7 +69,7 @@ export function SmartPlay({
   visualVideoUrl?: string;
   scenes?: Scene[];
   autoPlay: boolean;
-  playRef?: Ref<() => void>;
+  playRef?: Ref<SmartPlayControls>;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
   annotationHost: HTMLElement | null;
@@ -108,6 +110,7 @@ export function SmartPlay({
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
   const didPreload = useRef(new Set<number>());
   const wantsPlayback = useRef(autoPlay);
+  const playAttempt = useRef(0);
   const [selection, setSelection] = useState<Selection>({ index: 0, fraction: 0, revision: 0 });
   const [clip, setClip] = useState<NarrationClip | null>(null);
   const [seconds, setSeconds] = useState(0);
@@ -504,6 +507,7 @@ export function SmartPlay({
   useEffect(syncReplayVisual, [syncReplayVisual]);
 
   function select(index: number, fraction = 0, refresh = false, point?: number) {
+    playAttempt.current++;
     audio.current?.pause();
     pendingSeek.current = point ?? (fraction * (durations[index] ?? slides[index].seconds));
     setClip(null);
@@ -514,13 +518,18 @@ export function SmartPlay({
     setSelection((prior) => ({ index, fraction, point, revision: prior.revision + 1, refresh }));
   }
 
-  function playFrom(index: number, fraction = 0) {
-    wantsPlayback.current = true;
+  // Across clip loads the audio element is temporarily paused. Keep the
+  // user's play intent until the next clip has metadata.
+  function isRunning() {
+    return continueAfterSeek(clip ? audio.current : null, wantsPlayback.current);
+  }
+
+  function seekTopic(index: number, fraction = 0) {
     const media = audio.current;
     if (index === selection.index && clip && media && media.readyState >= 1) {
       seekSection(media, fraction * clip.seconds);
-      playMedia(media);
     } else {
+      wantsPlayback.current = isRunning();
       select(index, fraction);
     }
   }
@@ -543,15 +552,13 @@ export function SmartPlay({
     const target = index < 0 ? slides.length - 1 : index;
     const span = timestamps[target + 1] - timestamps[target];
     const fraction = Math.min(1, Math.max(0, (time - timestamps[target]) / span));
-    if (target === selection.index && clip && audio.current && audio.current.readyState >= 1) {
-      seekSection(audio.current, fraction * clip.seconds);
-    } else {
-      select(target, fraction);
-    }
+    seekTopic(target, fraction);
   }
 
   function playMedia(media: HTMLAudioElement) {
+    const revision = ++playAttempt.current;
     void media.play().catch(() => {
+      if (revision !== playAttempt.current) return;
       wantsPlayback.current = false;
       setBuffering(false);
       setPlaying(false);
@@ -559,13 +566,14 @@ export function SmartPlay({
   }
 
   // The selected write may already be mounted and paused when Play is chosen from its menu.
-  useImperativeHandle(playRef, () => () => {
+  useImperativeHandle(playRef, () => ({ play: startPlayback, playing: isRunning, sourceSeconds }));
+  function startPlayback() {
     if (playing || error === 'signIn') return;
     wantsPlayback.current = true;
     if (error) retryNarration(error === 'playback' && (selection.refresh === true || !!clip));
     else if (ended) select(0);
     else if (clip && audio.current && audio.current.readyState >= 1) playMedia(audio.current);
-  });
+  }
 
   function toggle() {
     if (playing) {
@@ -824,7 +832,7 @@ export function SmartPlay({
           <section key={index} ref={active ? activeText : undefined} aria-current={active || undefined}>
             <button type="button" className={s.writingPlayTime}
               title={start === null ? time : t('replay.present.jump', { time })}
-              onClick={() => start === null || !onJump ? playFrom(index) : onJump(start)}>{time.split('–')[0]}</button>
+              onClick={() => start === null || !onJump ? seekTopic(index) : onJump(start)}>{time.split('–')[0]}</button>
             <div className={s.writingPlayBody}>
               {speakers.length > 0 && <div className={s.writingPlaySpeakers}>
                 {speakers.map(name => <span key={name} className={s.writingPlaySpeaker}>
@@ -832,7 +840,7 @@ export function SmartPlay({
                 </span>)}
               </div>}
               <h3><button type="button" title={t('replay.jumpHere')}
-                onClick={() => playFrom(index)}>{title}</button></h3>
+                onClick={() => seekTopic(index)}>{title}</button></h3>
             <p>{(() => {
               let covered = 0;
               let placed = 0;
@@ -846,15 +854,15 @@ export function SmartPlay({
                 while (placed < thumbnails.length && (thumbnails[placed].offset <= covered || position === script.phrases.length - 1)) placed++;
                 return <span key={phrase.first}>
                   <button type="button" className={s.smartPhrase}
-                    onClick={() => playFrom(index, phraseFraction(script, phrase, timings[index]))}>
+                    onClick={() => seekTopic(index, phraseFraction(script, phrase, timings[index]))}>
                     {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
                   </button>{phrase.text.slice(label.length)}
                   {thumbnails.slice(from, placed).map(({ shot, fraction, seconds: shownAt }) => (
                     <CheckedReplayImage key={shot.key} shot={shot} recordingKey={recordingKey}>{onError => (
                     <button type="button" className={s.writingDocThumb + ' ' + s.smartScriptThumb}
                       aria-label={`${t('replay.write.screenshot')} · ${screenLabel(presentation.language, shownAt)}`}
-                      title={start === null ? screenLabel(presentation.language, shownAt) : t('replay.present.jump', { time: formatClock(shownAt) })}
-                      onClick={() => start === null || !onJump ? playFrom(index, fraction) : onJump(shownAt)}>
+                      title={t('replay.jumpHere')}
+                      onClick={() => seekTopic(index, fraction)}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={shot.url} alt="" loading="lazy" onError={onError}
                         onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />
@@ -867,7 +875,7 @@ export function SmartPlay({
             {active && liveDoc && <div ref={setPageHost} />}
             {/* In the text the picture matches the light AI Write panel; the player and the video use the chosen style. */}
             <TopicPreview page={sections[index].page} language={presentation.language}
-              active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
+              active={active ? focusPoint : undefined} onNavigate={() => seekTopic(index)} onSeek={onJump} />
             </div>
           </section>
         );

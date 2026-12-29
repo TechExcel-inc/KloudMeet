@@ -31,7 +31,7 @@ import { watchMediaExpiry } from '@/lib/replayMedia';
 import { ReplayBrief } from '@/lib/ReplayBrief';
 import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
-import { SmartPlay } from '@/lib/SmartPlay';
+import { SmartPlay, type SmartPlayControls } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { SharedWritingView } from '@/lib/SharedWritingView';
 import { SharedVideoView } from '@/lib/VideoExportPanel';
@@ -983,7 +983,7 @@ export default function ReplayPage() {
   const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
   const smartPlay = writingPlayback;
   const [editionTitle, setEditionTitle] = useState<string>();
-  const playSelectedWrite = useRef<(() => void) | null>(null);
+  const playSelectedWrite = useRef<SmartPlayControls | null>(null);
   const selectedWriteId = useRef<string | null>(null);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
@@ -1256,12 +1256,15 @@ export default function ReplayPage() {
   }, [pauseClock]);
 
   const seekTo = useCallback((secs: number) => {
+    const resume = playSelectedWrite.current?.playing();
     setSmartPlay(null);
-    if (videoRef.current) {
-      videoRef.current.currentTime = secs;
-      void videoRef.current.play().catch(() => undefined);
-      setPlaying(true);
-    }
+    const media = videoRef.current;
+    if (!media) return;
+    media.currentTime = secs;
+    // Native seeks already preserve pause. Transfer intent only when
+    // moving from AI narration to the original recording.
+    if (resume) void media.play().catch(() => undefined);
+    else if (resume === false) media.pause();
   }, []);
 
   /* ── Loading ── */
@@ -1793,7 +1796,13 @@ export default function ReplayPage() {
               transcript={showTranscript && hasTranscripts ?
                 <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} /> : undefined}
               transcriptEnabled={showTranscript}
-              onOpenTranscript={() => { selectedWriteId.current = null; setSmartPlay(null); setStageMode('timeline'); }}
+              onOpenTranscript={() => {
+                selectedWriteId.current = null;
+                const source = playSelectedWrite.current?.sourceSeconds;
+                if (source != null) seekTo(source);
+                else setSmartPlay(null);
+                setStageMode('timeline');
+              }}
               onGenerateTranscript={meeting && canAskTranscribe && recording.hasMedia !== false && !transcriptRunning && sttStatus !== 'SUCCEEDED'
                 ? () => requestTranscript(n => n + 1) : undefined}
               transcriptRunning={transcriptRunning}
@@ -1801,7 +1810,7 @@ export default function ReplayPage() {
               activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
               onSmartPlay={(writingId, recap) => {
                 pauseClock();
-                if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current();
+                if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current.play();
                 else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
