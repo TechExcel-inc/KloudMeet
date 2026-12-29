@@ -6241,3 +6241,118 @@
   .videoCard:not([data-fullscreen]) > .smartVisual ~ .replayTransport { padding: 6px 10px 7px; }
   .videoCard:not([data-fullscreen]) > .smartVisual ~ .replayTransport::before { display: none; }
 }
+
+/* ── Digital avatar (board 23): the write's chosen portrait as AI Play's narrator ── */
+.replayAvatar {
+  --av: clamp(40px, 6.4cqw, 88px);
+  position: absolute;
+  z-index: 3;
+  left: max(12px, 2.4cqw);
+  bottom: 60px;
+  display: flex;
+  align-items: center;
+  gap: max(6px, .8cqw);
+  pointer-events: none;
+  transition: left .45s cubic-bezier(.22, 1, .36, 1), bottom .45s cubic-bezier(.22, 1, .36, 1);
+}
+.avatarFace {
+  position: relative;
+  flex: none;
+  width: var(--av);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #a9a4ff, 0 6px 18px #0008;
+  transition: width .45s cubic-bezier(.22, 1, .36, 1), box-shadow .3s;
+}
+.avatarFace img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  background: #1c1f48;
+}
+.avatarRing {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid #a9a4ff;
+  opacity: 0;
+}
+.avatarPlate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px 3px 7px;
+  border-radius: 99px;
+  background: #0a0d18d0;
+  box-shadow: inset 0 0 0 1px #ffffff1a;
+  color: #e9e8ff;
+  font-size: max(11px, 1.1cqw);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.avatarBars { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+.avatarBars i { display: block; width: 2px; height: 3px; border-radius: 1px; background: #a9a4ff; }
+
+/* Speaking: the ring spreads and the bars move; paused, everything holds still and greys. */
+@keyframes km-avatar-ring { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.22); opacity: 0; } }
+@keyframes km-avatar-bar { 0%, 100% { height: 3px; } 50% { height: 10px; } }
+@keyframes km-avatar-breathe { 50% { transform: scale(1.02); } }
+.replayAvatar[data-speaking] .avatarRing { animation: km-avatar-ring 1.6s ease-out infinite; }
+.replayAvatar[data-speaking] .avatarFace img { animation: km-avatar-breathe 3.2s ease-in-out infinite; }
+.replayAvatar[data-speaking] .avatarBars i { animation: km-avatar-bar .9s ease-in-out infinite; }
+.replayAvatar[data-speaking] .avatarBars i:nth-child(2) { animation-delay: .15s; }
+.replayAvatar[data-speaking] .avatarBars i:nth-child(3) { animation-delay: .3s; }
+.replayAvatar:not([data-speaking]) .avatarFace { box-shadow: 0 0 0 2px #5a5f8a, 0 6px 18px #0008; }
+.replayAvatar:not([data-speaking]) .avatarBars i { background: #7b80a8; }
+.smartVisual[data-motion='off'] .replayAvatar *,
+.smartVisual[data-motion='off'] .replayAvatar { animation: none !important; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .replayAvatar, .replayAvatar * { animation: none !important; transition: none !important; }
+}
+
+/* Corner: the captions move right so the bubble and the words never overlap. */
+.smartVisual[data-avatar='corner'] .smartCue { inset-inline-start: calc(8% + 2 * var(--av, 56px)); }
+.smartVisual[data-avatar] { --av: clamp(40px, 6.4cqw, 88px); }
+
+/* Cover: the narrator stands large beside the title, like a host opening the show. */
+.replayAvatar[data-cover] {
+  left: 6cqw;
+  bottom: 50%;
+  transform: translateY(50%);
+  flex-direction: column;
+  align-items: flex-start;
+}
+.replayAvatar[data-cover] .avatarFace { width: clamp(72px, 14cqw, 200px); }
+.replayAvatar[data-cover] .avatarPlate { display: none; }
+.smartVisual[data-avatar] .openingPoster .posterText { left: calc(9cqw + clamp(72px, 14cqw, 200px)); width: 38%; }
+
+/* Beside: a narrator rail on the left, the topic page narrowed to the rest. */
+.avatarRail {
+  position: absolute;
+  z-index: 2;
+  inset: 0 auto 0 0;
+  width: 20%;
+  background: linear-gradient(180deg, #151a46, #0a0d28);
+  box-shadow: inset -1px 0 0 #ffffff14;
+}
+.avatarSideStage { position: absolute; inset: 0 0 0 20%; }
+.replayAvatar[data-place='side']:not([data-cover]) {
+  left: 10%;
+  bottom: auto;
+  top: 40%;
+  transform: translate(-50%, -50%);
+  flex-direction: column;
+}
+.replayAvatar[data-place='side']:not([data-cover]) .avatarFace { width: clamp(48px, 9cqw, 128px); }
+.smartVisual[data-avatar='side'] .smartCue { inset-inline-start: calc(20% + 4%); }
+
+/* 9:16 export: the bubble moves to the top, clear of the captions at the bottom. */
+:global(html[data-render='9:16']) .replayAvatar:not([data-cover]) { top: 4cqw; bottom: auto; left: 4cqw; }
+:global(html[data-render='9:16']) .replayAvatar:not([data-cover]) .avatarFace { width: 11cqw; }
+:global(html[data-render='9:16']) .smartVisual[data-avatar] .smartCue { inset-inline-start: 8%; }
+:global(html[data-render='9:16']) .smartVisual[data-avatar] .openingPoster .posterText { left: 8%; width: 84%; }
+/* 9:16 cover: the narrator stands above the stacked title. */
+:global(html[data-render='9:16']) .replayAvatar[data-cover] { left: 8%; top: 6cqw; bottom: auto; transform: none; }
+:global(html[data-render='9:16']) .replayAvatar[data-cover] .avatarFace { width: 19cqw; }

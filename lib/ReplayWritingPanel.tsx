@@ -1432,7 +1432,7 @@ export function ReplayWritingPanel({
               }} title={t('replay.video.menuHint')}>
                 <Clapperboard aria-hidden="true" /><span>{t(canManage ? 'replay.video.menu' : 'replay.video.download')}</span>
               </button>}
-              <PlayMotionMenu />
+              <PlayMotionMenu avatar={!!current?.portraitRef} />
             </>}
             {canEditWriting && <>
               <hr />
@@ -1538,7 +1538,7 @@ export function ReplayWritingPanel({
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
-      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id}
+      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} avatar={!!current.portraitRef}
         initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}
         onStart={video.start} onClose={() => setVideoDialog(false)} />}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>

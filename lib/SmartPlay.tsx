@@ -38,6 +38,7 @@ import { tintCaption } from '@/lib/captionTint';
 import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
 import { effectiveMotion, resolveLook, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
+import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
 import { highlightSections, readRenderQuery } from '@/lib/videoExport';
 import { blockSentences, imageLines, playbackSections } from '@/lib/writingPlayback';
@@ -91,6 +92,9 @@ export function SmartPlay({
   const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId);
   // Being recorded for a video export: the export's choices apply, and the recorder reads the clock.
   const [render] = useState(() => typeof window === 'undefined' ? null : readRenderQuery(window.location.search));
+  // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.
+  const avatarChoice = render ? render.avatar : motionSettings.avatar;
+  const portraitUrl = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
@@ -643,10 +647,13 @@ export function SmartPlay({
   // Keep the viewer clock and layout running behind a speaker card so the
   // first real page after a voice-only interval can report its dimensions.
   const hideDocument = !!shot || !!diagram || (!liveContent && !cameraTime);
+  // Beside works on topic pages, whose layout narrows; anything else keeps the corner.
+  const avatarPlace = !portraitUrl || avatarChoice === 'off' ? undefined
+    : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look}>
+      <div className={s.smartVisual} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
@@ -708,8 +715,11 @@ export function SmartPlay({
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </div>}
         {brief && !poster && !recap && (illustration && hasPage && !cameraTime ? <>
-          <TopicIllustration key={'topic' + selection.index} page={illustration} language={presentation.language} stage
-            active={focusPoint} enter={enter} look={look} />
+          {avatarPlace === 'side' ? <div className={s.avatarSideStage}>
+            <TopicIllustration key={'topic' + selection.index} page={illustration} language={presentation.language} stage
+              active={focusPoint} enter={enter} look={look} />
+          </div> : <TopicIllustration key={'topic' + selection.index} page={illustration} language={presentation.language} stage
+            active={focusPoint} enter={enter} look={look} />}
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
@@ -719,6 +729,8 @@ export function SmartPlay({
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
         )}
+        {avatarPlace && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace} cover={!!poster}
+          speaking={playing && !buffering && !!clip} />}
         {stageFrame && drawing.layer}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
           <div className={s.smartCue}>

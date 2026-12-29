@@ -112,6 +112,7 @@ export function WritingPortraitPicker({
               )}
             </>
           )}
+          <small className={s.visible}>{t('portraits.visible')}</small>
           {manage &&
             token &&
             createPortal(

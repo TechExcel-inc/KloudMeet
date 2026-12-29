@@ -20,6 +20,7 @@ export async function editLanguages(
   voice: WritingVoice,
   requested: unknown,
   portraitRef?: string | null,
+  portraitOwner?: number | null,
 ) {
   if (
     !Array.isArray(requested) ||
@@ -33,6 +34,7 @@ export async function editLanguages(
   const source = writingState(row);
   if (!source?.presentation) return new Response(null, { status: 409 });
   const portrait = portraitRef === undefined ? source.portraitRef : portraitRef;
+  const owner = portraitRef === undefined ? source.portraitOwner : portraitOwner ?? undefined;
   const presentation = source.presentation;
   const recordingId = recording.id;
   const editionOf = source.editionOf ?? row.id;
@@ -88,7 +90,7 @@ export async function editLanguages(
     if (snapshot(family(now)) !== snapshot(prior)) throw Error('Language selection changed');
     const changed = await tx.recordingWriting.updateMany({
       where: { recordingId, id: row.id, status: 'READY', content: { equals: row.content! } },
-      data: { ...details, voice, content: { ...(row.content as object), title: details.name, ...(portraitRef !== undefined ? { portraitRef } : {}) } },
+      data: { ...details, voice, content: { ...(row.content as object), title: details.name, ...(portraitRef !== undefined ? { portraitRef, portraitOwner: owner ?? null } : {}) } },
     });
     if (!changed.count) throw Error('AI Write changed');
     if (portraitRef !== undefined) {
@@ -97,7 +99,7 @@ export async function editLanguages(
         if ((writingState({ ...sibling, status: 'READY' })?.portraitRef ?? null) === portraitRef) continue;
         const updated = await tx.recordingWriting.updateMany({
           where: { recordingId, id: sibling.id, content: { equals: sibling.content! } },
-          data: { content: { ...(sibling.content as object), portraitRef } },
+          data: { content: { ...(sibling.content as object), portraitRef, portraitOwner: owner ?? null } },
         });
         if (!updated.count) throw Error('AI Write changed');
       }
@@ -127,7 +129,7 @@ export async function editLanguages(
           status: 'GENERATING',
           content: {
             editionOf,
-            ...(portrait ? { portraitRef: portrait } : {}),
+            ...(portrait ? { portraitRef: portrait, ...(owner ? { portraitOwner: owner } : {}) } : {}),
             languagePreference: language,
             ...writingDurationMetadata(source.minutes),
             ...(source.type ? { writingType: source.type } : {}),
@@ -149,6 +151,7 @@ export async function editLanguages(
             {
               editionOf,
               portraitRef: portrait ?? undefined,
+              portraitOwner: owner,
               disableAfterSuccess: enabled.length ? undefined : disabled,
               auto: false,
               fromPrompt: false,

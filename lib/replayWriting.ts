@@ -515,6 +515,8 @@ export interface ReplayWriting extends WritingBrief {
   code?: string;
   voice: WritingVoice;
   portraitRef?: string;
+  /** The member whose portrait library holds `portraitRef`. */
+  portraitOwner?: number;
   type?: WritingType;
   suggestedTopic?: boolean;
   product?: Pick<WritingProduct, 'id' | 'name'>;

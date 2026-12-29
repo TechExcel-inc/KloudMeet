@@ -2,14 +2,15 @@
 
 import { useI18n } from '@/lib/i18n';
 import { Shuffle } from 'lucide-react';
-import { MOTION_LEVELS, TOPIC_LOOKS, setPlayMotionSettings, usePlayMotionSettings, useReducedMotion, type LookChoice } from '@/lib/playMotionSettings';
+import { AVATAR_PLACES, MOTION_LEVELS, TOPIC_LOOKS, setPlayMotionSettings, usePlayMotionSettings, useReducedMotion, type LookChoice } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import s from '@/styles/Replay.module.css';
 
-/** AI Play's motion level, topic page look and sound effects, in the AI Write ⋯ menu's Play group. */
-export function PlayMotionMenu() {
+/** AI Play's motion level, topic page look, digital avatar and sound effects, in the AI Write ⋯ menu's
+ * Play group. The avatar row shows only for a write that has a portrait. */
+export function PlayMotionMenu({ avatar: hasAvatar = false }: { avatar?: boolean }) {
   const { t } = useI18n();
-  const { motion, sound, look, shuffle } = usePlayMotionSettings();
+  const { motion, sound, look, shuffle, avatar } = usePlayMotionSettings();
   const reduced = useReducedMotion();
   return (
     <div className={s.motionMenu}>
@@ -41,6 +42,18 @@ export function PlayMotionMenu() {
           </button>
         </span>
       </div>
+      {hasAvatar && <div className={s.motionRow} title={t('replay.avatar.hint')}>
+        <span id="ai-play-avatar">{t('replay.avatar.label')}</span>
+        <div className={s.motionSegments} role="radiogroup" aria-labelledby="ai-play-avatar"
+          aria-description={t('replay.avatar.hint')}>
+          {AVATAR_PLACES.map(place => (
+            <button key={place} type="button" role="radio" aria-checked={avatar === place}
+              onClick={() => setPlayMotionSettings({ avatar: place })}>
+              {t(`replay.avatar.${place}`)}
+            </button>
+          ))}
+        </div>
+      </div>}
       <div className={s.motionRow} title={t('replay.motion.soundHint')}>
         <span id="ai-play-sound">{t('replay.motion.sound')}</span>
         <button type="button" role="switch" className={s.motionSwitch} aria-checked={sound}
