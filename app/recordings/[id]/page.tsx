@@ -2,13 +2,14 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
+import { Search, X, ArrowUpRight, ChevronDown, Globe, Settings2, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
+import { useAnnounceReplayInMeeting } from '@/lib/replayInMeeting';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
@@ -941,6 +942,7 @@ export default function ReplayPage() {
   const id = link?.recordingKey ?? (params?.id as string);
   const { t, locale } = useI18n();
   useStoredTheme();
+  useAnnounceReplayInMeeting();
 
   const [data, setData] = useState<ReplayData | null>(null);
   const spokenLines = React.useMemo(() => timedLines(data?.meeting?.transcripts ?? []), [data?.meeting?.transcripts]);
@@ -1550,10 +1552,10 @@ export default function ReplayPage() {
 
           {sessionOn && <button ref={pilotButton} type="button" className={`${s.iconBtn} ${s.eadPlanButton}`}
             aria-haspopup="dialog" title={t('eadPilot.setup')}
-            aria-label={pilotPlanName ? `${pilotPlanName} · ${t('eadPilot.setup')}` : t('eadPilot.setup')}
+            aria-label={[pilotPlanName, t(`eadPilot.status.${pilotSetup?.status ?? 'checking'}`), t('eadPilot.setup')].filter(Boolean).join(' · ')}
             onClick={() => setPilotSetupOpen(true)}>
-            <Layers3 size={16} aria-hidden="true" />
-            <span>Kloud Pilot</span>
+            <i className={s.pilotDot} data-state={pilotSetup?.status ?? 'checking'} aria-hidden="true" />
+            <span>{pilotPlanName ? `Kloud Pilot · ${pilotPlanName}` : 'Kloud Pilot'}</span>
             <ChevronDown size={12} aria-hidden="true" />
           </button>}
 

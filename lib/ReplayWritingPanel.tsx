@@ -1086,7 +1086,8 @@ export function ReplayWritingPanel({
             {saving ? t(pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving') : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.generate')}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
-          {!pickedSuggestions.length && !saving && <span className={s.writingSuggestHint}>{t('replay.write.chooseWrite')}</span>}
+          {!saving && <span className={s.writingSuggestHint} aria-live="polite">{pickedSuggestions.length
+            ? t('replay.write.selectedCount', { n: pickedSuggestions.length }) : t('replay.write.chooseWrite')}</span>}
         </div>}
         {failedWrite && !pilotFailed && <p role="alert">{failedWrite} · {t('replay.write.startFailed')}</p>}
       </> : <div className={s.writingSuggestedBy}>
@@ -1924,11 +1925,12 @@ export function ReplayWritingPanel({
               setReloads(n => n + 1);
             }}>{t('replay.write.retry')}</button>
           </div>}
-          {current?.status === 'FAILED' && <>
-            <p role="alert">{t('replay.write.failed')}</p>
-            {canCreate && <button type="button" className={s.writingSwitch}
+          {current?.status === 'FAILED' && <div className={s.writingFailed} role="alert">
+            <h3>{current.name ? t('replay.write.failedNamed', { name: writeName(current) }) : t('replay.write.failed')}</h3>
+            <p>{current.failure ? t('replay.write.failure.' + current.failure) + ' ' : ''}{t('replay.write.failureSafe')}</p>
+            {canCreate && <button type="button" className={s.writingSuggestGo}
               onClick={() => openDraft({ ...current, name: writeName(current) }, current, current.sourceId ? 'improve' : 'new')}>{t('replay.write.retry')}</button>}
-          </>}
+          </div>}
           {canCreate && !hasSavedWrite && !loadFailed ? (
             !chooser && !draft && suggestionList()
           ) : null}

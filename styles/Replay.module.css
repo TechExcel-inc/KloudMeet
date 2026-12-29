@@ -6771,3 +6771,38 @@
 @media (prefers-reduced-motion: no-preference) {
   .smartVisual[data-motion='standard'] .sceneHighlight[data-spot] { animation: sceneReveal .38s ease-out .8s both; }
 }
+
+/* Board 3: a write that failed says why, and that nothing was lost. */
+.writingFailed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 8px 0 12px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--km-danger, #e5484d) 45%, var(--km-border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--km-danger, #e5484d) 6%, var(--km-surface));
+}
+.writingFailed h3 { margin: 0; color: var(--km-text); font-size: 15px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.writingFailed p { margin: 0; color: var(--km-text-muted); font-size: 13px; line-height: 1.6; }
+.writingSuggestActions .writingSuggestHint { margin-inline-start: auto; }
+
+/* Board 2: the Pilot button shows whether Kloud Pilot is connected. */
+.pilotDot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--km-text-muted); }
+.pilotDot[data-state='connected'] { background: #34d399; box-shadow: 0 0 0 3px color-mix(in srgb, #34d399 22%, transparent); }
+.pilotDot:is([data-state='signIn'], [data-state='serverUpdate'], [data-state='unavailable']) { background: #f59e0b; }
+.eadPlanButton { max-width: clamp(120px, 28vw, 240px); }
+
+/* Board 2: annotation theme diamonds sit on the progress bar itself, not on a strip of their own. */
+.transportSeekRow { position: relative; display: flex; align-items: center; }
+.transportSeekRow > :not(input) {
+  position: absolute;
+  inset: 50% 7px auto;
+  z-index: 1;
+  height: 14px;
+  margin: -7px 0 0;
+  background: none;
+  pointer-events: none;
+}
+.transportSeekRow > :not(input) button { pointer-events: auto; }

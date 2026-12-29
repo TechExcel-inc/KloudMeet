@@ -180,7 +180,6 @@ export function useReplayDrawing({
   // The topic whose ⋯ menu is open, and the one being deleted from it.
   const [topicMenu, setTopicMenu] = useState('');
   const [deleting, setDeleting] = useState<AnnotationFrame | null>(null);
-  const [pending, setPending] = useState<ReplayMark | null>(null);
   const [textMark, editText] = useState<ReplayMark | null>(null);
   function startText(mark: ReplayMark) {
     editText(mark);
@@ -209,7 +208,6 @@ export function useReplayDrawing({
   function close() {
     setPopup(null);
     select('');
-    setPending(null);
     setEnabled(false);
     setSeparateAt('');
     setTopicMenu('');
@@ -284,7 +282,6 @@ export function useReplayDrawing({
     setPenDown(false);
     select('');
     setPopup(null);
-    setPending(null);
     setReview(0);
   }, [paused, position, frame, url]);
   useEffect(() => {
@@ -345,14 +342,8 @@ export function useReplayDrawing({
             delayMs: target ? clockMs - target.time : 0,
           },
         };
-    if (
-      !mark.hidden &&
-      !frames.some((f) => f.section === mark.section && f.ms === mark.timing?.pointMs)
-    ) {
-      setPopup(null);
-      setPending(mark);
-      return;
-    }
+    // A mark at a new moment starts its theme at once (board 2, C2): Undo takes it back.
+    if (!mark.hidden && !frames.some((f) => f.section === mark.section && f.ms === mark.timing?.pointMs)) setPopup(null);
     commitNew(mark);
   }
   function reviewAI(hidden: boolean) {
@@ -398,7 +389,6 @@ export function useReplayDrawing({
         setUndo([]);
         setRedo([]);
         select('');
-        setPending(null);
         setEnabled(null);
         setPopup(null);
       } catch {
@@ -469,7 +459,7 @@ export function useReplayDrawing({
     else remove((m) => m === picked);
   }
   useEffect(() => {
-    if (!editing || !picked || popup || pending) return;
+    if (!editing || !picked || popup) return;
     const onDelete = (e: KeyboardEvent) => {
       if (e.key !== 'Delete' && e.key !== 'Backspace') return;
       if (
@@ -1314,27 +1304,6 @@ export function useReplayDrawing({
       )}
       {toolbarOpen && panelHost && panel && createPortal(panel, panelHost)}
       {editing && timelineHost && createPortal(timelineCard(totalSeconds ?? 0), timelineHost)}
-      {editing && pending?.timing && (
-        <CuteConfirmPopup
-          badge={stamp(offset(pending) + pending.timing.pointMs)}
-          title={label('createTitle')}
-          message={label('confirmCreate')}
-          confirmLabel={label('create')}
-          onCancel={() => {
-            setPending(null);
-            select('');
-            setSeparateAt('');
-            if (pending.shape === 'text') {
-              editText(pending);
-              setPopup('text');
-            }
-          }}
-          onConfirm={() => {
-            setPending(null);
-            commitNew(pending);
-          }}
-        />
-      )}
       {notice && !toolbarOpen && (
         <button
           type="button"
@@ -1378,12 +1347,10 @@ export function useReplayDrawing({
       audio={audio}
       starts={starts}
       seconds={seconds}
-      bar={picked && !pending ? elementBar(picked) : null}
+      bar={picked ? elementBar(picked) : null}
       active={
         editing
-          ? pending
-            ? [...active, pending]
-            : active
+          ? active
           : marks.filter(
               (m) =>
                 onReplaySurface(m, frame) &&

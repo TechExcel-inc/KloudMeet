@@ -44,6 +44,7 @@ import {
 } from '@/lib/documentPipSupport';
 import { useIsDesktop } from '@/lib/useIsDesktop';
 import { MeetingPipSuggestPrompt } from '@/lib/MeetingPipSuggestPrompt';
+import { useReplayOpenInMeeting } from '@/lib/replayInMeeting';
 import {
   canControlRecording,
   coerceRecordingState,
@@ -3863,6 +3864,8 @@ export function VideoConferenceComponent(props: {
     meetingEndedByHost, meetingRoomName, pendingLivedocRecordingId, recordingUsername, shouldAttachLivedoc]);
 
   const [showPipSuggest, setShowPipSuggest] = React.useState(false);
+  // A replay open in this tab keeps the SmartCam suggestion out of its way until it closes.
+  const replayOpen = useReplayOpenInMeeting();
 
   React.useEffect(() => {
     if (!livekitConnected || isDesktop || isToolbarMobile || isRecorderBot || meetingEndedByHost) {
@@ -4812,7 +4815,7 @@ export function VideoConferenceComponent(props: {
           {/* --- MODALS --- */}
           {/* Also over LiveDoc: the suggestion is how people open SmartCam from that view */}
           <MeetingPipSuggestPrompt
-            visible={showPipSuggest}
+            visible={showPipSuggest && !replayOpen}
             attendeeCount={1 + shownRemoteParticipants(room.remoteParticipants.values()).length}
             onEnable={() => {
               void documentPip.open({ sticky: true });

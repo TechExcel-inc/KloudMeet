@@ -170,8 +170,8 @@ export function ReplayTransport({
           )}
         </div>
       </div>
-      {!presenting && markers}
-      {!presenting && (
+      {!presenting && <div className={s.transportSeekRow}>
+        {markers}
         <input type="range" className={s.transportSeek} min={0} max={playbackDuration || 1} step={0.1}
           value={Math.min(time, playbackDuration)} disabled={!playbackDuration}
           style={{ '--played': `${playbackDuration ? (Math.min(time, playbackDuration) / playbackDuration) * 100 : 0}%` } as CSSProperties}
@@ -182,7 +182,7 @@ export function ReplayTransport({
             else if (mediaRef.current) mediaRef.current.currentTime = seconds;
           }}
         />
-      )}
+      </div>}
     </div>
   );
 }
