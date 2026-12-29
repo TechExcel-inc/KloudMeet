@@ -219,6 +219,8 @@ export function wavBytes(samples: Float32Array, rate: number): Uint8Array {
 export type StoredVideo = {
   storageKey: string;
   srtKey?: string;
+  /** A still from the video, shown on the finished card */
+  posterKey?: string;
   bytes: number;
   seconds: number;
   options: VideoOptions;
@@ -247,6 +249,7 @@ export function readStoredVideo(content: unknown): StoredVideo | null {
   return {
     storageKey: video.storageKey,
     srtKey: typeof video.srtKey === 'string' ? video.srtKey : undefined,
+    posterKey: typeof video.posterKey === 'string' ? video.posterKey : undefined,
     bytes: video.bytes!, seconds: video.seconds!, options,
     revision: typeof video.revision === 'string' ? video.revision : '',
     createdAt: typeof video.createdAt === 'string' ? video.createdAt : '',

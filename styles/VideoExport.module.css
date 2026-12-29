@@ -160,3 +160,73 @@
 .player h1 { margin: 0; font-size: 20px; }
 .player video { width: 100%; max-height: 78vh; border-radius: 12px; background: #000; }
 .frame > span:first-child { position: absolute !important; inset: 0; width: auto !important; aspect-ratio: auto !important; border-radius: 0 !important; }
+
+/* Board 22: the preview says where it is in the video, the strip shows each topic in the chosen style */
+.clock {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #000a;
+  color: #fff;
+  font: 600 10.5px var(--km-font, system-ui);
+  font-variant-numeric: tabular-nums;
+}
+.strip button {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1px;
+  height: 40px;
+  padding: 0 7px;
+  overflow: hidden;
+  border-color: transparent;
+  background: linear-gradient(140deg, #141d40, #1c1a44);
+  color: #ffffffd9;
+  text-align: start;
+}
+.strip button span { font-size: 10px; letter-spacing: .06em; opacity: .75; }
+.strip button small {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.strip button[data-look='neon'] { background: radial-gradient(circle at 20% 60%, #1b3a8a, transparent 60%), #060a1d; color: #bff9ff; }
+.strip button[data-look='sketch'] { background: #f6f1e4; color: #2b2a26; }
+.strip button[data-look='cinema'] { background: linear-gradient(180deg, #000 0 18%, #1a1410 18% 82%, #000 82%); color: #f4e3c3; }
+.strip button[data-look='poster'] { background: linear-gradient(90deg, #e4322b 0 5px, #f4f1ea 5px); color: #1a1a1a; }
+.strip button[data-look='editorial'] { background: #fbfaf7; color: #1d2433; box-shadow: inset 0 -2px 0 #1d2433; }
+.strip button[aria-current] { border-color: var(--km-primary); outline: 2px solid var(--km-primary); outline-offset: 1px; }
+/* The original rule tints the picked button; the style's own colours stay instead */
+.strip button[data-look='business'] { background: linear-gradient(140deg, #141d40, #1c1a44); color: #ffffffd9; }
+.strip button[data-skipped] { opacity: .4; text-decoration: none; }
+.strip button[data-skipped] small { text-decoration: line-through; }
+
+/* Progress: finished sections carry a tick */
+.sections li[data-state='done']::after { content: ' \2713'; }
+:global(html[data-theme='dark']) .sections li[data-state='done'] { background: #14382a; color: #6ee7b7; }
+
+/* The finished card: a still from the video, opening the video page */
+.thumb[data-poster] { width: 128px; height: 72px; overflow: hidden; background: #080a12; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.thumb i {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #fffe;
+  color: var(--km-primary);
+  box-shadow: 0 2px 8px #0005;
+  transition: transform .15s ease;
+}
+.thumb i svg { width: 13px; height: 13px; margin-left: 2px; fill: currentColor; }
+.thumb[data-poster]:hover i { transform: scale(1.08); }
+.thumb[data-poster] small { z-index: 1; color: #fff; }
+.thumb[data-poster]:focus-visible { outline: 2px solid var(--km-primary); outline-offset: 2px; }

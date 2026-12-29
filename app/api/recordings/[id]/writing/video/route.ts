@@ -31,6 +31,13 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!found?.write) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
   const video = readStoredVideo(found.row.content);
   const file = req.nextUrl.searchParams.get('file');
+  if (file === 'poster') {
+    if (!video?.posterKey) return apiJson({ error: 'Video is not ready' }, { status: 404, headers });
+    const url = await getSignedUrl(storeClient(), new GetObjectCommand({
+      Bucket: process.env.S3_BUCKET, Key: video.posterKey, ResponseContentType: 'image/jpeg',
+    }), { expiresIn: 3600 });
+    return apiJson({ url }, { headers });
+  }
   if (file === 'mp4' || file === 'srt') {
     const key = file === 'mp4' ? video?.storageKey : video?.srtKey;
     if (!key) return apiJson({ error: 'Video is not ready' }, { status: 404, headers });
@@ -48,7 +55,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     job: videoJob(recording.id, id),
     failure: videoFailure(recording.id, id),
     video: video && {
-      bytes: video.bytes, seconds: video.seconds, options: video.options, createdAt: video.createdAt, srt: !!video.srtKey,
+      bytes: video.bytes, seconds: video.seconds, options: video.options, createdAt: video.createdAt, srt: !!video.srtKey, poster: !!video.posterKey,
       stale: video.revision !== writingRevision(found.write),
     },
   }, { headers });
