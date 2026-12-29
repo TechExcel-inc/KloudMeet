@@ -6356,3 +6356,188 @@
 /* 9:16 cover: the narrator stands above the stacked title. */
 :global(html[data-render='9:16']) .replayAvatar[data-cover] { left: 8%; top: 6cqw; bottom: auto; transform: none; }
 :global(html[data-render='9:16']) .replayAvatar[data-cover] .avatarFace { width: 19cqw; }
+
+/* ── Board 24: the replay page before any AI Write ── */
+
+/* Header: the title on its own line; recording type, when, how long and who on the next. */
+.titleBlock {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+}
+.titleMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.titleMeta .recordingType {
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.titleMeta .recordingMeta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+:global(html:not([data-theme='dark'])) .page .title { font-size: 16.5px; }
+
+/* The AI presentation switch lives in the control bar, not over the recording. */
+.presentSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-right: 6px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.presentSwitch svg { color: #c4b5fd; }
+.presentSwitch:hover { background: rgba(85, 82, 217, 0.85); border-color: transparent; }
+.presentSwitch:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 1px; }
+@media (max-width: 560px) {
+  .presentSwitch { padding: 0 9px; font-size: 12px; }
+}
+
+/* Lighter controls: an "on" button shows a tinted icon and a short underline, not a grey block,
+   so light recordings behind the bar don't turn the buttons into slabs. */
+.replayControl[aria-pressed='true'] {
+  position: relative;
+  background: transparent;
+  color: #d6d0ff;
+}
+.replayControl[aria-pressed='true']::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 3px;
+  width: 12px;
+  height: 2px;
+  margin-left: -6px;
+  border-radius: 1px;
+  background: #a9a4ff;
+}
+.replayControl:hover { background: rgba(255, 255, 255, 0.16); }
+.replayTransport:not([data-presenting]) { background: linear-gradient(transparent, rgba(6, 8, 22, 0.86) 46%); }
+
+/* Speakers: a title, a time axis, a playhead, and the four who spoke most until "Show all". */
+.lanesHead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.lanesTitle {
+  color: var(--km-text-muted, #6b7088);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.lanesHint {
+  color: var(--km-text-muted, #6b7088);
+  font-size: 11.5px;
+  opacity: 0.75;
+}
+.laneAxis { padding-top: 0; padding-bottom: 0; }
+.laneAxis:hover { background: transparent; }
+.laneTicks {
+  position: relative;
+  height: 14px;
+  color: var(--km-text-muted, #6b7088);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.laneTicks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.laneTicks span:first-child { transform: none; }
+.laneTicks span:last-child { transform: translateX(-100%); }
+.laneRows { position: relative; display: flex; flex-direction: column; gap: 2px; }
+.lanePlayhead {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: 204px;
+  right: 0;
+  pointer-events: none;
+}
+.lanePlayhead i {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--km-primary, #5552d9);
+  opacity: 0.7;
+}
+.lanesMore {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  margin-top: 2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--km-primary, #5552d9);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lanesMore:hover { background: var(--km-bg-subtle); }
+@media (max-width: 640px) {
+  .lanePlayhead { left: calc(120px + 14px); }
+  .lanesHint { display: none; }
+}
+
+/* AI Write panel: one empty state that says what happens next. */
+.writingEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 12px 18px;
+  text-align: center;
+}
+.writingEmpty h3 {
+  margin: 4px 0 0;
+  color: var(--km-text);
+  font-size: 15.5px;
+  font-weight: 700;
+}
+.writingEmpty p {
+  max-width: 300px;
+  margin: 0;
+  color: var(--km-text-muted, #6b7088);
+  font-size: 13px;
+  line-height: 1.65;
+}
+.writingEmpty .writingSwitch { margin-top: 6px; }
+.writingEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  background: var(--km-tonal, #f1f0fe);
+  color: var(--km-on-tonal, #5552d9);
+}
+.writingEmptyIcon svg { width: 24px; height: 24px; }
+.writingEmptyIcon[data-tone='error'] { background: #fdecec; color: #c42b2b; }
+:global(html[data-theme='dark']) .writingEmptyIcon[data-tone='error'] { background: #3a1d24; color: #ff9aa5; }

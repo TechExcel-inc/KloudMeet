@@ -7,6 +7,7 @@ import { useParams } from 'next/navigation';
 import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
+import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
@@ -299,68 +300,105 @@ function StageViews({
   speakers,
   duration,
   onSeek,
+  currentTime,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
+  /** Where the recording is, drawn as a line across the lanes */
+  currentTime?: number;
 }) {
   if (!speakers.length || duration <= 0) return null;
   return (
     <section className={s.card}>
-      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
+      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} currentTime={currentTime} />
     </section>
   );
 }
+
+/** How many speakers show before "Show all" (board 24). */
+const SPEAKERS_SHOWN = 4;
 
 /* ─── Speakers ────────────────────────────────────────────── */
 function SpeakerSegmentTimeline({
   speakers,
   duration,
   onSeek,
+  currentTime,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
+  currentTime?: number;
 }) {
   const { t } = useI18n();
+  const [showAll, setShowAll] = useState(false);
   if (!speakers.length || !duration) return null;
   const pct = (secs: number) => `${((secs / duration) * 100).toFixed(2)}%`;
-  const spoken = speakers.map((sp) => sp.segments.reduce((sum, [a, b]) => sum + (b - a), 0));
-  const total = spoken.reduce((a, b) => a + b, 0) || 1;
+  // Most talk first, so the people who carried the meeting are never behind "Show all".
+  const rows = speakers
+    .map((sp) => ({ sp, spoken: sp.segments.reduce((sum, [a, b]) => sum + (b - a), 0) }))
+    .sort((a, b) => b.spoken - a.spoken);
+  const total = rows.reduce((sum, row) => sum + row.spoken, 0) || 1;
+  const hidden = rows.length > SPEAKERS_SHOWN ? rows.length - SPEAKERS_SHOWN : 0;
+  const shown = showAll || !hidden ? rows : rows.slice(0, SPEAKERS_SHOWN);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((at) => (at === 1 ? duration : Math.round((duration * at) / 60) * 60))
+    .filter((sec, i, all) => i === 0 || i === all.length - 1 || (sec > 0 && sec < duration * 0.92));
   return (
     <div className={s.lanes}>
-      {speakers.map((sp, i) => {
-        const share = Math.round((spoken[i] / total) * 100);
-        return (
-          <div key={sp.key ?? sp.name} className={s.lane}>
-            <div className={s.laneName} title={t('replay.talkShare', { name: sp.name, pct: share })}>
-              <Avatar name={sp.name} className={s.dot} />
-              <span className={s.laneLabel}>{sp.name}</span>
-              <span className={s.laneShare}>{share}%</span>
+      <div className={s.lanesHead}>
+        <span className={s.lanesTitle}>{t('replay.speakers')} · {speakers.length}</span>
+        <span className={s.lanesHint}>{t('replay.speakersHint')}</span>
+      </div>
+      <div className={s.lane + ' ' + s.laneAxis} aria-hidden="true">
+        <span />
+        <div className={s.laneTicks}>
+          {ticks.map((sec, i) => <span key={i} style={{ left: pct(sec) }}>{fmtTime(sec)}</span>)}
+        </div>
+      </div>
+      <div className={s.laneRows}>
+        {currentTime !== undefined && currentTime > 0 && (
+          <div className={s.lanePlayhead} aria-hidden="true"><i style={{ left: pct(Math.min(currentTime, duration)) }} /></div>
+        )}
+        {shown.map(({ sp, spoken }) => {
+          const share = Math.round((spoken / total) * 100);
+          return (
+            <div key={sp.key ?? sp.name} className={s.lane}>
+              <div className={s.laneName} title={t('replay.talkShare', { name: sp.name, pct: share })}>
+                <Avatar name={sp.name} className={s.dot} />
+                <span className={s.laneLabel}>{sp.name}</span>
+                <span className={s.laneShare}>{share}%</span>
+              </div>
+              <div
+                className={s.laneBar}
+                onClick={(e) => {
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  onSeek(((e.clientX - rect.left) / rect.width) * duration);
+                }}
+              >
+                {sp.segments.map(([start, end], j) => (
+                  <div
+                    key={j}
+                    className={s.laneSeg}
+                    title={t('replay.speakerStarts', { name: sp.name, time: fmtTime(start) })}
+                    style={{ left: pct(start), width: pct(end - start), background: sp.color }}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onSeek(start);
+                    }}
+                  />
+                ))}
+              </div>
             </div>
-            <div
-              className={s.laneBar}
-              onClick={(e) => {
-                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                onSeek(((e.clientX - rect.left) / rect.width) * duration);
-              }}
-            >
-              {sp.segments.map(([start, end], j) => (
-                <div
-                  key={j}
-                  className={s.laneSeg}
-                  title={t('replay.speakerStarts', { name: sp.name, time: fmtTime(start) })}
-                  style={{ left: pct(start), width: pct(end - start), background: sp.color }}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    onSeek(start);
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
+      {hidden > 0 && (
+        <button type="button" className={s.lanesMore} aria-expanded={showAll} onClick={() => setShowAll((all) => !all)}>
+          {t(showAll ? 'replay.speakersFewer' : 'replay.speakersAll', { n: rows.length })}
+          <Chevron dir={showAll ? 'up' : 'down'} />
+        </button>
+      )}
     </div>
   );
 }
@@ -1403,6 +1441,11 @@ export default function ReplayPage() {
 
   const playerButtons = (
     <>
+      {!smartPlay && notesPlayback && !presenting && (
+        <button type="button" className={s.presentSwitch} onClick={() => setStageMode('presentation')}>
+          <SparkIcon size={14} />{t('replay.present.modePresentation')}
+        </button>
+      )}
       {(smartPlay || showCaptionOverlay) && (
         <button type="button" className={s.replayControl} aria-pressed={captionsOpen}
           aria-label={t('replay.closedCaptions')}
@@ -1472,10 +1515,13 @@ export default function ReplayPage() {
         </Link>
         <div className={s.titleBlock}>
           <h1 className={s.title} title={displayTitle}>{displayTitle}</h1>
-          <span className={s.recordingType}>{recordingType}</span>
-          {notesPlayback && (metaWhen || metaLength) && (
-            <span className={s.recordingMeta}>{[metaWhen, metaLength].filter(Boolean).join(' · ')}</span>
-          )}
+          <div className={s.titleMeta}>
+            <span className={s.recordingType}>{recordingType}</span>
+            {(metaWhen || metaLength || participants.length > 0) && (
+              <span className={s.recordingMeta}>{[metaWhen, metaLength,
+                participants.length > 0 ? t('replay.peopleCount', { n: participants.length }) : ''].filter(Boolean).join(' · ')}</span>
+            )}
+          </div>
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
         <div className={s.headerRight}>
@@ -1670,14 +1716,6 @@ export default function ReplayPage() {
                 />
               </div>
             )}
-            {/* The LiveDoc or a shared screenshot has the stage: the presentation is one click away */}
-            {!smartPlay && notesPlayback && !presenting && (
-              <div className={s.stageCorner}>
-                <button type="button" className={s.presentBtn} onClick={() => setStageMode('presentation')}>
-                  {t('replay.present.modePresentation')}
-                </button>
-              </div>
-            )}
             <video
               ref={videoRef}
               src={recording.streamUrl!}
@@ -1737,6 +1775,7 @@ export default function ReplayPage() {
               speakers={realSpeakerSegments}
               duration={realDuration}
               onSeek={seekTo}
+              currentTime={currentTime}
             />
           )}
         </section>
@@ -1875,10 +1914,11 @@ export default function ReplayPage() {
 }
 
 /* ─── Glyphs ─────────────────────────────────────────────── */
-function Chevron({ dir }: { dir: 'left' | 'right' }) {
+function Chevron({ dir }: { dir: 'left' | 'right' | 'up' | 'down' }) {
+  const path = { left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6' }[dir];
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={dir === 'left' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
+      <path d={path} />
     </svg>
   );
 }
