@@ -6,7 +6,7 @@ import { useBillingEnabled } from '@/lib/billing/useBillingSummary';
 import s from '../../styles/TeamSettings.module.css';
 
 type Role = 'MEMBER' | 'OWNER' | 'ADMIN';
-type Team = { id: number; name: string; company?: string; role: Role };
+type Team = { id: number; name: string; company?: string; roleSync?: boolean; role: Role };
 type Meeting = {
   id: number;
   title: string;
@@ -59,6 +59,7 @@ export function TeamSettingsPanel() {
     setMessage('');
     setInvite('');
     try {
+      if (command?.action === 'admins') setMessage(t('settings.loadingSettings'));
       if (!command || command.action === 'show') return await load(command?.target);
       const join = command.action === 'join';
       const res = await authFetch(join ? '/api/account/join' : api, {
@@ -79,7 +80,7 @@ export function TeamSettingsPanel() {
       if (command.action === 'link') setCompanies([]);
       if (join) setCode('');
       await load(result.team || result.id || team?.id);
-      setMessage(t(command.action === 'sync' ? 'team.synced' : 'team.saved'));
+      setMessage(t(['sync', 'admins'].includes(command.action) ? 'team.synced' : 'team.saved'));
     } catch {
       setMessage(t('team.unavailable'));
     } finally {
@@ -140,6 +141,13 @@ export function TeamSettingsPanel() {
               <h4>
                 {t('team.members')} · {data.people.length}
               </h4>
+              {team.role === 'OWNER' && team.roleSync && (
+                <button
+                  onClick={() => ask({ action: 'admins' }, t('team.admins') + ' · ' + team.name)}
+                >
+                  {t('team.admins')}
+                </button>
+              )}
               {data.people.map((person) => (
                 <div className={s.person} key={person.id}>
                   <span>

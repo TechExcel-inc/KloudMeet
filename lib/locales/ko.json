@@ -1,4 +1,6 @@
 {
+  "team.admins": "Kloud 관리자 동기화",
+  "team.confirm.admins": "Kloud Meet 계정이 있는 인증된 회사 소유자와 관리자는 팀 관리 및 결제 권한을 받습니다. 수동 역할과 삭제는 유지됩니다.",
   "team.title": "팀 설정",
   "team.system": "시스템 설정",
   "team.method": "방법론",

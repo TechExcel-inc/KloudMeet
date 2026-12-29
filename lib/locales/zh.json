@@ -1,4 +1,6 @@
 {
+  "team.admins": "同步 Kloud 管理员",
+  "team.confirm.admins": "有 Kloud Meet 账号的已验证公司所有者和管理员将获得团队管理与账单权限。保留手动设置的角色及移除记录。",
   "team.title": "团队设置",
   "team.system": "系统设置",
   "team.method": "方法论",

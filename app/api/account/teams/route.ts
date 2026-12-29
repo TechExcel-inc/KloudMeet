@@ -4,7 +4,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { requireSession, isAuthError } from '@/lib/apiAuth';
 import { chooseTeam, meetingTeamId, teamsFor, mayChangeRole } from '@/lib/meetingTeam.server';
-import { verifiedCompanies } from '@/lib/teamSync.server';
+import { verifiedCompanies, syncTeamAdmins } from '@/lib/teamSync.server';
 import { canMapKloudCompany, syncKloudMemberships } from '@/lib/kloudAuth';
 
 const reply = (data: unknown, status = 200) =>
@@ -27,6 +27,7 @@ export async function GET(req: NextRequest) {
     select: {
       id: true,
       accountName: true,
+      accountCode: true,
       kloudCompanyName: true,
       ownersAndAdmins: { where: { status: 'ACTIVE', teamMemberId: id }, select: { role: true } },
     },
@@ -84,6 +85,7 @@ export async function GET(req: NextRequest) {
     teams: teams.map((t) => ({
       id: t.id,
       name: t.accountName,
+      roleSync: Boolean(t.kloudCompanyName && t.accountCode.startsWith('linked-team-')),
       company: t.kloudCompanyName,
       role: roleName(t.ownersAndAdmins[0]?.role),
     })),
@@ -102,6 +104,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const { action, accountId, target } = body ?? {};
   try {
+    if (action === 'admins' && positive(accountId)) {
+      return (await syncTeamAdmins(member, accountId)) ? reply({ team: accountId }) : denied();
+    }
     if (action === 'sync' || action === 'link') {
       const companies = await verifiedCompanies(member);
       if (!companies?.length) return reply({ error: 'verify' }, 409);

@@ -3,7 +3,11 @@ import { prisma } from '@/lib/db';
 import { normalizeEmail } from '@/lib/authPolicy';
 import { validLinkToken } from '@/lib/accountLinking';
 import { safeReplayNext } from '@/lib/recordingReplayPath';
-import { buildMeetingServerUrl, buildPeerTimeUrl, ensureHostBypassesProxy } from '@/lib/peertimeUpstream';
+import {
+  buildMeetingServerUrl,
+  buildPeerTimeUrl,
+  ensureHostBypassesProxy,
+} from '@/lib/peertimeUpstream';
 
 /**
  * "Continue with Kloud" / "Connect Kloud account" (decisions 1–3, 2026-10-28):
@@ -97,21 +101,30 @@ export type KloudUser = {
   companies: KloudCompany[];
 };
 
-const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '');
+const str = (v: unknown) =>
+  typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
 
 async function peerTimeGet(path: string, token: string): Promise<unknown> {
   const { url, headers } = buildPeerTimeUrl(path);
   ensureHostBypassesProxy(url);
-  const res = await fetch(url, { headers: { UserToken: token, ...headers }, cache: 'no-store' });
+  const res = await fetch(url, {
+    headers: { UserToken: token, ...headers },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  });
   if (!res.ok) return null;
   const body = await res.json().catch(() => null);
   return body && body.RetCode === 0 ? body.RetData : null;
 }
 
-async function meetingServerGet(path: string, token: string): Promise<unknown> {
+export async function meetingServerGet(path: string, token: string): Promise<unknown> {
   const { url, headers } = buildMeetingServerUrl(path);
   ensureHostBypassesProxy(url);
-  const res = await fetch(url, { headers: { UserToken: token, ...headers }, cache: 'no-store' });
+  const res = await fetch(url, {
+    headers: { UserToken: token, ...headers },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  });
   if (!res.ok) return null;
   const body = await res.json().catch(() => null);
   return body && Number(body.code) === 0 ? body.data : null;
@@ -119,26 +132,35 @@ async function meetingServerGet(path: string, token: string): Promise<unknown> {
 
 /** The Kloud user ID behind `token` (one call), or null when Kloud rejects it or it is anonymous. */
 export async function fetchKloudUserId(token: string): Promise<string | null> {
-  const profile = (await peerTimeGet('/peertime/V1/User/UserProfile', token).catch(() => null)) as Record<
-    string,
-    unknown
-  > | null;
+  const profile = (await peerTimeGet('/peertime/V1/User/UserProfile', token).catch(
+    () => null,
+  )) as Record<string, unknown> | null;
   const id = str(profile?.UserID);
   if (!profile || !id || id === '0') return null;
-  const anonymous = [profile.IsAnonymousUser, profile.IsAnonymous].some((v) => v === true || v === 1 || v === '1');
+  const anonymous = [profile.IsAnonymousUser, profile.IsAnonymous].some(
+    (v) => v === true || v === 1 || v === '1',
+  );
   return anonymous ? null : id;
 }
 
 /** Reads the Kloud user behind `token`, with their companies and roles; null when Kloud rejects it. */
 export async function fetchKloudUser(token: string): Promise<KloudUser | null> {
-  const profile = (await peerTimeGet('/peertime/V1/User/UserProfile', token)) as Record<string, unknown> | null;
+  const profile = (await peerTimeGet('/peertime/V1/User/UserProfile', token)) as Record<
+    string,
+    unknown
+  > | null;
   const id = str(profile?.UserID);
   if (!profile || !id || id === '0') return null;
   // Anonymous meeting accounts are not people to sign in as.
-  const anonymous = [profile.IsAnonymousUser, profile.IsAnonymous].some((v) => v === true || v === 1 || v === '1');
+  const anonymous = [profile.IsAnonymousUser, profile.IsAnonymous].some(
+    (v) => v === true || v === 1 || v === '1',
+  );
   if (anonymous || str(profile.Name).toLowerCase() === 'anonymous') return null;
 
-  const list = await peerTimeGet(`/peertime/V1/School/UserSchoolList?userID=${encodeURIComponent(id)}`, token);
+  const list = await peerTimeGet(
+    `/peertime/V1/School/UserSchoolList?userID=${encodeURIComponent(id)}`,
+    token,
+  );
   if (!Array.isArray(list)) return null;
   const schools = list.slice(0, 30);
   const companies: KloudCompany[] = [];
@@ -150,7 +172,11 @@ export async function fetchKloudUser(token: string): Promise<KloudUser | null> {
       token,
     ).catch(() => null)) as Record<string, unknown> | null;
     const role = Number(member?.role);
-    companies.push({ id: companyId, name: str(school.SchoolName) || `Company ${companyId}`, role: Number.isFinite(role) ? role : null });
+    companies.push({
+      id: companyId,
+      name: str(school.SchoolName) || `Company ${companyId}`,
+      role: Number.isFinite(role) ? role : null,
+    });
   }
 
   return {
@@ -164,7 +190,11 @@ export async function fetchKloudUser(token: string): Promise<KloudUser | null> {
 }
 
 /** Keeps the company list for mapping and brings memberships of mapped companies in line with it. */
-export async function recordKloudCompanies(teamMemberId: number, companies: KloudCompany[], now = new Date()) {
+export async function recordKloudCompanies(
+  teamMemberId: number,
+  companies: KloudCompany[],
+  now = new Date(),
+) {
   await prisma.teamMember.update({
     where: { id: teamMemberId },
     data: { kloudCompanies: companies, kloudCompaniesAt: now },
@@ -173,43 +203,24 @@ export async function recordKloudCompanies(teamMemberId: number, companies: Klou
 }
 
 /** One-way sync: member of the Kloud Meet companies mapped to `companies`, and no other "from Kloud" ones. */
-export async function syncKloudMemberships(id: number, companies: KloudCompany[], now = new Date()) {
+export async function syncKloudMemberships(
+  id: number,
+  companies: KloudCompany[],
+  now = new Date(),
+) {
   const mapped = await prisma.kloudMeetAccount.findMany({
-    where: { status: 1, deletedAt: null, kloudCompanyId: { in: companies.map(c => c.id) } },
+    where: { status: 1, deletedAt: null, kloudCompanyId: { in: companies.map((c) => c.id) } },
     select: { id: true, kloudCompanyId: true, accountCode: true },
   });
   for (const team of mapped) {
-    const company = companies.find(c => c.id === team.kloudCompanyId);
+    const company = companies.find((c) => c.id === team.kloudCompanyId);
     if (!company) continue;
     const linked = team.accountCode.startsWith('linked-team-');
     if (linked && (company.role == null || company.role <= 0)) continue;
-    const key = { accountId: team.id, teamMemberId: id };
-    const where = { accountId_teamMemberId: key };
-    await prisma.$transaction(async tx => {
-      const prior = await tx.accountMembership.findUnique({ where });
-      if (prior?.deletedBy === 'team-admin') return;
-      if (!prior || prior.status !== 'ACTIVE' || prior.deletedAt) {
-        await tx.accountMembership.upsert({ where,
-          create: { ...key, status: 'ACTIVE', joinedVia: 'KLOUD', createdBy: 'kloud-sync' },
-          update: { status: 'ACTIVE', joinedVia: 'KLOUD', deletedAt: null, deletedBy: null },
-        });
-      }
-      // Only teams explicitly created with role sync enabled inherit Kloud admins.
-      if (!linked) return;
-      const role = await tx.accountOwnerAndAdmin.findUnique({ where });
-      if (role && role.createdBy !== 'team-sync') return;
-      if (canMapKloudCompany(company)) {
-        await tx.accountOwnerAndAdmin.upsert({ where,
-          create: { ...key, role: 'CO_OWNER', status: 'ACTIVE', createdBy: 'team-sync' },
-          update: { status: 'ACTIVE', modifiedAt: new Date() },
-        });
-      } else if (role) {
-        await tx.accountOwnerAndAdmin.update({ where, data: { status: 'INACTIVE', modifiedAt: new Date() } });
-      }
-    });
+    await prisma.$transaction(async (tx) => syncCompanyRole(tx, team.id, id, company, linked));
   }
   // Remove only imported access. Local assignments and explicitly invited members are independent.
-  const missing = { notIn: mapped.map(team => team.id) };
+  const missing = { notIn: mapped.map((team) => team.id) };
   await prisma.$transaction([
     prisma.accountOwnerAndAdmin.updateMany({
       where: { teamMemberId: id, createdBy: 'team-sync', status: 'ACTIVE', accountId: missing },
@@ -220,7 +231,9 @@ export async function syncKloudMemberships(id: number, companies: KloudCompany[]
       data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-sync', modifiedAt: now },
     }),
   ]);
-  return companies.filter(canMapKloudCompany).filter(c => !mapped.some(t => t.kloudCompanyId === c.id));
+  return companies
+    .filter(canMapKloudCompany)
+    .filter((c) => !mapped.some((t) => t.kloudCompanyId === c.id));
 }
 
 /** Ends every membership that came from Kloud (the Kloud account was disconnected). */
@@ -231,7 +244,13 @@ export async function removeKloudMemberships(teamMemberId: number, now = new Dat
   });
   await prisma.accountMembership.updateMany({
     where: { teamMemberId, joinedVia: 'KLOUD', status: 'ACTIVE' },
-    data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-disconnect', modifiedAt: now, modifiedBy: 'kloud-disconnect' },
+    data: {
+      status: 'REMOVED',
+      deletedAt: now,
+      deletedBy: 'kloud-disconnect',
+      modifiedAt: now,
+      modifiedBy: 'kloud-disconnect',
+    },
   });
   await prisma.teamMember.update({
     where: { id: teamMemberId },
@@ -244,13 +263,59 @@ export function freshKloudCompanies(
   member: { kloudCompanies: unknown; kloudCompaniesAt: Date | null },
   now = new Date(),
 ): KloudCompany[] | null {
-  if (!member.kloudCompaniesAt || now.getTime() - member.kloudCompaniesAt.getTime() > KLOUD_COMPANIES_FRESH_MS) return null;
+  if (
+    !member.kloudCompaniesAt ||
+    now.getTime() - member.kloudCompaniesAt.getTime() > KLOUD_COMPANIES_FRESH_MS
+  )
+    return null;
   if (!Array.isArray(member.kloudCompanies)) return [];
   return (member.kloudCompanies as Array<Record<string, unknown>>)
-    .map((c) => ({ id: str(c.id), name: str(c.name), role: typeof c.role === 'number' ? c.role : null }))
+    .map((c) => ({
+      id: str(c.id),
+      name: str(c.name),
+      role: typeof c.role === 'number' ? c.role : null,
+    }))
     .filter((c) => c.id);
 }
 
 export function canMapKloudCompany(company: KloudCompany): boolean {
   return company.role === KLOUD_ROLE_OWNER || company.role === KLOUD_ROLE_ADMIN;
+}
+
+/** Only membership in this specific company can grant a team role. Preserve explicit local decisions. */
+export async function syncCompanyRole(
+  tx: import('@prisma/client').Prisma.TransactionClient,
+  accountId: number,
+  id: number,
+  company: KloudCompany,
+  linked: boolean,
+) {
+  const key = { accountId, teamMemberId: id };
+  const where = { accountId_teamMemberId: key };
+
+  const prior = await tx.accountMembership.findUnique({ where });
+  if (prior?.deletedBy === 'team-admin') return;
+  if (!prior || prior.status !== 'ACTIVE' || prior.deletedAt) {
+    await tx.accountMembership.upsert({
+      where,
+      create: { ...key, status: 'ACTIVE', joinedVia: 'KLOUD', createdBy: 'kloud-sync' },
+      update: { status: 'ACTIVE', joinedVia: 'KLOUD', deletedAt: null, deletedBy: null },
+    });
+  }
+  // Only teams explicitly created with role sync enabled inherit Kloud admins.
+  if (!linked) return;
+  const role = await tx.accountOwnerAndAdmin.findUnique({ where });
+  if (role && role.createdBy !== 'team-sync') return;
+  if (canMapKloudCompany(company)) {
+    await tx.accountOwnerAndAdmin.upsert({
+      where,
+      create: { ...key, role: 'CO_OWNER', status: 'ACTIVE', createdBy: 'team-sync' },
+      update: { status: 'ACTIVE', modifiedAt: new Date() },
+    });
+  } else if (role) {
+    await tx.accountOwnerAndAdmin.update({
+      where,
+      data: { status: 'INACTIVE', modifiedAt: new Date() },
+    });
+  }
 }

@@ -1,4 +1,6 @@
 {
+  "team.admins": "Kloud 管理者を同期",
+  "team.confirm.admins": "Kloud Meet を利用する確認済みの会社オーナーと管理者にチーム管理と請求権限を付与します。手動設定と削除は維持されます。",
   "team.title": "チーム設定",
   "team.system": "システム設定",
   "team.method": "方法論",

@@ -1,4 +1,6 @@
 {
+  "team.admins": "Sync Kloud admins",
+  "team.confirm.admins": "Verified company owners and admins who have Kloud Meet profiles will receive team admin and billing access. Manually assigned roles and removals are preserved.",
   "team.title": "Team Settings",
   "team.system": "System Settings",
   "team.method": "Methodology",
