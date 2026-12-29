@@ -425,3 +425,23 @@ export function resizeElement(mark: ReplayMark, handle: number, x: number, y: nu
     ...(mark.path ? { path: mark.path.map(scale) } : {}),
   };
 }
+
+/**
+ * Brings annotations drawn on an earlier version of a write onto a new one (board 2): each mark goes to
+ * the topic with the same title, or stays at its place when the topics are the same in number but were
+ * renamed. Marks whose topic is gone are left behind rather than put on the wrong picture.
+ */
+export function carryMarks(marks: readonly ReplayMark[], oldTitles: readonly string[], newTitles: readonly string[]): ReplayMark[] {
+  const key = (title: string | undefined) => (title ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const sameCount = oldTitles.length === newTitles.length;
+  const carried: ReplayMark[] = [];
+  for (const mark of marks) {
+    const title = key(oldTitles[mark.section]);
+    const byTitle = title ? newTitles.findIndex(item => key(item) === title) : -1;
+    const section = byTitle >= 0 ? byTitle : sameCount && mark.section < newTitles.length ? mark.section : -1;
+    if (section < 0) continue;
+    const frame = mark.frame.startsWith('stage:') ? mark.frame.replace(/:\d+$/, ':' + section) : mark.frame;
+    carried.push({ ...mark, section, frame });
+  }
+  return carried;
+}

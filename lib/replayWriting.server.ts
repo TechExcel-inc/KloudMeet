@@ -21,7 +21,7 @@ import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { meetingLanguage, readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { meterAiSummary, meterSafely } from '@/lib/billing/usage';
 import { SPEC_PARTS } from '@/lib/writingDocument';
-import { buildReplayWriting, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, writingDurationMetadata, writingLengthChoices, writingSeconds, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingLength, type WritingSuggestion, type WritingType, shapeWritingSuggestions, SUGGESTED_TOPIC_LIMIT, meetingLengthSeconds, summaryCardTitle, summaryMeetingTitle, summaryBudget, canExtendDetail, isSummaryLevel, isDefaultMeetingTitle, type SuggestedWriting, type WritingProduct, type SummaryLevel } from '@/lib/replayWriting';
+import { buildReplayWriting, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, isWritingFailure, writingFailureOf, type WritingFailure, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, writingDurationMetadata, writingLengthChoices, writingSeconds, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingLength, type WritingSuggestion, type WritingType, shapeWritingSuggestions, SUGGESTED_TOPIC_LIMIT, meetingLengthSeconds, summaryCardTitle, summaryMeetingTitle, summaryBudget, canExtendDetail, isSummaryLevel, isDefaultMeetingTitle, type SuggestedWriting, type WritingProduct, type SummaryLevel } from '@/lib/replayWriting';
 
 export const WRITING_STALE_MS = 10 * 60 * 1000;
 // Rebuild earlier cards with a meeting-wide subject and a separate segment title.
@@ -109,8 +109,24 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     minutes: isWritingLength(minutes) ? minutes : row.minutes,
     status: presentation ? 'READY' :
       row.status === 'GENERATING' && Date.now() - row.startedAt.getTime() < WRITING_STALE_MS ? 'GENERATING' : 'FAILED',
+    ...(!presentation && row.status !== 'READY' && !(row.status === 'GENERATING' && Date.now() - row.startedAt.getTime() < WRITING_STALE_MS)
+      ? { failure: row.status === 'GENERATING' ? 'timeout' as const
+        : row.content && typeof row.content === 'object' && !Array.isArray(row.content) && isWritingFailure(row.content.failure)
+          ? row.content.failure : undefined }
+      : {}),
     presentation,
   };
+}
+
+/** Adds why a write failed to its row, next to what was claimed for it. */
+async function recordWritingFailure(recordingId: number, id: string, startedAt: Date, failure: WritingFailure) {
+  const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id } } });
+  if (!row || row.status !== 'FAILED' || row.startedAt.getTime() !== startedAt.getTime()) return;
+  const content = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : {};
+  await prisma.recordingWriting.updateMany({
+    where: { recordingId, id, startedAt, status: 'FAILED' },
+    data: { content: { ...content, failure } as Prisma.InputJsonValue },
+  });
 }
 
 export async function loadWritings(recordingId: number, forPlayback = true): Promise<ReplayWriting[]> {
@@ -436,7 +452,9 @@ export async function generateReplayWriting(
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
   } catch (error) {
     console.warn('[ai-write] Generation failed', error instanceof Error ? error.name : 'Unknown');
-    await prisma.recordingWriting.updateMany({ where: held, data: { status: options.keepOnFailure ? 'READY' : 'FAILED' } });
+    const failed = await prisma.recordingWriting.updateMany({ where: held, data: { status: options.keepOnFailure ? 'READY' : 'FAILED' } });
+    // Keep why it failed with the write, so the panel can say so.
+    if (failed.count && !options.keepOnFailure) await recordWritingFailure(recording.id, id, startedAt, writingFailureOf(error)).catch(() => undefined);
   }
 }
 

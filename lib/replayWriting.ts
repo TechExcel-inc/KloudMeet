@@ -531,7 +531,27 @@ export interface ReplayWriting extends WritingBrief {
   /** A Coding or Test Spec write filed in P1 as a Spec, or why it was not */
   p1Spec?: P1SpecState;
   status: 'GENERATING' | 'READY' | 'FAILED';
+  /** Why a FAILED write failed, in words a person can act on */
+  failure?: WritingFailure;
   presentation: MeetingPresentation | null;
+}
+
+export const WRITING_FAILURES = ['network', 'timeout', 'narration', 'ai'] as const;
+export type WritingFailure = (typeof WRITING_FAILURES)[number];
+export function isWritingFailure(value: unknown): value is WritingFailure {
+  return WRITING_FAILURES.some(kind => kind === value);
+}
+
+/** Sorts what went wrong into a cause the person can understand; nothing from the error is shown. */
+export function writingFailureOf(error: unknown): WritingFailure {
+  const name = error instanceof Error ? error.name : '';
+  const describe = (value: unknown) => value instanceof Error
+    ? `${value.message} ${String((value as { code?: unknown }).code ?? '')}` : '';
+  const text = `${describe(error)} ${describe((error as { cause?: unknown } | null)?.cause)}`;
+  if (/narration/i.test(text)) return 'narration';
+  if (name === 'AbortError' || name === 'TimeoutError' || /time(d)? ?out|ETIMEDOUT/i.test(text)) return 'timeout';
+  if (/fetch failed|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|socket hang up|network/i.test(text)) return 'network';
+  return 'ai';
 }
 
 export function availableWritingSuggestions(suggestions: readonly WritingSuggestion[], writings: readonly ReplayWriting[]) {
