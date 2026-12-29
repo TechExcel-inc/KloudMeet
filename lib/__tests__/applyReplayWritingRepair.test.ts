@@ -19,10 +19,9 @@ vi.mock('@/lib/smartPlayNarration.server', () => ({ prepareSmartPlayVoice: prepa
 vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: write }));
 vi.mock('@/lib/billing/limits', () => ({ checkAiSummaryQuota: async () => null }));
 vi.mock('@/lib/billing/usage', () => ({ meterSafely: async () => undefined, meterAiSummary: async () => undefined }));
-vi.mock('@/lib/recordingShare', () => ({
-  loadWritingEditor: async () => ({ recording: { id: 1, meetingId: 5, status: 'READY' }, memberId: 7 }),
-  isRecordingResponse: () => false,
-}));
+// Run edits through the real writing gate as a same-account admin who is neither host nor recorder.
+vi.mock('@/lib/getSessionTeamMember', () => ({ getSessionTeamMember: async () => ({ id: 7 }) }));
+vi.mock('@/lib/meetingAccess.server', () => ({ evaluateRecordingView: async () => ({ kind: 'watch' }) }));
 vi.mock('@/lib/db', () => {
   const recordingWriting = {
     findUnique: async ({ where }: { where: { recordingId_id: { id: string } } }) => rows.get(where.recordingId_id.id) ?? null,
@@ -44,7 +43,10 @@ vi.mock('@/lib/db', () => {
     },
   };
   return { prisma: { recordingWriting,
-    meeting: { findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
+    recording: { findUnique: async () => ({ id: 1, meetingId: 5, teamMemberId: 2, status: 'READY', shareKey: 'recording' }) },
+    accountOwnerAndAdmin: { findFirst: async ({ where }: { where: { teamMemberId: number; accountId: number } }) =>
+      where.teamMemberId === 7 && where.accountId === 9 ? { id: 1 } : null },
+    meeting: { findUnique: async () => ({ createdByMemberId: 3, accountId: 9 }), findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
     meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
     meetingParticipant: { findMany: async () => [] },
     $transaction: (run: (tx: { recordingWriting: typeof recordingWriting; $queryRaw: () => void }) => unknown) =>

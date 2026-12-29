@@ -1315,7 +1315,7 @@ export function ReplayWritingPanel({
         <h2 id="ai-write-picker-label">{t('replay.write.select')}</h2>
         <button type="button" data-replay-write className={s.primaryBtn + ' ' + s.writingIconLabel + ' ' + s.writeNewBtn}
           disabled={!canCreate && signedIn}
-          title={signedIn && !canEditWriting ? t('replay.write.managersCreate') : undefined}
+          title={signedIn && !canEditWriting ? t('replay.write.readOnly') : undefined}
           onClick={canCreate ? openChooser : onSignIn}><Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
       </div>}
       {!loading && <div className={s.writingToolbar} data-current-write={current?.id}>
