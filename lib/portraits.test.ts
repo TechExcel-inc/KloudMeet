@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { ownsWritingPortrait } from './writingPortrait.server';
 import { GET, POST, DELETE } from '@/app/api/account/portraits/route';
-import { portraitShrinkSides, portraitSizeError, shrinkSize, validPortraitDimensions } from './portraits';
+import { portraitMaxSide, portraitSizeError, shrinkSize, validPortraitDimensions } from './portraits';
 
 const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
@@ -111,11 +111,10 @@ describe('portrait library', () => {
   });
 });
 
-describe('shrinking before upload', () => {
-  it('keeps the aspect ratio, never enlarges, and stays above the 768 px advice', () => {
-    expect(shrinkSize(3024, 4032, 2048)).toEqual({ width: 1536, height: 2048 });
-    expect(shrinkSize(800, 600, 2048)).toEqual({ width: 800, height: 600 });
-    const smallest = Math.min(...portraitShrinkSides);
-    expect(Math.min(...Object.values(shrinkSize(3000, 4000, smallest)))).toBeGreaterThanOrEqual(768);
+describe('compressing before upload', () => {
+  it('keeps every pixel up to the size the server stores, and never enlarges', () => {
+    expect(shrinkSize(3024, 4032, portraitMaxSide)).toEqual({ width: 3024, height: 4032 });
+    expect(shrinkSize(6016, 4016, portraitMaxSide)).toEqual({ width: 4096, height: 2734 });
+    expect(shrinkSize(800, 600, portraitMaxSide)).toEqual({ width: 800, height: 600 });
   });
 });

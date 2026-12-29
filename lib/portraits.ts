@@ -1,10 +1,10 @@
 export const portraitLimits = { mb: 10, minSide: 256, maxSide: 8192, count: 30, name: 40 };
 export const portraitTypes = ['image/jpeg', 'image/png', 'image/webp'];
-/** Photos above this are shrunk in the browser first, so uploads stay small and fast
- * and pass the proxy in front of the app. The server still accepts up to `portraitLimits.mb`. */
-export const portraitUploadBytes = 900 * 1024;
-/** The longest side tried when shrinking, largest first. All stay well above the 768 px advice. */
-export const portraitShrinkSides = [2048, 1600, 1280];
+/** The longest side a portrait is kept at. The server stores no more than this, so the browser
+ * can send no more either without losing anything. */
+export const portraitMaxSide = 4096;
+/** Near-lossless quality for re-encoding in the browser: the photo looks the same, only smaller. */
+export const portraitUploadQuality = 0.92;
 
 export interface Portrait {
   id: string;

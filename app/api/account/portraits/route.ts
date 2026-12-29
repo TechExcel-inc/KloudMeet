@@ -12,6 +12,7 @@ import { requireSession, isAuthError } from '@/lib/apiAuth';
 import { storeClient } from '@/lib/objectStore';
 import {
   portraitLimits as limits,
+  portraitMaxSide,
   portraitTypes,
   portraitSizeError,
   validPortraitDimensions,
@@ -34,9 +35,9 @@ async function normalize(bytes: Buffer) {
     // Apply EXIF orientation, strip location metadata and preserve the full framing.
     const jpg = await image
       .rotate()
-      .resize(4096, 4096, { fit: 'inside', withoutEnlargement: true })
+      .resize(portraitMaxSide, portraitMaxSide, { fit: 'inside', withoutEnlargement: true })
       .flatten({ background: 'white' })
-      .jpeg({ quality: 92 })
+      .jpeg({ quality: 92, mozjpeg: true }) // same quality, about a quarter smaller
       .toBuffer();
     return portraitSizeError(jpg.length) ? 'size' : jpg;
   } catch {

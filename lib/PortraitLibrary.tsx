@@ -7,9 +7,9 @@ import {
   Portrait,
   portraitLimits as limits,
   portraitTypes,
-  portraitShrinkSides,
+  portraitMaxSide,
   portraitSizeError,
-  portraitUploadBytes,
+  portraitUploadQuality,
   shrinkSize,
   validPortraitDimensions,
 } from './portraits';
@@ -37,34 +37,35 @@ async function check(file: File) {
   }
 }
 
-/** A large photo is redrawn as a smaller JPEG before upload; the server makes every portrait a JPEG anyway.
- * Returns the original when it is already small enough or the browser cannot redraw it. */
-async function shrink(file: File): Promise<File> {
-  if (file.size <= portraitUploadBytes) return file;
+/** Re-encodes a photo for upload without losing clarity: same pixels (only past the size the server
+ * keeps anyway), near-lossless WebP, or JPEG where the browser cannot write WebP. The smaller of
+ * that and the original is sent, so a photo that is already compact goes as it is. */
+async function compress(file: File): Promise<File> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     try {
-      for (const side of portraitShrinkSides) {
-        const { width, height } = shrinkSize(bitmap.width, bitmap.height, side);
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const context = canvas.getContext('2d');
-        if (!context) return file;
-        context.fillStyle = '#fff';
-        context.fillRect(0, 0, width, height);
-        context.drawImage(bitmap, 0, 0, width, height);
-        for (const quality of [0.9, 0.82]) {
-          const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality));
-          if (blob && blob.size <= portraitUploadBytes)
-            return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
-        }
-      }
+      const { width, height } = shrinkSize(bitmap.width, bitmap.height, portraitMaxSide);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) return file;
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      const encode = (type: string) =>
+        new Promise<Blob | null>((done) => canvas.toBlob(done, type, portraitUploadQuality));
+      let blob = await encode('image/webp');
+      if (blob?.type !== 'image/webp') blob = await encode('image/jpeg');
+      if (!blob || blob.size >= file.size) return file;
+      const ext = blob.type === 'image/webp' ? '.webp' : '.jpg';
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + ext, { type: blob.type });
     } finally {
       bitmap.close();
     }
-  } catch {}
-  return file;
+  } catch {
+    return file;
+  }
 }
 
 export function PortraitLibrary({ token, onClose }: { token: string; onClose: () => void }) {
@@ -138,7 +139,7 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     setMessage('');
     for (const draft of ready) {
       const body = new FormData();
-      body.set('file', await shrink(draft.file));
+      body.set('file', await compress(draft.file));
       body.set('name', draft.name.trim());
       try {
         const res = await fetch(endpoint, { method: 'POST', headers, body });
