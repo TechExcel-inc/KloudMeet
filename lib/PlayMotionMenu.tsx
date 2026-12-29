@@ -1,14 +1,15 @@
 'use client';
 
 import { useI18n } from '@/lib/i18n';
-import { MOTION_LEVELS, setPlayMotionSettings, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
+import { Shuffle } from 'lucide-react';
+import { MOTION_LEVELS, TOPIC_LOOKS, setPlayMotionSettings, usePlayMotionSettings, useReducedMotion, type LookChoice } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import s from '@/styles/Replay.module.css';
 
-/** AI Play's motion level and sound effects, in the AI Write ⋯ menu's Play group. */
+/** AI Play's motion level, topic page look and sound effects, in the AI Write ⋯ menu's Play group. */
 export function PlayMotionMenu() {
   const { t } = useI18n();
-  const { motion, sound } = usePlayMotionSettings();
+  const { motion, sound, look, shuffle } = usePlayMotionSettings();
   const reduced = useReducedMotion();
   return (
     <div className={s.motionMenu}>
@@ -24,6 +25,21 @@ export function PlayMotionMenu() {
             </button>
           ))}
         </div>
+      </div>
+      <div className={s.motionRow} title={t('replay.look.hint')}>
+        <label htmlFor="ai-play-look">{t('replay.look.label')}</label>
+        <span className={s.lookControls}>
+          <select id="ai-play-look" className={s.lookSelect} value={look} aria-description={t('replay.look.hint')}
+            onChange={event => setPlayMotionSettings({ look: event.target.value as LookChoice })}>
+            {(['auto', ...TOPIC_LOOKS] as const).map(option => (
+              <option key={option} value={option}>{t(`replay.look.${option}`)}</option>
+            ))}
+          </select>
+          <button type="button" className={s.lookShuffle} title={t('replay.look.shuffle')} aria-label={t('replay.look.shuffle')}
+            onClick={() => setPlayMotionSettings({ look: 'auto', shuffle: shuffle + 1 })}>
+            <Shuffle size={14} aria-hidden="true" />
+          </button>
+        </span>
       </div>
       <div className={s.motionRow} title={t('replay.motion.soundHint')}>
         <span id="ai-play-sound">{t('replay.motion.sound')}</span>

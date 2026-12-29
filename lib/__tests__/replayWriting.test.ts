@@ -105,6 +105,22 @@ describe('AI Write presentations', () => {
     expect(writingNarrationSpeakerLanes(writing!.slides, lines, [0, 10]).map(lane => lane.name)).toEqual(['avery']);
   });
 
+  it('quotes only a cited line from the section speaker, word for word', () => {
+    const lines = [
+      { ...transcript[0], id: 1, speakerKey: 'member:1', speakerName: 'tierenz', verifiedAttendee: true },
+      { ...transcript[1], id: 2, speakerKey: 'member:2', speakerName: 'guifu', verifiedAttendee: true },
+    ];
+    const section = (quoteLineId: unknown) => ({ title: 'Launch', text: '[[speaker:member:1]] moved the launch to Friday.',
+      speakerKey: 'member:1', sourceLineIds: [1, 2], quoteLineId });
+    const build = (quoteLineId: unknown, improve = true) =>
+      buildReplayWriting({ sections: [section(quoteLineId)] }, lines, 'Meeting', true, 'en', improve)!.slides[0].visualQuote;
+    expect(build(1)).toEqual({ text: 'We will move the launch to Friday.', speaker: 'tierenz', sec: 10 });
+    expect(build(2)).toBeUndefined(); // someone else's line
+    expect(build(7)).toBeUndefined(); // not cited
+    expect(build('1')).toBeUndefined();
+    expect(build(1, false)).toBeUndefined(); // only when visuals were asked for
+  });
+
   it('places verified handoffs on the narration timeline and rejects unsupported speaker claims', () => {
     const lines = [
       { ...transcript[0], id: 1, speakerKey: 'member:1', speakerName: 'tierenz', verifiedAttendee: true },

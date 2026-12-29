@@ -232,3 +232,13 @@
     transition: none;
   }
 }
+
+/* Kloud Night: a glowing chip over an opaque base, like the home page's secondary buttons */
+:global(html[data-theme='dark']) .pill {
+  border: 1px solid var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.26);
+  background: var(--km-night-chip), #070a1e;
+  color: var(--km-text);
+  box-shadow: var(--km-night-panel-shadow);
+}
+:global(html[data-theme='dark']) .pill:hover { background: var(--km-night-chip-hover), #070a1e; }

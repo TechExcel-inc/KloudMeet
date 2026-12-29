@@ -31,6 +31,7 @@ import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
 import { SmartPlay } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { SharedWritingView } from '@/lib/SharedWritingView';
+import { SharedVideoView } from '@/lib/VideoExportPanel';
 import { ReplayWritingPanel } from '@/lib/ReplayWritingPanel';
 import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
@@ -1445,6 +1446,7 @@ export default function ReplayPage() {
   );
 
   const meetingSeconds = recording.playableSeconds ?? meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
+  if (sharedWritingId && sharedWritingView === 'video') return <SharedVideoView recordingKey={id} writingId={sharedWritingId} />;
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
@@ -1455,6 +1457,8 @@ export default function ReplayPage() {
   return (
     <AvatarContext.Provider value={{ photos: avatarPhotos, tones: avatarTones }}>
     <div ref={pageRef} className={s.page} data-fullscreen={fullscreen ?? undefined}>
+      {/* Dark theme: the same drifting light as the home page (.km-night-drift in globals.css) */}
+      <div className={`${s.nightBackdrop} km-night-drift`} aria-hidden="true" />
       {/* ── Header ── */}
       <header className={s.header}>
         <Link href="/" className={s.backBtn} aria-label={t('replay.back')} title={t('replay.back')}>

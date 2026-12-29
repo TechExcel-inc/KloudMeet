@@ -14,7 +14,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[ch]!));
 
-async function chromiumPath() {
+export async function chromiumPath() {
   if (process.env.LIVEDOC_PDF_CHROMIUM_PATH) return process.env.LIVEDOC_PDF_CHROMIUM_PATH;
   const paths = process.platform === 'win32'
     ? [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).flatMap(root => [

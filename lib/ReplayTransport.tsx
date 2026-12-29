@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
@@ -32,6 +32,31 @@ export function ReplayTransport({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
+  const bar = useRef<HTMLDivElement>(null);
+  const [idle, setIdle] = useState(false);
+
+  // While playing, the bar steps aside after a moment without the pointer so it covers less of
+  // the picture. Any pointer move, tap, key or focus inside brings it straight back.
+  useEffect(() => {
+    const card = bar.current?.parentElement;
+    if (!playing || !card) { setIdle(false); return; }
+    let timer = 0;
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const busy = bar.current?.matches(':hover, :focus-within') || menu.current?.open;
+        if (busy) wake(); else setIdle(true);
+      }, 2500);
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown', 'focusin'] as const;
+    events.forEach(event => card.addEventListener(event, wake));
+    wake();
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach(event => card.removeEventListener(event, wake));
+    };
+  }, [playing]);
 
   useEffect(() => {
     const media = mediaRef.current;
@@ -66,7 +91,7 @@ export function ReplayTransport({
   };
 
   return (
-    <div className={s.replayTransport} data-presenting={presenting || undefined}>
+    <div ref={bar} className={s.replayTransport} data-presenting={presenting || undefined} data-idle={idle || undefined}>
       <div className={s.transportRow}>
         {!presenting && (
           <>
@@ -149,6 +174,7 @@ export function ReplayTransport({
       {!presenting && (
         <input type="range" className={s.transportSeek} min={0} max={playbackDuration || 1} step={0.1}
           value={Math.min(time, playbackDuration)} disabled={!playbackDuration}
+          style={{ '--played': `${playbackDuration ? (Math.min(time, playbackDuration) / playbackDuration) * 100 : 0}%` } as CSSProperties}
           aria-label={t('replay.playbackPosition')} aria-valuetext={timestamp(time)}
           onChange={(event) => {
             const seconds = Number(event.target.value);
