@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
@@ -174,6 +174,7 @@ export function ReplayTransport({
       {!presenting && (
         <input type="range" className={s.transportSeek} min={0} max={playbackDuration || 1} step={0.1}
           value={Math.min(time, playbackDuration)} disabled={!playbackDuration}
+          style={{ '--played': `${playbackDuration ? (Math.min(time, playbackDuration) / playbackDuration) * 100 : 0}%` } as CSSProperties}
           aria-label={t('replay.playbackPosition')} aria-valuetext={timestamp(time)}
           onChange={(event) => {
             const seconds = Number(event.target.value);
