@@ -69,12 +69,35 @@ it('rejects missing sections even when the headline is translated', async () => 
 });
 
 it('keeps ambiguous handoffs for review without inventing tasks in the new voice or highlights', async () => {
-  const source = {...original, slides: [{...original.slides[0], todos:['下一个交尾','检查设置']}]};
-  const translated = {...section, unclearTodos:[0], todos:['Check the settings']};
-  const {presentation} = await localizeReplay(source,'','en',[],async()=>({
-    raw:{...result.raw,sections:[translated]}
+  const source = {
+    ...original,
+    slides: [{ ...original.slides[0], todos: ['下一个交尾', '检查设置'] }],
+  };
+  const translated = { ...section, todos: [null, 'Check the settings'] };
+  const { presentation } = await localizeReplay(source, '', 'en', [], async () => ({
+    raw: { ...result.raw, sections: [translated] },
   }));
   expect(presentation.reviewTerms).toContain('下一个交尾');
   expect(presentation.slides[0].todos).toEqual(['Check the settings']);
   expect(source.slides[0].todos).toHaveLength(2);
+});
+
+it('keeps omitted actions for review and keeps attendee identifiers out of translation requests', async () => {
+  const source = {
+    ...original,
+    slides: [
+      {
+        ...original.slides[0],
+        todos: ['下一位'],
+        narration: 'Alex 提到测试',
+        nameMentions: [{ key: 'member:987', start: 0, end: 4 }],
+      },
+    ],
+  };
+  const { presentation } = await localizeReplay(source, '', 'en', [], async (_, input) => {
+    expect(input).not.toContain('member:987');
+    expect(input).toContain('[[speaker:person1]]');
+    return result;
+  });
+  expect(presentation.reviewTerms).toContain('下一位');
 });
