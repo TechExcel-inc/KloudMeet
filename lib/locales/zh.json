@@ -1308,6 +1308,8 @@
   "replay.write.emptyNoTranscript": "这次录制还没有转写，主持人生成转写和 AI 写作后会出现在这里。",
   "replay.write.emptyTitle": "还没有 AI 写作",
   "replay.write.noTranscript": "会议转写完成后即可使用 AI 写作。",
+  "replay.write.transcriptFirst": "先生成转写",
+  "replay.write.transcriptFirstHint": "AI 写作要用转写。生成好后，这里会列出推荐的 AI 写作。",
   "replay.write.script": "回顾文稿",
   "replay.write.preparingVoice": "正在准备 AI 旁白…",
   "replay.write.marksPreparing": "正在准备 AI 标注…",

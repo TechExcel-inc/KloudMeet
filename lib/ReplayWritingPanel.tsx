@@ -34,7 +34,7 @@ import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { Clapperboard } from 'lucide-react';
+import { AlignLeft, Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
@@ -345,6 +345,7 @@ export function ReplayWritingPanel({
 
   const pending = writings.some(item => item.status === 'GENERATING');
   const hasSavedWrite = writings.some(item => item.status !== 'FAILED');
+  const transcribeFirst = canEditWriting && !hasTranscript && !transcript && (!!onGenerateTranscript || transcriptRunning);
   const groups = useMemo(() => writingEditions(writings, selected), [writings, selected]);
   const playbackDetails = useMemo(() => groups.editions.map(item => {
     const seconds = editionSeconds(item);
@@ -1900,14 +1901,24 @@ export function ReplayWritingPanel({
         </div>
       ) : (
         <div className={s.scroll + ' ' + s.writingContent}>
-          {!loading && !loadFailed && !hasSavedWrite && !canCreate && !current && (
+          {/* Board 24: a manager with no transcript yet gets the one step that unlocks AI Write, right here. */}
+          {!loading && !loadFailed && !hasSavedWrite && !current && transcribeFirst ? (
+            <div className={s.writingEmpty}>
+              <span className={s.writingEmptyIcon}><AlignLeft aria-hidden="true" /></span>
+              <h3>{t('replay.write.transcriptFirst')}</h3>
+              <p>{t('replay.write.transcriptFirstHint')}</p>
+              <button type="button" className={s.writingSuggestGo} disabled={transcriptRunning} onClick={onGenerateTranscript}>
+                {t(transcriptRunning ? 'replay.transcribeRunning' : 'replay.transcribeOpen')}
+              </button>
+            </div>
+          ) : !loading && !loadFailed && !hasSavedWrite && !canCreate && !current && (
             <div className={s.writingEmpty}>
               <span className={s.writingEmptyIcon}><Sparkles aria-hidden="true" /></span>
               <h3>{t('replay.write.emptyTitle')}</h3>
               <p>{t(hasTranscript ? 'replay.write.emptyViewer' : canEditWriting ? 'replay.write.noTranscript' : 'replay.write.emptyNoTranscript')}</p>
             </div>
           )}
-          {!loading && !hasSavedWrite && transcriptEnabled && (
+          {!loading && !hasSavedWrite && transcriptEnabled && !(transcribeFirst && !loadFailed && !current) && (
             <button type="button" className={s.writingSuggestionCard + ' ' + s.transcriptSuggestion}
               disabled={!transcript && !onGenerateTranscript} onClick={transcript ? openTranscript : onGenerateTranscript}>
               <strong>{t('replay.tabTranscript')}</strong>
