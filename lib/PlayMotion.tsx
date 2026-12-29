@@ -61,6 +61,22 @@ export function ChapterCard({ number, topic, speaker }: { number: number; topic:
   );
 }
 
+/** When the play ends: the topics it covered pop in one by one, then the KloudMeet mark. */
+export function EndCard({ title, topics, brand }: { title: string; topics: readonly string[]; brand: string }) {
+  const shown = topics.slice(0, 6);
+  return (
+    <div className={s.endCard}>
+      <strong className={s.endTitle}>{title}</strong>
+      <ol className={s.endTopics} data-count={shown.length}>
+        {shown.map((topic, i) => <li key={i} style={{ '--i': i } as CSSProperties}>
+          <b>{String(i + 1).padStart(2, '0')}</b><span>{topic}</span>
+        </li>)}
+      </ol>
+      <small className={s.endBrand} style={{ '--i': shown.length } as CSSProperties}>{brand}</small>
+    </div>
+  );
+}
+
 /** When someone else starts talking: their name plate slides in at the lower left, with a voice meter. */
 export function SpeakerPlate({ name }: { name: string }) {
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? '?';

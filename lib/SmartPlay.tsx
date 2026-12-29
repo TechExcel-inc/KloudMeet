@@ -37,8 +37,8 @@ import { alignedEnds, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
-import { ChapterCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
-import { effectiveMotion, resolveLook, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
+import { ChapterCard, EndCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
+import { effectiveMotion, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
@@ -666,6 +666,14 @@ export function SmartPlay({
   // first real page after a voice-only interval can report its dimensions.
   const hideDocument = !!shot || !!diagram || (!liveContent && !cameraTime);
   // Beside works on topic pages, whose layout narrows; anything else keeps the corner.
+  // Each new screenshot comes in with the next transition of the look's set (board 14).
+  const stageKey = `${selection.index}:${shotKey}`;
+  const shotCount = useRef({ key: '', n: -1 });
+  if (shot && shotCount.current.key !== stageKey) shotCount.current = { key: stageKey, n: shotCount.current.n + 1 };
+  const transition = motionLevel === 'standard' && shotCount.current.n > 0
+    ? shotTransition(look, writingId, motionSettings.shuffle, shotCount.current.n) : undefined;
+  // A small target (a button, an icon) gets the magnifier: the rest dims; a pointer glides to it and clicks first.
+  const pointTo = box && motionLevel === 'standard' && (box[2] - box[0]) * (box[3] - box[1]) < 0.012;
   const avatarPlace = !portraitUrl || avatarChoice === 'off' ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
@@ -715,10 +723,15 @@ export function SmartPlay({
             <b>{String(i+1).padStart(2,'0')}</b>{show(step)}
           </span>)}</div>
         </div> : shot && readyShotUrl ? (
-          <SmartShotStage key={`${selection.index}:${shotKey}`} src={readyShotUrl} alt={t('replay.write.screenshot')}
+          <SmartShotStage key={stageKey} transition={transition} src={readyShotUrl} alt={t('replay.write.screenshot')}
             opening={!!poster} onFailed={opening.reject} onDecoded={setDecoded} overlay={<>
-              {box && <div key={cue?.sec} className={s.sceneHighlight} style={{left:box[0]*100+'%',top:box[1]*100+'%',
+              {box && <div key={cue?.sec} className={s.sceneHighlight} data-spot={pointTo || undefined} style={{left:box[0]*100+'%',top:box[1]*100+'%',
                 width:(box[2]-box[0])*100+'%',height:(box[3]-box[1])*100+'%'}} />}
+              {box && pointTo && <span key={'pointer' + cue?.sec} className={s.scenePointer} aria-hidden="true"
+                style={{left:(box[0]+box[2])/2*100+'%',top:(box[1]+box[3])/2*100+'%'}}>
+                <i />
+                <svg viewBox="0 0 18 22"><path d="M2 2l13 10-6 1-3 6z" /></svg>
+              </span>}
               {drawing.layer}</>} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : null}
@@ -754,6 +767,10 @@ export function SmartPlay({
         {avatarPlace && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace} cover={!!poster}
           speaking={playing && !buffering && !!clip} />}
         {stageFrame && drawing.layer}
+        {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
+          <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}
+            topics={slides.map(part => show(part.title))} />
+        )}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
             {cueName && (!brief || recap) && !cueShown.toLowerCase().includes(cueName.toLowerCase()) && <span className={s.cueWho}>{show(cueName)}</span>}

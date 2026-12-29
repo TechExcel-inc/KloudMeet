@@ -2299,6 +2299,7 @@
   "replay.video.reason.busyAt": "正在生成另一个视频，请稍后再试。",
   "replay.video.reason.unknown": "出了点问题，请重试。",
   "replay.video.reason.unknownAt": "第 {n} 段出了点问题，请重试。",
+  "replay.play.endBrand": "KloudMeet · AI 生成",
   "replay.video.ready": "AI 播放视频",
   "replay.video.readyTab": "视频已生成",
   "replay.video.openingCell": "开场",

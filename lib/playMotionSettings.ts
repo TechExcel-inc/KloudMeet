@@ -55,6 +55,28 @@ export function resolveLook(choice: LookChoice, shuffle: number, writingId: stri
   return TOPIC_LOOKS[(hash + shuffle) % TOPIC_LOOKS.length];
 }
 
+/** How one screenshot gives way to the next; each look keeps its own set. */
+export const SHOT_TRANSITIONS = {
+  business: ['push', 'wipe', 'zoom'],
+  neon: ['zoom', 'iris', 'flash'],
+  sketch: ['flip', 'push', 'wipe'],
+  cinema: ['flash', 'zoom'],
+  poster: ['push', 'wipe', 'iris'],
+  editorial: ['wipe', 'push', 'flash'],
+} as const satisfies Record<TopicLook, readonly string[]>;
+export type ShotTransition = (typeof SHOT_TRANSITIONS)[TopicLook][number];
+
+/**
+ * The transition for the `count`-th screenshot of a play: the look's set taken in turn from a
+ * point the write and its shuffle choose, so two in a row never match and "Try another" changes them.
+ */
+export function shotTransition(look: TopicLook, writingId: string, shuffle: number, count: number): ShotTransition {
+  const set = SHOT_TRANSITIONS[look];
+  let hash = 7;
+  for (const char of writingId) hash = (hash * 33 + char.codePointAt(0)!) >>> 0;
+  return set[(hash + shuffle + Math.max(0, count)) % set.length];
+}
+
 /** The level that actually plays, once the system's reduce-motion setting is applied. */
 export function effectiveMotion(level: MotionLevel, reduceMotion: boolean): MotionLevel {
   return reduceMotion && level === 'standard' ? 'simple' : level;
