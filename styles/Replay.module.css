@@ -6652,3 +6652,36 @@
 .writingEmptyIcon svg { width: 24px; height: 24px; }
 .writingEmptyIcon[data-tone='error'] { background: #fdecec; color: #c42b2b; }
 :global(html[data-theme='dark']) .writingEmptyIcon[data-tone='error'] { background: #3a1d24; color: #ff9aa5; }
+
+/* Stay above the topic heading and outside the caption and transport bands. */
+.topicSpeaker {
+  position: absolute;
+  top: 1.8%;
+  right: 2.4%;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: .46em;
+  max-width: 34%;
+  padding: .22em .8em .22em .28em;
+  border: 1px solid #ffffff35;
+  border-radius: 999px;
+  color: #fff;
+  background: rgb(18 25 54 / 88%);
+  box-shadow: 0 2px 8px #10142a1a;
+  font: 650 clamp(11px, min(1.8cqw, 3.2cqh), 28px)/1.2 var(--km-font);
+  pointer-events: none;
+}
+.topicSpeaker .writingPlayAvatar {
+  width: 2.2em;
+  height: 2.2em;
+  font-size: .68em;
+  text-transform: uppercase;
+}
+.topicSpeaker bdi {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.smartVisual[data-speaker][data-recap] > .centerPlay { top: 24%; }
+.smartVisual[data-speaker] { --topic-head-offset: 29px; }

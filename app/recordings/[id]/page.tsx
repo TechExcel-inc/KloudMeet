@@ -982,6 +982,7 @@ export default function ReplayPage() {
   const [captionsOpen, setCaptionsOpen] = useState(true);
   const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
   const smartPlay = writingPlayback;
+  const [editionTitle, setEditionTitle] = useState<string>();
   const playSelectedWrite = useRef<(() => void) | null>(null);
   const selectedWriteId = useRef<string | null>(null);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
@@ -1238,7 +1239,8 @@ export default function ReplayPage() {
     else enterFullscreen();
   };
 
-  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null) => {
+  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null, headerTitle?: string) => {
+    setEditionTitle(headerTitle);
     if (selectedWriteId.current === writingId) {
       if (recap) setSmartPlay(previous => previous && previous.presentation !== recap
         ? { ...previous, presentation: recap } : previous);
@@ -1306,6 +1308,7 @@ export default function ReplayPage() {
     ? recording.segmentTitle || t('dash.segmentTitle', { n: recording.segmentNumber }) : undefined;
   const meetingTitle = meeting?.title || meeting?.roomName || t('replay.loading');
   const displayTitle = replayTitle || meetingTitle;
+  const playbackTitle = smartPlay && editionTitle ? editionTitle : displayTitle;
 
   const hasTranscripts = transcripts.some((tr) => (tr.content || '').trim().length > 0);
   const sttStatus = recording.transcribe?.status ?? null;
@@ -1514,7 +1517,7 @@ export default function ReplayPage() {
           <Chevron dir="left" />
         </Link>
         <div className={s.titleBlock}>
-          <h1 className={s.title} title={displayTitle}>{displayTitle}</h1>
+          <h1 className={s.title} title={playbackTitle} lang={smartPlay && editionTitle ? smartPlay.presentation.language : undefined}>{playbackTitle}</h1>
           <div className={s.titleMeta}>
             <span className={s.recordingType}>{recordingType}</span>
             {(metaWhen || metaLength || participants.length > 0) && (

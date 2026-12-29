@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Prisma } from '@prisma/client';
-import { narrationLanguages, writingEditions } from '../writingEditions';
+import { narrationLanguages, writingEditions, playbackMeetingTitle } from '../writingEditions';
 import { retireSummaryEditions } from '../summaryEditions.server';
 import { buildReplayWriting, type ReplayWriting } from '../replayWriting';
 
@@ -102,4 +102,17 @@ it('recognizes short instructions and distinct Chinese passages in a Japanese to
   const write = entry('topic', 'recap', 'ja');
   write.presentation!.slides[0].narration = '要件を確認します。请确认这个需求。Please try again.';
   expect(narrationLanguages(write)).toEqual(['ja', 'zh', 'en']);
+});
+
+it('uses the selected language summary in the header without renaming the meeting or using a spec title', () => {
+  const original = entry('original','brief','zh');
+  const english = {...entry('english','brief','en'), editionOf:original.id};
+  english.presentation!.title = 'Daily standup';
+  const spec = entry('plan','testing','en');
+  const items = [original, english, spec];
+  expect(playbackMeetingTitle(english,items)).toBe('Daily standup');
+  expect(playbackMeetingTitle(original,items)).toBeUndefined();
+  expect(playbackMeetingTitle(spec,items)).toBe('Daily standup');
+  expect(playbackMeetingTitle(spec,[spec])).toBeUndefined();
+  expect(playbackMeetingTitle(undefined,items)).toBeUndefined();
 });

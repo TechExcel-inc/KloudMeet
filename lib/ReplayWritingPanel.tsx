@@ -9,7 +9,7 @@ import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
 import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
-import { writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
+import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { PilotApproval, SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -146,7 +146,7 @@ export function ReplayWritingPanel({
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
   onReturn: () => void;
-  onSelectionChange: (id: string | null, presentation: MeetingPresentation | null) => void;
+  onSelectionChange: (id: string | null, presentation: MeetingPresentation | null, headerTitle?: string) => void;
   /** The meeting's title as the server has it now: a finished summary may have given an untitled meeting one. */
   onMeetingTitle?: (title: string) => void;
   scriptHostRef: (element: HTMLDivElement | null) => void;
@@ -387,14 +387,15 @@ export function ReplayWritingPanel({
   }
 
   const selectedPresentation = current?.presentation ?? null;
+  const headerTitle = playbackMeetingTitle(current, writings);
   // The write as its document: text with each screenshot at the sentence it belongs to.
   const currentDocument = useMemo(
     () => current?.presentation ? writingDocument(current, current.presentation, viewShots(reviewShots(current.presentation, recordingKey, shots))) : null,
     [current, shots, recordingKey],
   );
   useEffect(() => {
-    onSelectionChange(selectedPresentation ? selected : null, selectedPresentation);
-  }, [onSelectionChange, selected, selectedPresentation]);
+    onSelectionChange(selectedPresentation ? selected : null, selectedPresentation, headerTitle);
+  }, [onSelectionChange, selected, selectedPresentation, headerTitle]);
 
   const meetingTitleListener = useRef(onMeetingTitle);
   meetingTitleListener.current = onMeetingTitle;

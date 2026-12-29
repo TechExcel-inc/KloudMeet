@@ -24,7 +24,7 @@ import { narratedCameraTime } from './livedoc/cameraClips';
 import { formatClock, withoutLeadingName } from '@/lib/notesReplay/captions';
 import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTurns, topicText } from './replayScript';
 import { type MeetingPresentation } from '@/lib/meetingPresentation';
-import { coverPhrases, replayCoverText, writingSourceSeconds, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
+import { coverPhrases, replayCoverText, writingSourceSeconds, primaryTopicSpeaker, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import { getInitials } from '@/lib/getInitials';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
 import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
@@ -461,6 +461,7 @@ export function SmartPlay({
   // Leave the controls around a highlighted item visible, even for a very small label.
   const contextBox: typeof box = box && [box[0]-.22,box[1]-.22,box[2]+.22,box[3]+.22];
   const focus = poster || motionLevel === 'off' || drawing.editing || drawing.active.length ? null : contextBox ?? (chosen === shotKey ? shows?.[line]?.focus : undefined) ?? marksFocus(lineMarks);
+  const primarySpeaker = useMemo(() => primaryTopicSpeaker(slide, transcript), [slide, transcript]);
   const originalSpeakers = useMemo(() => writingSpeakers(slide, transcript), [slide, transcript]);
   const totalSeconds = timestamps[slides.length];
   const measuring = slides.some((_, i) => !durations[i]);
@@ -662,7 +663,7 @@ export function SmartPlay({
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace}>
+      <div className={s.smartVisual} data-speaker={primarySpeaker ? true : undefined} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
@@ -760,15 +761,23 @@ export function SmartPlay({
         )}
         {effects && !diagram && !brief && !intro && selection.index > 0 && sectionElapsed < 3 && (
           <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={topic}
-            speaker={!captionsOpen ? cueName : undefined} />
+            speaker={!captionsOpen && cueName !== primarySpeaker ? cueName : undefined} />
         )}
-        {effects && !poster && (!brief || topicStage && cueName !== illustration?.speaker) && cueName && !recap && !captionsOpen
+        {effects && !poster && (!brief || topicStage && cueName !== illustration?.speaker) && cueName && cueName !== primarySpeaker && !recap && !captionsOpen
           && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {recap && (
           <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={labelFor('replay.motion.recap')}
             decisions={(slide.decisions ?? []).map(show)} todos={(slide.todos ?? []).map(show)}
             decisionLabel={labelFor((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
             todoLabel={labelFor((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
+        )}
+        {primarySpeaker && (
+          <div className={s.topicSpeaker} title={primarySpeaker}>
+            <span aria-hidden="true" className={s.writingPlayAvatar} data-tone={toneOf(primarySpeaker)}>
+              {getInitials(primarySpeaker)}
+            </span>
+            <bdi>{show(primarySpeaker)}</bdi>
+          </div>
         )}
         {showPlay && !poster && (!brief || recap) && <ReplayPlayButton onPlay={toggle} />}
         {marksState && !buffering && !error && (

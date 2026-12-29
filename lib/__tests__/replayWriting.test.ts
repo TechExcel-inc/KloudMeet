@@ -1,3 +1,4 @@
+import { primaryTopicSpeaker } from '../replayWriting';
 import { describe, expect, it } from 'vitest';
 import { availableWritingSuggestions, DEFAULT_WRITING_VOICE, buildReplayWriting, writingLanguageOf, writingShot, writingSourceSeconds, writingSpeakers, writingSpeakerLanes, writingNarrationSpeakerLanes, writingTranscript } from '@/lib/replayWriting';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
@@ -40,6 +41,15 @@ describe('AI Write presentations', () => {
     expect(writing?.slides[0]).toMatchObject({ narration: text, startSec: 10, endSec: 18 });
     expect(presentationPlan(writing!).totalSeconds).toBeGreaterThan(4);
     expect(writingTranscript(transcript)).toContain('[18] Casey:');
+  });
+
+  it('keeps the designated speaker and only infers one on legacy slides', () => {
+    const range = { startSec: 10, endSec: 18 };
+    const lines = [...transcript, transcript[1]];
+    expect(primaryTopicSpeaker(range, lines)).toBe('Casey');
+    expect(primaryTopicSpeaker({...range, attribution: {key:'member:1', name:'Avery'}}, lines)).toBe('Avery');
+    expect(primaryTopicSpeaker({...range, attribution:null}, lines)).toBeUndefined();
+    expect(primaryTopicSpeaker(range, [])).toBeUndefined();
   });
 
   it('shows distinct original speakers with transcript lines in the section range', () => {

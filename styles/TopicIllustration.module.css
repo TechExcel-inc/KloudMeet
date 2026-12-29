@@ -67,7 +67,7 @@ button.pageLink { cursor: pointer; }
 .backdrop::before, .backdrop::after { content: ''; position: absolute; }
 .sheet {
   position: absolute;
-  inset: 9% 7% 22%;
+  inset: max(9%, var(--topic-head-offset, 0px)) 7% 22%;
   display: flex;
   flex-direction: column;
   gap: calc(var(--u) * 2.4);

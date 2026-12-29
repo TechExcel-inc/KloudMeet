@@ -722,6 +722,24 @@ export function writingSpeakers(slide: WritingSource, transcript: readonly Writi
   return [...speakers.values()];
 }
 
+/** Topic attribution is stable while the narration mentions other people.
+ * Legacy slides without a designated speaker use the most cited contributor. */
+export function primaryTopicSpeaker(slide: WritingSource & { speaker?: string | null }, transcript: readonly WritingTranscriptLine[]) {
+  if (slide.attribution !== undefined) return slide.attribution?.name.trim() || undefined;
+  if (slide.speaker?.trim()) return slide.speaker.trim();
+  const counts = new Map<string, { name: string; lines: number }>();
+  for (const line of writingSourceLines(slide, transcript)) {
+    if (line.verifiedAttendee === false || !line.content.trim()) continue;
+    const name = line.speakerName.trim();
+    if (!name) continue;
+    const key = line.speakerKey || name;
+    const prior = counts.get(key);
+    if (prior) prior.lines++;
+    else counts.set(key, {name, lines: 1});
+  }
+  return [...counts.values()].sort((a, b) => b.lines - a.lines)[0]?.name;
+}
+
 /** Intersect meeting speaker lanes with the source moments covered by a write. */
 export function writingSpeakerLanes<T extends { segments: [number, number][] }>(
   slides: readonly Pick<PresentationSlide, 'startSec' | 'endSec'>[],
