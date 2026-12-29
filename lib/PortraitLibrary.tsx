@@ -7,7 +7,10 @@ import {
   Portrait,
   portraitLimits as limits,
   portraitTypes,
+  portraitMaxSide,
   portraitSizeError,
+  portraitUploadQuality,
+  shrinkSize,
   validPortraitDimensions,
 } from './portraits';
 import s from '../styles/PortraitLibrary.module.css';
@@ -31,6 +34,37 @@ async function check(file: File) {
     return valid ? undefined : 'dimensions';
   } catch {
     return 'format';
+  }
+}
+
+/** Re-encodes a photo for upload without losing clarity: same pixels (only past the size the server
+ * keeps anyway), near-lossless WebP, or JPEG where the browser cannot write WebP. The smaller of
+ * that and the original is sent, so a photo that is already compact goes as it is. */
+async function compress(file: File): Promise<File> {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    try {
+      const { width, height } = shrinkSize(bitmap.width, bitmap.height, portraitMaxSide);
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) return file;
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, width, height);
+      context.drawImage(bitmap, 0, 0, width, height);
+      const encode = (type: string) =>
+        new Promise<Blob | null>((done) => canvas.toBlob(done, type, portraitUploadQuality));
+      let blob = await encode('image/webp');
+      if (blob?.type !== 'image/webp') blob = await encode('image/jpeg');
+      if (!blob || blob.size >= file.size) return file;
+      const ext = blob.type === 'image/webp' ? '.webp' : '.jpg';
+      return new File([blob], file.name.replace(/\.[^.]+$/, '') + ext, { type: blob.type });
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return file;
   }
 }
 
@@ -105,11 +139,12 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     setMessage('');
     for (const draft of ready) {
       const body = new FormData();
-      body.set('file', draft.file);
+      body.set('file', await compress(draft.file));
       body.set('name', draft.name.trim());
       try {
         const res = await fetch(endpoint, { method: 'POST', headers, body });
-        const data = await res.json();
+        // A proxy in front of the app answers a too-large upload with its own page, not JSON.
+        const data = res.status === 413 ? { error: 'size' } : await res.json();
         if (!res.ok) {
           if (['format', 'dimensions', 'size'].includes(data.error)) {
             setDrafts((prev) => prev.map((d) => (d === draft ? { ...d, error: data.error } : d)));
