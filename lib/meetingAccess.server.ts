@@ -224,8 +224,8 @@ export async function resolveAccessTarget(roomParam: string): Promise<AccessTarg
   const owner = await findPersonalRoomOwner(roomName);
   const closed = !meeting || Boolean(meeting.deletedAt) || CLOSED_STATUSES.includes(meeting.status);
   if (owner && closed) {
-    const { resolveMemberAccountId } = await import('@/lib/peerTimeCompany');
-    const accountId = await resolveMemberAccountId(owner.id);
+    const { meetingTeamId } = await import('@/lib/meetingTeam.server');
+    const accountId = await meetingTeamId(owner.id);
     return {
       id: 0,
       accountId,

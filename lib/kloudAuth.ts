@@ -139,7 +139,8 @@ export async function fetchKloudUser(token: string): Promise<KloudUser | null> {
   if (anonymous || str(profile.Name).toLowerCase() === 'anonymous') return null;
 
   const list = await peerTimeGet(`/peertime/V1/School/UserSchoolList?userID=${encodeURIComponent(id)}`, token);
-  const schools = Array.isArray(list) ? list.slice(0, 30) : [];
+  if (!Array.isArray(list)) return null;
+  const schools = list.slice(0, 30);
   const companies: KloudCompany[] = [];
   for (const school of schools as Array<Record<string, unknown>>) {
     const companyId = str(school.SchoolID);
@@ -172,44 +173,62 @@ export async function recordKloudCompanies(teamMemberId: number, companies: Klou
 }
 
 /** One-way sync: member of the Kloud Meet companies mapped to `companies`, and no other "from Kloud" ones. */
-export async function syncKloudMemberships(teamMemberId: number, companies: KloudCompany[], now = new Date()) {
-  const ids = companies.map((c) => c.id);
-  const mapped = ids.length
-    ? await prisma.kloudMeetAccount.findMany({ where: { kloudCompanyId: { in: ids }, status: 1 }, select: { id: true } })
-    : [];
-  const keep = mapped.map((a) => a.id);
-
-  for (const accountId of keep) {
-    const existing = await prisma.accountMembership.findUnique({
-      where: { accountId_teamMemberId: { accountId, teamMemberId } },
-    });
-    if (!existing) {
-      await prisma.accountMembership.create({
-        data: { accountId, teamMemberId, status: 'ACTIVE', joinedVia: 'KLOUD', createdBy: 'kloud-sync' },
-      });
-    } else if (existing.status !== 'ACTIVE' || existing.deletedAt) {
-      await prisma.accountMembership.update({
-        where: { id: existing.id },
-        data: {
-          status: 'ACTIVE',
-          joinedVia: 'KLOUD',
-          deletedAt: null,
-          deletedBy: null,
-          modifiedAt: now,
-          modifiedBy: 'kloud-sync',
-        },
-      });
-    }
-  }
-
-  await prisma.accountMembership.updateMany({
-    where: { teamMemberId, joinedVia: 'KLOUD', status: 'ACTIVE', accountId: { notIn: keep } },
-    data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-sync', modifiedAt: now, modifiedBy: 'kloud-sync' },
+export async function syncKloudMemberships(id: number, companies: KloudCompany[], now = new Date()) {
+  const mapped = await prisma.kloudMeetAccount.findMany({
+    where: { status: 1, deletedAt: null, kloudCompanyId: { in: companies.map(c => c.id) } },
+    select: { id: true, kloudCompanyId: true, accountCode: true },
   });
+  for (const team of mapped) {
+    const company = companies.find(c => c.id === team.kloudCompanyId);
+    if (!company) continue;
+    const linked = team.accountCode.startsWith('linked-team-');
+    if (linked && (company.role == null || company.role <= 0)) continue;
+    const key = { accountId: team.id, teamMemberId: id };
+    const where = { accountId_teamMemberId: key };
+    await prisma.$transaction(async tx => {
+      const prior = await tx.accountMembership.findUnique({ where });
+      if (prior?.deletedBy === 'team-admin') return;
+      if (!prior || prior.status !== 'ACTIVE' || prior.deletedAt) {
+        await tx.accountMembership.upsert({ where,
+          create: { ...key, status: 'ACTIVE', joinedVia: 'KLOUD', createdBy: 'kloud-sync' },
+          update: { status: 'ACTIVE', joinedVia: 'KLOUD', deletedAt: null, deletedBy: null },
+        });
+      }
+      // Only teams explicitly created with role sync enabled inherit Kloud admins.
+      if (!linked) return;
+      const role = await tx.accountOwnerAndAdmin.findUnique({ where });
+      if (role && role.createdBy !== 'team-sync') return;
+      if (canMapKloudCompany(company)) {
+        await tx.accountOwnerAndAdmin.upsert({ where,
+          create: { ...key, role: 'CO_OWNER', status: 'ACTIVE', createdBy: 'team-sync' },
+          update: { status: 'ACTIVE', modifiedAt: new Date() },
+        });
+      } else if (role) {
+        await tx.accountOwnerAndAdmin.update({ where, data: { status: 'INACTIVE', modifiedAt: new Date() } });
+      }
+    });
+  }
+  // Remove only imported access. Local assignments and explicitly invited members are independent.
+  const missing = { notIn: mapped.map(team => team.id) };
+  await prisma.$transaction([
+    prisma.accountOwnerAndAdmin.updateMany({
+      where: { teamMemberId: id, createdBy: 'team-sync', status: 'ACTIVE', accountId: missing },
+      data: { status: 'INACTIVE', modifiedAt: now },
+    }),
+    prisma.accountMembership.updateMany({
+      where: { teamMemberId: id, joinedVia: 'KLOUD', status: 'ACTIVE', accountId: missing },
+      data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-sync', modifiedAt: now },
+    }),
+  ]);
+  return companies.filter(canMapKloudCompany).filter(c => !mapped.some(t => t.kloudCompanyId === c.id));
 }
 
 /** Ends every membership that came from Kloud (the Kloud account was disconnected). */
 export async function removeKloudMemberships(teamMemberId: number, now = new Date()) {
+  await prisma.accountOwnerAndAdmin.updateMany({
+    where: { teamMemberId, createdBy: 'team-sync', status: 'ACTIVE' },
+    data: { status: 'INACTIVE', modifiedAt: now },
+  });
   await prisma.accountMembership.updateMany({
     where: { teamMemberId, joinedVia: 'KLOUD', status: 'ACTIVE' },
     data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-disconnect', modifiedAt: now, modifiedBy: 'kloud-disconnect' },

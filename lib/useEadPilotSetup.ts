@@ -29,7 +29,7 @@ export function useEadPilotSetup(enabled: boolean, includeProducts = false) {
         if (!controller.signal.aborted) setSetup({ status: 'serverUpdate', webUrl: EAD_PILOT_WEB_URL });
         return;
       }
-      if (!response.ok) throw new Error('EAD Pilot account unavailable');
+      if (!response.ok) throw new Error('Kloud Pilot account unavailable');
       const state: EadPilotSetupState = await response.json();
       if (!controller.signal.aborted) setSetup(state);
     }).catch(() => {

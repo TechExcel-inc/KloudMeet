@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
       if (result.status === 403) return apiJson({ error: 'Product access denied' }, { status: 403, headers });
       return apiJson({ root: result.root }, { headers });
     } catch {
-      return apiJson({ error: 'EAD Pilot product map unavailable' }, { status: 502, headers });
+      return apiJson({ error: 'Kloud Pilot product map unavailable' }, { status: 502, headers });
     }
   }
   return apiJson(await loadEadPilotSetup(req, req.nextUrl.searchParams.get('workspace') === '1'), { headers });

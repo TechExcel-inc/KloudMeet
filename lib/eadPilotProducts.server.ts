@@ -28,7 +28,7 @@ export async function sessionKloudToken(req: NextRequest): Promise<string | null
 export async function openEadPilotAccount(req: NextRequest) {
   const origin = process.env.EAD_PILOT_API_URL?.trim() || EAD_PILOT_WEB_ORIGIN;
   const base = new URL(origin);
-  if (base.protocol !== 'https:') throw new Error('The EAD Pilot API must use HTTPS');
+  if (base.protocol !== 'https:') throw new Error('The Kloud Pilot API must use HTTPS');
 
   const kloudToken = await sessionKloudToken(req);
   if (!kloudToken) return null;
@@ -40,7 +40,7 @@ export async function openEadPilotAccount(req: NextRequest) {
     body: JSON.stringify({ kloudToken }), cache: 'no-store', redirect: 'error', signal,
   });
   if (signIn.status === 401 || signIn.status === 403) return null;
-  if (!signIn.ok) throw new Error('EAD Pilot sign-in unavailable');
+  if (!signIn.ok) throw new Error('Kloud Pilot sign-in unavailable');
   const auth = await signIn.json();
   if (auth.success !== true || typeof auth.token !== 'string') return null;
 
@@ -55,9 +55,9 @@ export async function openEadPilotAccount(req: NextRequest) {
 }
 
 export async function readProducts(catalog: Response): Promise<WritingProduct[]> {
-  if (!catalog.ok) throw new Error('EAD Pilot product catalog unavailable');
+  if (!catalog.ok) throw new Error('Kloud Pilot product catalog unavailable');
   const products = await catalog.json();
-  if (!Array.isArray(products)) throw new Error('Invalid EAD Pilot product catalog');
+  if (!Array.isArray(products)) throw new Error('Invalid Kloud Pilot product catalog');
   return products.flatMap(product => {
     if (!Number.isSafeInteger(product?.productId) || product.productId <= 0 ||
         typeof product.name !== 'string' || !product.name.trim() || product.status === 0) return [];
@@ -103,7 +103,7 @@ export async function loadEadPilotProductP1Link(req: NextRequest, productId: num
   const account = await openEadPilotAccount(req);
   if (!account) return null;
   const response = await account.get(`/api/products/${encodeURIComponent(productId)}`);
-  if (!response.ok) throw new Error('EAD Pilot product unavailable');
+  if (!response.ok) throw new Error('Kloud Pilot product unavailable');
   return readP1Link(await response.json());
 }
 
@@ -146,7 +146,7 @@ export async function loadEadPilotProductMap(req: NextRequest, productId: number
   }
   const response = await account.get(`/api/pfm-maps/product/${productId}/active`);
   if (response.status === 404) return { status: 200 as const, root: null };
-  if (!response.ok) throw new Error('EAD Pilot product map unavailable');
+  if (!response.ok) throw new Error('Kloud Pilot product map unavailable');
   const { rootNode } = await response.json();
   let remaining = 1500;
   function readNode(value: unknown, depth = 0): EadPilotMapNode | null {

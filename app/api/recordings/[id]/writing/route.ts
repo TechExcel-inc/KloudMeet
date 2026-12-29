@@ -40,7 +40,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       try {
         return apiJson({ products: await loadEadPilotProducts(req) }, { headers });
       } catch {
-        return apiJson({ error: 'EAD Pilot catalog unavailable' }, { status: 502, headers });
+        return apiJson({ error: 'Kloud Pilot catalog unavailable' }, { status: 502, headers });
       }
     }
     const recording = await findRecordingByKey((await params).id);
@@ -271,7 +271,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       if ((type === 'coding' || type === 'testing') && productId !== undefined) {
         const catalog = suggested ? products : await loadEadPilotProducts(req);
         const selected = catalog?.find(item => item.id === productId && item[type]);
-        if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
+        if (!selected) return apiJson({ error: 'Choose a supported Kloud Pilot product' }, { status: 400, headers });
         product = { id: selected.id, name: selected.name };
       }
       const detailed = type === 'detail' || (!isSummaryLevel(type) && (minutes === 'auto' || minutes >= (suggestion?.minutes ?? 5)));

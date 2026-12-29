@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!['codex', 'claude'].includes(host) || typeof topic !== 'string' || !topic.trim() ||
         topic.length > WRITING_NAME_LIMIT || typeof description !== 'string' || description.length > 6000 ||
         typeof prompt !== 'string' || prompt.length > 6000 || typeof language !== 'string' || language.length > 20)
-      return fail('Invalid Pilot X request.');
+      return fail('Invalid Kloud Pilot request.');
     const quota = await checkAiSummaryQuota(memberId);
     if (quota) return quota;
     const prior = body.revise ? (await loadWritings(recording.id, false)).find(w => w.id === id) : undefined;
@@ -151,7 +151,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return reply({ matches: eligible.map(({ id, name }) => ({ id, name })) });
   if (!selected) return fail('Choose the product for this spec and try again.', 409);
   if (!/^si\s*meet$/i.test(selected.name.trim()))
-    return fail('Live checks are currently available for SiMeet only. No spec was written.', 409);
+    return fail('Live checks are currently available for Kloud Meet only. No spec was written.', 409);
   const quota = await checkAiSummaryQuota(memberId);
   if (quota) return quota;
   const product = { id: selected.id, name: selected.name };

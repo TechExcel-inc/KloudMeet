@@ -40,6 +40,9 @@ export async function POST(request: NextRequest) {
       const existing = await prisma.accountMembership.findFirst({
         where: { accountId: account.id, teamMemberId: member.id },
       });
+      if (existing && (existing.status !== 'ACTIVE' || existing.deletedAt)) {
+        return apiJson({ error: 'Contact the team owner to restore access' }, { status: 403 });
+      }
       if (existing) {
         return apiJson({
           id: account.id,
@@ -98,6 +101,9 @@ export async function POST(request: NextRequest) {
       const existing = await prisma.accountMembership.findFirst({
         where: { accountId: account.id, teamMemberId: member.id },
       });
+      if (existing && (existing.status !== 'ACTIVE' || existing.deletedAt)) {
+        return apiJson({ error: 'Contact the team owner to restore access' }, { status: 403 });
+      }
       if (existing) {
         return apiJson({
           id: account.id,

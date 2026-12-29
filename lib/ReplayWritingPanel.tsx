@@ -169,7 +169,7 @@ export function ReplayWritingPanel({
       if (!response.ok || !result.ok || !isWritingId(result.id)) throw Error();
       window.location.assign('/recordings/' + encodeURIComponent(recordingKey) + '?write=' + result.id);
     } catch {
-      setRestoreError(locale === 'zh' ? '无法恢复规格。请核对此录制的 Pilot X 文件并重试。' : 'Could not restore the spec. Check the Pilot X file belongs to this recording and retry.');
+      setRestoreError(locale === 'zh' ? '无法恢复规格。请核对此录制的 Kloud Pilot 文件并重试。' : 'Could not restore the spec. Check the Kloud Pilot file belongs to this recording and retry.');
     } finally { setRestoring(false); }
   }
   const router = useRouter();
@@ -516,7 +516,7 @@ export function ReplayWritingPanel({
     const writer = writingRoute(input.type, mode, meetingOnly);
     if (writer === 'default') return settings;
     if (writer === 'meeting') return { ...settings, productId: undefined, meetingOnly: true };
-    if (!assistant) throw Error('Pilot X unavailable');
+    if (!assistant) throw Error('Kloud Pilot unavailable');
     setPilotFailed(false);
     const controller = new AbortController();
     timingRequest.current = controller;
@@ -927,7 +927,7 @@ export function ReplayWritingPanel({
       <select disabled={submitting} value={value ?? ''} title={supported.find(product => product.id === value)?.name ?? t('replay.write.autoProducts')}
         onChange={event => onChange(Number(event.target.value) || undefined)}>
         <option value="">{t('replay.write.autoProducts')}</option>
-        {supported.map(product => <option key={product.id} value={product.id}>{related.includes(product.id) ? '★ ' : ''}{product.name}{product.id < 0 ? ' · Pilot X' : ''}</option>)}
+        {supported.map(product => <option key={product.id} value={product.id}>{related.includes(product.id) ? '★ ' : ''}{product.name}{product.id < 0 ? ' · Kloud Pilot' : ''}</option>)}
       </select>
       {!compact && value && value < 0 ? <small>{t('replay.write.localContext')}</small> : null}
     </label> : <p className={s.muted}>{t(products === undefined ? 'replay.write.loadingProducts' :
@@ -1446,7 +1446,7 @@ export function ReplayWritingPanel({
                   if (file) void restorePilot(file);
                 }} />
                 <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
-                  <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Pilot X 规格' : 'Restore Pilot X spec'}</span>
+                  <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Kloud Pilot 规格' : 'Restore Kloud Pilot spec'}</span>
                 </button>
               </>}
               <button type="button" disabled={!current?.presentation}

@@ -1,0 +1,113 @@
+.panel {
+  color: #17233d;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.panel h3 {
+  font-size: 19px;
+  margin: 0 0 6px;
+}
+.panel h4 {
+  margin: 20px 0 6px;
+  font-size: 15px;
+}
+.panel p,
+.panel small {
+  display: block;
+  color: #53627d;
+  margin: 4px 0 12px;
+}
+.panel fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.row,
+.person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.person {
+  padding: 10px 0;
+  border-bottom: 1px solid #e4e9f3;
+}
+.person span {
+  flex: 1;
+  min-width: 100px;
+}
+.person small {
+  margin: 3px 0 0;
+}
+.panel button,
+.panel select,
+.panel input {
+  font: inherit;
+  color: #3541a9;
+  padding: 8px 11px;
+  background: white;
+  border: 1px solid #c7d1e4;
+  border-radius: 8px;
+  cursor: pointer;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.panel input {
+  cursor: text;
+  width: 100%;
+}
+.row input,
+.row select {
+  flex: 1;
+  min-width: 140px;
+}
+.panel button:hover {
+  border-color: #4f46db;
+  background: #eef2ff;
+}
+.panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.panel .primary {
+  background: #4845c9;
+  color: white;
+}
+.panel .primary:hover {
+  background: #3533aa;
+}
+.panel a {
+  color: #4542bf;
+  margin-right: 16px;
+}
+.card,
+.confirm,
+.notice {
+  padding: 14px;
+  border-radius: 10px;
+  background: #f1f4ff;
+  margin: 12px 0;
+}
+.notice,
+.badge {
+  color: #3441a0;
+  font-weight: 600;
+}
+.panel details {
+  border-bottom: 1px solid #e4e9f3;
+  padding: 12px 0;
+}
+.panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.panel details p {
+  margin-top: 10px;
+}
+.person + button {
+  margin-top: 12px;
+}

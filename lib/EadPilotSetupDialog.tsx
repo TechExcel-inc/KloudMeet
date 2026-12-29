@@ -62,6 +62,8 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
         </header>
         <p className={s.eadPilotDetail}>{t('eadPilot.accountScope')}</p>
         <dl className={s.eadPilotSetupDetails} aria-live="polite">
+          <div><dt>{t('team.method')}</dt><dd>EAD_FM</dd></div>
+          <div><dt>{t('team.model')}</dt><dd>Pilot AI Model</dd></div>
           <div><dt>{t('eadPilot.connection')}</dt><dd data-connected={status === 'connected' || undefined}>
             {t(`eadPilot.status.${status}`)}
           </dd></div>

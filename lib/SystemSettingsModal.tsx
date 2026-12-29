@@ -1,3 +1,4 @@
+import { TeamSettingsPanel } from './settings/TeamSettingsPanel';
 import React, { useState, useEffect } from 'react';
 import styles from '../styles/SystemSettingsModal.module.css';
 import { useI18n } from './i18n';
@@ -5,7 +6,7 @@ import { authFetch, authHeaders } from '@/lib/kloudSession';
 import { SpeechSettingsPanel } from './settings/SpeechSettingsPanel';
 import { KloudIntegrationPanel } from './settings/KloudIntegrationPanel';
 
-export type AccountSettingsTab = 'general' | 'kloud' | 'aws' | 'livekit' | 'telnyx' | 'speech';
+export type AccountSettingsTab = 'team' | 'general' | 'kloud' | 'aws' | 'livekit' | 'telnyx' | 'speech';
 
 interface SystemSettingsModalProps {
   onClose: () => void;
@@ -26,7 +27,7 @@ type TabType = AccountSettingsTab;
  * only SiMeet staff read or change them, until per-account System Admins exist.
  */
 export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inMeeting }: SystemSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? 'general');
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? 'team');
   /** null while loading; false when the server says these settings are staff-only. */
   const [canEditPlatform, setCanEditPlatform] = useState<boolean | null>(null);
   const { t } = useI18n();
@@ -62,7 +63,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         setCanEditPlatform(allowed);
         if (!allowed) {
           // Not staff: open on the tab this person can use.
-          if (!initialTab) setActiveTab('kloud');
+          if (initialTab && !['team', 'kloud'].includes(initialTab)) setActiveTab('team');
           return null;
         }
         return res.json();
@@ -162,17 +163,17 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         <div className={styles.layout}>
           {/* Sidebar Tabs */}
           <div className={styles.sidebar}>
+            <button className={activeTab === 'team' ? styles.tabActive : styles.tab}
+              onClick={() => setActiveTab('team')}>{t('team.title')}</button>
+            <button className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
+              onClick={() => setActiveTab('kloud')}>{t('settings.kloudIntegration')}</button>
+            {canEditPlatform && <>
+            <span className={styles.systemLabel}>{t('team.system')}</span>
             <button 
               className={activeTab === 'general' ? styles.tabActive : styles.tab} 
               onClick={() => setActiveTab('general')}
             >
               {t('settings.general')}
-            </button>
-            <button
-              className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
-              onClick={() => setActiveTab('kloud')}
-            >
-              {t('settings.kloudIntegration')}
             </button>
             <button 
               className={activeTab === 'aws' ? styles.tabActive : styles.tab} 
@@ -198,11 +199,12 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
             >
               {t('settings.speech')}
             </button>
+            </>}
           </div>
 
           {/* Main Content Area */}
           <div className={styles.contentArea}>
-            {activeTab === 'kloud' ? (
+            {activeTab === 'team' ? <TeamSettingsPanel /> : activeTab === 'kloud' ? (
               <KloudIntegrationPanel onNotice={onNotice} inMeeting={inMeeting} />
             ) : isLoading ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: '#9ca3af' }}>
@@ -396,7 +398,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
 
         {/* Footer */}
         <div className={styles.footer}>
-          {activeTab === 'kloud' || activeTab === 'speech' || canEditPlatform === false ? (
+          {activeTab === 'team' || activeTab === 'kloud' || activeTab === 'speech' || canEditPlatform === false ? (
             <button className={styles.btnOutline} onClick={onClose}>
               {t('settings.close')}
             </button>

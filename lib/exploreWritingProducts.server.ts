@@ -25,7 +25,7 @@ export function matchWritingProducts(products: WritingProduct[], request: string
 // Use only the recording manager's own EAD session. Keep credentials and raw map data on the server.
 export async function exploreWritingProducts(req: NextRequest, request: string, transcript: string, selected?: number) {
   const account = await openEadPilotAccount(req);
-  if (!account) throw Error('Connect EAD Pilot');
+  if (!account) throw Error('Connect Kloud Pilot');
   const products = await readProducts(await account.get('/api/products'));
   const relevant = matchWritingProducts(products, request, transcript, selected);
   const maps = await Promise.all(relevant.map(async product => {

@@ -1500,7 +1500,7 @@ export function DashboardView({
       <TopToolbar 
         user={user} 
         onSignOut={onSignOut} 
-        onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenSettings={tab => { setSettingsTab(tab); setShowSettingsModal(true); }}
         onOpenPortraits={() => setShowPortraits(true)}
         onOpenProfile={() => setShowProfileModal(true)}
         onOpenHelp={onOpenHelp}

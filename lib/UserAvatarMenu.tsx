@@ -22,7 +22,7 @@ export interface UserAvatarMenuProps {
   onSignIn?: () => void;
   onOpenPortraits?: () => void;
   onOpenProfile?: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (tab?: 'team' | 'general') => void;
   onOpenDesktopApp?: () => void;
   onSignOut?: () => void;
   showLanguage?: boolean;
@@ -164,6 +164,10 @@ export function UserAvatarMenu({
                 {t('nav.planBilling')}
               </Link>
             )}
+            {onOpenSettings && <button className={styles.orgDropdownItem} onClick={() => {
+              closeMenu();
+              onOpenSettings('team');
+            }}>{t('team.title')}</button>}
             {isAccountAdmin && (
               <Link
                 className={styles.orgDropdownItem}
@@ -180,7 +184,7 @@ export function UserAvatarMenu({
                 className={styles.orgDropdownItem}
                 onClick={() => {
                   closeMenu();
-                  onOpenSettings();
+                  onOpenSettings('general');
                 }}
               >
                 {t('nav.systemSettings')}

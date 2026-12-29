@@ -234,7 +234,7 @@ createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/') {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     return res.end(
-      'SiMeet • Pilot X for Codex\n\nReturn to SiMeet and paste this single-use code into Improve AI Write or Review in Product. Then select the start button.\n\n' +
+      'Kloud Meet • Kloud Pilot for Codex\n\nReturn to Kloud Meet and paste this single-use code into Improve AI Write or Review in Product. Then select the start button.\n\n' +
         pair,
     );
   }

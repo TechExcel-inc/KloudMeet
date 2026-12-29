@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
-import { resolveMemberAccountId } from '@/lib/peerTimeCompany';
+import { meetingTeamId } from '@/lib/meetingTeam.server';
 import { parseAccessLevel } from '@/lib/meetingAccess';
 import { newMeetingAccessLevel } from '@/lib/meetingAccess.server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
       return apiJson({ error: 'Missing required fields' }, { status: 400 });
     }
 
-    const accountId = await resolveMemberAccountId(member.id);
+    const accountId = await meetingTeamId(member.id);
     if (requestedLevel === 'PRIVATE' && !accountId) {
       return apiJson({ error: 'Private meetings need a company account', code: 'NEEDS_COMPANY' }, { status: 400 });
     }

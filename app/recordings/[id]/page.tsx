@@ -968,7 +968,7 @@ export default function ReplayPage() {
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
   const isAccountAdmin = useIsAccountAdmin();
-  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState<'team' | 'general'>();
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string } | null>(
     null,
@@ -1499,7 +1499,7 @@ export default function ReplayPage() {
             aria-label={pilotPlanName ? `${pilotPlanName} · ${t('eadPilot.setup')}` : t('eadPilot.setup')}
             onClick={() => setPilotSetupOpen(true)}>
             <Layers3 size={16} aria-hidden="true" />
-            <span>{pilotPlanName ?? t('eadPilot.plan')}</span>
+            <span>Kloud Pilot</span>
             <ChevronDown size={12} aria-hidden="true" />
           </button>}
 
@@ -1541,12 +1541,16 @@ export default function ReplayPage() {
                 >
                   {t('replay.back')}
                 </button>
+                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
+                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen('team'); }}>
+                  {t('team.title')}
+                </button>}
                 {sessionOn && isAccountAdmin && <a role="menuitem" className={s.menuItem}
                   href="/account/company" onClick={() => setAvatarMenuOpen(false)}>
                   {t('nav.companySettings')}
                 </a>}
                 {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen(true); }}>
+                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen('general'); }}>
                   {t('nav.systemSettings')} <Settings2 size={15} aria-hidden="true" />
                 </button>}
                 {canManage && meeting && (
@@ -1862,8 +1866,8 @@ export default function ReplayPage() {
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
-      {sessionOn && accountSettingsOpen && <SystemSettingsModal
-        onClose={() => setAccountSettingsOpen(false)} onSave={() => setAccountSettingsOpen(false)} />}
+      {sessionOn && accountSettingsOpen && <SystemSettingsModal initialTab={accountSettingsOpen}
+        onClose={() => setAccountSettingsOpen(undefined)} onSave={() => setAccountSettingsOpen(undefined)} />}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </AvatarContext.Provider>

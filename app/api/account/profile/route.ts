@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { resolvePersonalRoomIdForSave } from '@/lib/personalRoom';
 import { parseAccessLevel } from '@/lib/meetingAccess';
-import { resolveMemberAccountId } from '@/lib/peerTimeCompany';
+import { meetingTeamId } from '@/lib/meetingTeam.server';
 import { normalizeEmail } from '@/lib/authPolicy';
 import { signInMethodsOf } from '@/lib/accountLinking';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
@@ -54,7 +54,7 @@ export async function PUT(request: NextRequest) {
         if (!level) {
           return apiJson({ error: 'Invalid access level', code: 'ACCESS_LEVEL_INVALID' }, { status: 400 });
         }
-        if (level === 'PRIVATE' && !(await resolveMemberAccountId(member.id))) {
+        if (level === 'PRIVATE' && !(await meetingTeamId(member.id))) {
           return apiJson(
             { error: 'Private meetings need a company account', code: 'NEEDS_COMPANY' },
             { status: 400 },

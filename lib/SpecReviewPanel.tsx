@@ -68,17 +68,17 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
     {item.productName && <span>{item.productName}</span>}
     <p>{item.initialPrompt || item.description}</p>
     {hosts?.length === 0 ? <>
-      <p role="alert">{tr('Open Pilot X from your coding tool, then retry.', '请在编程工具中打开 Pilot X，然后重试。')}</p>
+      <p role="alert">{tr('Open Kloud Pilot from your coding tool, then retry.', '请在编程工具中打开 Kloud Pilot，然后重试。')}</p>
       <button onClick={() => retry(n => n + 1)}>{t('replay.write.retry')}</button>
     </> : <div className={s.options}>
       <label>{tr('Continue with', '继续使用')}
         <select disabled={busy || !hosts} value={choice} onChange={e => setChoice(e.target.value)}>
           {!hosts && <option value="">…</option>}
-          {hosts?.map(h => <option value={h.id} key={h.id}>Pilot X for {h.label}</option>)}
+          {hosts?.map(h => <option value={h.id} key={h.id}>Kloud Pilot for {h.label}</option>)}
         </select>
       </label>
       <button className={s.primary} disabled={!choice || busy}
-        onClick={start}>{busy ? tr('Opening Pilot X…', '正在打开 Pilot X…') : t('signup.continue')}</button>
+        onClick={start}>{busy ? tr('Opening Kloud Pilot…', '正在打开 Kloud Pilot…') : t('signup.continue')}</button>
     </div>}
     {error && <p role="alert">{error}</p>}
     <button onClick={onCancel}>{t('common.cancel')}</button>

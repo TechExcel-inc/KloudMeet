@@ -89,7 +89,7 @@ export function RecorderStage({
     />
   ) : (
     <VoiceScene
-      title={title || 'SiMeet'}
+      title={title || 'Kloud Meet'}
       speaker={speakers.find((p) => !isRecorderParticipant(p))?.name}
     />
   );

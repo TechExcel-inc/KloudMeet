@@ -74,10 +74,10 @@ export async function approvalPage(req, res, store, host) {
   );
   let body = zh ? '连接已过期，请重试。' : 'Connection expired. Please try again.';
   if (entry && req.method === 'GET') {
-    const site = entry.origin === 'https://meet.kloud.cn' ? 'SiMeet' : entry.origin;
-    body = `<strong>${zh ? '将 ' + site + ' 连接到 Pilot X？' : 'Connect ' + site + ' to Pilot X?'}</strong>
-    <p>${zh ? '所选助手可使用会议片段和产品截图。此浏览器最多可保持连接 7 天，重启 Pilot X 或断开连接后失效。' :
-      'Your assistant can use meeting excerpts and product screenshots. This browser stays connected for up to 7 days, or until you disconnect or restart Pilot X.'}</p>
+    const site = entry.origin === 'https://meet.kloud.cn' ? 'Kloud Meet' : entry.origin;
+    body = `<strong>${zh ? '将 ' + site + ' 连接到 Kloud Pilot？' : 'Connect ' + site + ' to Kloud Pilot?'}</strong>
+    <p>${zh ? '所选助手可使用会议片段和产品截图。此浏览器最多可保持连接 7 天，重启 Kloud Pilot 或断开连接后失效。' :
+      'Your assistant can use meeting excerpts and product screenshots. This browser stays connected for up to 7 days, or until you disconnect or restart Kloud Pilot.'}</p>
     <form method="post"><input type="hidden" name="nonce" value="${entry.nonce}">
     <button name="decision" value="allow">${zh ? '允许并继续' : 'Allow and continue'}</button>
     <button name="decision" value="deny">${zh ? '拒绝' : 'Decline'}</button></form>`;
@@ -104,7 +104,7 @@ export async function approvalPage(req, res, store, host) {
           : (zh ? '已拒绝连接。' : 'Connection declined.');
   }
   res.end(
-    `<!doctype html><html lang="${zh ? 'zh' : 'en'}"><meta charset="utf-8"><title>Pilot X</title>
+    `<!doctype html><html lang="${zh ? 'zh' : 'en'}"><meta charset="utf-8"><title>Kloud Pilot</title>
     <style>body{background:#181b3b;color:#f3f4ff;font:14px/1.45 system-ui;max-width:36rem;margin:${inline ? '0' : '10vh auto'};padding:14px}
     p{margin:6px 0 12px;color:#c6cae6}button{font:inherit;font-weight:600;padding:8px 12px;border:0;border-radius:8px;cursor:pointer;margin-right:8px;background:#30355d;color:white}button:first-of-type{background:#5851c9}</style>
     <main>${body}</main></html>`,

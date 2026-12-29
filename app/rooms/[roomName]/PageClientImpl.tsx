@@ -253,6 +253,7 @@ export function PageClientImpl(props: {
   const [theme, setTheme] = React.useState<'light' | 'dark'>('light');
   const [showLangMenu, setShowLangMenu] = React.useState(false);
   const [showHelp, setShowHelp] = React.useState(false);
+  const [settingsTab, setSettingsTab] = React.useState<'team' | 'general'>();
   const [showSettingsModal, setShowSettingsModal] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
   const [personalRoomUrlEnabled, setPersonalRoomUrlEnabled] = React.useState(() =>
@@ -1363,7 +1364,7 @@ export function PageClientImpl(props: {
                         ? '/images/kloud-header-logo-white.svg'
                         : '/images/kloud-header-logo.svg'
                     }
-                    alt="KloudMeet"
+                    alt="Kloud Meet"
                     width={120}
                     height={36}
                     style={{ display: 'block', transform: 'translateY(4px)' }}
@@ -1455,7 +1456,7 @@ export function PageClientImpl(props: {
                       email: currentUser.email,
                     }}
                     onOpenProfile={() => setShowProfileModal(true)}
-                    onOpenSettings={() => setShowSettingsModal(true)}
+                    onOpenSettings={tab => { setSettingsTab(tab); setShowSettingsModal(true); }}
                     onOpenDesktopApp={() => openDesktopEntry('prejoin')}
                     onSignOut={handlePrejoinSignOut}
                   />
@@ -1608,7 +1609,7 @@ export function PageClientImpl(props: {
       )}
 
       {showSettingsModal && (
-        <SystemSettingsModal
+        <SystemSettingsModal initialTab={settingsTab}
           onClose={() => setShowSettingsModal(false)}
           onSave={() => setShowSettingsModal(false)}
           inMeeting
