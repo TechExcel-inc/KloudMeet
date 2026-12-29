@@ -69,7 +69,8 @@ export function resolveLook(choice: LookChoice, shuffle: number, writingId: stri
 /** How one screenshot gives way to the next; each look keeps its own set. */
 export const SHOT_TRANSITIONS = {
   business: ['push', 'wipe', 'zoom'],
-  neon: ['zoom', 'iris', 'flash'],
+  // Board 13: neon also lifts the picture up like a browser window tipping toward you.
+  neon: ['tilt', 'zoom', 'iris', 'flash'],
   sketch: ['flip', 'push', 'wipe'],
   cinema: ['flash', 'zoom'],
   poster: ['push', 'wipe', 'iris'],

@@ -33,7 +33,7 @@ import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { authFetch } from '@/lib/kloudSession';
 import { replayPlan, useReplayDrawing } from './ReplayDrawing';
-import { alignedEnds, type ReplayViewport } from './replayAnnotations';
+import { alignedEnds, endCardMarks, type ReplayViewport } from './replayAnnotations';
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
@@ -771,7 +771,10 @@ export function SmartPlay({
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
           <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}
-            topics={slides.map(part => show(part.title))} />
+            topics={slides.map(part => show(part.title))}
+            marks={endCardMarks(drawing.frames,
+              frame => shots.find(item => frame === 'shot:' + (item.id ?? 'at-' + item.startMs))?.url,
+              section => show(slides[section]?.title ?? ''))} />
         )}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
           <div className={s.smartCue}>

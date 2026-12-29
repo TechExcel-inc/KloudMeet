@@ -1362,7 +1362,7 @@ export function useReplayDrawing({
       select={select}
     />
   ) : null;
-  return { toolbar, timeline, layer, editing, excluded, active, proposal, enter: enterButton };
+  return { toolbar, timeline, layer, editing, excluded, active, proposal, frames, enter: enterButton };
 }
 
 function stamp(ms: number) {

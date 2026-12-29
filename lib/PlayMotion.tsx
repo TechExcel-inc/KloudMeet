@@ -2,6 +2,7 @@
 
 import type { CSSProperties } from 'react';
 import s from '@/styles/PlayMotion.module.css';
+import type { EndCardMark } from '@/lib/replayAnnotations';
 
 /**
  * PlayMotion — the motion layer of AI Play
@@ -61,20 +62,52 @@ export function ChapterCard({ number, topic, speaker }: { number: number; topic:
   );
 }
 
-/** When the play ends: the topics it covered pop in one by one, then the KloudMeet mark. */
-export function EndCard({ title, topics, brand }: { title: string; topics: readonly string[]; brand: string }) {
+/**
+ * When the play ends: every annotation point pops in as a thumbnail, zoomed to its marks (boards 11/13),
+ * then the KloudMeet mark. A play without annotations lists the topics it covered instead.
+ */
+export function EndCard({ title, topics, brand, marks = [] }: {
+  title: string; topics: readonly string[]; brand: string; marks?: readonly EndCardMark[];
+}) {
   const shown = topics.slice(0, 6);
+  const count = marks.length || shown.length;
   return (
     <div className={s.endCard}>
       <strong className={s.endTitle}>{title}</strong>
-      <ol className={s.endTopics} data-count={shown.length}>
-        {shown.map((topic, i) => <li key={i} style={{ '--i': i } as CSSProperties}>
-          <b>{String(i + 1).padStart(2, '0')}</b><span>{topic}</span>
-        </li>)}
-      </ol>
-      <small className={s.endBrand} style={{ '--i': shown.length } as CSSProperties}>{brand}</small>
+      {marks.length ? (
+        <ol className={s.endMarks} data-count={marks.length}>
+          {marks.map((mark, i) => <li key={mark.n} style={{ '--i': i, '--mark': mark.color } as CSSProperties}>
+            <span className={s.endThumb}>
+              {mark.src && <span className={s.endShot} style={zoomTo(mark.box)}>
+                <img src={mark.src} alt="" draggable={false} />
+                {mark.box && <i style={{ left: mark.box[0] * 100 + '%', top: mark.box[1] * 100 + '%',
+                  width: (mark.box[2] - mark.box[0]) * 100 + '%', height: (mark.box[3] - mark.box[1]) * 100 + '%' }} />}
+              </span>}
+              <b>{mark.n}</b>
+            </span>
+            <span className={s.endMarkLabel}>{mark.label}</span>
+          </li>)}
+        </ol>
+      ) : (
+        <ol className={s.endTopics} data-count={shown.length}>
+          {shown.map((topic, i) => <li key={i} style={{ '--i': i } as CSSProperties}>
+            <b>{String(i + 1).padStart(2, '0')}</b><span>{topic}</span>
+          </li>)}
+        </ol>
+      )}
+      <small className={s.endBrand} style={{ '--i': count } as CSSProperties}>{brand}</small>
     </div>
   );
+}
+
+/** Zooms a thumbnail in on the marks, at most 2.4x, keeping them in the middle where the edges allow. */
+function zoomTo(box: EndCardMark['box']): CSSProperties | undefined {
+  if (!box) return undefined;
+  const scale = Math.min(2.4, Math.max(1, 0.8 / Math.max(box[2] - box[0], box[3] - box[1], 0.01)));
+  if (scale === 1) return undefined;
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const shift = (c: number) => Math.min(0, Math.max(1 / scale - 1, 0.5 / scale - c)) * 100;
+  return { transform: `scale(${scale}) translate(${shift(cx)}%, ${shift(cy)}%)` };
 }
 
 /** When someone else starts talking: their name plate slides in at the lower left, with a voice meter. */
