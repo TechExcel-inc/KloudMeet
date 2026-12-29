@@ -549,6 +549,13 @@
   background: white;
   box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.08);
 }
+.fieldHint {
+  flex-basis: 100%;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: #94a3b8;
+}
+
 .charCount {
   position: absolute;
   right: 12px;

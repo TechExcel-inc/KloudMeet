@@ -19,6 +19,12 @@ async function getAuthMember(request: NextRequest) {
   return session.teamMember;
 }
 
+/** A job title as kept: one line, at most 40 characters; empty means none. */
+function cleanJobTitle(value: string): string | null {
+  const title = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return title || null;
+}
+
 export async function GET(request: NextRequest) {
   return runWithLocale(request, async () => {
   try {
@@ -42,7 +48,7 @@ export async function PUT(request: NextRequest) {
     if (!member) return apiJson({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { firstName, middleName, lastName, biography, personalRoomId, phone, email, avatarUrl } = body;
+    const { firstName, middleName, lastName, biography, jobTitle, personalRoomId, phone, email, avatarUrl } = body;
 
     // Meeting settings → default access for new meetings; null clears it (= Public)
     let defaultMeetingAccessToSave: string | null | undefined = undefined;
@@ -133,6 +139,7 @@ export async function PUT(request: NextRequest) {
         lastName: lastName !== undefined ? lastName : undefined,
         fullName,
         biography: biography !== undefined ? biography : undefined,
+        jobTitle: typeof jobTitle === 'string' ? cleanJobTitle(jobTitle) : jobTitle === null ? null : undefined,
         personalRoomId: personalRoomIdToSave,
         phone: phone !== undefined ? (phone || null) : undefined,
         avatarUrl: avatarUrl !== undefined ? (avatarUrl || null) : undefined,

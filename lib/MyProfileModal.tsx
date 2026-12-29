@@ -56,6 +56,7 @@ export function MyProfileModal({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [biography, setBiography] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
   const [personalRoomId, setPersonalRoomId] = useState('');
   const [personalRoomEnabled, setPersonalRoomEnabled] = useState(false);
   const [showRoomIdDialog, setShowRoomIdDialog] = useState(false);
@@ -112,6 +113,7 @@ export function MyProfileModal({
           setUsername(data.username || '');
           setPhone(data.phone || '');
           setBiography(data.biography || '');
+          setJobTitle(data.jobTitle || '');
           const roomId = data.personalRoomId || '';
           setPersonalRoomId(roomId);
           setPersonalRoomEnabled(!!roomId);
@@ -190,6 +192,7 @@ export function MyProfileModal({
           middleName,
           lastName,
           biography,
+          jobTitle,
           personalRoomId: personalRoomEnabled ? personalRoomId : null,
           phone,
           ...(defaultAccessTouched ? { defaultMeetingAccess: defaultAccess } : {}),
@@ -632,6 +635,25 @@ export function MyProfileModal({
                   toast={toast}
                   onConfirmed={handleEmailConfirmed}
                 />
+              </div>
+
+              <div className={styles.formRow}>
+                <div className={styles.formLabel}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <label htmlFor="profile-job-title">{t('profile.jobTitle')}</label>
+                </div>
+                <div className={styles.formField}>
+                  <input
+                    id="profile-job-title"
+                    className={styles.inputBox}
+                    placeholder={t('profile.jobTitlePlaceholder')}
+                    maxLength={40}
+                    value={jobTitle}
+                    aria-describedby="profile-job-title-hint"
+                    onChange={e => setJobTitle(e.target.value)}
+                  />
+                  <span id="profile-job-title-hint" className={styles.fieldHint}>{t('profile.jobTitleHint')}</span>
+                </div>
               </div>
 
               <div className={styles.formRow}>

@@ -49,14 +49,14 @@ export function TitleIntro({ title, meeting }: { title: string; meeting: string 
 }
 
 /** Between topics: the number slides in, a fine line opens, the topic and speaker fade in. */
-export function ChapterCard({ number, topic, speaker }: { number: number; topic: string; speaker?: string }) {
+export function ChapterCard({ number, topic, speaker, speakerTitle }: { number: number; topic: string; speaker?: string; speakerTitle?: string }) {
   return (
     <div className={s.chapter} aria-hidden="true">
       <b className={s.chapterNo}>{String(number).padStart(2, '0')}</b>
       <i className={s.chapterLine} />
       <div className={s.chapterText}>
         <strong>{topic}</strong>
-        {speaker && <small>{speaker}</small>}
+        {speaker && <small>{speakerTitle ? `${speaker} · ${speakerTitle}` : speaker}</small>}
       </div>
     </div>
   );
@@ -110,13 +110,16 @@ function zoomTo(box: EndCardMark['box']): CSSProperties | undefined {
   return { transform: `scale(${scale}) translate(${shift(cx)}%, ${shift(cy)}%)` };
 }
 
-/** When someone else starts talking: their name plate slides in at the lower left, with a voice meter. */
-export function SpeakerPlate({ name }: { name: string }) {
+/** When someone else starts talking: their name plate slides in at the lower left, with a voice meter.
+ * A job title from their profile shows on a second line (board 26). */
+export function SpeakerPlate({ name, title }: { name: string; title?: string }) {
   const initial = Array.from(name.trim())[0]?.toUpperCase() ?? '?';
   return (
     <div className={s.speaker} aria-hidden="true">
       <span className={s.avatar}>{initial}</span>
-      <span className={s.speakerName}>{name}</span>
+      {title
+        ? <span className={s.speakerText}><span className={s.speakerName}>{name}</span><small className={s.speakerTitle}>{title}</small></span>
+        : <span className={s.speakerName}>{name}</span>}
       <span className={s.wave}>
         <i />
         <i />

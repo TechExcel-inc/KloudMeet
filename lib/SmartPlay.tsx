@@ -22,7 +22,7 @@ import { presentationLabel, useI18n } from '@/lib/i18n';
 import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayStage';
 import { narratedCameraTime } from './livedoc/cameraClips';
 import { formatClock, withoutLeadingName } from '@/lib/notesReplay/captions';
-import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTurns, topicText } from './replayScript';
+import { phraseFraction, playbackNames, type ReplayMember, replayScript, scriptPosition, speakerTitles, speakerTurns, topicText } from './replayScript';
 import { type MeetingPresentation } from '@/lib/meetingPresentation';
 import { coverPhrases, replayCoverText, writingSourceSeconds, primaryTopicSpeaker, writingSpeakers, writingNarrationSpeakerLanes, type WritingTranscriptLine } from '@/lib/replayWriting';
 import { getInitials } from '@/lib/getInitials';
@@ -487,6 +487,9 @@ export function SmartPlay({
     lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
       ? [lane.name] : []);
   const cueName = phrase?.speaker?.name ?? [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
+  // Board 26: a speaker's job title, from their profile, under the name on the plate and chapter card.
+  const titleOf = useMemo(() => speakerTitles(members ?? []), [members]);
+  const cueTitle = titleOf(phrase?.speaker ?? { name: cueName });
   const sourceSpan = holdPage || holdScreen ? 0 : Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
@@ -794,10 +797,10 @@ export function SmartPlay({
         )}
         {effects && !diagram && !brief && !intro && selection.index > 0 && sectionElapsed < 3 && (
           <ChapterCard key={'chapter' + selection.index} number={selection.index + 1} topic={topic}
-            speaker={!captionsOpen && cueName !== primarySpeaker ? cueName : undefined} />
+            speaker={!captionsOpen && cueName !== primarySpeaker ? cueName : undefined} speakerTitle={cueTitle} />
         )}
         {effects && !poster && (!brief || topicStage && cueName !== illustration?.speaker) && cueName && cueName !== primarySpeaker && !recap && !captionsOpen
-          && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
+          && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} title={cueTitle} />}
         {recap && (
           <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={labelFor('replay.motion.recap')}
             decisions={(slide.decisions ?? []).map(show)} todos={(slide.todos ?? []).map(show)}

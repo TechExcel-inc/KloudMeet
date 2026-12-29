@@ -215,6 +215,24 @@
   white-space: nowrap;
 }
 
+/* Name with the job title under it (board 26) */
+.speakerText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.speakerTitle {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.82em;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
 .wave {
   display: flex;
   align-items: center;
