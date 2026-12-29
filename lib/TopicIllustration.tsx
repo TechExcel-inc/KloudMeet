@@ -41,8 +41,8 @@ const rollable = (value: string) => /^\d{1,5}$/.test(value) ? Number(value) : un
 /** A topic page told from the section's own data, in one of four layouts (lib/topicPage.ts)
  * and one of five looks. Every word on it comes from the write: the narration, its decisions,
  * or a transcript line quoted as said. The playback clock controls emphasis, even after seeking. */
-export function TopicIllustration({ page, language, active, stage, number, total, enter, look = 'business' }: {
-  page: TopicPage; language: string; active?: number; stage?: boolean; number: number; total?: number;
+export function TopicIllustration({ page, language, active, stage, enter, look = 'business' }: {
+  page: TopicPage; language: string; active?: number; stage?: boolean;
   /** Set on the replay stage when playback reaches this topic: the page builds itself up once. */
   enter?: '';
   look?: TopicLook;
@@ -52,7 +52,6 @@ export function TopicIllustration({ page, language, active, stage, number, total
   const theme = [Cloud, Database, Server, Globe, Link2].includes(Main) ? 'teal'
     : [Bug, Paperclip, KeyRound, ShieldCheck].includes(Main) ? 'amber' : 'violet';
   const { layout, figure, contrast, quote, decision } = page;
-  const counter = pad(number) + (total ? ' / ' + pad(total) : '');
   const headline = layout === 'quote' ? decision ?? page.title : undefined;
   const said = layout === 'figure' && figure ? [figure.value + figure.unit, figure.label]
     : layout === 'contrast' && contrast ? [label('replay.topic.before'), contrast.before, label('replay.topic.after'), contrast.after]
@@ -72,10 +71,9 @@ export function TopicIllustration({ page, language, active, stage, number, total
     aria-label={[label('replay.write.topicImage'), page.title, ...said].filter(Boolean).join(' · ')}>
     <span className={s.backdrop} aria-hidden="true" />
     <span className={s.sheet}>
-      <span className={s.head}>
-        <span className={s.counter}>{counter}</span>
-        {(layout !== 'quote' || decision) && <span className={s.topic}>{page.title}</span>}
-      </span>
+      {(layout !== 'quote' || decision) && <span className={s.head}>
+        <span className={s.topic}>{page.title}</span>
+      </span>}
       {layout === 'figure' && figure && <span className={s.figure}>
         <span className={s.dial}>
           <svg className={s.ring} viewBox="0 0 120 120" aria-hidden="true">
@@ -166,13 +164,13 @@ export function TopicIllustration({ page, language, active, stage, number, total
   </span>;
 }
 
-export function TopicPreview({ page, language, index, onPlay, onSeek, active, full, look }: {
-  page?: TopicPage; language: string; index: number; active?: number; full?: boolean; look?: TopicLook;
+export function TopicPreview({ page, language, onPlay, onSeek, active, full, look }: {
+  page?: TopicPage; language: string; active?: number; full?: boolean; look?: TopicLook;
   onPlay?: () => void; onSeek?: (seconds: number) => void;
 }) {
   const { t } = useI18n();
   if (!page) return null;
-  const image = <TopicIllustration page={page} language={language} number={index+1} active={active} look={look}/>;
+  const image = <TopicIllustration page={page} language={language} active={active} look={look}/>;
   return <>
     {page.pages.map(({ page: n, sec, phrase }) => {
       const title = 'LiveDoc · ' + n + (phrase ? ' · ' + phrase : '') + ' · ' + clock(sec);

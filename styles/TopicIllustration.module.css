@@ -83,8 +83,8 @@ button.pageLink { cursor: pointer; }
   letter-spacing: .06em;
   color: var(--tone);
 }
-.counter { flex: none; font-family: var(--num); font-variant-numeric: tabular-nums; }
-.topic { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 550; letter-spacing: 0; }
+/* The page leads with its topic: no counter or other metadata above it. */
+.topic { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.35em; font-weight: 750; letter-spacing: 0; }
 .figureLabel, .headline, .quoteText, .cText, .itemText {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -251,7 +251,7 @@ button.pageLink { cursor: pointer; }
   font-family: 'Kaiti SC', 'STKaiti', 'KaiTi', 'BiauKai', cursive;
 }
 :is(.stage, .picture)[data-look='sketch'] .head { color: #6b4a12; letter-spacing: .02em; font-size: calc(var(--u) * 2.4); }
-:is(.stage, .picture)[data-look='sketch'] .counter, :is(.stage, .picture)[data-look='sketch'] .value { font-family: inherit; }
+:is(.stage, .picture)[data-look='sketch'] .value { font-family: inherit; }
 :is(.stage, .picture)[data-look='sketch'] .value { color: var(--tone); }
 :is(.stage, .picture)[data-look='sketch'] .dial { padding: calc(var(--u) * 2) calc(var(--u) * 3); }
 :is(.stage, .picture)[data-look='sketch'] .dial::after {

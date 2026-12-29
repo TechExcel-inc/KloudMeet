@@ -709,7 +709,7 @@ export function SmartPlay({
         </div>}
         {brief && !poster && !recap && (illustration && hasPage && !cameraTime ? <>
           <TopicIllustration key={'topic' + selection.index} page={illustration} language={presentation.language} stage
-            number={selection.index + 1} total={slides.length} active={focusPoint} enter={enter} look={look} />
+            active={focusPoint} enter={enter} look={look} />
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
@@ -832,7 +832,7 @@ export function SmartPlay({
             })()}</p>
             {active && liveDoc && <div ref={setPageHost} />}
             {/* In the text the picture matches the light AI Write panel; the player and the video use the chosen style. */}
-            <TopicPreview page={sections[index].page} language={presentation.language} index={index}
+            <TopicPreview page={sections[index].page} language={presentation.language}
               active={active ? focusPoint : undefined} onPlay={() => playFrom(index)} onSeek={onJump} />
             </div>
           </section>

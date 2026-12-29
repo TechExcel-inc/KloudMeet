@@ -229,7 +229,7 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
     <div className={s.body}>
       <div className={s.preview}>
         <div className={s.frame} data-aspect={options.aspect}>
-          {shown?.page ? <TopicIllustration stage page={shown.page} language={presentation.language} number={section + 1} total={presentation.slides.length} look={options.look} />
+          {shown?.page ? <TopicIllustration stage page={shown.page} language={presentation.language} look={options.look} />
             : <span className={s.titleCard} data-look={options.look}><small>{String(section + 1).padStart(2, '0')}</small>{slide?.title}</span>}
           {options.captions === 'burn' && slide && <span className={s.cue}>{slide.narration.slice(0, 40)}</span>}
         </div>
