@@ -447,9 +447,19 @@ async function runVideo(job: Job) {
     const stamp = Date.now();
     const storageKey = `SmartPlay/${job.recordingId}/video/${job.writingId}-${stamp}.mp4`;
     const body = await readFile(output);
+    // A still from the video for the finished card: a third of the way in, past the cover.
+    const posterFile = join(directory, 'poster.jpg');
+    const poster = await run(ffmpegPath(), ['-y', '-hide_banner', '-loglevel', 'error', '-ss', Math.min(seconds * 0.3, 20).toFixed(2),
+      '-i', output, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', posterFile], stop)
+      .then(() => readFile(posterFile), error => { console.error('[video export] poster', error); return null; });
     let srtKey: string | undefined;
+    let posterKey: string | undefined;
     try {
       await putMultipart(storageKey, body, 'video/mp4');
+      if (poster) {
+        posterKey = `SmartPlay/${job.recordingId}/video/${job.writingId}-${stamp}.jpg`;
+        await putMultipart(posterKey, poster, 'image/jpeg');
+      }
       if (options.captions === 'srt') {
         srtKey = `SmartPlay/${job.recordingId}/video/${job.writingId}-${stamp}.srt`;
         await putMultipart(srtKey, Buffer.from(captionsSrt(captions, seconds), 'utf8'), 'application/x-subrip');
@@ -458,14 +468,14 @@ async function runVideo(job: Job) {
       throw Object.assign(new VideoError({ reason: 'storage' }), { cause: error });
     }
     const video: StoredVideo = {
-      storageKey, srtKey, bytes: body.length, seconds: length, options, revision: job.revision, createdAt: new Date().toISOString(),
+      storageKey, srtKey, posterKey, bytes: body.length, seconds, options, revision: job.revision, createdAt: new Date().toISOString(),
     };
     if (stop.aborted) {
-      await removeObjects([storageKey, srtKey]);
+      await removeObjects([storageKey, srtKey, posterKey]);
       return;
     }
     const replaced = await saveVideo(job.recordingId, job.writingId, video);
-    await removeObjects([replaced?.storageKey, replaced?.srtKey]);
+    await removeObjects([replaced?.storageKey, replaced?.srtKey, replaced?.posterKey]);
   } finally {
     await prisma.session.deleteMany({ where: { token } }).catch(() => undefined);
     await rm(directory, { recursive: true, force: true }).catch(() => undefined);
@@ -503,5 +513,5 @@ export async function saveVideo(recordingId: number, writingId: string, video: S
 /** Removes a stored video and its files. */
 export async function deleteVideo(recordingId: number, writingId: string) {
   const removed = await saveVideo(recordingId, writingId, null);
-  await removeObjects([removed?.storageKey, removed?.srtKey]);
+  await removeObjects([removed?.storageKey, removed?.srtKey, removed?.posterKey]);
 }

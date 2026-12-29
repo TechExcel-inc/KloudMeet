@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clapperboard, Download, Link2, MoreHorizontal, X } from 'lucide-react';
+import { Check, Clapperboard, Download, Link2, MoreHorizontal, Play, X } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
@@ -19,7 +19,7 @@ import s from '@/styles/VideoExport.module.css';
 export type VideoStatus = {
   job: VideoJobState | null;
   failure: VideoFailure | null;
-  video: { bytes: number; seconds: number; options: VideoOptions; createdAt: string; srt: boolean; stale: boolean } | null;
+  video: { bytes: number; seconds: number; options: VideoOptions; createdAt: string; srt: boolean; poster?: boolean; stale: boolean } | null;
 };
 
 const endpoint = (recordingKey: string, writingId: string) =>
@@ -27,6 +27,10 @@ const endpoint = (recordingKey: string, writingId: string) =>
 
 /** The AI Play video of one write: its state, kept current while one is being made. */
 export function useVideoExport(recordingKey: string, writingId: string | undefined) {
+  const { t } = useI18n();
+  const doneTitle = useRef(t('replay.video.readyTab'));
+  doneTitle.current = t('replay.video.readyTab');
+  const making = useRef(false);
   const [status, setStatus] = useState<VideoStatus | null>(null);
   const [requestFailed, setRequestFailed] = useState(false);
   const [lastOptions, setLastOptions] = useState<VideoOptions | null>(null);
@@ -37,11 +41,15 @@ export function useVideoExport(recordingKey: string, writingId: string | undefin
     if (!response?.ok) return;
     const next = await response.json() as VideoStatus;
     setStatus(next);
+    // The video is made on the server and may finish while this tab is in the background: say so in its title.
+    if (making.current && !next.job && next.video) markTabDone(doneTitle.current);
+    making.current = !!next.job;
     window.clearTimeout(timer.current);
     if (next.job) timer.current = window.setTimeout(() => void load(), 2000);
   }, [recordingKey, writingId]);
   useEffect(() => {
     setStatus(null);
+    making.current = false;
     setRequestFailed(false);
     void load();
     return () => window.clearTimeout(timer.current);
@@ -65,7 +73,7 @@ export function useVideoExport(recordingKey: string, writingId: string | undefin
     await authFetch(endpoint(recordingKey, writingId) + (what === 'failure' ? '&failure=1' : ''), { method: 'DELETE' }).catch(() => null);
     await load();
   }, [recordingKey, writingId, load]);
-  const fileUrl = useCallback(async (file: 'mp4' | 'srt') => {
+  const fileUrl = useCallback(async (file: 'mp4' | 'srt' | 'poster') => {
     if (!writingId) return null;
     const response = await authFetch(endpoint(recordingKey, writingId) + `&file=${file}&link=1`, { cache: 'no-store' }).catch(() => null);
     if (!response?.ok) return null;
@@ -73,6 +81,20 @@ export function useVideoExport(recordingKey: string, writingId: string | undefin
     return typeof body?.url === 'string' ? body.url : null;
   }, [recordingKey, writingId]);
   return { status, start, remove, fileUrl, requestFailed, lastOptions, refresh: load };
+}
+
+/** Puts a mark in front of the tab's title until the tab is looked at again. */
+function markTabDone(text: string) {
+  if (!document.hidden) return;
+  const mark = `\u2713 ${text} \u00b7 `;
+  if (document.title.startsWith(mark)) return;
+  document.title = mark + document.title;
+  const clear = () => {
+    if (document.hidden) return;
+    if (document.title.startsWith(mark)) document.title = document.title.slice(mark.length);
+    document.removeEventListener('visibilitychange', clear);
+  };
+  document.addEventListener('visibilitychange', clear);
 }
 
 const STAGE_PCT: Record<VideoJobState['stage'], number> = { queued: 0, opening: 2, recording: 5, encoding: 82, saving: 96 };
@@ -86,10 +108,19 @@ function minutes(seconds: number) {
 export function VideoExportCard({ status, canManage, title, shareKey, writingId, onRestart, onRemove, fileUrl }: {
   status: VideoStatus; canManage: boolean; title: string; shareKey: string; writingId: string;
   onRestart: () => void; onRemove: (what: 'cancel' | 'failure' | 'video') => void;
-  fileUrl: (file: 'mp4' | 'srt') => Promise<string | null>;
+  fileUrl: (file: 'mp4' | 'srt' | 'poster') => Promise<string | null>;
 }) {
   const { t } = useI18n();
   const [more, setMore] = useState(false);
+  const [poster, setPoster] = useState<string | null>(null);
+  const posterOf = status.video?.poster ? status.video.createdAt : '';
+  useEffect(() => {
+    setPoster(null);
+    if (!posterOf) return;
+    let live = true;
+    void fileUrl('poster').then(url => { if (live) setPoster(url); });
+    return () => { live = false; };
+  }, [posterOf, fileUrl]);
   const [notice, setNotice] = useState<'copied' | 'downloadFailed' | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { job, failure, video } = status;
@@ -109,6 +140,8 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
         <div className={rs.writingProgressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}
           aria-label={t('replay.video.making')}><span style={{ width: `${pct}%` }} /></div>
         <ol className={s.sections} aria-hidden="true">
+          {job.options.cover && <li data-state={job.stage === 'queued' ? undefined : job.stage === 'opening' ? 'now' : 'done'}>
+            {t('replay.video.openingCell')}</li>}
           {Array.from({ length: job.sections }, (_, i) => <li key={i}
             data-state={job.stage === 'queued' || job.stage === 'opening' ? undefined
               : job.stage !== 'recording' || i < job.section ? 'done' : i === job.section ? 'now' : undefined}>
@@ -141,15 +174,19 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
     if (url) window.location.assign(url);
     else setNotice('downloadFailed');
   };
+  const watchUrl = recordingReplayPath(shareKey, writingId) + '&view=video';
   const copyLink = async () => {
-    const url = window.location.origin + recordingReplayPath(shareKey, writingId) + '&view=video';
+    const url = window.location.origin + watchUrl;
     await navigator.clipboard.writeText(url).catch(() => undefined);
     setNotice('copied');
   };
   return <div className={rs.writingPdfStatus}>
     <div className={`${rs.writingProgress} ${s.done}`}>
       <div className={s.doneHead}>
-        <span className={s.thumb} data-look={video.options.look} aria-hidden="true"><Clapperboard /><small>{minutes(video.seconds)}</small></span>
+        {poster
+          ? <a className={s.thumb} data-poster href={watchUrl} target="_blank" rel="noreferrer" aria-label={t('replay.video.watch')} title={t('replay.video.watch')}>
+            <img src={poster} alt="" onError={() => setPoster(null)} /><i aria-hidden="true"><Play /></i><small>{minutes(video.seconds)}</small></a>
+          : <span className={s.thumb} data-look={video.options.look} aria-hidden="true"><Clapperboard /><small>{minutes(video.seconds)}</small></span>}
         <div>
           <strong title={title}>{t('replay.video.ready')}</strong>
           <p>{optionSummary(video.options, t)} · {(video.bytes / 1048576).toFixed(1)} MB</p>
@@ -213,6 +250,9 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
   const set = <K extends keyof VideoOptions>(key: K, value: VideoOptions[K]) => setOptions(current => ({ ...current, [key]: value }));
   const shown = sections[section];
   const slide = presentation.slides[section];
+  const kept = (i: number) => options.length === 'full' || highlights.has(i);
+  // Where the shown topic starts in the finished video, by the narration of the topics it keeps.
+  const startsAt = presentation.slides.slice(0, section).reduce((sum, item, i) => sum + (kept(i) ? item.seconds : 0), 0);
   const choose = <T extends string | number>(id: string, label: string, value: T, choices: readonly T[], name: (value: T) => string, onPick: (value: T) => void) =>
     <label htmlFor={id}>{label}
       <select id={id} value={String(value)}
@@ -235,13 +275,17 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
           {shown?.page ? <TopicIllustration stage page={shown.page} language={presentation.language} look={options.look} />
             : <span className={s.titleCard} data-look={options.look}><small>{String(section + 1).padStart(2, '0')}</small>{slide?.title}</span>}
           {options.captions === 'burn' && slide && <span className={s.cue}>{slide.narration.slice(0, 40)}</span>}
+          <span className={s.clock}>{kept(section)
+            ? t('replay.video.previewAt', { at: minutes(startsAt), total: minutes(seconds) })
+            : t('replay.video.previewSkipped')}</span>
         </div>
         <ol className={s.strip} aria-label={t('replay.video.sections')}>
           {presentation.slides.map((item, i) => <li key={i}>
             <button type="button" aria-current={i === section || undefined} title={item.title}
               data-skipped={options.length === 'short' && !highlights.has(i) || undefined}
-              style={{ flexGrow: Math.max(1, item.seconds) }} onClick={() => setSection(i)}>
+              data-look={options.look} style={{ flexGrow: Math.max(1, item.seconds) }} onClick={() => setSection(i)}>
               <span>{String(i + 1).padStart(2, '0')}</span>
+              <small>{item.title}</small>
             </button>
           </li>)}
         </ol>
