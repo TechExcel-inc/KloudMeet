@@ -195,6 +195,7 @@ export function ReplayWritingPanel({
   const [writings, setWritings] = useState<ReplayWriting[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [reloads, setReloads] = useState(0);
   const [requestFailed, setRequestFailed] = useState<boolean | WritingRequestError>(false);
   const [showIssues, setShowIssues] = useState(false);
   const issueId = useId();
@@ -436,7 +437,7 @@ export function ReplayWritingPanel({
       if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
-  }, [load, sharedWritingId]);
+  }, [load, sharedWritingId, reloads]);
 
   const hasSummary = writings.some(item => isSummaryLevel(item.type) && item.status !== 'FAILED');
   const shouldSuggest = !review && canCreate && !loading && !loadFailed && (chooser || !hasSavedWrite) && suggestions === undefined && !suggestionFailed;
@@ -1385,8 +1386,7 @@ export function ReplayWritingPanel({
           </div>
         ) : showingTranscript ? <button className={s.writingSwitch} type="button"
           onClick={() => setReadingTranscript(false)}>← {t('replay.write.suggestions')}</button>
-          : canCreate || transcriptEnabled ? <h2 className={s.suggestionsTitle}>{t('replay.write.suggestions')}</h2>
-          : <span className={s.muted}>{t('replay.write.noSaved')}</span>}
+          : <h2 className={s.suggestionsTitle}>{t(canCreate ? 'replay.write.suggestions' : 'replay.write.tab')}</h2>}
         {!showingTranscript && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onToggle={event => setActionsOpen(event.currentTarget.open)}
           onKeyDown={event => {
@@ -1890,6 +1890,13 @@ export function ReplayWritingPanel({
         </div>
       ) : (
         <div className={s.scroll + ' ' + s.writingContent}>
+          {!loading && !loadFailed && !hasSavedWrite && !canCreate && !current && (
+            <div className={s.writingEmpty}>
+              <span className={s.writingEmptyIcon}><Sparkles aria-hidden="true" /></span>
+              <h3>{t('replay.write.emptyTitle')}</h3>
+              <p>{t(hasTranscript ? 'replay.write.emptyViewer' : canEditWriting ? 'replay.write.noTranscript' : 'replay.write.emptyNoTranscript')}</p>
+            </div>
+          )}
           {!loading && !hasSavedWrite && transcriptEnabled && (
             <button type="button" className={s.writingSuggestionCard + ' ' + s.transcriptSuggestion}
               disabled={!transcript && !onGenerateTranscript} onClick={transcript ? openTranscript : onGenerateTranscript}>
@@ -1898,7 +1905,16 @@ export function ReplayWritingPanel({
                 <span>{t(transcriptRunning ? 'replay.transcribeRunning' : onGenerateTranscript ? 'replay.transcribeOpen' : 'replay.noTranscript')}</span>}
             </button>
           )}
-          {loadFailed && <p role="alert">{t('replay.write.loadFailed')}</p>}
+          {loadFailed && <div className={s.writingEmpty} role="alert">
+            <span className={s.writingEmptyIcon} data-tone="error"><X aria-hidden="true" /></span>
+            <h3>{t('replay.write.loadFailed')}</h3>
+            <p>{t('replay.write.loadFailedHint')}</p>
+            <button type="button" className={s.writingSwitch} onClick={() => {
+              setLoadFailed(false);
+              setLoading(true);
+              setReloads(n => n + 1);
+            }}>{t('replay.write.retry')}</button>
+          </div>}
           {current?.status === 'FAILED' && <>
             <p role="alert">{t('replay.write.failed')}</p>
             {canCreate && <button type="button" className={s.writingSwitch}
@@ -1906,7 +1922,7 @@ export function ReplayWritingPanel({
           </>}
           {canCreate && !hasSavedWrite && !loadFailed ? (
             !chooser && !draft && suggestionList()
-          ) : !current && !transcriptEnabled && (<p>{t(hasTranscript ? 'replay.write.emptyViewer' : 'replay.write.noTranscript')}</p>)}
+          ) : null}
         </div>
       )}
     </div>
