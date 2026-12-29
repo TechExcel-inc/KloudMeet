@@ -445,3 +445,54 @@ export function carryMarks(marks: readonly ReplayMark[], oldTitles: readonly str
   }
   return carried;
 }
+
+/** One annotation point on the end card (boards 11/13): its number, colour, picture and where on it the marks sit. */
+export type EndCardMark = {
+  n: number;
+  color: string;
+  label: string;
+  /** The screenshot the marks were drawn on, when there is one */
+  src?: string;
+  /** The marks' bounds on that picture, 0-1: left, top, right, bottom */
+  box?: [number, number, number, number];
+};
+
+/** Where a point's marks sit on their picture, padded a little; undefined when none carries a position. */
+export function frameBounds(elements: readonly ReplayMark[]): [number, number, number, number] | undefined {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0, seen = false;
+  for (const mark of elements) {
+    const values = [...(mark.points ?? []), ...(mark.path ?? [])];
+    for (let i = 0; i + 1 < values.length; i += 2) {
+      const x = values[i], y = values[i + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      seen = true;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  }
+  if (!seen) return undefined;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return [clamp(x0 - 0.04), clamp(y0 - 0.04), clamp(x1 + 0.04), clamp(y1 + 0.04)];
+}
+
+/**
+ * The end card's annotation points, in play order and numbered as the annotation panel numbers them;
+ * `pictureOf` finds the screenshot behind a stored frame, `labelOf` names a section.
+ */
+export function endCardMarks(
+  frames: readonly AnnotationFrame[],
+  pictureOf: (frame: string) => string | undefined,
+  labelOf: (section: number) => string,
+  limit = 6,
+): EndCardMark[] {
+  return frames.slice(0, limit).map((point, index) => {
+    const first = point.elements[0];
+    const src = first ? pictureOf(first.frame) : undefined;
+    return {
+      n: index + 1,
+      color: first?.color ?? '#5552D9',
+      label: labelOf(point.section),
+      ...(src ? { src, box: frameBounds(point.elements.filter(mark => mark.frame === first.frame)) } : {}),
+    };
+  });
+}

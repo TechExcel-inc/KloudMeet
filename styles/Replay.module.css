@@ -6693,6 +6693,11 @@
 .smartShot[data-transition='flip'] { animation: shot-flip 620ms cubic-bezier(0.6, 0, 0.3, 1) both; transform-origin: 50% 50%; }
 .smartShot[data-transition='iris'] { animation: shot-iris 640ms cubic-bezier(0.6, 0, 0.3, 1) both; }
 .smartShot[data-transition='flash'] { animation: shot-flash 640ms ease both; }
+/* Board 13: the window rises from below on a 3D tilt, with a deep shadow, then settles flat. */
+.smartShot[data-transition='tilt'] {
+  transform-origin: 50% 100%;
+  animation: shot-tilt 900ms cubic-bezier(0.65, 0, 0.35, 1) both;
+}
 .smartShot[data-transition='flash']::after {
   content: '';
   position: absolute;
@@ -6712,6 +6717,11 @@
   to { clip-path: circle(150% at var(--iris-x, 50%) var(--iris-y, 50%)); }
 }
 @keyframes shot-flash { 0%, 30% { opacity: 0; } 70%, 100% { opacity: 1; } }
+@keyframes shot-tilt {
+  from { opacity: 0; transform: perspective(1400px) rotateX(22deg) translateY(12%) scale(.86); box-shadow: 0 40px 80px rgb(0 0 0 / 55%); }
+  45% { opacity: 1; transform: perspective(1400px) rotateX(7deg) translateY(0) scale(.97); box-shadow: 0 30px 60px rgb(0 0 0 / 45%); }
+  to { transform: none; box-shadow: none; }
+}
 @keyframes shot-glow { 0% { opacity: 0; } 35% { opacity: .85; } 100% { opacity: 0; } }
 [data-motion='simple'] .smartShot[data-transition],
 [data-motion='off'] .smartShot[data-transition] { animation: smart-shot-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both; }
