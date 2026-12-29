@@ -1,0 +1,61 @@
+.bar, .chip, .bar button, .dialog header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bar {
+  max-width: 100%;
+  flex-wrap: wrap;
+  vertical-align: middle;
+  font: 500 13px var(--km-font);
+}
+.chip {
+  max-width: 100%;
+  background: var(--dash-surface);
+  border: 1px solid var(--dash-line-2);
+  border-radius: 22px;
+  padding: 0 8px;
+  gap: 2px;
+}
+.bar button {
+  cursor: pointer;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  padding: 6px 4px;
+  overflow-wrap: anywhere;
+  border-radius: 8px;
+}
+.bar strong, .bar .add { color: var(--dash-ink); }
+.bar button:hover { background: var(--dash-line); }
+.dialog {
+  width: min(390px, 92vw);
+  max-height: 72vh;
+  margin: auto;
+  background: var(--dash-surface);
+  color: var(--dash-ink);
+  padding: 20px;
+  border: 1px solid var(--dash-line-2);
+  border-radius: 18px;
+  font: 500 14px var(--km-font);
+  text-align: left;
+}
+.dialog::backdrop { background: rgb(4 6 24 / 60%); }
+.dialog header, .dialog .row {
+  width: 100%;
+  justify-content: space-between;
+}
+.dialog header { font-size: 18px; }
+.dialog p { margin: 8px 0 16px; color: var(--dash-muted); line-height: 1.5; }
+.dialog input {
+  width: 100%;
+  padding: 10px;
+  margin-bottom: 8px;
+  color: inherit;
+  border: 1px solid var(--dash-line-2);
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+}
+.dialog .row { padding: 12px 8px; }

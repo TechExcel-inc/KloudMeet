@@ -32,7 +32,7 @@ import {
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
-import { CalendarDays, CalendarPlus, ChevronDown, Copy, Globe, Hash, Keyboard, Link2, Lock, MessageSquare, Pencil, Shield, Trash2, User, UserPlus, Video, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronDown, Globe, Hash, Keyboard, Link2, Lock, MessageSquare, Pencil, Shield, Trash2, User, UserPlus, Video, X } from 'lucide-react';
 import { PersonalRoomIdDialog } from '@/lib/PersonalRoomIdDialog';
 import {
   isPersonalIdPromptVisible,
@@ -40,6 +40,7 @@ import {
   personalIdPromptKey,
   snoozePersonalIdPrompt,
 } from '@/lib/personalRoomId';
+import { MeetingRoomPicker, type HostRoom } from '../components/MeetingRoomPicker';
 import styles from '../../../styles/Home.module.css';
 import type { AuthUser, SignupStep } from '../types';
 import { KloudLogo } from '../components/KloudLogo';
@@ -88,6 +89,8 @@ type ListPlace = {
   page: number;
   pageSize: number;
   scope: MeetingListScope;
+  viewer?: string;
+  hosts?: number[];
   jump: Ymd | null;
   selected: number | null;
 };
@@ -105,7 +108,7 @@ function readListPlace(): ListPlace | null {
       scroll: Math.max(0, place.scroll),
       page: place.page,
       pageSize: typeof place.pageSize === 'number' && place.pageSize > 0 ? place.pageSize : 15,
-      scope: place.scope,
+      scope: place.scope, viewer: place.viewer, hosts: place.hosts,
       jump,
       selected: typeof place.selected === 'number' ? place.selected : null,
     };
@@ -144,14 +147,14 @@ function meetingWhen(m: {
   return latest;
 }
 
-function meetingsQuery(page: number, size: number, search: string, scope: MeetingListScope, jumpDay: Ymd | null = null): string {
+function meetingsQuery(page: number, size: number, search: string, scope: MeetingListScope, hosts: string, jumpDay: Ymd | null = null): string {
   const qs = new URLSearchParams({
     page: String(page),
     pageSize: String(size),
   });
   const term = search.trim();
   if (term) qs.set('search', term);
-  if (scope === 'hosted') qs.set('scope', 'hosted');
+  if (scope === 'hosted') qs.set(hosts ? 'hosts' : 'scope', hosts || 'hosted');
   const before = jumpBefore(jumpDay);
   if (before) qs.set('before', before);
   return qs.toString();
@@ -233,7 +236,30 @@ export function DashboardView({
   const [deleteLoading, setDeleteLoading] = useState(false);
   // meetingView removed — all meetings shown together
   const [searchQuery, setSearchQuery] = useState('');
-  const [meetingScope, setMeetingScope] = useState<MeetingListScope>('all');
+  const [meetingScope, setMeetingScope] = useState<MeetingListScope>('hosted');
+  const [roomIds, setRoomIds] = useState<number[]>([]);
+  const [teamRooms, setTeamRooms] = useState<HostRoom[]>([]);
+  const [roomsFailed, setRoomsFailed] = useState(false);
+  const self = Number(user.id);
+  const rooms = [
+    { id: self, name: user.displayName || user.username, roomId: personalRoomId },
+    ...teamRooms.filter(r => r.id !== self),
+  ];
+  const selectedRooms = roomIds.flatMap(id => rooms.filter(r => r.id === id));
+  const hosts = roomIds.join(',');
+  const loadRooms = useCallback(async () => {
+    try {
+      const response = await fetch('/api/account/meetings/rooms', {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      if (!response.ok) throw new Error();
+      const data: { rooms: HostRoom[] } = await response.json();
+      setTeamRooms(data.rooms);
+      setRoomIds(prev => prev.filter(id => data.rooms.some(room => room.id === id)));
+      setRoomsFailed(false);
+    } catch { setRoomsFailed(true); }
+  }, [user.token]);
+  useEffect(() => { void loadRooms(); }, [loadRooms]);
   const [inviteMenuRoomName, setInviteMenuRoomName] = useState<string | null>(null);
   // Row selection for click and keyboard (↑ ↓ Home End move, Enter runs the row's main action)
   const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(null);
@@ -248,6 +274,8 @@ export function DashboardView({
   useLayoutEffect(() => {
     const place = readListPlace();
     if (!place) return;
+    if (place.viewer && place.viewer !== String(user.id)) return;
+    if (Array.isArray(place.hosts) && place.hosts.every(Number.isInteger)) setRoomIds(place.hosts);
     savedList.current = place;
     setPage(place.page);
     setPageSize(place.pageSize);
@@ -379,7 +407,7 @@ export function DashboardView({
     const gen = ++meetingsFetchGenRef.current;
     setLoadingMeetings(true);
     const size = pageSizeRef.current;
-    const qs = meetingsQuery(currentPage, size, term, meetingScopeRef.current, jumpDateRef.current);
+    const qs = meetingsQuery(currentPage, size, term, meetingScopeRef.current, hosts, jumpDateRef.current);
     fetch(`/api/account/meetings?${qs}`, {
       headers: { Authorization: `Bearer ${userToken}` }
     })
@@ -409,7 +437,7 @@ export function DashboardView({
         listFetched.current = true;
         setLoadingMeetings(false);
       });
-  }, [userId, userToken]);
+  }, [userId, userToken, hosts]);
 
   useEffect(() => {
     fetchMeetings();
@@ -463,14 +491,14 @@ export function DashboardView({
       const qs = new URLSearchParams({ from: first.toISOString(), to: next.toISOString() });
       const term = searchQueryRef.current.trim();
       if (term) qs.set('search', term);
-      if (meetingScopeRef.current === 'hosted') qs.set('scope', 'hosted');
+      if (meetingScopeRef.current === 'hosted') qs.set(hosts ? 'hosts' : 'scope', hosts || 'hosted');
       return fetch(`/api/account/meetings/days?${qs}`, {
         headers: { Authorization: `Bearer ${userToken}` },
       })
         .then((res) => (res.ok ? res.json() : { dates: [] }))
         .then((d: { dates?: string[] }) => new Set((d.dates || []).map((iso) => toYmd(new Date(iso)))));
     },
-    [userToken],
+    [userToken, hosts],
   );
 
 
@@ -498,7 +526,7 @@ export function DashboardView({
         // The webhook can finish before sync, in which case updatedCount is zero.
         if (!disposed && gen === meetingsFetchGenRef.current && res.ok) {
           // Re-fetch meetings silently without setting loading state
-            const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
+            const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, hosts, jumpDateRef.current);
             return fetch(`/api/account/meetings?${qs}`, {
               headers: { Authorization: `Bearer ${userToken}` }
             })
@@ -517,7 +545,7 @@ export function DashboardView({
     }, 5000);
 
     return () => { disposed = true; clearInterval(intervalId); };
-  }, [userToken, dbMeetings, page, pageSize]);
+  }, [userToken, dbMeetings, page, pageSize, hosts]);
 
   // 有 Live 会议时每 30s 静默拉状态，只合并有变化的条目
   const hasLiveMeeting = dbMeetings.some((m) => m.isActive);
@@ -565,19 +593,20 @@ export function DashboardView({
     const intervalId = setInterval(() => {
       const ids = liveIdsRef.current;
       if (!ids) return;
-      fetch(`/api/account/meetings?ids=${ids}`, {
+      const gen = meetingsFetchGenRef.current;
+      fetch(`/api/account/meetings?ids=${ids}${meetingScope === 'hosted' && hosts ? '&hosts=' + hosts : ''}`, {
         headers: { Authorization: `Bearer ${userToken}` },
       })
         .then((res) => res.json())
         .then((d) => {
-          if (!d.meetings) return;
+          if (gen !== meetingsFetchGenRef.current || !d.meetings) return;
           setDbMeetings((prev) => mergeLiveStatus(prev, d.meetings));
         })
         .catch(console.error);
     }, 30000);
 
     return () => clearInterval(intervalId);
-  }, [userToken, hasLiveMeeting]);
+  }, [userToken, hasLiveMeeting, hosts, meetingScope]);
 
   useEffect(() => {
     if (!scheduledModalData?.scheduledFor) return;
@@ -1202,7 +1231,7 @@ export function DashboardView({
     const multiple = segments.length > 1;
     const expanded = segmentExpansion[m.id] ?? multiple;
     const toggleSegments = () => setSegmentExpansion(prev => ({ ...prev, [m.id]: !expanded }));
-    const isHost = m.createdByMemberId === user.id;
+    const isHost = m.createdByMemberId === self;
     const isLive = !!m.isActive;
     const canceled = m.status === 'CANCELED';
     const happened =
@@ -1293,7 +1322,7 @@ export function DashboardView({
       try {
         sessionStorage.setItem(LIST_PLACE, JSON.stringify({
           scroll: meetingListScrollRef.current?.scrollTop ?? 0,
-          page, pageSize, scope: meetingScope, jump: jumpDate, selected: m.id,
+          page, pageSize, scope: meetingScope, viewer: String(user.id), hosts: roomIds, jump: jumpDate, selected: m.id,
         } satisfies ListPlace));
       } catch { /* Storage may be unavailable. */ }
       router.push(replayPath(row));
@@ -1358,7 +1387,7 @@ export function DashboardView({
             <span className={`${styles.statusBadge} ${styles.rowTag}`} title={tx('dash.hostedBy', 'Host: {name}', { name: hostLabel })}>
               <User size={12} aria-hidden="true" />
               <span className={styles.srOnly}>{t('dash.host')}</span>
-              <span className={styles.rowTagText}>{hostLabel}</span>
+              <span className={styles.rowTagText}>{hostLabel}{m.createdByMember?.personalRoomId && ' · ' + m.createdByMember.personalRoomId}</span>
             </span>
           )}
           <span className={`${styles.statusBadge} ${styles.rowTag}`}>
@@ -1518,7 +1547,7 @@ export function DashboardView({
               <span className={styles.dashTitleName}>{user.displayName}</span>
               {greetingAfter}
             </h1>
-            <p className={styles.dashSummary}>
+            <div className={styles.dashSummary}>
               {todayLabel}
               {summaryParts.length > 0 && (
                 <>
@@ -1531,22 +1560,23 @@ export function DashboardView({
                   ))}
                 </>
               )}
-              {personalRoomId && (
-                <>
-                  <span className={styles.dashSummaryDot} aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className={styles.personalIdPill}
-                    onClick={() => copyPersonalRoomLink(personalRoomId)}
-                    title={tx('personalId.copyLinkTitle', 'Copy the link to your meeting ID')}
-                  >
-                    {tx('personalId.yourId', 'Your ID')}
-                    <b>{personalRoomId}</b>
-                    <Copy size={13} aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </p>
+              <span className={styles.dashSummaryDot} aria-hidden="true">·</span>
+              <MeetingRoomPicker rooms={rooms} selected={selectedRooms.length ? selectedRooms : [rooms[0]]}
+                reload={loadRooms} failed={roomsFailed} onCopy={copyPersonalRoomLink}
+                onChange={ids => {
+                  setRoomIds(ids);
+                  setMeetingScope('hosted');
+                  setPage(1);
+                  setJumpDate(null);
+                  setSearchQuery('');
+                  setSelectedMeetingId(null);
+                  meetingListScrollRef.current?.scrollTo(0, 0);
+                  if (hosts !== ids.join(',') || meetingScope !== 'hosted') {
+                    setDbMeetings([]);
+                    setTotalMeetings(0);
+                  }
+                }} />
+            </div>
           </div>
           <div className={styles.actionBar}>
             <div className={styles.joinGroup}>
@@ -1651,8 +1681,8 @@ export function DashboardView({
             {/* All meetings / hosted by me: the two filter choices as tabs */}
             <div className={styles.scopeTabs} role="group" aria-label={t('dash.filterShow')}>
               {([
-                ['all', 'dash.filterAll', 'dash.filterAllHint'],
-                ['hosted', 'dash.filterHosted', 'dash.filterHostedHint'],
+                ['hosted', roomIds.some(id => id !== self) ? 'rooms.meetings' : 'dash.filterHosted', 'rooms.hint'],
+                ['all', 'rooms.personal', 'dash.filterAllHint'],
               ] as const).map(([scope, labelKey, hintKey]) => {
                 const selected = meetingScope === scope;
                 return (
@@ -1962,7 +1992,7 @@ export function DashboardView({
                   }} 
                   className={`${styles.btn} ${styles.btnSm} ${styles.btnFill} ${styles.btnFlat}`}
                 >
-                  {scheduledModalData.createdByMemberId === user.id ? t('dash.startMeetingBtn') : t('anon.joinAnyway')}
+                  {scheduledModalData.createdByMemberId === self ? t('dash.startMeetingBtn') : t('anon.joinAnyway')}
                 </button>
               )}
             </div>
