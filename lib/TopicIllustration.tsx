@@ -1,5 +1,7 @@
 'use client';
 
+import { displayTopic, sentenceCase } from './replayTypography';
+
 import { Bug, CalendarDays, ChartColumn, Cloud, Code2, Database, FileText, Globe, KeyRound,
   Link2, ListChecks, MessageSquare, MonitorPlay, Paperclip, Play, Rocket, Server, Settings,
   ShieldCheck, Users, type LucideIcon } from 'lucide-react';
@@ -41,12 +43,13 @@ const rollable = (value: string) => /^\d{1,5}$/.test(value) ? Number(value) : un
 /** A topic page told from the section's own data, in one of four layouts (lib/topicPage.ts)
  * and one of five looks. Every word on it comes from the write: the narration, its decisions,
  * or a transcript line quoted as said. The playback clock controls emphasis, even after seeking. */
-export function TopicIllustration({ page, language, active, stage, enter, look = 'business' }: {
+export function TopicIllustration({ page: source, language, active, stage, enter, look = 'business' }: {
   page: TopicPage; language: string; active?: number; stage?: boolean;
   /** Set on the replay stage when playback reaches this topic: the page builds itself up once. */
   enter?: '';
   look?: TopicLook;
 }) {
+  const page = displayTopic(source, language);
   const label = (key: string) => presentationLabel(language, key);
   const Main = symbolFor(page.title, symbolFor(page.points.join(' '), MessageSquare));
   const theme = [Cloud, Database, Server, Globe, Link2].includes(Main) ? 'teal'
@@ -67,7 +70,7 @@ export function TopicIllustration({ page, language, active, stage, enter, look =
   const activeSize = language === 'en' ? Math.min(8, Math.max(3.9, 28 / Math.sqrt(activeText.length))) : undefined;
   const stops = page.points.length === 2 ? [0, 2] : [0, 1, 2];
   const dots = roll && roll <= 100 ? roll : 0;
-  return <span role="img" className={stage ? s.stage : s.picture} data-look={look} data-layout={layout}
+  return <span role="img" lang={language} className={stage ? s.stage : s.picture} data-look={look} data-layout={layout}
     data-arrange={bento ? 'bento' : route ? 'route' : undefined}
     data-theme={theme} data-enter={enter}
     aria-label={[label('replay.write.topicImage'), page.title, ...said].filter(Boolean).join(' · ')}>
@@ -177,7 +180,7 @@ export function TopicPreview({ page, language, onPlay, onSeek, active, full, loo
   const image = <TopicIllustration page={page} language={language} active={active} look={look}/>;
   return <>
     {page.pages.map(({ page: n, sec, phrase }) => {
-      const title = 'LiveDoc · ' + n + (phrase ? ' · ' + phrase : '') + ' · ' + clock(sec);
+      const title = 'LiveDoc · ' + n + (phrase ? ' · ' + sentenceCase(phrase, language) : '') + ' · ' + clock(sec);
       return onSeek ? <button key={sec} type="button" className={s.pageLink} onClick={() => onSeek(sec)}
         title={t('replay.present.jump', { time: clock(sec) })}><FileText size={15} />{title}</button>
         : <span key={sec} className={s.pageLink}><FileText size={15}/>{title}</span>;

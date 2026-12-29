@@ -652,3 +652,41 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
   line-height: 1.16;
   letter-spacing: normal;
 }
+
+/* English lists use the cover typeface and a stable measure. Let the marker
+   and ink carry emphasis without moving the next line when speech advances. */
+:is(.stage, .picture):lang(en)[data-look='business'] {
+  font-family: var(--km-font, system-ui), sans-serif;
+  font-optical-sizing: auto;
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .topic {
+  font-size: calc(var(--u) * 2.65);
+  line-height: 1.2;
+  letter-spacing: -.015em;
+  font-weight: 700;
+  white-space: normal;
+  text-wrap: balance;
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .list {
+  gap: calc(var(--u) * 2.2);
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .list .item {
+  font-size: calc(var(--u) * 3.85);
+  font-weight: 650;
+  line-height: 1.23;
+  letter-spacing: -.018em;
+  align-items: flex-start;
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .list .mark {
+  margin-top: .28em;
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .itemText {
+  text-wrap: balance;
+  -webkit-line-clamp: 2;
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='now'] .itemText {
+  color: var(--tone);
+}
+:is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='next'] {
+  opacity: .64;
+}

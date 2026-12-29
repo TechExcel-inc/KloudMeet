@@ -1,5 +1,7 @@
 'use client';
 
+import { sentenceCase } from './replayTypography';
+
 import { TopicPreview } from './TopicIllustration';
 import { CheckedReplayImage } from './CheckedReplayImage';
 import { Fragment, useLayoutEffect, useRef, useState } from 'react';
@@ -84,10 +86,12 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
     )}</CheckedReplayImage>;
   }
 
+  const show = (text: string) => sentenceCase(text, doc.language);
+
   /** A block's text, with the sentence being read marked. */
   function readable(block: Extract<WritingBlock<ViewShot>, { kind: 'text' | 'item' }>, at: number, reading: PlaybackCue | null) {
-    if (reading?.block !== at) return block.text;
-    const lines = blockSentences(block);
+    if (reading?.block !== at) return show(block.text);
+    const lines = blockSentences({...block, text: show(block.text)});
     return lines.map((line, index) => <Fragment key={index}>
       {index > 0 && !/[　-鿿＀-￯]$/.test(lines[index - 1]) && ' '}
       {index === reading.sentence ? <mark data-reading="" className={s.docPlayMark}>{line}</mark> : line}
@@ -112,7 +116,7 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
       if (block.kind === 'image') out.push(figure(block, index, reading));
       else out.push(start !== null && onSeek ? (
         <button key={index} type="button" className={s.writingPlayText} title={t('replay.jumpHere')}
-          onClick={() => onSeek(start)}>{block.text}</button>
+          onClick={() => onSeek(start)}>{show(block.text)}</button>
       ) : <p key={index} className={s.writingPlayText}>{readable(block, index, reading)}</p>);
     });
     flush();
@@ -134,8 +138,8 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
               data-reading-section={reading ? '' : undefined}>
               <div className={s.writingPlayHead}>
                 <Heading>{start !== null && onSeek ? (
-                  <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek(start)}>{section.title}</button>
-                ) : section.title}</Heading>
+                  <button type="button" title={t('replay.jumpHere')} onClick={() => onSeek(start)}>{show(section.title)}</button>
+                ) : show(section.title)}</Heading>
                 {time && (start !== null && onSeek ? <button type="button" className={s.writingPlayTime}
                   onClick={() => onSeek(start)}>{time}</button> : onPlaySection && section.blocks.some(block => block.kind !== 'image') ? <button type="button"
                   className={s.writingPlayTime} title={t('replay.write.playSection')} onClick={() => onPlaySection(section.index)}>{time}</button>

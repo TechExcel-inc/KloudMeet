@@ -1,5 +1,7 @@
 'use client';
 
+import { displayPhrases, sentenceCase } from './replayTypography';
+
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
 import { CheckedReplayImage } from './CheckedReplayImage';
 import { TopicIllustration, TopicPreview } from './TopicIllustration';
@@ -140,10 +142,14 @@ export function SmartPlay({
   const kept = useMemo(() => render?.length === 'short' ? highlightSections(slides)
     : slides.map((_, index) => index), [render, slides]);
   const nextSection = (index: number) => kept.find(item => item > index) ?? -1;
+  const show = (text: string) => sentenceCase(text, presentation.language);
   const scripts = useMemo(() => slides.map(replayScript), [slides]);
+  const labels = useMemo(() => slides.map((part, i) =>
+    displayPhrases(part.narration, scripts[i].phrases, presentation.language)),
+    [slides, scripts, presentation.language]);
   const workflow = useMemo(() => workflowTrack(slide, scripts[selection.index]), [slide, scripts, selection.index]);
   const labelFor = (key: string) => presentationLabel(presentation.language, key);
-  const topic = topicText(slide.title, slide.attribution?.name ?? slide.speaker);
+  const topic = show(topicText(slide.title, slide.attribution?.name ?? slide.speaker));
   // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
   // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
   const viewed = useMemo(() => viewShots(shots), [shots]);
@@ -450,7 +456,7 @@ export function SmartPlay({
   const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
   const marked = drawing.active.length || lineMarks.length || plan?.ink.length || cue?.box;
   const poster = cover && !drawing.editing && (sectionElapsed === 0 || (!marked && line === 0))
-    ? replayCoverText(presentation.title, topic) : null;
+    ? replayCoverText(show(presentation.title), topic) : null;
   const box = (!render || render.marks) && matched && cue?.shot && shot.id === cue.shot && !plan && !poster && !drawing.editing && !drawing.active.length && motionLevel !== 'off' ? cue.box : undefined;
   // Leave the controls around a highlighted item visible, even for a very small label.
   const contextBox: typeof box = box && [box[0]-.22,box[1]-.22,box[2]+.22,box[3]+.22];
@@ -571,12 +577,13 @@ export function SmartPlay({
     else if (audio.current) playMedia(audio.current);
   }
 
-  const cueText = phrase?.text.trimEnd() ?? '';
+  const cueText = labels[selection.index][phraseIndex]?.trimEnd() ?? '';
   const cueSaid = phrase ? tokens.slice(phrase.first, cueIndex + 1).join('').length : 0;
-  const cueShown = cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText;
+  const stripped = cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText;
+  const cueShown = stripped !== cueText ? show(stripped) : cueText;
   // Words already read stand out; those still to come wait in dim.
   const cueParts = (() => {
-    const said = captionSaid(cueText, cueShown, cueSaid);
+    const said = captionSaid(cueText, stripped, cueSaid);
     const parts = tintCaption(cueShown, plan ? lineMarks.map(mark => ({ label: mark.label, color: markColor(plan, mark) })) : []);
     const out: { text: string; color?: string; ahead: boolean }[] = [];
     let at = 0;
@@ -676,7 +683,7 @@ export function SmartPlay({
             {page && motionLevel !== 'off' && !drawing.editing && !recap && (
               <div key={page.frame + (localizedNote || '')} className={s.sceneNote}>
                 <FileText size="1em" aria-hidden="true" /> {page.frame.split(':').pop()}
-                {localizedNote ? ' · ' + localizedNote : cue?.page && page.frame.endsWith(':'+cue.page) && cue.phrase && ' · ' + cue.phrase}
+                {localizedNote ? ' · ' + show(localizedNote) : cue?.page && page.frame.endsWith(':'+cue.page) && cue.phrase && ' · ' + cue.phrase}
               </div>
             )}
           </div>
@@ -696,7 +703,7 @@ export function SmartPlay({
           <small>{labelFor('replay.write.workflow')}</small>
           <strong>{topic}</strong>
           <div>{diagram.map((step,i)=><span key={i} data-active={i===activeStep}>
-            <b>{String(i+1).padStart(2,'0')}</b>{step}
+            <b>{String(i+1).padStart(2,'0')}</b>{show(step)}
           </span>)}</div>
         </div> : shot && readyShotUrl ? (
           <SmartShotStage key={`${selection.index}:${shotKey}`} src={readyShotUrl} alt={t('replay.write.screenshot')}
@@ -708,7 +715,7 @@ export function SmartPlay({
         ) : null}
         {matched && localizedNote && !poster && !drawing.editing && !recap && !lineMarks.length && (
           <div key={shotKey + ':' + localizedNote} className={s.sceneNote}
-            style={box && box[1] < .24 ? {top:'auto', bottom:'22%'} : undefined}>{localizedNote}</div>
+            style={box && box[1] < .24 ? {top:'auto', bottom:'22%'} : undefined}>{show(localizedNote)}</div>
         )}
         {poster && <div className={s.openingPoster} data-enter={enter}>
           <div className={s.posterArt} aria-hidden="true">
@@ -729,9 +736,9 @@ export function SmartPlay({
           {showPlay && <ReplayPlayButton onPlay={toggle} />}
         </> :
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
-            excerpt={summaryText || slide.narration || slide.bullets?.[0]?.text}
-            decision={slide.decisions?.length === 1 ? slide.decisions[0] : undefined}
-            todo={slide.todos?.length === 1 ? slide.todos[0] : undefined}>
+            excerpt={show(summaryText || slide.narration || slide.bullets?.[0]?.text || '')}
+            decision={slide.decisions?.length === 1 ? show(slide.decisions[0]) : undefined}
+            todo={slide.todos?.length === 1 ? show(slide.todos[0]) : undefined}>
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
         )}
@@ -740,7 +747,7 @@ export function SmartPlay({
         {stageFrame && drawing.layer}
         {!drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
-            {cueName && (!brief || recap) && !cueShown.includes(cueName) && <span className={s.cueWho}>{cueName}</span>}
+            {cueName && (!brief || recap) && !cueShown.toLowerCase().includes(cueName.toLowerCase()) && <span className={s.cueWho}>{show(cueName)}</span>}
             {plan && lineMarks.map(mark => (
               <span key={mark.id} className={s.smartCueBadge} style={{ background: markColor(plan, mark) }}>{markNumber(plan, mark)}</span>
             ))}
@@ -759,7 +766,7 @@ export function SmartPlay({
           && (intro || sectionElapsed >= 3) && <SpeakerPlate key={'speaker' + cueName} name={cueName} />}
         {recap && (
           <TopicRecap key={'recap' + selection.index + ':' + selection.revision} heading={labelFor('replay.motion.recap')}
-            decisions={slide.decisions ?? []} todos={slide.todos ?? []}
+            decisions={(slide.decisions ?? []).map(show)} todos={(slide.todos ?? []).map(show)}
             decisionLabel={labelFor((slide.decisions?.length ?? 0) === 1 ? 'replay.motion.decision' : 'replay.motion.decisions')}
             todoLabel={labelFor((slide.todos?.length ?? 0) === 1 ? 'replay.motion.todo' : 'replay.motion.todos')} />
         )}
@@ -803,7 +810,7 @@ export function SmartPlay({
         const active = index === selection.index;
         const speakers = writeChapters[index]?.speaker ? writeChapters[index].speaker.split(', ') : part.speaker ? [part.speaker] : [];
         // The speaker has a row of its own, so "name: question" titles keep only the question.
-        const title = withoutLeadingName(part.title, speakers);
+        const title = show(withoutLeadingName(part.title, speakers));
         return (
           <section key={index} ref={active ? activeText : undefined} aria-current={active || undefined}>
             <button type="button" className={s.writingPlayTime}
@@ -823,7 +830,7 @@ export function SmartPlay({
               return script.phrases.map((phrase, position) => {
                 const highlighted = active && position === phraseIndex;
                 // Keep trailing whitespace outside the button so phrases can wrap naturally.
-                const label = phrase.text.trimEnd();
+                const label = labels[index][position].trimEnd();
                 covered += phrase.text.replace(/\s/g, '').length;
                 // The screenshots that belong after the text read so far; the last phrase takes any left over.
                 const from = placed;

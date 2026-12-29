@@ -1,5 +1,7 @@
 'use client';
 
+import { sentenceCase } from './replayTypography';
+
 import { WritingPortraitPicker } from './WritingPortraitPicker';
 
 import { connectReplayChecks } from './replayProductChecks';
@@ -1848,7 +1850,7 @@ export function ReplayWritingPanel({
           </details>}
           {current.presentation?.writingAssistant && assistantIds.includes(current.presentation.writingAssistant) &&
             <span className={s.muted}><Sparkles size={14} aria-hidden="true" /> {assistantNames[current.presentation.writingAssistant]}</span>}
-          {current.description && <p className={s.muted}>{current.description}</p>}
+          {current.description && <p className={s.muted}>{sentenceCase(current.description, current.presentation.language)}</p>}
           {current.pdf && <div className={s.writingPdfAttachment}>
             <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel} onClick={() => {
               if (current.pdf) openPdf(current.pdf);
