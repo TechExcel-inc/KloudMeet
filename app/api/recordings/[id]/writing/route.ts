@@ -428,7 +428,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         if (body.portraitRef != null && !await ownsWritingPortrait(loaded.memberId, body.portraitRef)) {
           return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
         }
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, body.portraitRef ? loaded.memberId : body.portraitRef === null ? null : undefined);
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, body.portraitRef ? loaded.memberId : body.portraitRef === null ? null : undefined, body.rebuildTranslation === true);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);

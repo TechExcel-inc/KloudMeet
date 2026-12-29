@@ -109,6 +109,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   portraitRef?: string | null;
   language: WritingLanguage;
   languages?: string[];
+  rebuildTranslation?: boolean;
   minutes: WritingLength | 'auto';
   custom?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
@@ -819,7 +820,7 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, languages: entry.languages }
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
               combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
@@ -1776,6 +1777,10 @@ export function ReplayWritingPanel({
             {(draft.mode === 'edit' || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate') &&
               <WritingPortraitPicker key={draft.id} value={draft.portraitRef ?? null}
                 onChange={portraitRef => setDraft({ ...draft, portraitRef })} />}
+            {draft.mode === 'edit' && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
+              <label><span><input type="checkbox" checked={!!draft.rebuildTranslation}
+                onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /> {t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
+            )}
             {draft.mode === 'edit' ? <PlaybackLanguages languages={draft.languages ?? []}
               onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode !== 'delete' && draft.mode !== 'apply' && (
               <label>{t('replay.write.language')}

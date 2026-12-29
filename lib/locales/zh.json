@@ -1,4 +1,5 @@
 {
+  "replay.write.rebuildTranslation": "从原文重新生成{language}幻灯片和旁白",
   "rooms.label": "会议室：",
   "rooms.switch": "切换会议室",
   "rooms.add": "添加会议室",

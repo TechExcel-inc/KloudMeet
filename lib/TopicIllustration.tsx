@@ -72,7 +72,7 @@ export function TopicIllustration({ page, language, active, stage, enter, look =
     <span className={s.backdrop} aria-hidden="true" />
     <span className={s.sheet}>
       {(layout !== 'quote' || decision) && <span className={s.head}>
-        <span className={s.topic}>{page.title}</span>
+        <span className={s.topic} data-wrap={language === 'en' && page.title.length > 34 || undefined}>{page.title}</span>
       </span>}
       {layout === 'figure' && figure && <span className={s.figure}>
         <span className={s.dial}>

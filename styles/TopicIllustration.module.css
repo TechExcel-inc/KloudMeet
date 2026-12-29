@@ -642,3 +642,13 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
 
 /* In the AI Write text the playing topic already has an accent bar; the picture needs no second one. */
 .alternative .picture[data-look='business'] .backdrop::before { display: none; }
+
+/* Leave room for longer English headings in the stage and its smaller preview. */
+:is(.stage, .picture)[data-look] .head .topic[data-wrap] {
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  font-size: calc(var(--u) * 2.35);
+  line-height: 1.16;
+  letter-spacing: normal;
+}

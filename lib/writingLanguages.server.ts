@@ -22,6 +22,7 @@ export async function editLanguages(
   requested: unknown,
   portraitRef?: string | null,
   portraitOwner?: number | null,
+  rebuildTranslation = false,
 ) {
   if (
     !Array.isArray(requested) ||
@@ -58,7 +59,9 @@ export async function editLanguages(
   }
   const prior = family(await read());
   if (prior.some((x) => x.item.status === 'GENERATING')) return new Response(null, { status: 409 });
-  const usable = prior.filter(({item}) => !item.editionOf || !item.presentation || !needsTranslation(item.presentation));
+  const refresh = rebuildTranslation && source.editionOf ? editionLanguage(source) : null;
+  const usable = prior.filter(({item, lang}) =>
+    !item.editionOf || (!refresh || lang !== refresh) && (!item.presentation || !needsTranslation(item.presentation)));
   const original = prior.find(x => x.row.id === editionOf)?.item.presentation ?? presentation;
   const chosen = languages.map(
     (lang) =>

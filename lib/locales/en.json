@@ -1,4 +1,5 @@
 {
+  "replay.write.rebuildTranslation": "Regenerate {language} slides and narration from the original",
   "rooms.label": "Meeting Room:",
   "rooms.switch": "Switch room",
   "rooms.add": "Add room",

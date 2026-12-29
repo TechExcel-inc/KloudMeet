@@ -1,4 +1,5 @@
 {
+  "replay.write.rebuildTranslation": "원본에서 {language} 슬라이드와 내레이션 다시 생성",
   "rooms.label": "회의실:",
   "rooms.switch": "회의실 전환",
   "rooms.add": "회의실 추가",

@@ -103,3 +103,11 @@ it('replaces a mislabeled edition only after successful generation', async () =>
   await mocks.after.mock.calls[0][0]();
   expect(mocks.generate.mock.calls[0][5]).toMatchObject({language:'zh',disableAfterSuccess:['b']});
 });
+it('can explicitly rebuild one translation from the original while keeping the current version until success', async () => {
+  mocks.findMany.mockResolvedValue([original, translated]);
+  await editLanguages(recording, 1, translated, { name:'Demo', description:'' }, 'marin', ['en','zh'], null, null, true);
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.generate.mock.calls[0][5]).toMatchObject({
+    language:'zh', edit:{presentation:original.content}, disableAfterSuccess:['b'],
+  });
+});

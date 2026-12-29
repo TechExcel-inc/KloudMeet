@@ -1,4 +1,5 @@
 {
+  "replay.write.rebuildTranslation": "原文から{language}のスライドとナレーションを再生成",
   "rooms.label": "会議室：",
   "rooms.switch": "会議室を切り替える",
   "rooms.add": "会議室を追加",
