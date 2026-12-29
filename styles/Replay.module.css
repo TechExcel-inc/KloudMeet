@@ -4246,6 +4246,117 @@
   gap: 8px;
 }
 
+/* Kloud Pilot Setup reads as one calm summary: a soft details card with hairline rows,
+   the connection as a status pill, and the actions without a rule above them. */
+.eadPilotDialog .writingChooser {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px 20px;
+}
+
+.eadPilotDialog .writingDialogHeader {
+  margin: -2px -6px 0 0;
+}
+
+.eadPilotDialog .writingDialogHeader h2 {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -.01em;
+}
+
+.eadPilotDialog .writingDialogHeader .iconBtn {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--km-radius-pill);
+  background: transparent;
+}
+
+.eadPilotDialog .writingDialogHeader .iconBtn:hover {
+  background: color-mix(in srgb, var(--km-text) 8%, transparent);
+  color: var(--km-text);
+}
+
+.eadPilotDialog .writingDialogHeader .iconBtn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.eadPilotDialog .eadPilotDetail {
+  margin: 0;
+}
+
+.eadPilotDialog .eadPilotSetupDetails {
+  gap: 0;
+  margin: 0;
+  padding: 2px 16px;
+  border-color: color-mix(in srgb, var(--km-text) 8%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--km-text) 3%, transparent);
+}
+
+.eadPilotDialog .eadPilotSetupDetails div {
+  align-items: center;
+  min-height: 40px;
+}
+
+.eadPilotDialog .eadPilotSetupDetails div + div {
+  border-top: 1px solid color-mix(in srgb, var(--km-text) 7%, transparent);
+}
+
+.eadPilotDialog .eadPilotSetupDetails dt {
+  font-size: 13.5px;
+}
+
+.eadPilotDialog .eadPilotSetupDetails dd {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.eadPilotDialog .eadPilotSetupDetails dd[data-connected] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: var(--km-radius-pill);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  font-size: 12.5px;
+}
+
+.eadPilotDialog .eadPilotSetupDetails dd[data-connected]::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.eadPilotDialog .writingActions {
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.eadPilotDialog .writingActions .replayBtn {
+  min-height: 38px;
+  padding: 0 16px;
+  border-color: var(--km-border);
+  border-radius: var(--km-radius-sm);
+  background: transparent;
+  font-size: 14px;
+}
+
+.eadPilotDialog .writingActions .replayBtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--km-text) 6%, transparent);
+}
+
+:global(html[data-theme='dark']) .eadPilotDialog .eadPilotSetupDetails dd[data-connected] {
+  color: #91e0ad;
+}
+
 /* ── AI Play over the Markdown page (lib/MarkdownWritingPage.tsx) ───────────── */
 .docPlayPage {
   padding-top: 80px;
