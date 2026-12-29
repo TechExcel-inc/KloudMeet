@@ -5432,7 +5432,6 @@
   background: color-mix(in srgb, var(--km-primary) 8%, var(--km-surface));
 }
 /* The suggestion already launches transcription while the reading panel is open. */
-.page:has(.transcriptSuggestion:enabled) > [data-transcribe-launcher] { display: none; }
 .transcriptSuggestion:disabled { cursor: default; }
 .transcriptSuggestion span { color: var(--km-text-muted); font-size: 12px; }
 .meetingInfoDialog[open] {
