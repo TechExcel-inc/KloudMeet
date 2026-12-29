@@ -10,6 +10,7 @@ import {
   type WritingLanguage,
   type WritingVoice,
 } from './replayWriting';
+import { needsTranslation } from './localizedReplay';
 import { editionLanguage, writingFamily } from './writingEditions';
 
 export async function editLanguages(
@@ -57,10 +58,12 @@ export async function editLanguages(
   }
   const prior = family(await read());
   if (prior.some((x) => x.item.status === 'GENERATING')) return new Response(null, { status: 409 });
+  const usable = prior.filter(({item}) => !item.editionOf || !item.presentation || !needsTranslation(item.presentation));
+  const original = prior.find(x => x.row.id === editionOf)?.item.presentation ?? presentation;
   const chosen = languages.map(
     (lang) =>
-      prior.find((x) => x.lang === lang && x.row.status === 'READY') ??
-      prior.find((x) => x.lang === lang && x.row.status === 'LANGUAGE_OFF' && x.item.presentation),
+      usable.find((x) => x.lang === lang && x.row.status === 'READY') ??
+      usable.find((x) => x.lang === lang && x.row.status === 'LANGUAGE_OFF' && x.item.presentation),
   );
   const enabled = chosen.flatMap((x) => (x ? [x.row.id] : []));
   const disabled = prior
@@ -111,7 +114,7 @@ export async function editLanguages(
       });
     if (enabled.length) {
       await setStatus(enabled, 'READY');
-      await setStatus(disabled, 'LANGUAGE_OFF');
+      await setStatus(disabled.filter(id => !prior.some(x => x.row.id === id && jobs.some(j => j.language === x.lang))), 'LANGUAGE_OFF');
     }
     const retries = prior
       .filter((x) => x.item.status === 'FAILED' && jobs.some((j) => j.language === x.lang))
@@ -152,7 +155,7 @@ export async function editLanguages(
               editionOf,
               portraitRef: portrait ?? undefined,
               portraitOwner: owner,
-              disableAfterSuccess: enabled.length ? undefined : disabled,
+              disableAfterSuccess: enabled.length ? prior.filter(x => x.lang === language && disabled.includes(x.row.id)).map(x => x.row.id) : disabled,
               auto: false,
               fromPrompt: false,
               language,
@@ -160,7 +163,7 @@ export async function editLanguages(
               product: source.product,
               suggestedTopic: source.suggestedTopic,
               edit: {
-                presentation,
+                presentation: original,
                 description: details.description,
                 originalPrompt: source.prompt,
               },

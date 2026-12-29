@@ -326,6 +326,8 @@ export function SmartPlay({
   const block = spoken ? blocks[spoken.block] : undefined;
   const excerpt = phrase?.passage ?? (spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined);
   const cue = passageCue(slide.visualCues, slide.narration, progress, excerpt ?? '');
+  const localizedNote = presentation.localized && motionLevel !== 'off'
+    ? cue?.phrase || (focusPoint != null && illustration?.points[focusPoint]) || topic : undefined;
   const from = writingSourceSeconds(slide, ends[line - 1] ?? 0);
   const to = writingSourceSeconds(slide, ends[line] ?? 1);
   const moment = writingSourceSeconds(slide, progress);
@@ -672,9 +674,9 @@ export function SmartPlay({
             {page && <div style={{position:'absolute',left:page.left*100+'%',top:page.top*100+'%',
               width:page.width*100+'%',height:page.height*100+'%',pointerEvents:'none'}}>{drawing.layer}</div>}
             {page && motionLevel !== 'off' && !drawing.editing && !recap && (
-              <div key={page.frame} className={s.sceneNote}>
+              <div key={page.frame + (localizedNote || '')} className={s.sceneNote}>
                 <FileText size="1em" aria-hidden="true" /> {page.frame.split(':').pop()}
-                {cue?.page && page.frame.endsWith(':'+cue.page) && cue.phrase && ' · ' + cue.phrase}
+                {localizedNote ? ' · ' + localizedNote : cue?.page && page.frame.endsWith(':'+cue.page) && cue.phrase && ' · ' + cue.phrase}
               </div>
             )}
           </div>
@@ -704,6 +706,10 @@ export function SmartPlay({
               {drawing.layer}</>} clock={drawing.editing ? undefined : clock}
             plan={plan} line={line} focus={focus} paused={!playing || buffering} />
         ) : null}
+        {matched && localizedNote && !poster && !drawing.editing && !recap && !lineMarks.length && (
+          <div key={shotKey + ':' + localizedNote} className={s.sceneNote}
+            style={box && box[1] < .24 ? {top:'auto', bottom:'22%'} : undefined}>{localizedNote}</div>
+        )}
         {poster && <div className={s.openingPoster} data-enter={enter}>
           <div className={s.posterArt} aria-hidden="true">
             <OpeningIllustration presentation={presentation} preview={opening.preview} onFailed={opening.reject} />

@@ -37,7 +37,7 @@ const original = {
 const translated = {
   ...original,
   id: 'b',
-  content: { language: 'zh', type: 'recap', editionOf: 'a' },
+  content: { language: 'zh', type: 'recap', editionOf: 'a', title: '演示', slides: [{title:'演示', narration:'今天介绍新功能。'}] },
 };
 const other = { ...original, id: 'other' };
 const save = (languages: string[]) =>
@@ -94,4 +94,12 @@ it('rejects simultaneous edits without duplicating generation', async () => {
   mocks.findMany.mockResolvedValueOnce([original]).mockResolvedValueOnce([original, translated]);
   await expect(save(['zh'])).rejects.toThrow('Language selection changed');
   expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it('replaces a mislabeled edition only after successful generation', async () => {
+  mocks.findMany.mockResolvedValue([original, {...translated, content:{...translated.content,
+    slides:[{title:'Demo', narration:'The product team reviewed the latest updates to the feature today.'}]}}]);
+  expect(await save(['en','zh'])).toMatchObject({pending:true});
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.generate.mock.calls[0][5]).toMatchObject({language:'zh',disableAfterSuccess:['b']});
 });

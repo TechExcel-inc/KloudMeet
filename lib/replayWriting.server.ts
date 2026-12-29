@@ -2,7 +2,10 @@ import { pageDirection } from './topicPage';
 import { draftAssistant } from './writingImprovements';
 import { summaryDirection } from './replayScenes';
 import { openingDirection, readOpening } from './openingFrame';
-import { reuseEditionVisuals, withEditionVisuals } from './editionVisuals';
+import { localizeReplay } from './localizedReplay';
+import { loadReplaySpokenNames } from './replaySpokenNames.server';
+import { prepareSmartPlayVoice } from './smartPlayNarration.server';
+import { withEditionVisuals } from './editionVisuals';
 import { retireSummaryEditions } from './summaryEditions.server';
 import { forwardTopics } from './replayFlow';
 import { applySpokenHints, corrections } from './writingImprovements';
@@ -339,21 +342,22 @@ export async function generateReplayWriting(
     // the meeting, and the parts' sections are put together in order.
     const parts = options.auto || previous ? 1 : Math.ceil(minutes / WRITING_PART_MINUTES);
     const tokenBudget = minutes <= 1 ? 1400 : minutes <= 3 ? 2200 : minutes <= 5 ? 3200 : minutes <= 10 ? 5500 : 8100;
-    const draft = options.pilotDraft ? { raw: options.pilotDraft } : parts > 1
+    const translated = options.edit && languagePreference !== 'auto' &&
+      (options.editionOf || options.edit.presentation.language !== language)
+      ? await localizeReplay(options.edit.presentation, options.edit.description, language, lines, callSummaryAI)
+      : undefined;
+    const draft = translated ? { raw: {} } : options.pilotDraft ? { raw: options.pilotDraft } : parts > 1
       ? await writeInParts(system, lines, parts, minutes, (partLines, note) =>
         `${options.productContext ?? ''}\nVerified attendee roster: ${JSON.stringify(attendeeTokens)}\nMeeting: ${JSON.stringify(title)}\nWriting brief: ${JSON.stringify({ name, description })}\n${note}\nTranscript:\n${writingTranscript(partLines, 55_000, true)}`)
       : await callSummaryAI(system, prompt, options.auto ? 8100 : tokenBudget);
-    let presentation = buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
+    let presentation = translated?.presentation ?? buildReplayWriting(draft.raw, lines, name || title, true, language, options.improveVisuals);
     if (!presentation) throw new Error('AI returned no usable recap');
     const route = draftAssistant(options.pilotDraft, options.pilotRoute);
     if (route) presentation.writingAssistant = route;
-    if (summary) {
+    if (summary && !translated) {
       presentation.slides = forwardTopics(presentation.slides, lines);
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);
       if (opening) presentation.openingFrame = opening;
-    }
-    if (options.editionOf && options.edit) {
-      presentation = reuseEditionVisuals(options.edit.presentation, presentation);
     }
     const fields = draft.raw as { seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
     if (options.source && options.identifySpeakers) {
@@ -370,8 +374,8 @@ export async function generateReplayWriting(
     const revisedSubject = options.source && isSummaryLevel(options.type) && name === options.source.presentation.title
       ? summaryMeetingTitle([{ type: options.type, name: presentation.title }])
       : undefined;
-    const savedName = revisedSubject || name || presentation.title;
-    const savedDescription = options.edit?.description ?? (options.fromPrompt && typeof fields.description === 'string'
+    const savedName = translated?.presentation.title || revisedSubject || name || presentation.title;
+    const savedDescription = translated?.description.slice(0, WRITING_DESCRIPTION_LIMIT) ?? options.edit?.description ?? (options.fromPrompt && typeof fields.description === 'string'
       ? resolveWritingNames(fields.description, roster, presentation.language).trim().slice(0, WRITING_DESCRIPTION_LIMIT) || description : description);
     let savedMinutes = minutes;
     if (options.auto) {
@@ -405,6 +409,12 @@ export async function generateReplayWriting(
       await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
       await options.prepare(presentation);
     }
+    if (translated && !options.prepare) {
+      const speak = await loadReplaySpokenNames(recording.meetingId, language);
+      if (!await prepareSmartPlayVoice(recording.id, presentation, writing.voice, speak)) {
+        throw Error('Incomplete translated narration');
+      }
+    }
     const publish = { where:held, data:{...written,status:'READY'} };
     const saved = isSummaryLevel(options.type) || options.editionOf ? await prisma.$transaction(async tx=>{
       await tx.$queryRaw`SELECT id FROM Recording WHERE id = ${recording.id} FOR UPDATE`;
@@ -424,7 +434,8 @@ export async function generateReplayWriting(
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);
     }
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
-  } catch {
+  } catch (error) {
+    console.warn('[ai-write] Generation failed', error instanceof Error ? error.name : 'Unknown');
     await prisma.recordingWriting.updateMany({ where: held, data: { status: options.keepOnFailure ? 'READY' : 'FAILED' } });
   }
 }

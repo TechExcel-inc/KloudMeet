@@ -83,6 +83,8 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  /** Localized copy already has fixed source anchors and its own animation timeline. */
+  localized?: boolean;
   /** Assistant selected by the client when submitting an actual Pilot draft. */
   writingAssistant?: keyof typeof import('./writingImprovements').assistantNames;
   openingFrame?: import('./openingFrame').OpeningFrame;

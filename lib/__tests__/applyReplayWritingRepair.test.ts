@@ -70,7 +70,7 @@ function apply() {
 describe('Apply speaker repair to the original AI Write', () => {
   beforeEach(() => {
     rows.clear();
-    prepare.mockClear();
+    prepare.mockClear().mockResolvedValue(true);
     const original = buildReplayWriting({ sections: [{ title: '会后与贵妇确认关机事项', text: 'tierenz 让贵妇稍等。' }] }, lines, 'Standup')!;
     const repaired = buildReplayWriting({ sections: [
       { title: '关机安排', text: '[[speaker:member:1]] 说明可能需要关机。', speakerKey: 'member:1', sourceLineIds: [1] },
@@ -150,7 +150,7 @@ describe('Apply speaker repair to the original AI Write', () => {
   });
 
   it('changes the spoken language on the same saved write and persists the edit', async () => {
-    write.mockResolvedValueOnce({ raw: { sections: [{ title: 'Shutting down', text: 'The system needs to be shut down.', startSec: 10, endSec: 10 }] } });
+    write.mockResolvedValueOnce({ raw: { title:'Standup', description:'Shutdown plan', sections: [{ index:0, title: 'Shutting down', text: 'The system needs to be shut down.', startSec: 10, endSec: 10 }] } });
     const request = new Request('https://example.test/recording', {
       method: 'PATCH', body: JSON.stringify({ id: originalId, name: 'Standup', description: 'Shutdown plan', voice: 'cedar', language: 'en' }),
     });
@@ -160,11 +160,12 @@ describe('Apply speaker repair to the original AI Write', () => {
       id: originalId, status: 'READY', language: 'en', voice: 'cedar', description: 'Shutdown plan',
       presentation: { language: 'en', slides: [{ narration: 'The system needs to be shut down.' }] },
     }));
-    expect(write).toHaveBeenCalledWith(expect.stringContaining('narration in English'), expect.any(String), expect.any(Number));
+    expect(prepare).toHaveBeenCalledWith(1, expect.objectContaining({language:'en'}), 'cedar', expect.any(Function));
+    expect(write).toHaveBeenCalledWith(expect.stringContaining('native English editor'), expect.any(String), expect.any(Number));
   });
 
   it.each([true, false])('activates an English translation only after successful generation (%s)', async success => {
-    if (success) write.mockResolvedValueOnce({ raw: { sections: [{ title: 'Shutdown', text: 'Shut down the system.', startSec: 10, endSec: 10 }] } });
+    if (success) write.mockResolvedValueOnce({ raw: { title:'Standup', description:'Shutdown plan', sections: [{ index:0, title: 'Shutdown', text: 'Shut down the system.', startSec: 10, endSec: 10 }] } });
     else write.mockRejectedValueOnce(new Error('translation unavailable'));
     const request = new Request('https://example.test/recording', {
       method: 'PATCH', body: JSON.stringify({ id: originalId, name: 'Standup', description: '', voice: 'marin', languages: ['en'] }),
