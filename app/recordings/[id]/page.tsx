@@ -61,6 +61,8 @@ interface Participant {
     fullName: string | null;
     username: string;
     avatarUrl: string | null;
+    /** Shown under the name on AI Play's speaker plate (board 26) */
+    jobTitle?: string | null;
   } | null;
 }
 

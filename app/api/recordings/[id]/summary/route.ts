@@ -75,7 +75,7 @@ export async function GET(
               createdByMember: { select: { id: true, fullName: true, username: true, avatarUrl: true } },
               participants: {
                 include: {
-                  teamMember: { select: { id: true, fullName: true, username: true, avatarUrl: true } },
+                  teamMember: { select: { id: true, fullName: true, username: true, avatarUrl: true, jobTitle: true } },
                 },
                 orderBy: { joinedAt: 'asc' },
               },
