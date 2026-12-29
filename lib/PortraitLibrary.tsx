@@ -7,7 +7,10 @@ import {
   Portrait,
   portraitLimits as limits,
   portraitTypes,
+  portraitShrinkSides,
   portraitSizeError,
+  portraitUploadBytes,
+  shrinkSize,
   validPortraitDimensions,
 } from './portraits';
 import s from '../styles/PortraitLibrary.module.css';
@@ -32,6 +35,36 @@ async function check(file: File) {
   } catch {
     return 'format';
   }
+}
+
+/** A large photo is redrawn as a smaller JPEG before upload; the server makes every portrait a JPEG anyway.
+ * Returns the original when it is already small enough or the browser cannot redraw it. */
+async function shrink(file: File): Promise<File> {
+  if (file.size <= portraitUploadBytes) return file;
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    try {
+      for (const side of portraitShrinkSides) {
+        const { width, height } = shrinkSize(bitmap.width, bitmap.height, side);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d');
+        if (!context) return file;
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, width, height);
+        context.drawImage(bitmap, 0, 0, width, height);
+        for (const quality of [0.9, 0.82]) {
+          const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality));
+          if (blob && blob.size <= portraitUploadBytes)
+            return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' });
+        }
+      }
+    } finally {
+      bitmap.close();
+    }
+  } catch {}
+  return file;
 }
 
 export function PortraitLibrary({ token, onClose }: { token: string; onClose: () => void }) {
@@ -105,11 +138,12 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     setMessage('');
     for (const draft of ready) {
       const body = new FormData();
-      body.set('file', draft.file);
+      body.set('file', await shrink(draft.file));
       body.set('name', draft.name.trim());
       try {
         const res = await fetch(endpoint, { method: 'POST', headers, body });
-        const data = await res.json();
+        // A proxy in front of the app answers a too-large upload with its own page, not JSON.
+        const data = res.status === 413 ? { error: 'size' } : await res.json();
         if (!res.ok) {
           if (['format', 'dimensions', 'size'].includes(data.error)) {
             setDrafts((prev) => prev.map((d) => (d === draft ? { ...d, error: data.error } : d)));

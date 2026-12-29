@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { ownsWritingPortrait } from './writingPortrait.server';
 import { GET, POST, DELETE } from '@/app/api/account/portraits/route';
-import { portraitSizeError, validPortraitDimensions } from './portraits';
+import { portraitShrinkSides, portraitSizeError, shrinkSize, validPortraitDimensions } from './portraits';
 
 const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
@@ -108,5 +108,14 @@ describe('portrait library', () => {
     expect(validPortraitDimensions(6144, 8192)).toBe(true);
     expect(validPortraitDimensions(8193, 700)).toBe(false);
     expect(portraitSizeError(10 * 1024 ** 2 + 1)).toBe(true);
+  });
+});
+
+describe('shrinking before upload', () => {
+  it('keeps the aspect ratio, never enlarges, and stays above the 768 px advice', () => {
+    expect(shrinkSize(3024, 4032, 2048)).toEqual({ width: 1536, height: 2048 });
+    expect(shrinkSize(800, 600, 2048)).toEqual({ width: 800, height: 600 });
+    const smallest = Math.min(...portraitShrinkSides);
+    expect(Math.min(...Object.values(shrinkSize(3000, 4000, smallest)))).toBeGreaterThanOrEqual(768);
   });
 });
