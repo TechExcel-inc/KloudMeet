@@ -1609,6 +1609,8 @@
   "replay.write.emptyNoTranscript": "This recording has no transcript yet. AI Writes will appear here once the host creates them.",
   "replay.write.emptyTitle": "No AI Write yet",
   "replay.write.noTranscript": "AI Write is available once this meeting has a transcript.",
+  "replay.write.transcriptFirst": "Transcript first",
+  "replay.write.transcriptFirstHint": "AI Write needs a transcript. Once it’s ready, suggested AI Writes are listed here.",
   "replay.write.script": "Written recap",
   "replay.write.preparingVoice": "Preparing AI narration…",
   "replay.write.marksPreparing": "Preparing AI drawings…",

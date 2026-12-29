@@ -1322,6 +1322,8 @@
   "replay.write.emptyNoTranscript": "この録画にはまだ文字起こしがありません。主催者が AI Write を作成すると、ここに表示されます。",
   "replay.write.emptyTitle": "AI Write はまだありません",
   "replay.write.noTranscript": "文字起こしが用意されると AI ライティングを利用できます。",
+  "replay.write.transcriptFirst": "まず文字起こしを作成",
+  "replay.write.transcriptFirstHint": "AI ライティングには文字起こしが必要です。完成すると、おすすめの AI ライティングがここに表示されます。",
   "replay.write.script": "振り返りの本文",
   "replay.write.preparingVoice": "AI ナレーションを準備中…",
   "replay.write.marksPreparing": "AI の描き込みを準備しています…",

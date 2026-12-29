@@ -1322,6 +1322,8 @@
   "replay.write.emptyNoTranscript": "이 녹화에는 아직 대본이 없습니다. 호스트가 AI Write를 만들면 여기에 표시됩니다.",
   "replay.write.emptyTitle": "아직 AI Write가 없습니다",
   "replay.write.noTranscript": "회의 전사가 완료되면 AI 작성을 사용할 수 있습니다.",
+  "replay.write.transcriptFirst": "먼저 전사본 만들기",
+  "replay.write.transcriptFirstHint": "AI 글쓰기에는 전사본이 필요합니다. 준비되면 추천 AI 글쓰기가 여기에 표시됩니다.",
   "replay.write.script": "요약 원고",
   "replay.write.preparingVoice": "AI 내레이션을 준비하는 중…",
   "replay.write.marksPreparing": "AI 그림을 준비하는 중…",
