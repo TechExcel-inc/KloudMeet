@@ -2211,7 +2211,7 @@
   "replay.look.poster": "色块海报",
   "replay.look.editorial": "杂志编排",
   "replay.look.shuffle": "换一种风格",
-  "replay.look.hint": "AI 播放里主题页的样子。自动会为每份写作挑一种；换一种只换样式和动效，旁白和字幕不变。",
+  "replay.look.hint": "AI 播放里主题页的样子。自动会按写作类型挑最合适的一种；换一种只换样式和动效，旁白和字幕不变。",
   "replay.topic.before": "之前",
   "replay.topic.after": "现在",
   "replay.topic.decision": "决定",

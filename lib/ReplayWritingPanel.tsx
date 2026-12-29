@@ -146,7 +146,7 @@ export function ReplayWritingPanel({
   activeWriting?: string;
   onSmartPlay: (id: string, presentation: MeetingPresentation) => void;
   onReturn: () => void;
-  onSelectionChange: (id: string | null, presentation: MeetingPresentation | null, headerTitle?: string) => void;
+  onSelectionChange: (id: string | null, presentation: MeetingPresentation | null, headerTitle?: string, writingType?: string) => void;
   /** The meeting's title as the server has it now: a finished summary may have given an untitled meeting one. */
   onMeetingTitle?: (title: string) => void;
   scriptHostRef: (element: HTMLDivElement | null) => void;
@@ -394,8 +394,8 @@ export function ReplayWritingPanel({
     [current, shots, recordingKey],
   );
   useEffect(() => {
-    onSelectionChange(selectedPresentation ? selected : null, selectedPresentation, headerTitle);
-  }, [onSelectionChange, selected, selectedPresentation, headerTitle]);
+    onSelectionChange(selectedPresentation ? selected : null, selectedPresentation, headerTitle, current?.type);
+  }, [onSelectionChange, selected, selectedPresentation, headerTitle, current?.type]);
 
   const meetingTitleListener = useRef(onMeetingTitle);
   meetingTitleListener.current = onMeetingTitle;
@@ -1544,7 +1544,7 @@ export function ReplayWritingPanel({
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
-      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} avatar={!!current.portraitRef}
+      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!current.portraitRef}
         initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}
         onStart={video.start} onClose={() => setVideoDialog(false)} />}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>

@@ -980,11 +980,12 @@ export default function ReplayPage() {
   const [panelVisible, setPanelVisible] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
   const [captionsOpen, setCaptionsOpen] = useState(true);
-  const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
+  const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean; type?: string } | null>(null);
   const smartPlay = writingPlayback;
   const [editionTitle, setEditionTitle] = useState<string>();
   const playSelectedWrite = useRef<SmartPlayControls | null>(null);
   const selectedWriteId = useRef<string | null>(null);
+  const selectedWriteType = useRef<string | undefined>(undefined);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
   const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
@@ -1239,17 +1240,18 @@ export default function ReplayPage() {
     else enterFullscreen();
   };
 
-  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null, headerTitle?: string) => {
+  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null, headerTitle?: string, type?: string) => {
     setEditionTitle(headerTitle);
+    selectedWriteType.current = type;
     if (selectedWriteId.current === writingId) {
-      if (recap) setSmartPlay(previous => previous && previous.presentation !== recap
-        ? { ...previous, presentation: recap } : previous);
+      if (recap) setSmartPlay(previous => previous && (previous.presentation !== recap || previous.type !== type)
+        ? { ...previous, presentation: recap, type } : previous);
       return;
     }
     selectedWriteId.current = writingId;
     if (writingId && recap) {
       pauseClock();
-      setSmartPlay({ writingId, presentation: recap, autoPlay: false });
+      setSmartPlay({ writingId, presentation: recap, autoPlay: false, type });
     } else {
       setSmartPlay(null);
     }
@@ -1657,7 +1659,7 @@ export default function ReplayPage() {
         <section className={s.stage} data-writing={!!smartPlay || undefined}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
-              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
+              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId} writingType={smartPlay.type}
                 presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
@@ -1811,7 +1813,8 @@ export default function ReplayPage() {
               onSmartPlay={(writingId, recap) => {
                 pauseClock();
                 if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current.play();
-                else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
+                else setSmartPlay({ writingId, presentation: recap, autoPlay: true,
+                  type: selectedWriteId.current === writingId ? selectedWriteType.current : undefined });
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
               shots={recording.shots ?? []} onSeek={seekTo}

@@ -46,10 +46,21 @@ export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
   }
 }
 
-/** The look a write plays in: the chosen one, or for Auto one that stays put for that write
- * until the person asks for another. */
-export function resolveLook(choice: LookChoice, shuffle: number, writingId: string): TopicLook {
+/** What Auto starts from for each kind of write (board 20): the look that suits what it is for. */
+export const AUTO_LOOKS: Record<string, TopicLook> = {
+  brief: 'business',
+  detail: 'editorial',
+  recap: 'cinema',
+  coding: 'neon',
+  testing: 'poster',
+};
+
+/** The look a write plays in: the chosen one, or for Auto the one that suits the kind of write
+ * (any other in turn after "Try another"); a write of no known kind gets one that stays put for it. */
+export function resolveLook(choice: LookChoice, shuffle: number, writingId: string, writingType?: string): TopicLook {
   if (choice !== 'auto') return choice;
+  const suited = writingType ? AUTO_LOOKS[writingType] : undefined;
+  if (suited) return TOPIC_LOOKS[(TOPIC_LOOKS.indexOf(suited) + shuffle) % TOPIC_LOOKS.length];
   let hash = 0;
   for (const char of writingId) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
   return TOPIC_LOOKS[(hash + shuffle) % TOPIC_LOOKS.length];

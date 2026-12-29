@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { effectiveMotion, readPlayMotionSettings, resolveLook, TOPIC_LOOKS } from '@/lib/playMotionSettings';
+import { AUTO_LOOKS, effectiveMotion, readPlayMotionSettings, resolveLook, TOPIC_LOOKS } from '@/lib/playMotionSettings';
 import { recapPointAt, RECAP_SECONDS } from '@/lib/PlayMotion';
 
 describe('AI Play motion settings', () => {
@@ -30,6 +30,21 @@ describe('AI Play motion settings', () => {
     expect(resolveLook('auto', 1, 'writing-a')).not.toBe(first);
     const seen = new Set(Array.from({ length: TOPIC_LOOKS.length }, (_, i) => resolveLook('auto', i, 'writing-a')));
     expect(seen.size).toBe(TOPIC_LOOKS.length);
+  });
+});
+
+describe('Auto look by kind of write (board 20)', () => {
+  it('starts from the look that suits the write, and Try another walks through every other', () => {
+    expect(resolveLook('auto', 0, 'w1', 'coding')).toBe(AUTO_LOOKS.coding);
+    expect(resolveLook('auto', 0, 'w2', 'recap')).toBe('cinema');
+    expect(resolveLook('auto', 1, 'w1', 'coding')).not.toBe(AUTO_LOOKS.coding);
+    const seen = new Set(Array.from({ length: TOPIC_LOOKS.length }, (_, i) => resolveLook('auto', i, 'w1', 'brief')));
+    expect(seen.size).toBe(TOPIC_LOOKS.length);
+  });
+  it('keeps a chosen look and falls back for an unknown kind', () => {
+    expect(resolveLook('poster', 0, 'w1', 'coding')).toBe('poster');
+    expect(resolveLook('auto', 0, 'writing-a', 'other')).toBe(resolveLook('auto', 0, 'writing-a'));
+    for (const look of Object.values(AUTO_LOOKS)) expect(TOPIC_LOOKS).toContain(look);
   });
 });
 
