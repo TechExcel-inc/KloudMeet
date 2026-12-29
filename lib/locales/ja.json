@@ -2314,6 +2314,7 @@
   "replay.video.reason.busyAt": "別の動画を作成中です。しばらくしてからお試しください。",
   "replay.video.reason.unknown": "問題が発生しました。もう一度お試しください。",
   "replay.video.reason.unknownAt": "トピック {n} で問題が発生しました。もう一度お試しください。",
+  "replay.play.endBrand": "KloudMeet · AI 生成",
   "replay.video.ready": "AI 再生の動画",
   "replay.video.readyTab": "動画ができました",
   "replay.video.openingCell": "オープニング",

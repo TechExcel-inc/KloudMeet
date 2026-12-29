@@ -2320,6 +2320,7 @@
   "replay.video.reason.busyAt": "Another video is being made. Try again shortly.",
   "replay.video.reason.unknown": "Something went wrong. Try again.",
   "replay.video.reason.unknownAt": "Something went wrong at topic {n}. Try again.",
+  "replay.play.endBrand": "KloudMeet · made by AI",
   "replay.video.ready": "AI Play video",
   "replay.video.readyTab": "Video ready",
   "replay.video.openingCell": "Opening",

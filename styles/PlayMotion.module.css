@@ -705,3 +705,57 @@
 :global(html[data-render='9:16']) .recap.recap .recapCounts { flex-direction: row; gap: 8cqw; }
 :global(html[data-render='9:16']) .recap.recap .recapCounts div { font-size: 4.6cqw; }
 :global(html[data-render='9:16']) .recap.recap .count { --line: 12cqw; }
+
+/* Board 11: the end card. The topics pop in one by one, then the KloudMeet mark. */
+.endCard {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 4cqmin;
+  padding: 8%;
+  background: radial-gradient(circle at 30% 20%, rgb(85 82 217 / 45%), transparent 60%), #0a0d22;
+  color: #eef0fc;
+  pointer-events: none;
+  container-type: size;
+  animation: fade-in 400ms ease both;
+}
+.endTitle { max-width: 90%; font-size: clamp(16px, 4.6cqmin, 30px); font-weight: 800; text-align: center; }
+.endTopics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.6cqmin;
+  width: min(100%, 120cqmin);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.endTopics[data-count='1'], .endTopics[data-count='2'], .endTopics[data-count='4'] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.endTopics li {
+  display: flex;
+  align-items: center;
+  gap: 1.4cqmin;
+  min-width: 0;
+  padding: 1.6cqmin 2cqmin;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 6%);
+  font-size: clamp(10px, 2.4cqmin, 15px);
+  font-weight: 650;
+  animation: end-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation-delay: calc(200ms + var(--i) * 220ms);
+}
+.endTopics b { flex: none; color: #8b89f2; font-size: 0.85em; letter-spacing: .06em; }
+.endTopics span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.endBrand {
+  color: #c9cdf0;
+  font-size: clamp(10px, 2.2cqmin, 13px);
+  font-weight: 800;
+  letter-spacing: .08em;
+  animation: fade-in 500ms ease both;
+  animation-delay: calc(300ms + var(--i) * 220ms);
+}
+@keyframes end-pop { from { opacity: 0; transform: scale(.7); } }
+@media (prefers-reduced-motion: reduce) { .endCard, .endTopics li, .endBrand { animation: none; } }
