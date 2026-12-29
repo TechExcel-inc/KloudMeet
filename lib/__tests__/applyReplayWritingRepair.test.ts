@@ -20,7 +20,7 @@ vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: write }));
 vi.mock('@/lib/billing/limits', () => ({ checkAiSummaryQuota: async () => null }));
 vi.mock('@/lib/billing/usage', () => ({ meterSafely: async () => undefined, meterAiSummary: async () => undefined }));
 vi.mock('@/lib/recordingShare', () => ({
-  loadManagedRecording: async () => ({ recording: { id: 1, meetingId: 5, status: 'READY' }, memberId: 7 }),
+  loadWritingEditor: async () => ({ recording: { id: 1, meetingId: 5, status: 'READY' }, memberId: 7 }),
   isRecordingResponse: () => false,
 }));
 vi.mock('@/lib/db', () => {

@@ -11,7 +11,6 @@ import { prisma } from '@/lib/db';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { canManageRecording } from '@/lib/apiAuth';
 import { transcribeStateOf } from '@/lib/recordingTranscription';
 import { RECORDING_STATUS_ARCHIVED, billingLimitResponse } from '@/lib/billing/limits';
 import { playableSeconds, parsePauseSpans, pauseRangesInMedia, recordingModeOf } from '@/lib/recordingControls';
@@ -25,6 +24,7 @@ import { isSceneKind, type Scene } from '@/lib/replayScenes';
 import { isInternalMember } from '@/lib/internalStaff.server';
 import {
   authorizeRecordingView,
+  writingPermissionsForViewer,
   ensureShareKey,
   findRecordingByKey,
   isRecordingResponse,
@@ -63,10 +63,7 @@ export async function GET(
     }
 
     const shareKey = await ensureShareKey(located);
-    const canManage =
-      access.memberId !== null
-        ? await canManageRecording(access.memberId, located)
-        : false;
+    const { canManage, canEditWriting } = await writingPermissionsForViewer(access.memberId, located);
     const canTranscribe = access.memberId !== null;
 
     const loadReplay = (recordingId: number) =>
@@ -247,6 +244,7 @@ export async function GET(
         segmentNumber, segmentTitle,
         shareKey,
         canManage,
+        canEditWriting,
         signedIn: access.memberId !== null,
         // No audio was kept, so there is nothing to transcribe afterwards.
         canTranscribe: canTranscribe && !noMedia,

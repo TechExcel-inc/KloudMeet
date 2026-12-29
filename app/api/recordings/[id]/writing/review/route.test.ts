@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ ai: vi.fn(), file: vi.fn(), link: vi.fn() }));
 vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: mocks.ai }));
 vi.mock('@/lib/p1Spec.server', () => ({ fileP1Spec: mocks.file }));
 vi.mock('@/lib/recordingShare', () => ({
-  loadManagedRecording: async () => ({ recording: { id: 4, status: 'READY' }, memberId: 7 }),
+  loadWritingEditor: async () => ({ recording: { id: 4, status: 'READY' }, memberId: 7 }),
   isRecordingResponse: () => false,
 }));
 vi.mock('@/lib/billing/limits', () => ({ checkAiSummaryQuota: async () => null }));

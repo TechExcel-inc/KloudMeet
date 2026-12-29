@@ -9,6 +9,8 @@ import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
+import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
+import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer, KLOUD_AUTH_CHANGED } from '@/lib/kloudSession';
 import { meetingLengthSeconds } from '@/lib/replayWriting';
@@ -144,6 +146,7 @@ interface ReplayData {
     createdAt: string;
     recordedBy: { fullName: string | null; username: string } | null;
     canManage: boolean;
+    canEditWriting: boolean;
     signedIn?: boolean;
     shareKey: string;
     /** 已登录且能观看时为 true，用于弹出解析字幕 */
@@ -964,6 +967,8 @@ export default function ReplayPage() {
   const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
+  const isAccountAdmin = useIsAccountAdmin();
+  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string } | null>(
     null,
@@ -1327,6 +1332,7 @@ export default function ReplayPage() {
   const scene = sceneAt(recording.scenes, currentTime);
   const showTranscript = !notesOnly || recording.transcriptTab === true;
   const canManage = recording.canManage === true;
+  const canEditWriting = canManage || recording.canEditWriting === true;
 
   async function changeTranscriptTab(enabled: boolean) {
     setPendingTab(enabled);
@@ -1450,7 +1456,7 @@ export default function ReplayPage() {
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
-      viewerName={userInfo?.displayName ?? ''} canManage={canManage}
+      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting}
       scenes={recording.scenes} visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
   }
 
@@ -1535,6 +1541,14 @@ export default function ReplayPage() {
                 >
                   {t('replay.back')}
                 </button>
+                {sessionOn && isAccountAdmin && <a role="menuitem" className={s.menuItem}
+                  href="/account/company" onClick={() => setAvatarMenuOpen(false)}>
+                  {t('nav.companySettings')}
+                </a>}
+                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
+                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen(true); }}>
+                  {t('nav.systemSettings')} <Settings2 size={15} aria-hidden="true" />
+                </button>}
                 {canManage && meeting && (
                   <button type="button" role="menuitem" className={s.menuItem} onClick={() => {
                     setAvatarMenuOpen(false);
@@ -1729,7 +1743,7 @@ export default function ReplayPage() {
             <div className={s.annotationPanelHost} ref={setAnnotationPanelHost} />
             <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
               recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-              canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
+              canManage={canManage} canEditWriting={canEditWriting} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
               transcript={showTranscript && hasTranscripts ?
                 <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} /> : undefined}
               transcriptEnabled={showTranscript}
@@ -1848,6 +1862,8 @@ export default function ReplayPage() {
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
+      {sessionOn && accountSettingsOpen && <SystemSettingsModal
+        onClose={() => setAccountSettingsOpen(false)} onSave={() => setAccountSettingsOpen(false)} />}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </AvatarContext.Provider>

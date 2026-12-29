@@ -124,12 +124,13 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 
 export function ReplayWritingPanel({
   transcript, transcriptEnabled, transcriptRunning, onOpenTranscript, onGenerateTranscript,
-  recordingKey, recordingShareKey, sharedWritingId, canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, shots, onSeek, onMeetingTitle,
+  recordingKey, recordingShareKey, sharedWritingId, canManage, canEditWriting = canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, shots, onSeek, onMeetingTitle,
 }: {
   recordingKey: string;
   recordingShareKey: string;
   sharedWritingId?: string;
   canManage: boolean;
+  canEditWriting?: boolean;
   signedIn: boolean;
   onSignIn: () => void;
   hasTranscript: boolean;
@@ -261,7 +262,7 @@ export function ReplayWritingPanel({
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
   const actions = useRef<HTMLDetailsElement>(null);
-  const canCreate = canManage && hasTranscript;
+  const canCreate = canEditWriting && hasTranscript;
   // Only the embedded production replay can report these fixed, non-mutating checks.
   useEffect(() => {
     if (loading || window.parent === window) return;
@@ -1258,7 +1259,7 @@ export function ReplayWritingPanel({
   const live = improving && draft.checks.includes('product');
   const selectedPlans = draft?.plans?.filter(p => p.selected);
   const issue = improving ? improvementIssue(draft, {
-    signedIn, canManage, hasTranscript, canReviewProduct: !!canReviewProduct,
+    signedIn, canManage: canEditWriting, hasTranscript, canReviewProduct: !!canReviewProduct,
     writerReady, checking: !ready, limit: WRITING_DESCRIPTION_LIMIT,
   }) : undefined;
   const visibleIssue = showIssues ? issue : undefined;
@@ -1314,7 +1315,7 @@ export function ReplayWritingPanel({
         <h2 id="ai-write-picker-label">{t('replay.write.select')}</h2>
         <button type="button" data-replay-write className={s.primaryBtn + ' ' + s.writingIconLabel + ' ' + s.writeNewBtn}
           disabled={!canCreate && signedIn}
-          title={signedIn && !canManage ? t('replay.write.managersCreate') : undefined}
+          title={signedIn && !canEditWriting ? t('replay.write.managersCreate') : undefined}
           onClick={canCreate ? openChooser : onSignIn}><Plus aria-hidden="true" /><span>{t('replay.write.newButton')}</span></button>
       </div>}
       {!loading && <div className={s.writingToolbar} data-current-write={current?.id}>
@@ -1372,7 +1373,7 @@ export function ReplayWritingPanel({
               </button>)}
               {groups.jobs.map(item => <button key={item.id} type="button" aria-pressed={item.id === selected}
                 onClick={() => chooseItem(item.id)}>{languageLabel(item)} · {t(item.status === 'FAILED' ? 'replay.write.retry' : 'replay.write.saving')}</button>)}
-              {canManage && current.presentation && !groups.jobs.some(item => item.status === 'GENERATING') &&
+              {canEditWriting && current.presentation && !groups.jobs.some(item => item.status === 'GENERATING') &&
                 <button type="button" className={s.manageLanguages} onClick={() => openDraft(current, current, 'edit')}>
                   {t('replay.write.languagesButton')}
                 </button>}
@@ -1402,7 +1403,7 @@ export function ReplayWritingPanel({
             {current?.presentation && <button type="button" onClick={openShare}>
               <Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span>
             </button>}
-            {canManage && current?.presentation && (
+            {canEditWriting && current?.presentation && (
               <button type="button" onClick={() => openDraft(current, current, 'improve')}
                 title={t('replay.write.improveHint')}>
                 <Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span>
@@ -1433,33 +1434,35 @@ export function ReplayWritingPanel({
               </button>}
               <PlayMotionMenu />
             </>}
-            {canManage && <>
+            {canEditWriting && <>
               <hr />
               <p className={s.writingMenuGroup}>{t('replay.write.menu.changeSave')}</p>
               {!hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
-              {restoreError && <p role="alert">{restoreError}</p>}
-              <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = '';
-                if (file) void restorePilot(file);
-              }} />
-              <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
-                <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Pilot X 规格' : 'Restore Pilot X spec'}</span>
-              </button>
+              {canManage && <>
+                {restoreError && <p role="alert">{restoreError}</p>}
+                <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void restorePilot(file);
+                }} />
+                <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
+                  <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Pilot X 规格' : 'Restore Pilot X spec'}</span>
+                </button>
+              </>}
               <button type="button" disabled={!current?.presentation}
                 onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
-              <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
+              {canManage && <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
                 if (!current) return;
                 closeActions();
                 if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
                 else void saveMarkdownDoc(current);
-              }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>
+              }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>}
             </>}
             {!canManage && !signedIn && <><hr /><button type="button" className={s.writingSignIn}
               onClick={onSignIn}>
               {t('replay.write.signIn')}
             </button></>}
-            {!canManage && signedIn && <><hr /><p className={s.muted}>{t('replay.write.readOnly')}</p></>}
+            {!canEditWriting && signedIn && <><hr /><p className={s.muted}>{t('replay.write.readOnly')}</p></>}
             {canManage && <>
               <hr />
               <button type="button" disabled={!current || current.status === 'GENERATING'}
@@ -1834,7 +1837,7 @@ export function ReplayWritingPanel({
             <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
             {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
           </details>}
-          {canManage && !!current.presentation?.reviewTerms?.length && <details className={s.improveCard}>
+          {canEditWriting && !!current.presentation?.reviewTerms?.length && <details className={s.improveCard}>
             <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
             <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
           </details>}
@@ -1848,7 +1851,7 @@ export function ReplayWritingPanel({
               <Paperclip aria-hidden="true" /><span>{current.pdf.name}</span>
             </button>
           </div>}
-          {canManage && current.canApplyRepair && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
+          {canEditWriting && current.canApplyRepair && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
             disabled={!current.repairOriginal && !writings.some(item => item.id === current.sourceId && item.presentation)}
             onClick={() => openDraft(current, current, 'apply')}>
             <Check aria-hidden="true" /><span>{t('replay.write.applyRepair')}</span>

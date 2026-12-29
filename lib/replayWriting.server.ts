@@ -276,6 +276,7 @@ export async function generateReplayWriting(
     edit?: { presentation: MeetingPresentation; description: string; originalPrompt?: string; sourceId?: string; sourceRevision?: string };
     prepare?: (presentation: MeetingPresentation) => Promise<void>;
     /** Writing again over a finished write: if it fails, the text there was stays */
+    preserveMeetingTitle?: boolean;
     keepOnFailure?: boolean;
   },
 ) {
@@ -414,7 +415,7 @@ export async function generateReplayWriting(
       if(result.count && isSummaryLevel(options.type)) await retireSummaryEditions(tx, recording.id, presentation.language);
       return result;
     }) : await prisma.recordingWriting.updateMany(publish);
-    if (saved.count && singleRecording && !options.editionOf && !options.source && isSummaryLevel(options.type)) {
+    if (saved.count && !options.preserveMeetingTitle && singleRecording && !options.editionOf && !options.source && isSummaryLevel(options.type)) {
       const stored = await storedSuggestionTitle(recording.id).catch(() => undefined);
       const title = summaryMeetingTitle([{ type: options.type, name: savedName }], stored);
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);

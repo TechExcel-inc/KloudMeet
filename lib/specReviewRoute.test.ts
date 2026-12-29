@@ -19,9 +19,9 @@ vi.mock('next/server', async (importOriginal) => ({
   after: state.after,
 }));
 vi.mock('@/lib/recordingShare', () => ({
-  loadManagedRecording: async () =>
+  loadWritingEditor: async () =>
     state.manager
-      ? { recording: { id: 4, status: "READY" }, shareKey: "example", memberId: state.member }
+      ? { recording: { id: 4, status: "READY" }, canManage: true, shareKey: "example", memberId: state.member }
       : NextResponse.json({ error: 'Denied' }, { status: 403 }),
   isRecordingResponse: (x: unknown) => x instanceof Response,
 }));

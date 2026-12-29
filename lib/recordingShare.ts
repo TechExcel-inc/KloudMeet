@@ -131,6 +131,34 @@ export async function authorizeRecordingView(
   );
 }
 
+/** Call only after the viewer has passed the recording's normal access checks. */
+export async function writingPermissionsForViewer(memberId: number | null, recording: Recording) {
+  if (memberId === null) return { canManage: false, canEditWriting: false };
+  if (await canManageRecording(memberId, recording)) return { canManage: true, canEditWriting: true };
+
+  const meeting = await prisma.meeting.findUnique({
+    where: { id: recording.meetingId },
+    select: { accountId: true },
+  });
+  const admin = meeting?.accountId && await prisma.accountOwnerAndAdmin.findFirst({
+    where: { accountId: meeting.accountId, teamMemberId: memberId, status: 'ACTIVE', account: { status: 1 } },
+    select: { id: true },
+  });
+  return { canManage: false, canEditWriting: Boolean(admin) };
+}
+
+/** AI Write only. Deletion, sharing and recording controls still require loadManagedRecording. */
+export async function loadWritingEditor(req: NextRequest, key: string) {
+  const recording = await findRecordingByKey(key);
+  if (!recording) return apiJson({ error: 'Recording not found' }, { status: 404 });
+  const access = await authorizeRecordingView(req, recording);
+  if (isRecordingResponse(access)) return access;
+  if (access.memberId === null) return unauthorized();
+  const permissions = await writingPermissionsForViewer(access.memberId, recording);
+  if (!permissions.canEditWriting) return forbidden('You cannot edit this AI Write');
+  return { recording, shareKey: await ensureShareKey(recording), memberId: access.memberId, canManage: permissions.canManage };
+}
+
 export async function loadManagedRecording(
   req: NextRequest,
   key: string,
