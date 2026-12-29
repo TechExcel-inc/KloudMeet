@@ -2402,7 +2402,7 @@
 }
 
 .lookSelect {
-  max-width: 9.5em;
+  max-width: 11em;
   padding: 4px 22px 4px 8px;
   border: 0;
   border-radius: 8px;
@@ -2433,6 +2433,55 @@
 .writingActionMenu .lookShuffle:hover {
   background: color-mix(in srgb, var(--km-text) 8%, var(--km-surface));
   color: var(--km-primary);
+}
+
+.writingActionMenu .lookShuffle:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  background: none;
+  color: var(--km-text-muted);
+}
+
+/* A company sets the style (board 25): locked, or a note that leads back to the company default */
+.lookSelect:disabled {
+  cursor: default;
+  opacity: 1;
+  color: var(--km-text-muted);
+  background-image: none;
+  padding-right: 8px;
+}
+
+.lookLock {
+  color: var(--km-text-muted);
+  flex-shrink: 0;
+}
+
+.lookNote {
+  margin: 2px 0 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--km-primary) 9%, var(--km-surface));
+  color: color-mix(in srgb, var(--km-primary) 70%, var(--km-text));
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.writingActionMenu .lookNoteLink {
+  display: inline;
+  width: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--km-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.writingActionMenu .lookNoteLink:hover {
+  background: none;
+  text-decoration: underline;
 }
 
 /* AI Play with the narration voice beside it */

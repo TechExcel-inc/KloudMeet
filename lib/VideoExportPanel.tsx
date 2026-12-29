@@ -5,7 +5,7 @@ import { Check, Clapperboard, Download, Link2, MoreHorizontal, Play, X } from 'l
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
-import { AVATAR_PLACES, resolveLook, usePlayMotionSettings, type AvatarPlace } from '@/lib/playMotionSettings';
+import { AVATAR_PLACES, pickLook, resolveLook, type CompanyPlayLook, usePlayMotionSettings, type AvatarPlace } from '@/lib/playMotionSettings';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { TopicIllustration } from '@/lib/TopicIllustration';
 import { writingDocument } from '@/lib/writingDocument';
@@ -221,8 +221,10 @@ function optionSummary(options: VideoOptions, t: (key: string, values?: Record<s
 }
 
 /** Choose how the video should look, with a live preview of the topic pages. */
-export function VideoExportDialog({ presentation, writingId, writingType, initial, onStart, onClose, failed, avatar = false }: {
+export function VideoExportDialog({ presentation, writingId, writingType, initial, onStart, onClose, failed, avatar = false, company = null }: {
   presentation: MeetingPresentation; writingId: string; writingType?: string; initial?: VideoOptions | null;
+  /** The look the recording's company sets for this viewer, which AI Play follows too */
+  company?: CompanyPlayLook | null;
   /** The write has a portrait, so the digital avatar can be placed or left out */
   avatar?: boolean;
   onStart: (options: VideoOptions) => Promise<boolean>; onClose: () => void; failed: boolean;
@@ -232,7 +234,8 @@ export function VideoExportDialog({ presentation, writingId, writingType, initia
   // The avatar starts where AI Play shows it on this page.
   const [picked, setOptions] = useState<VideoOptions>(() => initial ?? { ...DEFAULT_VIDEO_OPTIONS, avatar: settings.avatar });
   // The video always looks like AI Play does on this page: the style comes from AI Play's settings.
-  const options = { ...picked, look: resolveLook(settings.look, settings.shuffle, writingId, writingType) };
+  const chosen = pickLook(settings, company);
+  const options = { ...picked, look: resolveLook(chosen.choice, settings.shuffle, writingId, writingType) };
   const [section, setSection] = useState(0);
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -298,7 +301,7 @@ export function VideoExportDialog({ presentation, writingId, writingType, initia
           (value: VideoLength) => t('replay.video.length.' + value) + ' · ' + minutes(lengths[value]), value => set('length', value))}
         <p className={s.style}>
           <span>{t('replay.look.label')}</span>
-          <strong>{t('replay.look.' + options.look)}</strong>
+          <strong>{t('replay.look.' + options.look)}{chosen.fromCompany && <em className={s.companyMark}> · {t('replay.look.companyMark')}</em>}</strong>
           <small>{t('replay.video.styleHint')}</small>
         </p>
         {avatar && choose('video-export-avatar', t('replay.video.avatar'), options.avatar, AVATAR_PLACES,

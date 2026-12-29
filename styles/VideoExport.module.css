@@ -64,6 +64,7 @@
 .style { display: grid; gap: 2px; margin: 0; color: var(--km-text-muted); }
 .style strong { color: var(--km-text); font-weight: 600; }
 .style small { font-size: 12px; }
+.companyMark { font-style: normal; font-size: 12px; font-weight: 700; color: var(--km-primary); }
 .include { display: grid; gap: 2px; color: var(--km-text-muted); }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ghost {

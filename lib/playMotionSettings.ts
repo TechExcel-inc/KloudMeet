@@ -1,6 +1,9 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { TOPIC_LOOKS, type LookChoice, type TopicLook } from '@/lib/playLooks';
+
+export { TOPIC_LOOKS, isLookChoice, pickLook, type CompanyPlayLook, type LookChoice, type TopicLook } from '@/lib/playLooks';
 
 /**
  * How much motion AI Play shows, and whether it plays sound effects. A personal choice kept in
@@ -11,10 +14,6 @@ import { useSyncExternalStore } from 'react';
  */
 export const MOTION_LEVELS = ['standard', 'simple', 'off'] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
-/** The look of AI Play's topic pages. Auto picks one per write; shuffle moves Auto along. */
-export const TOPIC_LOOKS = ['business', 'neon', 'sketch', 'cinema', 'poster', 'editorial'] as const;
-export type TopicLook = (typeof TOPIC_LOOKS)[number];
-export type LookChoice = 'auto' | TopicLook;
 /** Where a write's chosen portrait appears as its speaker: a corner bubble, a rail beside the
  * topic page, or not at all. Only writes with a portrait show it. */
 export const AVATAR_PLACES = ['corner', 'side', 'off'] as const;
@@ -25,11 +24,13 @@ export interface PlayMotionSettings {
   look: LookChoice;
   shuffle: number;
   avatar: AvatarPlace;
+  /** The person picked a look themselves (the menu or "Try another"); until then a company's look applies */
+  ownLook: boolean;
 }
 
 const KEY = 'km.aiPlay.motion';
 const CHANGED = 'km-ai-play-motion';
-const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0, avatar: 'corner' };
+const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0, avatar: 'corner', ownLook: false };
 
 export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
   try {
@@ -40,6 +41,7 @@ export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
       look: value?.look === 'auto' || TOPIC_LOOKS.includes(value?.look) ? value.look : DEFAULTS.look,
       shuffle: Number.isSafeInteger(value?.shuffle) && value.shuffle >= 0 ? value.shuffle : 0,
       avatar: AVATAR_PLACES.includes(value?.avatar) ? value.avatar : DEFAULTS.avatar,
+      ownLook: value?.ownLook === true,
     };
   } catch {
     return DEFAULTS;
