@@ -715,7 +715,7 @@ export function SmartPlay({
           <ReplayBrief title={topic || presentation.title} speaker={briefSpeaker} highlight={cueShown}
             excerpt={summaryText || slide.narration || slide.bullets?.[0]?.text}
             decision={slide.decisions?.length === 1 ? slide.decisions[0] : undefined}
-            todo={slide.todos?.length === 1 ? slide.todos[0] : undefined} number={selection.index + 1} total={slides.length}>
+            todo={slide.todos?.length === 1 ? slide.todos[0] : undefined}>
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
         )}

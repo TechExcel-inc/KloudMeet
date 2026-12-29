@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { AudioLines, Check, Circle } from 'lucide-react';
+import { Check, Circle } from 'lucide-react';
 import { useI18n } from './i18n';
 import s from '@/styles/ReplayBrief.module.css';
 
@@ -11,8 +11,6 @@ export function ReplayBrief({
   highlight,
   decision,
   todo,
-  number,
-  total,
   children,
 }: {
   title: string;
@@ -21,8 +19,6 @@ export function ReplayBrief({
   highlight?: string;
   decision?: string;
   todo?: string;
-  number?: number;
-  total?: number;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -39,15 +35,6 @@ export function ReplayBrief({
   return (
     <div className={s.brief}>
       <div className={s.body}>
-        <div className={s.meta}>
-          <AudioLines aria-hidden="true" />
-          {label && <strong>{label}</strong>}
-          {number && total && total > 1 ? (
-            <span>
-              {String(number).padStart(2, '0')} / {String(total).padStart(2, '0')}
-            </span>
-          ) : null}
-        </div>
         <h3>{topic || detail}</h3>
         {topic && detail && topic !== detail && <p key={detail}>
           {phrase && at >= 0 ? <>
