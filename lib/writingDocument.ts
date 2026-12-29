@@ -50,6 +50,9 @@ export interface WritingSection<S extends WritingShot = WritingShot> {
   part?: WritingPart;
   page?: TopicPage;
   blocks: WritingBlock<S>[];
+  /** What this section settled, and the follow-ups someone took on (empty for older writes) */
+  decisions?: string[];
+  todos?: string[];
 }
 
 export interface WritingGroup<S extends WritingShot = WritingShot> {
@@ -141,6 +144,10 @@ function sectionBlocks<S extends WritingShot>(slide: PresentationSlide, shots: r
   return blocks;
 }
 
+function phrases(list: readonly unknown[] | undefined): string[] {
+  return (list ?? []).flatMap(item => typeof item === 'string' && item.trim() ? [item.trim()] : []);
+}
+
 export function writingDocument<S extends WritingShot>(
   writing: { name?: string; description?: string; type?: string; product?: { name: string } },
   presentation: MeetingPresentation,
@@ -156,6 +163,8 @@ export function writingDocument<S extends WritingShot>(
       index, title: slide.title, startSec: slide.startSec, endSec: slide.endSec, part,
       page: isSpecType(writing.type) ? undefined : topicPage(slide),
       blocks: sectionBlocks(slide, slide.specShotId ? ordered.filter(shot => shot.key === String(slide.specShotId)) : sectionShots(slide, ordered, used), Boolean(part && CHECKLIST_PARTS.has(part))),
+      decisions: phrases(slide.decisions),
+      todos: phrases(slide.todos),
     };
   }));
   // A spec keeps its fixed parts in order; a section the writer left unlabelled joins the first part.
@@ -178,7 +187,7 @@ export function writingDocument<S extends WritingShot>(
 
 // ── wording that belongs to the document, in the write's own language ─────────────────────────
 
-type Words = { parts: Record<WritingPart, string>; types: Record<string, string>; empty: string; screen: string; review: string; product: string };
+type Words = { parts: Record<WritingPart, string>; types: Record<string, string>; empty: string; screen: string; review: string; product: string; decided: string; todo: string };
 const WORDS: Record<string, Words> = {
   en: {
     parts: {
@@ -188,6 +197,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: 'Meeting Summary Brief', detail: 'Meeting Summary Detail', recap: 'Meeting Topic Recap', coding: 'Coding Spec', testing: 'Testing Spec' },
     empty: 'Not discussed in the meeting.', screen: 'Screen shared at {{time}}', review: 'Names and terms to review', product: 'Product',
+    decided: 'Decided', todo: 'To do',
   },
   zh: {
     parts: {
@@ -196,6 +206,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '会议简要总结', detail: '会议详细总结', recap: '会议主题回顾', coding: '编码规格', testing: '测试规格' },
     empty: '会议中没有讨论。', screen: '{{time}} 共享的画面', review: '待核对的名称和术语', product: '产品',
+    decided: '决定', todo: '待办',
   },
   ja: {
     parts: {
@@ -204,6 +215,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '会議の要約（簡潔）', detail: '会議の要約（詳細）', recap: '会議トピックのまとめ', coding: 'コーディング仕様', testing: 'テスト仕様' },
     empty: '会議では話し合われていません。', screen: '{{time}} に共有された画面', review: '確認が必要な名前と用語', product: '製品',
+    decided: '決定事項', todo: 'ToDo',
   },
   ko: {
     parts: {
@@ -212,6 +224,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '회의 요약(간단)', detail: '회의 요약(상세)', recap: '회의 주제 정리', coding: '코딩 명세', testing: '테스트 명세' },
     empty: '회의에서 논의되지 않았습니다.', screen: '{{time}}에 공유된 화면', review: '확인이 필요한 이름과 용어', product: '제품',
+    decided: '결정 사항', todo: '할 일',
   },
 };
 
@@ -288,6 +301,8 @@ export function writingMarkdown<S extends WritingShot>(doc: WritingDocument<S>, 
         }
       }
       flush();
+      if (section.decisions?.length) out.push(`**${words.decided}**`, section.decisions.map(text => `- ${markdownText(text)}`).join('\n'));
+      if (section.todos?.length) out.push(`**${words.todo}**`, section.todos.map(text => `- [ ] ${markdownText(text)}`).join('\n'));
     }
   }
   if (doc.reviewTerms.length) out.push(`## ${words.review}`, doc.reviewTerms.map(term => `- ${markdownText(term)}`).join('\n'));

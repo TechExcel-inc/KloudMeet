@@ -120,6 +120,18 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
       ) : <p key={index} className={s.writingPlayText}>{readable(block, index, reading)}</p>);
     });
     flush();
+    const decisions = section.decisions ?? [], todos = section.todos ?? [];
+    if (decisions.length || todos.length) out.push(
+      <div key="outcomes" className={s.writingDocOutcomes}>
+        {decisions.length > 0 && <div>
+          <strong>{words.decided}</strong>
+          <ul>{decisions.map((text, index) => <li key={index}>{show(text)}</li>)}</ul>
+        </div>}
+        {todos.length > 0 && <div>
+          <strong>{words.todo}</strong>
+          <ul className={s.writingDocChecks}>{todos.map((text, index) => <li key={index}>{show(text)}</li>)}</ul>
+        </div>}
+      </div>);
     return out;
   }
 

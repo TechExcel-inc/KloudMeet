@@ -73,6 +73,8 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
           parts.push(`<figure><img alt="" src="data:image/jpeg;base64,${Buffer.from(bytes).toString('base64')}"><figcaption>${escape(screenLabel(doc.language, block.seconds))}</figcaption></figure>`);
         }
         flush();
+        if (section.decisions?.length) parts.push(`<p class="outcome">${escape(words.decided)}</p><ul>${section.decisions.map(text => `<li>${escape(text)}</li>`).join('')}</ul>`);
+        if (section.todos?.length) parts.push(`<p class="outcome">${escape(words.todo)}</p><ul class="checks">${section.todos.map(text => `<li>${escape(text)}</li>`).join('')}</ul>`);
         content.push(`<section>${parts.join('')}</section>`);
       }
     }
@@ -92,6 +94,7 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
       .kind { color: #475467; font-size: 10pt; margin: 0 0 2mm }
       .lead { color: #344054; margin: 0 0 6mm }
       .empty { color: #667085; font-style: italic }
+      .outcome { color: #475467; font-size: 9.5pt; font-weight: 700; margin: 0 0 1mm; break-after: avoid }
       section { margin-bottom: 5mm }
       p { white-space: pre-wrap; margin: 0 0 3mm; orphans: 3; widows: 3 }
       ul { margin: 0 0 3mm; padding-left: 6mm }
