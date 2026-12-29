@@ -5,6 +5,7 @@ import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
+import { ownsWritingPortrait } from '@/lib/writingPortrait.server';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
@@ -303,6 +304,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const newEdition = regenerating && language !== existing?.language;
       if (newEdition) writing.id = randomUUID();
+      const portraitRef = body.portraitRef === undefined ? existing?.portraitRef ?? source?.portraitRef : body.portraitRef;
+      if (body.portraitRef != null && !await ownsWritingPortrait(memberId, body.portraitRef)) {
+        return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+      }
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       if (startedAt) after(async () => {
@@ -314,7 +319,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const productContext = maps.length
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, portraitRef: portraitRef ?? undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -338,6 +343,7 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   else delete content.originalPrompt;
   return { ...content,
     ...writingDurationMetadata(writing.minutes),
+    ...(writing.portraitRef ? { portraitRef: writing.portraitRef } : {}),
     ...(writing.editionOf ? { editionOf: writing.editionOf } : {}),
     ...(writing.suggestedTopic ? { suggestedTopic: true } : {}),
     ...(writing.type ? { writingType: writing.type } : {}),
@@ -415,7 +421,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
       if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
       if (body.languages !== undefined) {
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages);
+        if (body.portraitRef != null && !await ownsWritingPortrait(loaded.memberId, body.portraitRef)) {
+          return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+        }
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -437,7 +446,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, !edition, requestedLanguage, {type:existing.type});
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          editionOf: existing.editionOf, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
+          editionOf: existing.editionOf, portraitRef: existing.portraitRef, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: edition ? undefined : existing.sourceId,
             sourceRevision: !edition && typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));

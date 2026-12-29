@@ -84,6 +84,8 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     id: row.id,
     code: aiWriterCode(row.recordingId, row.id),
     ...writingClassification(row.content),
+    portraitRef: row.content && typeof row.content === 'object' && 'portraitRef' in row.content &&
+      typeof row.content.portraitRef === 'string' ? row.content.portraitRef : undefined,
     editionOf: row.content && typeof row.content === 'object' && 'editionOf' in row.content &&
       isWritingId(row.content.editionOf) ? row.content.editionOf : undefined,
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
@@ -256,6 +258,7 @@ export async function generateReplayWriting(
   lines: Awaited<ReturnType<typeof loadWritingTranscript>>,
   options: {
     editionOf?: string;
+    portraitRef?: string;
     disableAfterSuccess?: string[];
     productContext?: string;
     pilotDraft?: unknown;
@@ -379,6 +382,7 @@ export async function generateReplayWriting(
       : options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
     const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
+      ...(options.portraitRef ? { portraitRef: options.portraitRef } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
       ...(options.suggestedTopic ? { suggestedTopic: true } : {}),

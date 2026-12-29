@@ -7,6 +7,7 @@ import { generateRoomId } from '@/lib/client-utils';
 import { ScheduleMeetingModal } from '@/lib/ScheduleMeetingModal';
 import { SystemSettingsModal, type AccountSettingsTab } from '@/lib/SystemSettingsModal';
 import { REOPEN_ACCOUNT_SETTINGS_KEY } from '@/lib/settings/KloudIntegrationPanel';
+import { PortraitLibrary } from '@/lib/PortraitLibrary';
 import { MyProfileModal } from '@/lib/MyProfileModal';
 import { useI18n } from '@/lib/i18n';
 import { HelpModal } from '@/lib/HelpModal';
@@ -196,6 +197,7 @@ export function DashboardView({
       setShowSettingsModal(true);
     }
   }, []);
+  const [showPortraits, setShowPortraits] = useState(false);
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<any>(null);
   const [personalRoomId, setPersonalRoomId] = useState<string | null>(null);
@@ -1031,6 +1033,7 @@ export function DashboardView({
   const anyDashModalOpen = Boolean(
     showScheduleModal ||
     showSettingsModal ||
+    showPortraits ||
     showProfileModal ||
     editingMeeting ||
     scheduledModalData ||
@@ -1498,6 +1501,7 @@ export function DashboardView({
         user={user} 
         onSignOut={onSignOut} 
         onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenPortraits={() => setShowPortraits(true)}
         onOpenProfile={() => setShowProfileModal(true)}
         onOpenHelp={onOpenHelp}
         onOpenDesktopApp={onOpenDesktopApp}
@@ -2060,6 +2064,9 @@ export function DashboardView({
         onSaved={handlePersonalIdSaved}
       />
 
+      {showPortraits && (
+        <PortraitLibrary key={userToken} token={userToken} onClose={() => setShowPortraits(false)} />
+      )}
       {showProfileModal && (
         <MyProfileModal 
           user={user} 

@@ -1,0 +1,97 @@
+.box {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--km-border);
+  font-size: 13px;
+  color: var(--km-text-muted);
+}
+.box button {
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  border: none;
+  color: var(--km-primary);
+  background: transparent;
+}
+.box .toggle,
+.info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.info {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.box .toggle {
+  color: var(--km-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+.toggle span {
+  margin-left: auto;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--km-text-muted);
+  width: 36px;
+  box-sizing: border-box;
+}
+.toggle span::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+}
+.toggle[aria-checked='true'] span {
+  background: var(--km-primary);
+}
+.toggle[aria-checked='true'] span::before {
+  margin-left: auto;
+}
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+  max-height: 212px;
+  overflow-y: auto;
+  padding: 2px;
+}
+.choices button {
+  min-width: 0;
+  position: relative;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  padding: 5px;
+  color: var(--km-text);
+  background: var(--km-bg-subtle);
+}
+.choices button:hover,
+.choices button[aria-pressed='true'] {
+  border-color: var(--km-primary);
+}
+.choices img {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.choices span {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.choices svg {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  color: white;
+  background: var(--km-primary);
+  padding: 2px;
+  border-radius: 50%;
+}

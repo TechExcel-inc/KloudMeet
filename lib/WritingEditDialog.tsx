@@ -1,5 +1,7 @@
 'use client';
 
+import { WritingPortraitPicker } from './WritingPortraitPicker';
+
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
 import { PlaybackLanguages } from '@/lib/WritingLanguageSelect';
@@ -15,7 +17,7 @@ import s from '@/styles/Replay.module.css';
  * WritingEditDialog — voice, language, duration and brief of an AI Write
  *
  * A new voice alone keeps the text. The other settings take effect by writing the text again.
- * An improved copy is tied to the write it came from, so only its voice and language can change.
+ * An improved copy is tied to the write it came from, so only its playback settings can change.
  */
 export function WritingEditDialog({ endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, onSaved, onClose }: {
   endpoint: string;
@@ -31,6 +33,8 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
   const dialog = useRef<HTMLDialogElement>(null);
   const savedLanguage = writing.language ?? DEFAULT_WRITING_LANGUAGE;
   const savedPrompt = writing.prompt || writing.description;
+  const [portraitRef, setPortraitRef] = useState<string | null>(writing.portraitRef ?? null);
+  const portraitChanged = portraitRef !== (writing.portraitRef ?? null);
   const [voice, setVoice] = useState(writing.voice);
   const [languages, setLanguages] = useState(availableLanguages);
   const languageChanged = languages.length !== availableLanguages.length || languages.some(l => !availableLanguages.includes(l));
@@ -52,7 +56,7 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
   }, []);
 
   async function submit(regenerate: boolean) {
-    if (submitting) return;
+    if (submitting || portraitRef === '') return;
     setSubmitting(true);
     setFailed(null);
     const id = writing.id;
@@ -63,8 +67,8 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
         method: patch ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch
-          ? { id, name, description: writing.description, voice, languages }
-          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, language: savedLanguage, type: writing.type, regenerate: true }),
+          ? { id, name, description: writing.description, voice, portraitRef, languages }
+          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, portraitRef, language: savedLanguage, type: writing.type, regenerate: true }),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
@@ -95,6 +99,7 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
+        <WritingPortraitPicker value={portraitRef} onChange={setPortraitRef} />
         <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>
@@ -118,9 +123,9 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
       {failed && <p className={s.writingDialogError} role="alert">{t(`replay.write.${failed}`)}</p>}
       <div className={s.writingActions}>
         <button type="button" className={s.replayBtn} disabled={submitting} onClick={onClose}>{t('replay.write.cancel')}</button>
-        <button type="button" className={s.replayBtn} disabled={submitting || textChanged || !languages.length || (!languageChanged && voice === writing.voice)}
+        <button type="button" className={s.replayBtn} disabled={submitting || portraitRef === '' || textChanged || !languages.length || (!portraitChanged && !languageChanged && voice === writing.voice)}
           onClick={() => void submit(false)}>{t('replay.write.save')}</button>
-        <button type="button" className={s.primaryBtn} disabled={submitting || !canRewrite}
+        <button type="button" className={s.primaryBtn} disabled={submitting || portraitRef === '' || !canRewrite}
           onClick={() => void submit(true)}>{t(submitting ? 'replay.write.saving' : 'replay.write.regenerateAll')}</button>
       </div>
     </form>

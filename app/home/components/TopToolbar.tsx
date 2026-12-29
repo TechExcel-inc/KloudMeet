@@ -19,6 +19,7 @@ export function TopToolbar({
   onSignUp,
   onSignOut,
   onOpenSettings,
+  onOpenPortraits,
   onOpenProfile,
   onOpenHelp,
   onOpenDesktopApp,
@@ -34,6 +35,7 @@ export function TopToolbar({
   onSignUp?: () => void;
   onSignOut?: () => void;
   onOpenSettings?: () => void;
+  onOpenPortraits?: () => void;
   onOpenProfile?: () => void;
   onOpenHelp?: () => void;
   onOpenDesktopApp?: () => void;
@@ -314,6 +316,7 @@ export function TopToolbar({
             <UserAvatarMenu
               user={user}
               onSignIn={onSignIn}
+              onOpenPortraits={onOpenPortraits}
               onOpenProfile={onOpenProfile}
               onOpenSettings={onOpenSettings}
               onOpenDesktopApp={onOpenDesktopApp}

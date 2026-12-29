@@ -514,6 +514,7 @@ export interface ReplayWriting extends WritingBrief {
   /** The code of its short address (lib/aiWriterCode.server.ts) */
   code?: string;
   voice: WritingVoice;
+  portraitRef?: string;
   type?: WritingType;
   suggestedTopic?: boolean;
   product?: Pick<WritingProduct, 'id' | 'name'>;

@@ -1,5 +1,7 @@
 'use client';
 
+import { WritingPortraitPicker } from './WritingPortraitPicker';
+
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
@@ -102,6 +104,7 @@ const isSpec = (item: { type?: WritingType }) => item.type === 'coding' || item.
 type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
+  portraitRef?: string | null;
   language: WritingLanguage;
   languages?: string[];
   minutes: WritingLength | 'auto';
@@ -682,6 +685,7 @@ export function ReplayWritingPanel({
         ? combinePrompts(checks,prompts)
         : brief?.description ?? '',
       minutes: brief && choices.includes(brief.minutes) ? brief.minutes : 'auto',
+      portraitRef: item?.portraitRef ?? null,
       voice: item?.voice ?? DEFAULT_WRITING_VOICE,
       language: item?.language ?? DEFAULT_WRITING_LANGUAGE,
       languages: mode === 'edit' ? groups.editions.map(editionLanguage) : undefined,
@@ -810,9 +814,9 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, languages: entry.languages }
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, languages: entry.languages }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
-              voice: entry.voice, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
+              voice: entry.voice, portraitRef: entry.portraitRef, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
               combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
       });
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
@@ -1259,7 +1263,7 @@ export function ReplayWritingPanel({
       requestFailed instanceof WritingRequestError ? requestFailed.reason : requestFailed ? 'startFailed' : undefined);
   const validDraft = improving ? !issue : selectedPlans
     ? selectedPlans.length > 0 && (draft?.type === 'coding' || writerReady) && selectedPlans.every(p => p.name.trim() && p.prompt.trim())
-    : draft && (draft.mode !== 'new' || draft.custom || isSpec(draft) || isSummaryLevel(draft.type) || writerReady) &&
+    : draft && draft.portraitRef !== '' && (draft.mode !== 'new' || draft.custom || isSpec(draft) || isSummaryLevel(draft.type) || writerReady) &&
       (draft.mode === 'delete' || draft.mode === 'apply' ||
         (draft.mode === 'edit' ? draft.languages?.length && draft.name.trim() : draft.description.trim()));
   return (
@@ -1749,6 +1753,9 @@ export function ReplayWritingPanel({
                 {voiceField()}
               </div>
             </>}
+            {(draft.mode === 'edit' || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate') &&
+              <WritingPortraitPicker key={draft.id} value={draft.portraitRef ?? null}
+                onChange={portraitRef => setDraft({ ...draft, portraitRef })} />}
             {draft.mode === 'edit' ? <PlaybackLanguages languages={draft.languages ?? []}
               onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode !== 'delete' && draft.mode !== 'apply' && (
               <label>{t('replay.write.language')}

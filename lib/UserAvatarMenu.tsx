@@ -20,6 +20,7 @@ export interface UserAvatarMenuUser {
 export interface UserAvatarMenuProps {
   user?: UserAvatarMenuUser | null;
   onSignIn?: () => void;
+  onOpenPortraits?: () => void;
   onOpenProfile?: () => void;
   onOpenSettings?: () => void;
   onOpenDesktopApp?: () => void;
@@ -33,6 +34,7 @@ export interface UserAvatarMenuProps {
 export function UserAvatarMenu({
   user,
   onSignIn,
+  onOpenPortraits,
   onOpenProfile,
   onOpenSettings,
   onOpenDesktopApp,
@@ -137,6 +139,11 @@ export function UserAvatarMenu({
             >
               {t('nav.myProfile')}
             </button>
+            {onOpenPortraits && (
+              <button className={styles.orgDropdownItem} onClick={() => { closeMenu(); onOpenPortraits(); }}>
+                {t('portraits.title')}
+              </button>
+            )}
             <button
               className={styles.orgDropdownItem}
               onClick={() => {

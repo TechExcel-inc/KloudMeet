@@ -47,6 +47,20 @@ beforeEach(() => {
   mocks.findMany.mockResolvedValue([original, other]);
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
+it('saves and clears the portrait without regenerating narration', async () => {
+  for (const portraitRef of ['chosen', null]) {
+    await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en'], portraitRef);
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ content: expect.objectContaining({ portraitRef, language: 'en' }) }),
+    }));
+  }
+  expect(mocks.after).not.toHaveBeenCalled();
+});
+it('passes the portrait to newly requested translations', async () => {
+  await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en','zh'], 'chosen');
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.generate.mock.calls[0][5].portraitRef).toBe('chosen');
+});
 it('rejects empty and ambiguous language lists before making any writes', async () => {
   for (const list of [[], ['auto'], ['en', 'en'], ['xx']])
     expect(await save(list)).toMatchObject({ status: 400 });
