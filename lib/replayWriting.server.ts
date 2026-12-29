@@ -387,7 +387,7 @@ export async function generateReplayWriting(
     const reviewTerms = options.source && Array.isArray(fields.reviewTerms)
       ? [...new Set(fields.reviewTerms.filter((term): term is string => typeof term === 'string')
         .map(term => term.trim().slice(0, 160)).filter(Boolean))].slice(0, 20)
-      : options.edit?.presentation.reviewTerms ?? [];
+      : translated?.presentation.reviewTerms ?? options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
     const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),

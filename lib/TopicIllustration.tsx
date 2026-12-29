@@ -63,6 +63,8 @@ export function TopicIllustration({ page, language, active, stage, enter, look =
   const bento = editorial && layout === 'quote' && !!decision && !!quote && !!page.todo;
   const route = editorial && layout === 'list' && !!page.times && page.points.length >= 2;
   const now = Math.max(0, Math.min(active ?? 0, page.points.length - 1));
+  const activeText = page.points[now] ?? page.title;
+  const activeSize = language === 'en' ? Math.min(8, Math.max(3.9, 28 / Math.sqrt(activeText.length))) : undefined;
   const stops = page.points.length === 2 ? [0, 2] : [0, 1, 2];
   const dots = roll && roll <= 100 ? roll : 0;
   return <span role="img" className={stage ? s.stage : s.picture} data-look={look} data-layout={layout}
@@ -148,7 +150,9 @@ export function TopicIllustration({ page, language, active, stage, enter, look =
       {layout === 'list' && editorial && !route && <span className={s.kinetic}>
         <span className={s.marquee} aria-hidden="true"><span>{page.points.join(' · ')} · </span><span>{page.points.join(' · ')} · </span></span>
         <span className={s.nowLabel}>{pad(now + 1)} / {pad(page.points.length || 1)}</span>
-        <span key={now} className={s.nowText}>{page.points[now] ?? page.title}</span>
+        <span key={now} className={s.nowText} style={activeSize ? {
+          fontSize: `calc(var(--u) * ${activeSize})`, WebkitLineClamp: 3, overflowWrap: 'anywhere',
+        } : undefined}>{activeText}</span>
       </span>}
       {layout === 'list' && !route && <span className={s.list} data-single={page.points.length < 2 || undefined}
         style={{ '--count': Math.max(1, page.points.length) } as CSSProperties}>

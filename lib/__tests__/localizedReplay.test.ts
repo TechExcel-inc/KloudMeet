@@ -67,3 +67,14 @@ it('rejects missing sections even when the headline is translated', async () => 
     localizeReplay(original, '', 'en', [], async () => ({ raw: { ...result.raw, sections: [] } })),
   ).rejects.toThrow();
 });
+
+it('keeps ambiguous handoffs for review without inventing tasks in the new voice or highlights', async () => {
+  const source = {...original, slides: [{...original.slides[0], todos:['下一个交尾','检查设置']}]};
+  const translated = {...section, unclearTodos:[0], todos:['Check the settings']};
+  const {presentation} = await localizeReplay(source,'','en',[],async()=>({
+    raw:{...result.raw,sections:[translated]}
+  }));
+  expect(presentation.reviewTerms).toContain('下一个交尾');
+  expect(presentation.slides[0].todos).toEqual(['Check the settings']);
+  expect(source.slides[0].todos).toHaveLength(2);
+});
