@@ -86,6 +86,8 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
     ...writingClassification(row.content),
     portraitRef: row.content && typeof row.content === 'object' && 'portraitRef' in row.content &&
       typeof row.content.portraitRef === 'string' ? row.content.portraitRef : undefined,
+    portraitOwner: row.content && typeof row.content === 'object' && 'portraitOwner' in row.content &&
+      Number.isSafeInteger(row.content.portraitOwner) ? row.content.portraitOwner as number : undefined,
     editionOf: row.content && typeof row.content === 'object' && 'editionOf' in row.content &&
       isWritingId(row.content.editionOf) ? row.content.editionOf : undefined,
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
@@ -259,6 +261,7 @@ export async function generateReplayWriting(
   options: {
     editionOf?: string;
     portraitRef?: string;
+    portraitOwner?: number;
     disableAfterSuccess?: string[];
     productContext?: string;
     pilotDraft?: unknown;
@@ -383,7 +386,7 @@ export async function generateReplayWriting(
       : options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
     const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
-      ...(options.portraitRef ? { portraitRef: options.portraitRef } : {}),
+      ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
       ...(options.suggestedTopic ? { suggestedTopic: true } : {}),

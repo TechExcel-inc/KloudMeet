@@ -15,16 +15,21 @@ export type MotionLevel = (typeof MOTION_LEVELS)[number];
 export const TOPIC_LOOKS = ['business', 'neon', 'sketch', 'cinema', 'poster', 'editorial'] as const;
 export type TopicLook = (typeof TOPIC_LOOKS)[number];
 export type LookChoice = 'auto' | TopicLook;
+/** Where a write's chosen portrait appears as its speaker: a corner bubble, a rail beside the
+ * topic page, or not at all. Only writes with a portrait show it. */
+export const AVATAR_PLACES = ['corner', 'side', 'off'] as const;
+export type AvatarPlace = (typeof AVATAR_PLACES)[number];
 export interface PlayMotionSettings {
   motion: MotionLevel;
   sound: boolean;
   look: LookChoice;
   shuffle: number;
+  avatar: AvatarPlace;
 }
 
 const KEY = 'km.aiPlay.motion';
 const CHANGED = 'km-ai-play-motion';
-const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0 };
+const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0, avatar: 'corner' };
 
 export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
   try {
@@ -34,6 +39,7 @@ export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
       sound: value?.sound === true,
       look: value?.look === 'auto' || TOPIC_LOOKS.includes(value?.look) ? value.look : DEFAULTS.look,
       shuffle: Number.isSafeInteger(value?.shuffle) && value.shuffle >= 0 ? value.shuffle : 0,
+      avatar: AVATAR_PLACES.includes(value?.avatar) ? value.avatar : DEFAULTS.avatar,
     };
   } catch {
     return DEFAULTS;

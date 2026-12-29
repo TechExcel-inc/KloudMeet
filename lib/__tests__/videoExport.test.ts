@@ -33,7 +33,7 @@ describe('videoViewport', () => {
 describe('render query', () => {
   it('round-trips the page options', () => {
     const options = { ...DEFAULT_VIDEO_OPTIONS, aspect: '1:1' as const, captions: 'off' as const, recap: false, marks: false };
-    expect(readRenderQuery('?' + renderQuery(options))).toEqual({ aspect: '1:1', length: 'short', captions: 'off', cover: true, recap: false, marks: false });
+    expect(readRenderQuery('?' + renderQuery(options))).toEqual({ aspect: '1:1', length: 'short', captions: 'off', cover: true, recap: false, marks: false, avatar: 'corner' });
     expect(readRenderQuery('?' + renderQuery({ ...options, length: 'full' }))?.length).toBe('full');
   });
   it('is null outside recording', () => {
@@ -121,5 +121,17 @@ describe('highlights', () => {
   });
   it('runs the clock over the kept sections only', () => {
     expect(keptStarts([0, 10, 25, 30, 42], [0, 2, 3])).toEqual([0, 10, 15, 27]);
+  });
+});
+
+describe('digital avatar in exports', () => {
+  it('follows the corner by default, travels to the render page and rejects unknown places', () => {
+    expect(readVideoOptions({})?.avatar).toBe('corner');
+    expect(readVideoOptions({ avatar: 'side' })?.avatar).toBe('side');
+    expect(readVideoOptions({ avatar: 'top' })).toBeNull();
+    expect(renderQuery({ ...DEFAULT_VIDEO_OPTIONS }).get('avatar')).toBeNull();
+    const off = renderQuery({ ...DEFAULT_VIDEO_OPTIONS, avatar: 'off' });
+    expect(readRenderQuery('?' + off.toString())?.avatar).toBe('off');
+    expect(readRenderQuery('?render=16:9')?.avatar).toBe('corner');
   });
 });

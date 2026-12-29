@@ -5,7 +5,7 @@ import { Check, Clapperboard, Download, Link2, MoreHorizontal, X } from 'lucide-
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
-import { resolveLook, usePlayMotionSettings } from '@/lib/playMotionSettings';
+import { AVATAR_PLACES, resolveLook, usePlayMotionSettings, type AvatarPlace } from '@/lib/playMotionSettings';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { TopicIllustration } from '@/lib/TopicIllustration';
 import { writingDocument } from '@/lib/writingDocument';
@@ -184,13 +184,16 @@ function optionSummary(options: VideoOptions, t: (key: string, values?: Record<s
 }
 
 /** Choose how the video should look, with a live preview of the topic pages. */
-export function VideoExportDialog({ presentation, writingId, initial, onStart, onClose, failed }: {
+export function VideoExportDialog({ presentation, writingId, initial, onStart, onClose, failed, avatar = false }: {
   presentation: MeetingPresentation; writingId: string; initial?: VideoOptions | null;
+  /** The write has a portrait, so the digital avatar can be placed or left out */
+  avatar?: boolean;
   onStart: (options: VideoOptions) => Promise<boolean>; onClose: () => void; failed: boolean;
 }) {
   const { t } = useI18n();
   const settings = usePlayMotionSettings();
-  const [picked, setOptions] = useState<VideoOptions>(() => initial ?? DEFAULT_VIDEO_OPTIONS);
+  // The avatar starts where AI Play shows it on this page.
+  const [picked, setOptions] = useState<VideoOptions>(() => initial ?? { ...DEFAULT_VIDEO_OPTIONS, avatar: settings.avatar });
   // The video always looks like AI Play does on this page: the style comes from AI Play's settings.
   const options = { ...picked, look: resolveLook(settings.look, settings.shuffle, writingId) };
   const [section, setSection] = useState(0);
@@ -254,6 +257,8 @@ export function VideoExportDialog({ presentation, writingId, initial, onStart, o
           <strong>{t('replay.look.' + options.look)}</strong>
           <small>{t('replay.video.styleHint')}</small>
         </p>
+        {avatar && choose('video-export-avatar', t('replay.video.avatar'), options.avatar, AVATAR_PLACES,
+          (value: AvatarPlace) => t('replay.avatar.' + value), value => set('avatar', value))}
         {choose('video-export-captions', t('replay.video.captionsLabel'), options.captions, ['burn', 'srt', 'off'] as const,
           (value: VideoCaptions) => t('replay.video.captions.' + value), value => set('captions', value))}
         {choose('video-export-quality', t('replay.video.qualityLabel'), options.quality, VIDEO_QUALITIES, value => value + 'p', value => set('quality', value))}

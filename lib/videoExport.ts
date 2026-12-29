@@ -1,4 +1,4 @@
-import { TOPIC_LOOKS, type TopicLook } from '@/lib/playMotionSettings';
+import { AVATAR_PLACES, TOPIC_LOOKS, type AvatarPlace, type TopicLook } from '@/lib/playMotionSettings';
 
 /**
  * videoExport — what the AI Play video export shares between the browser, the render page and the server
@@ -32,11 +32,13 @@ export type VideoOptions = {
   sound: boolean;
   /** A short closing card with the Kloud mark */
   end: boolean;
+  /** The write's chosen portrait as narrator; writes without one show nothing either way */
+  avatar: AvatarPlace;
 };
 
 export const DEFAULT_VIDEO_OPTIONS: VideoOptions = {
   aspect: '16:9', length: 'short', quality: 1080, look: 'business', captions: 'burn',
-  cover: true, recap: true, marks: true, sound: false, end: false,
+  cover: true, recap: true, marks: true, sound: false, end: false, avatar: 'corner',
 };
 
 /** Checks options sent by a browser. Anything missing keeps its default; anything invalid fails. */
@@ -64,6 +66,10 @@ export function readVideoOptions(value: unknown): VideoOptions | null {
     if (input.captions !== 'burn' && input.captions !== 'srt' && input.captions !== 'off') return null;
     out.captions = input.captions;
   }
+  if (input.avatar !== undefined) {
+    if (!AVATAR_PLACES.includes(input.avatar as AvatarPlace)) return null;
+    out.avatar = input.avatar as AvatarPlace;
+  }
   for (const key of ['cover', 'recap', 'marks', 'sound', 'end'] as const) {
     if (input[key] === undefined) continue;
     if (typeof input[key] !== 'boolean') return null;
@@ -86,10 +92,11 @@ export function renderQuery(options: VideoOptions): URLSearchParams {
   const query = new URLSearchParams({ render: options.aspect, captions: options.captions });
   for (const key of ['cover', 'recap', 'marks'] as const) if (!options[key]) query.set(key, '0');
   if (options.length === 'short') query.set('length', 'short');
+  if (options.avatar !== 'corner') query.set('avatar', options.avatar);
   return query;
 }
 
-export type RenderOptions = Pick<VideoOptions, 'aspect' | 'length' | 'captions' | 'cover' | 'recap' | 'marks'>;
+export type RenderOptions = Pick<VideoOptions, 'aspect' | 'length' | 'captions' | 'cover' | 'recap' | 'marks' | 'avatar'>;
 
 /** Reads the render page's parameters. Null when the page is not being recorded. */
 export function readRenderQuery(search: string): RenderOptions | null {
@@ -104,6 +111,7 @@ export function readRenderQuery(search: string): RenderOptions | null {
     cover: query.get('cover') !== '0',
     recap: query.get('recap') !== '0',
     marks: query.get('marks') !== '0',
+    avatar: AVATAR_PLACES.find(place => place === query.get('avatar')) ?? 'corner',
   };
 }
 
