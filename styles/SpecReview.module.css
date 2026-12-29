@@ -131,3 +131,120 @@
   .options { grid-template-columns: 1fr; }
   .approval { height: 220px; }
 }
+
+/* ── Boards 5a / 5b: handing a spec to Kloud Pilot as a card ── */
+.reviewCard {
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--km-border, #e3e5ef);
+  border-radius: 14px;
+  background: var(--km-surface, #fff);
+}
+.reviewHead { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.reviewIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--km-tonal, #ecebff);
+  color: var(--km-on-tonal, #4441b8);
+}
+.reviewIcon svg { width: 15px; height: 15px; }
+.reviewIcon[data-tone='warn'] { background: #fff6e6; color: #d98a00; }
+:global(html[data-theme='dark']) .reviewIcon[data-tone='warn'] { background: #3a2c12; color: #f5b84a; }
+.reviewTitle { display: grid; min-width: 0; }
+.reviewTitle strong { font-size: 14px; font-weight: 700; }
+.review .reviewTitle small { font-size: 12px; opacity: 0.7; }
+.review .reviewBrief {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 10px 12px;
+  border: 1px solid var(--km-border, #e3e5ef);
+  border-radius: 10px;
+  background: var(--km-bg-subtle, #f7f8fb);
+  font-size: 12.5px;
+  line-height: 1.6;
+  opacity: 1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.review .hostLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  opacity: 1;
+  color: var(--km-text-muted, #6b6e85);
+}
+.hostLine i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; }
+.review .hostLine b { color: var(--km-text, inherit); }
+.hostLine span { flex: 1; min-width: 0; }
+.review .linkBtn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--km-primary, #5552d9);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hostPick { font-size: 12.5px; }
+.notRunning,
+.opening {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.notRunning span:last-child,
+.opening span:last-child { display: grid; gap: 2px; }
+.review .notRunning[role='alert'] { color: inherit; }
+.notRunning b,
+.opening b { color: var(--km-text, inherit); }
+.notRunning small,
+.opening small { font-size: 12.5px; opacity: 0.75; }
+.spin {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 3px solid var(--km-bg-subtle, #eef0f6);
+  border-top-color: var(--km-primary, #5552d9);
+  border-radius: 50%;
+  animation: km-review-spin 0.9s linear infinite;
+}
+@keyframes km-review-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
+.reviewActions { display: flex; align-items: center; gap: 8px; }
+.reviewActions button:first-child { margin-right: auto; }
+.review .reviewActions button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.reviewActions svg { width: 14px; height: 14px; }
+
+/* Approval countdown: two minutes to choose "Allow and continue" in Kloud Pilot. */
+.countdown {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 10px;
+  color: var(--km-text-muted, #6b6e85);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.countdown svg { flex: none; width: 13px; height: 13px; }
+.countdown i {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--km-bg-subtle, #eef0f6);
+}
+.countdown em {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--km-primary, #5552d9);
+  transition: width 1s linear;
+}
+.countdown[data-low] { color: #c2410c; }
+.countdown[data-low] em { background: #ea580c; }

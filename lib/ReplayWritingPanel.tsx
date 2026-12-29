@@ -10,11 +10,11 @@ import { isWritingId } from './replayWriting';
 import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
 import { formatClock } from './notesReplay/captions';
 import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
-import { PilotApproval, SpecReview } from './SpecReviewPanel';
+import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel';
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowUpRight, ChevronDown, Pencil, Play, BookOpen, X, Check, MoreHorizontal, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Scan, Pencil, Play, BookOpen, X, Check, MoreHorizontal, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2 } from 'lucide-react';
 import { writingPlayPath } from './writingPlayPath';
 import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
@@ -172,7 +172,7 @@ export function ReplayWritingPanel({
       if (!response.ok || !result.ok || !isWritingId(result.id)) throw Error();
       window.location.assign('/recordings/' + encodeURIComponent(recordingKey) + '?write=' + result.id);
     } catch {
-      setRestoreError(locale === 'zh' ? '无法恢复规格。请核对此录制的 Kloud Pilot 文件并重试。' : 'Could not restore the spec. Check the Kloud Pilot file belongs to this recording and retry.');
+      setRestoreError(t('replay.write.restoreSpecFailed'));
     } finally { setRestoring(false); }
   }
   const router = useRouter();
@@ -1245,6 +1245,9 @@ export function ReplayWritingPanel({
     selectWrite(id);
     picker.current?.querySelector('summary')?.focus();
   }
+  // A spec file can only come back to a recording whose SiMeet coding or testing spec went to Kloud Pilot.
+  const usedPilot = writings.some(item => (item.type === 'coding' || item.type === 'testing') &&
+    !!item.product && /^si\s*meet$/i.test(item.product.name.trim()));
   const canReviewProduct = canCreate && current?.presentation && (current.type === 'coding' || current.type === 'testing') &&
     current.product && /^si\s*meet$/i.test(current.product.name.trim());
   function reviewCurrent(entry?:Draft) {
@@ -1286,6 +1289,7 @@ export function ReplayWritingPanel({
           <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')}
             onClick={() => timingRequest.current?.abort()}><X aria-hidden="true" /></button>
         </div>
+        {approvalUrl && <ApprovalCountdown key={approvalUrl} />}
         {approvalUrl.endsWith('/inline') ? <PilotApproval url={approvalUrl} /> : <>
           <p id="pilot-approval-help">{t('replay.write.awaitApproval')}</p>
           <div className={s.writingActions}>
@@ -1442,7 +1446,7 @@ export function ReplayWritingPanel({
               <hr />
               <p className={s.writingMenuGroup}>{t('replay.write.menu.changeSave')}</p>
               {!hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
-              {canManage && <>
+              {canManage && usedPilot && <>
                 {restoreError && <p role="alert">{restoreError}</p>}
                 <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
                   const file = event.currentTarget.files?.[0];
@@ -1450,7 +1454,7 @@ export function ReplayWritingPanel({
                   if (file) void restorePilot(file);
                 }} />
                 <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
-                  <FileDown aria-hidden="true" /><span>{locale === 'zh' ? '恢复 Kloud Pilot 规格' : 'Restore Kloud Pilot spec'}</span>
+                  <FileDown aria-hidden="true" /><span>{t('replay.write.restoreSpec')}</span>
                 </button>
               </>}
               <button type="button" disabled={!current?.presentation}
@@ -1477,8 +1481,6 @@ export function ReplayWritingPanel({
           </div>
         </details>}
       </div>}
-      {canReviewProduct && !chooser &&
-        <button type="button" className={s.writingSuggestGo} onClick={()=>reviewCurrent()}>{t('replay.write.reviewProduct')}</button>}
       {sharedWriteMissing && <p className={s.writingNotice} role="status">{t('replay.write.sharedUnavailable')}</p>}
       {shareOpen && current?.presentation && <dialog ref={shareDialog} className={s.writingDialog}
         aria-labelledby="writing-share-title" onClose={() => {
@@ -1868,6 +1870,8 @@ export function ReplayWritingPanel({
             <div className={s.writingPlayRow}>
               {/* SmartPlay mounts its AI Play / Pause button here, beside how long it plays. */}
               <div ref={playbackHostRef} className={s.writingPlayHost} />
+              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
+                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
               <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
             </div>
           </> : (
@@ -1875,6 +1879,8 @@ export function ReplayWritingPanel({
               <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {
                 if (current.presentation) onSmartPlay(current.id, current.presentation);
               }}><Play aria-hidden="true" /><span>{t('replay.write.aiPlay')}</span></button>
+              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
+                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
               <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
             </div>
           )}

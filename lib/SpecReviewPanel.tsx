@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { Clock, Plug, RefreshCw, Scan } from 'lucide-react';
 import { authFetch } from './kloudSession';
 import { useI18n } from './i18n';
 import { findPilots, prepareSpecLaunch, type PilotHost } from './openEadPilot';
@@ -12,15 +13,39 @@ export function PilotApproval({ url }: { url: string }) {
     referrerPolicy="no-referrer" src={url + (locale === 'zh' ? '?lang=zh' : '')} />;
 }
 
+/** Kloud Pilot holds an approval request for two minutes; show how long is left. */
+export const APPROVAL_SECONDS = 120;
+
+export function approvalLeft(startedAt: number, now: number) {
+  return Math.max(0, APPROVAL_SECONDS - Math.floor((now - startedAt) / 1000));
+}
+
+export function ApprovalCountdown() {
+  const { t } = useI18n();
+  const [startedAt] = useState(() => Date.now());
+  const [now, setNow] = useState(startedAt);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const left = approvalLeft(startedAt, now);
+  const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  return <div className={s.countdown} role="timer" aria-live="off" data-low={left <= 20 || undefined}>
+    <Clock aria-hidden="true" />
+    <span>{t('replay.write.approvalLeft', { time })}</span>
+    <i><em style={{ width: `${(left / APPROVAL_SECONDS) * 100}%` }} /></i>
+  </div>;
+}
+
 type Item = WritingSuggestion & { initialPrompt?: string; initialLanguage?: WritingLanguage; customTopic?: boolean };
 
 export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
   endpoint: string; item: Item; revise: boolean; onStarted: () => void; onCancel: () => void;
 }) {
-  const { locale, t } = useI18n();
-  const tr = (en: string, zh: string) => locale === 'zh' ? zh : en;
+  const { t } = useI18n();
   const [hosts, setHosts] = useState<PilotHost[]>();
   const [choice, setChoice] = useState('');
+  const [changing, setChanging] = useState(false);
   const [attempt, retry] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,6 +62,10 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
   async function start() {
     const host = hosts?.find(h => h.id === choice);
     if (!host || pending.current) return;
+    // Open the tab now, while the click still counts as the user's: the replay page stays where it is
+    // and the review continues in Kloud Pilot.
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
     const controller = new AbortController();
     pending.current = controller;
     setBusy(true);
@@ -50,37 +79,61 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
             topic: item.name, description: item.description, prompt: item.initialPrompt || '', language: item.initialLanguage || 'auto' } }),
       });
       const result = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok || !result.ok) throw Error(result.error || t('replay.write.retry'));
+      if (controller.signal.aborted) { tab?.close(); return; }
+      if (!response.ok || !result.ok) throw Error(result.error || t('replay.write.reviewFailed'));
       const destination = await prepareSpecLaunch(host, result.code, controller.signal);
-      if (controller.signal.aborted) return;
-      window.location.assign(destination);
+      if (controller.signal.aborted) { tab?.close(); return; }
+      if (tab && !tab.closed) tab.location.href = destination;
+      else window.location.assign(destination);
       onStarted();
     } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : t('replay.write.retry'));
+      tab?.close();
+      if (!controller.signal.aborted) setError(e instanceof Error && e.message ? e.message : t('replay.write.reviewFailed'));
     } finally {
       pending.current = undefined;
       setBusy(false);
     }
   }
-  return <section className={s.review}>
-    <strong>{item.name}</strong>
-    {item.productName && <span>{item.productName}</span>}
-    <p>{item.initialPrompt || item.description}</p>
-    {hosts?.length === 0 ? <>
-      <p role="alert">{tr('Open Kloud Pilot from your coding tool, then retry.', '请在编程工具中打开 Kloud Pilot，然后重试。')}</p>
-      <button onClick={() => retry(n => n + 1)}>{t('replay.write.retry')}</button>
-    </> : <div className={s.options}>
-      <label>{tr('Continue with', '继续使用')}
-        <select disabled={busy || !hosts} value={choice} onChange={e => setChoice(e.target.value)}>
-          {!hosts && <option value="">…</option>}
-          {hosts?.map(h => <option value={h.id} key={h.id}>Kloud Pilot for {h.label}</option>)}
+
+  const host = hosts?.find(h => h.id === choice);
+  const name = (h: PilotHost) => t('replay.write.pilotFor', { tool: h.label });
+  return <section className={s.review + ' ' + s.reviewCard}>
+    <div className={s.reviewHead}>
+      <span className={s.reviewIcon}><Scan aria-hidden="true" /></span>
+      <span className={s.reviewTitle}>
+        <strong>{item.name}</strong>
+        {item.productName && <small>{item.productName}</small>}
+      </span>
+    </div>
+    <p className={s.reviewBrief}>{item.initialPrompt || item.description}</p>
+    {hosts?.length === 0 ? <div className={s.notRunning} role="alert">
+      <span className={s.reviewIcon} data-tone="warn"><Plug aria-hidden="true" /></span>
+      <span>
+        <b>{t('replay.write.pilotNotRunning')}</b>
+        <small>{t('replay.write.pilotNotRunningHint')}</small>
+      </span>
+    </div> : busy ? <div className={s.opening} role="status">
+      <span className={s.spin} aria-hidden="true" />
+      <span>
+        <b>{t('replay.write.pilotOpening')}</b>
+        <small>{t('replay.write.pilotOpeningHint')}</small>
+      </span>
+    </div> : !hosts ? <p className={s.hostLine} role="status">{t('replay.write.pilotFinding')}</p>
+      : hosts.length > 1 || changing ? <label className={s.hostPick}>{t('replay.write.continueWith')}
+        <select value={choice} onChange={e => setChoice(e.target.value)}>
+          {hosts.map(h => <option value={h.id} key={h.id}>{name(h)}</option>)}
         </select>
-      </label>
-      <button className={s.primary} disabled={!choice || busy}
-        onClick={start}>{busy ? tr('Opening Kloud Pilot…', '正在打开 Kloud Pilot…') : t('signup.continue')}</button>
-    </div>}
+      </label> : host && <p className={s.hostLine}>
+        <i aria-hidden="true" />
+        <span>{t('replay.write.continueWith')} <b>{name(host)}</b></span>
+        <button type="button" className={s.linkBtn} onClick={() => setChanging(true)}>{t('replay.write.pilotChange')}</button>
+      </p>}
     {error && <p role="alert">{error}</p>}
-    <button onClick={onCancel}>{t('common.cancel')}</button>
+    <div className={s.reviewActions}>
+      <button type="button" onClick={() => { pending.current?.abort(); onCancel(); }}>{t('common.cancel')}</button>
+      {hosts?.length === 0
+        ? <button type="button" onClick={() => retry(n => n + 1)}><RefreshCw aria-hidden="true" />{t('replay.write.retry')}</button>
+        : <button type="button" className={s.primary} disabled={!choice || busy} onClick={start}>{t('replay.write.reviewContinue')}</button>}
+    </div>
   </section>;
 }
