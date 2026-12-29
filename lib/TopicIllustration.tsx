@@ -65,16 +65,21 @@ export function TopicIllustration({ page: source, language, active, stage, enter
   // Editorial has two extra arrangements: the whole topic in tiles, and points along a route.
   const bento = editorial && layout === 'quote' && !!decision && !!quote && !!page.todo;
   const route = editorial && layout === 'list' && !!page.times && page.points.length >= 2;
+  // Business deals half its point lists as a stack of cards (board 20 D): one card a point, the one
+  // being read in front, the read one tucked behind. Which half follows the title, so it stays put.
+  const stack = look === 'business' && layout === 'list' && page.points.length >= 2 && page.points.length <= 5
+    && Array.from(page.title).reduce((sum, char) => sum + char.codePointAt(0)!, 0) % 2 === 1;
   const now = Math.max(0, Math.min(active ?? 0, page.points.length - 1));
   const activeText = page.points[now] ?? page.title;
   const activeSize = language === 'en' ? Math.min(8, Math.max(3.9, 28 / Math.sqrt(activeText.length))) : undefined;
   const stops = page.points.length === 2 ? [0, 2] : [0, 1, 2];
   const dots = roll && roll <= 100 ? roll : 0;
   return <span role="img" lang={language} className={stage ? s.stage : s.picture} data-look={look} data-layout={layout}
-    data-arrange={bento ? 'bento' : route ? 'route' : undefined}
+    data-arrange={bento ? 'bento' : route ? 'route' : stack ? 'stack' : undefined}
     data-theme={theme} data-enter={enter}
     aria-label={[label('replay.write.topicImage'), page.title, ...said].filter(Boolean).join(' · ')}>
     <span className={s.backdrop} aria-hidden="true" />
+    {layout === 'contrast' && <span className={s.reveal} aria-hidden="true" />}
     <span className={s.sheet}>
       {(layout !== 'quote' || decision) && <span className={s.head}>
         <span className={s.topic} data-wrap={language === 'en' && page.title.length > 34 || undefined}>{page.title}</span>
@@ -157,12 +162,15 @@ export function TopicIllustration({ page: source, language, active, stage, enter
           fontSize: `calc(var(--u) * ${activeSize})`, WebkitLineClamp: 3, overflowWrap: 'anywhere',
         } : undefined}>{activeText}</span>
       </span>}
+      {stack && <span className={s.stackCount}>{pad(now + 1)} / {pad(page.points.length)}</span>}
       {layout === 'list' && !route && <span className={s.list} data-single={page.points.length < 2 || undefined}
         style={{ '--count': Math.max(1, page.points.length) } as CSSProperties}>
         {(page.points.length ? page.points : [page.title]).map((point, i) => (
           <span key={point} className={s.item} style={{ '--i': i, '--rank': active === undefined ? i : i - active } as CSSProperties}
-            data-state={active === undefined ? undefined : i < active ? 'done' : i === active ? 'now' : 'next'}>
+            data-state={active === undefined ? undefined : i < active ? 'done' : i === active ? 'now' : 'next'}
+            data-card={stack ? (i === now ? 'front' : i === now - 1 ? 'behind' : i === now + 1 ? 'next' : 'away') : undefined}>
             <span className={s.mark} aria-hidden="true" />
+            {stack && <b className={s.cardNo}>{pad(i + 1)}</b>}
             <span className={s.itemText}>{point}</span>
           </span>
         ))}

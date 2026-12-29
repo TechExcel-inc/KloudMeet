@@ -52,10 +52,12 @@ type Selection = { index: number; fraction: number; revision: number; refresh?: 
 export type SmartPlayControls = { play: () => void; playing: () => boolean; sourceSeconds: number | null };
 
 export function SmartPlay({
-  recordingKey, writingId, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
+  recordingKey, writingId, writingType, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
+  /** The kind of write (brief, coding, ...): Auto picks the look that suits it */
+  writingType?: string;
   presentation: MeetingPresentation;
   shots: ShareShot[];
   transcript: readonly WritingTranscriptLine[];
@@ -93,7 +95,7 @@ export function SmartPlay({
   }, [savedPresentation, members, transcript]);
   const motionSettings = usePlayMotionSettings();
   const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
-  const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId);
+  const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId, writingType);
   // Being recorded for a video export: the export's choices apply, and the recorder reads the clock.
   const [render] = useState(() => typeof window === 'undefined' ? null : readRenderQuery(window.location.search));
   // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.

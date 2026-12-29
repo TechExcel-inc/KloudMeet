@@ -2225,7 +2225,7 @@
   "replay.look.poster": "포스터",
   "replay.look.editorial": "에디토리얼",
   "replay.look.shuffle": "다른 스타일로",
-  "replay.look.hint": "AI 재생에서 주제 페이지가 보이는 방식입니다. 자동은 글마다 하나를 고릅니다. 다른 스타일로 바꿔도 모양과 동작만 바뀌고 내레이션과 자막은 그대로입니다.",
+  "replay.look.hint": "AI 재생에서 주제 페이지가 보이는 방식입니다. 자동은 글 종류에 맞는 스타일을 고릅니다. 다른 스타일로 바꿔도 모양과 동작만 바뀌고 내레이션과 자막은 그대로입니다.",
   "replay.topic.before": "이전",
   "replay.topic.after": "현재",
   "replay.topic.decision": "결정",

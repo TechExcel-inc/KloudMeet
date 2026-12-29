@@ -2270,7 +2270,7 @@
   "replay.look.poster": "Poster",
   "replay.look.editorial": "Editorial",
   "replay.look.shuffle": "Try another style",
-  "replay.look.hint": "How topic pages look in AI Play. Auto picks one for each write. Try another changes the look and motion, never the narration or captions.",
+  "replay.look.hint": "How topic pages look in AI Play. Auto picks the one that suits the kind of write. Try another changes the look and motion, never the narration or captions.",
   "replay.topic.before": "Before",
   "replay.topic.after": "Now",
   "replay.topic.decision": "Decision",

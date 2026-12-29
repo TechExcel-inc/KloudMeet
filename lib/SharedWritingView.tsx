@@ -249,7 +249,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
     <main className={scriptVisible ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
       <section className={s.stage}>
         <div className={s.videoCard}>
-          <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
+          <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} writingType={writing.type} presentation={writing.presentation}
             shots={shots} transcript={transcript} liveDoc={liveDoc} viewerName={viewerName}
             scenes={scenes} visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
             playbackHost={null} renderSpeakerChart={() => null}>{null}</SmartPlay>

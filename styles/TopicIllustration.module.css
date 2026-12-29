@@ -690,3 +690,98 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
 :is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='next'] {
   opacity: .64;
 }
+
+/* ══ Board 20 D: points as a stack of cards (Business, half the lists) ══ */
+.cardNo, .stackCount { display: none; }
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .stackCount {
+  display: block;
+  margin-top: calc(var(--u) * -.6);
+  color: var(--muted);
+  font-size: calc(var(--u) * 1.8);
+  font-weight: 700;
+  letter-spacing: .1em;
+}
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list .item {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  width: min(72%, calc(var(--u) * 64));
+  min-height: calc(var(--u) * 19);
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: calc(var(--u) * 1);
+  padding: calc(var(--u) * 2.8) calc(var(--u) * 3.6);
+  border-radius: calc(var(--u) * 2.4);
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 calc(var(--u) * .8) calc(var(--u) * 2.6) #2a1f8a14;
+  font-size: calc(var(--u) * 3.4);
+  font-weight: 700;
+  opacity: 0;
+  transform: translateY(calc(var(--u) * 4)) scale(.9);
+}
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list .mark { display: none; }
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .cardNo { display: block; font-size: .5em; letter-spacing: .14em; opacity: .75; }
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list .item[data-card='front'] {
+  z-index: 3;
+  background: var(--tone);
+  color: #fff;
+  font-size: calc(var(--u) * 4);
+  font-weight: 800;
+  opacity: 1;
+  transform: none;
+  box-shadow: 0 calc(var(--u) * 2.2) calc(var(--u) * 4.4) color-mix(in srgb, var(--tone) 28%, transparent);
+}
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list .item[data-card='next'] {
+  z-index: 2;
+  opacity: .7;
+  transform: translate(calc(var(--u) * -5), calc(var(--u) * 2.6)) rotate(-5deg) scale(.92);
+}
+:is(.stage, .picture)[data-arrange='stack'][data-layout='list'] .list .item[data-card='behind'] {
+  z-index: 1;
+  opacity: .55;
+  transform: translate(calc(var(--u) * 6), calc(var(--u) * -3.4)) rotate(4deg) scale(.9);
+}
+:global(html[data-theme='dark']) .picture[data-arrange='stack'][data-layout='list'] .list .item:not([data-card='front']) { background: var(--km-surface); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='standard'] .stage[data-arrange='stack'][data-layout='list'] .item { animation: none; }
+  [data-motion='standard'] .stage[data-enter][data-arrange='stack'][data-layout='list'] .item[data-card='front'] { animation: ti-pop 560ms cubic-bezier(.34, 1.56, .64, 1) 280ms both; }
+}
+
+/* ══ Board 20 C: before and now, the "now" side turns from grey to colour as a light sweeps across ══ */
+.reveal { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion='standard'] .stage[data-enter][data-layout='contrast'] .after { animation: ti-pop 560ms cubic-bezier(.34, 1.56, .64, 1) 1450ms both, ti-colour 900ms ease 1700ms both; }
+  [data-motion='standard'] .stage[data-enter][data-layout='contrast']:is([data-look='poster'], [data-look='editorial']) .reveal {
+    position: absolute;
+    inset: 0;
+    display: block;
+    background: #333846;
+    clip-path: polygon(52% 0, 100% 0, 100% 100%, 48% 100%);
+    pointer-events: none;
+    animation: ti-reveal 1100ms cubic-bezier(.65, 0, .35, 1) 1300ms both;
+  }
+  [data-motion='standard'] .stage[data-enter][data-layout='contrast'][data-look='editorial'] .reveal { background: #2a2d35; clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%); animation-name: ti-reveal-straight; }
+  [data-motion='standard'] .stage[data-enter][data-layout='contrast']:is([data-look='poster'], [data-look='editorial'])::after {
+    content: '';
+    position: absolute;
+    top: -10%;
+    bottom: -10%;
+    left: 0;
+    width: 12%;
+    background: linear-gradient(90deg, transparent, #ffffff70, transparent);
+    transform: translateX(380%) rotate(14deg);
+    opacity: 0;
+    pointer-events: none;
+    animation: ti-seam 1100ms cubic-bezier(.65, 0, .35, 1) 1300ms both;
+  }
+}
+@keyframes ti-colour { from { filter: grayscale(1) brightness(.92); } }
+@keyframes ti-reveal { to { clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); } }
+@keyframes ti-reveal-straight { to { clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); } }
+@keyframes ti-seam {
+  0% { opacity: 1; transform: translateX(380%) rotate(14deg); }
+  90% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(860%) rotate(14deg); }
+}
