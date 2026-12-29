@@ -38,7 +38,8 @@ import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
 import { ChapterCard, EndCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
-import { effectiveMotion, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
+import { useCompanyPlayLook } from '@/lib/companyPlayLook';
+import { effectiveMotion, pickLook, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
 import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
@@ -95,9 +96,11 @@ export function SmartPlay({
   }, [savedPresentation, members, transcript]);
   const motionSettings = usePlayMotionSettings();
   const motionLevel = effectiveMotion(motionSettings.motion, useReducedMotion());
-  const look = resolveLook(motionSettings.look, motionSettings.shuffle, writingId, writingType);
   // Being recorded for a video export: the export's choices apply, and the recorder reads the clock.
   const [render] = useState(() => typeof window === 'undefined' ? null : readRenderQuery(window.location.search));
+  // The company's look applies to its members (board 25); an export already carries the look it chose.
+  const companyLook = useCompanyPlayLook(render ? undefined : recordingKey);
+  const look = resolveLook(pickLook(motionSettings, companyLook).choice, motionSettings.shuffle, writingId, writingType);
   // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.
   const avatarChoice = render ? render.avatar : motionSettings.avatar;
   const portraitUrl = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');

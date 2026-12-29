@@ -3,8 +3,9 @@
 /**
  * Company settings, for a company's owners and admins. First section, Camera backgrounds: images
  * everyone in the company can use (shown first in their background picker), the background members
- * start with, and whether they may also use the built-in scenes and their own images. Every change
- * saves at once; the server checks who may make it.
+ * start with, and whether they may also use the built-in scenes and their own images. Second section,
+ * AI Play (CompanyPlaySection): the style members play and export in. Every change saves at once; the
+ * server checks who may make it.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -12,6 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import { authFetch, getKloudSessionBearer } from '@/lib/kloudSession';
 import { AddBackgroundError, prepareBackgroundImage, type AddBackgroundProblem } from '@/lib/customBackgrounds';
 import { refreshCompanyBackgrounds } from '@/lib/companyBackgrounds';
+import { CompanyPlaySection } from './CompanyPlaySection';
 import css from '@/styles/Billing.module.css';
 import cs from '@/styles/CompanySettings.module.css';
 
@@ -111,8 +113,17 @@ export function CompanyPageClient() {
   const [notice, setNotice] = useState<Notice>(null);
   const [confirm, setConfirm] = useState<Background | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  // Which section shows: Camera backgrounds, or AI Play (#ai-play, so it can be linked to).
+  const [tab, setTab] = useState<'backgrounds' | 'play'>('backgrounds');
 
   useStoredTheme();
+
+  useEffect(() => {
+    const read = () => setTab(window.location.hash === '#ai-play' ? 'play' : 'backgrounds');
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
 
   const load = useCallback(async (id: number | null) => {
     if (!getKloudSessionBearer()) {
@@ -212,9 +223,14 @@ export function CompanyPageClient() {
       </header>
       <div className={css.layout}>
         <nav className={css.sideNav} aria-label={t('company.pageTitle')}>
-          <span className={`${css.navItem} ${css.navItemActive}`} aria-current="page">
+          <a href="#backgrounds" className={`${css.navItem} ${tab === 'backgrounds' ? css.navItemActive : ''}`}
+            aria-current={tab === 'backgrounds' ? 'page' : undefined}>
             {t('company.nav.backgrounds')}
-          </span>
+          </a>
+          <a href="#ai-play" className={`${css.navItem} ${tab === 'play' ? css.navItemActive : ''}`}
+            aria-current={tab === 'play' ? 'page' : undefined}>
+            {t('company.nav.play')}
+          </a>
         </nav>
         <main className={css.main}>{content}</main>
       </div>
@@ -247,16 +263,30 @@ export function CompanyPageClient() {
   }
 
   const { companies, company } = state.data;
+  const pickCompany = (id: number) => {
+    setAccountId(id);
+    setState({ status: 'loading' });
+    void load(id);
+  };
+  const noticeBar = notice && (
+    <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+      <span>{notice.text}</span>
+    </div>
+  );
+  if (tab === 'play') {
+    return shell(
+      <>
+        {noticeBar}
+        <CompanyPlaySection key={company.id} accountId={company.id} onPickCompany={pickCompany} notify={setNotice} />
+      </>,
+    );
+  }
   const full = company.backgrounds.length >= company.max;
   const none = company.backgrounds.length === 0;
 
   return shell(
     <>
-      {notice && (
-        <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          <span>{notice.text}</span>
-        </div>
-      )}
+      {noticeBar}
 
       <section className={css.card} aria-labelledby="company-backgrounds-title">
         <div className={css.row}>
@@ -270,12 +300,7 @@ export function CompanyPageClient() {
               <select
                 className={cs.select}
                 value={company.id}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  setAccountId(id);
-                  setState({ status: 'loading' });
-                  void load(id);
-                }}
+                onChange={(e) => pickCompany(Number(e.target.value))}
               >
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>

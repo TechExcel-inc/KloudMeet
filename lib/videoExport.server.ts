@@ -253,7 +253,7 @@ export async function recordAiPlay({ url, options, directory, user, stop, set }:
     await page('Page.enable');
     await page('Runtime.enable');
     await page('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: view.scale, mobile: false });
-    const motion = { motion: 'standard', sound: options.sound, look: options.look, shuffle: 0 };
+    const motion = { motion: 'standard', sound: options.sound, look: options.look, shuffle: 0, ownLook: true };
     await page('Page.addScriptToEvaluateOnNewDocument', { source:
       `try{${user ? `localStorage.setItem('kloudUser',${JSON.stringify(JSON.stringify(user))});` : ''}` +
       `localStorage.setItem('km.aiPlay.motion',${JSON.stringify(JSON.stringify(motion))});}catch(e){}` });

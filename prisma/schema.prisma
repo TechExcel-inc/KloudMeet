@@ -69,6 +69,10 @@ model KloudMeetAccount {
   /// Company settings → Camera backgrounds: what members start with, and whether only company images may be used (prisma/add_company_backgrounds.sql)
   defaultBackgroundId    Int?
   backgroundsCompanyOnly Boolean                @default(false)
+  /// Company settings → AI Play: the topic page look members play and export in ('auto' or a look; null = not set,
+  /// everyone keeps their own), and whether members may switch to their own (prisma/add_company_play_look.sql)
+  playLook               String?                @db.VarChar(16)
+  playLookMembersChoose  Boolean                @default(false)
   status                 Int                    @default(1)
   createdAt              DateTime               @default(now())
   createdBy              String?

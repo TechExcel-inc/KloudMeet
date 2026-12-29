@@ -33,6 +33,7 @@ import { writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
+import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
 import { AlignLeft, Clapperboard } from 'lucide-react';
 
@@ -155,6 +156,7 @@ export function ReplayWritingPanel({
   onSeek?: (sec: number) => void;
 }) {
   const { t, locale } = useI18n();
+  const companyLook = useCompanyPlayLook(recordingKey);
   const pilotFile = useRef<HTMLInputElement>(null);
   const [restoreError, setRestoreError] = useState('');
   const [restoring, setRestoring] = useState(false);
@@ -1442,7 +1444,7 @@ export function ReplayWritingPanel({
               }} title={t('replay.video.menuHint')}>
                 <Clapperboard aria-hidden="true" /><span>{t(canManage ? 'replay.video.menu' : 'replay.video.download')}</span>
               </button>}
-              <PlayMotionMenu avatar={!!current?.portraitRef} />
+              <PlayMotionMenu avatar={!!current?.portraitRef} company={companyLook} />
             </>}
             {canEditWriting && <>
               <hr />
@@ -1546,7 +1548,7 @@ export function ReplayWritingPanel({
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
-      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!current.portraitRef}
+      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!current.portraitRef} company={companyLook}
         initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}
         onStart={video.start} onClose={() => setVideoDialog(false)} />}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>
