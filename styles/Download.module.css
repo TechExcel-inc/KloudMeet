@@ -51,7 +51,8 @@
 
 .appIcon {
   display: block;
-  margin-bottom: 20px;
+  /* The app icon carries Apple's transparent margin, so it sits a little closer to the title. */
+  margin: -8px 0 12px;
 }
 
 .title {
@@ -127,15 +128,14 @@
   box-shadow: var(--km-focus-ring);
 }
 
+/* A quiet line under the actions, not a boxed panel */
 .note {
-  max-width: 480px;
-  margin: 16px 0 0;
-  padding: 10px 16px;
-  border-radius: var(--km-radius-md);
-  background: var(--km-tonal);
-  color: var(--km-on-tonal);
-  font-size: 14px;
-  line-height: 1.45;
+  max-width: 420px;
+  margin: 14px 0 0;
+  color: var(--km-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: balance;
 }
 
 .hint {
@@ -338,11 +338,6 @@
   background: #f9fafb;
 }
 
-.note {
-  border: 1px solid rgba(85, 82, 217, 0.14);
-  border-radius: 12px;
-}
-
 .card {
   padding: 20px 22px;
   border-color: #eaecf0;
@@ -398,12 +393,6 @@
 
 :global(html[data-theme='dark']) .secondaryBtn:hover {
   background: var(--km-night-chip-hover);
-}
-
-:global(html[data-theme='dark']) .note {
-  border-color: rgba(139, 137, 242, 0.2);
-  background: rgba(110, 114, 255, 0.14);
-  color: #c9c8ff;
 }
 
 :global(html[data-theme='dark']) .card {

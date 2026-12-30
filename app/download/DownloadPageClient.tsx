@@ -195,7 +195,7 @@ export function DownloadPageClient({ mac, win }: { mac: MacRelease | null; win: 
 
       <main className={css.main}>
         <section className={css.hero}>
-          <img className={css.appIcon} src="/images/kloud-meet-desktop-icon.png" alt="" width="88" height="88" />
+          <img className={css.appIcon} src="/images/kloud-meet-desktop-icon.png" alt="" width="104" height="104" />
           <h1 className={css.title}>{t('download.title')}</h1>
           <p className={css.subtitle}>{t('download.subtitle')}</p>
 
