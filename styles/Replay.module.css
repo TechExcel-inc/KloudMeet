@@ -4318,6 +4318,29 @@
   gap: 8px;
 }
 
+/* Board 29: opens How to open Kloud Pilot in the dialog */
+.eadPilotHowToLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  margin: -2px 0 10px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--km-primary, #5552d9);
+  font: 600 13px/1.4 var(--km-font, inherit);
+  cursor: pointer;
+}
+.eadPilotHowToLink:hover {
+  text-decoration: underline;
+}
+.eadPilotHowToLink:focus-visible {
+  outline: 2px solid var(--km-primary, #5552d9);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Kloud Pilot Setup reads as one calm summary: a soft details card with hairline rows,
    the connection as a status pill, and the actions without a rule above them. */
 .eadPilotDialog .writingChooser {
