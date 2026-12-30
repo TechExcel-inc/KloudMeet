@@ -422,7 +422,10 @@ function Label({
   return (
     <span data-cue={mark.line} className={s.docMarkLabel} data-below={below ? '' : undefined} style={style}>
       {number !== undefined && <b className={s.docMarkLabelNo}>{number}</b>}
-      <span>{mark.label}</span>
+      <span className={s.docMarkLabelText}>
+        <span>{mark.label}</span>
+        {mark.note && <small>{mark.note}</small>}
+      </span>
     </span>
   );
 }
