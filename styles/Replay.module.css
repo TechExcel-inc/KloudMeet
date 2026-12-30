@@ -7079,3 +7079,86 @@
 .writingOutdated > span { flex: 1; min-width: 0; }
 .writingOutdated .primaryBtn { height: 28px; padding: 4px 12px; font-size: 12.5px; white-space: nowrap; }
 .writingOutdated .iconBtn { width: 28px; height: 28px; flex-shrink: 0; }
+
+/* Board 34 (G1): a summary's to-dos, with who took each on, when it is due and where it was said. */
+.summaryTodos {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-md, 10px);
+}
+
+.summaryTodos h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.summaryTodos li {
+  display: grid;
+  gap: 2px;
+}
+
+.summaryTodos small {
+  color: var(--km-text-muted);
+  font-size: 12px;
+}
+
+.summaryTodos small .writingPlayTime {
+  display: inline;
+  padding: 0;
+}
+
+/* Board 34 (G2, G3): where a fix goes, and the previous version shown while a write is rewritten. */
+.improveTarget {
+  display: grid;
+  gap: 6px;
+}
+
+.improveTarget label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  cursor: pointer;
+}
+
+.improveTarget label:has(input:checked) {
+  border-color: var(--km-primary);
+}
+
+.improveTarget input[type='radio'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0;
+  appearance: auto;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  accent-color: var(--km-primary);
+}
+
+.improveTarget span {
+  flex: 1;
+  text-align: start;
+  font-size: 14px;
+}
+
+.improveTarget small {
+  display: block;
+  color: var(--km-text-muted);
+  font-size: 12px;
+}
+
+.previousVersion {
+  margin-top: 12px;
+  opacity: 0.85;
+}
+
+.smartScript .summaryTodos {
+  margin: 12px 0 0;
+}

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
-import { documentKind, screenLabel, sectionTime, writingWords, type WritingDocument } from '@/lib/writingDocument';
+import { actionDetails, documentKind, screenLabel, sectionTime, writingWords, type WritingDocument } from '@/lib/writingDocument';
 import type { StoredShot } from '@/lib/writingDocument.server';
 
 const execute = promisify(execFile);
@@ -80,6 +80,8 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
     }
     const kind = documentKind(doc);
     const lead = `${kind ? `<p class="kind">${escape(kind)}</p>` : ''}${doc.description.trim() ? `<p class="lead">${escape(doc.description.trim())}</p>` : ''}`;
+    const actions = doc.actions?.length ? `<section><h2>${escape(words.todo)} · ${doc.actions.length}</h2><ul class="checks">${doc.actions.map(action =>
+      `<li>${escape(action.text)}${actionDetails(action) ? ` <span class="outcome">${escape(actionDetails(action))}</span>` : ''}</li>`).join('')}</ul></section>` : '';
     const review = doc.reviewTerms.length ? `<section><h2>${escape(words.review)}</h2><ul>${doc.reviewTerms.map(term => `<li>${escape(term)}</li>`).join('')}</ul></section>` : '';
     const html = `<!doctype html><html lang="${escape(doc.language)}"><meta charset="utf-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
@@ -104,7 +106,7 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
       figure { break-inside: avoid; margin: 3mm 0 5mm }
       img { display: block; width: 100%; height: auto; max-height: 235mm; object-fit: contain; border: 0.5pt solid #d0d5dd }
       figcaption { color: #475467; font-size: 9pt; margin-top: 1.5mm }
-      </style><body><h1>${escape(doc.title)}</h1>${lead}${content.join('')}${review}</body></html>`;
+      </style><body><h1>${escape(doc.title)}</h1>${lead}${content.join('')}${actions}${review}</body></html>`;
     const input = join(directory, 'write.html');
     const output = join(directory, 'write.pdf');
     await writeFile(input, html, { mode: 0o600 });

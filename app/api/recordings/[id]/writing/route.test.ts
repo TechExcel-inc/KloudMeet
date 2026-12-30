@@ -13,7 +13,7 @@ vi.mock('@/lib/recordingShare', () => ({
 vi.mock('@/lib/db', () => ({
   prisma: {
     recordingWriting: { findUnique: async () => ({}) },
-    $transaction: (fn: (tx: unknown) => unknown)=>fn({recordingWriting:{deleteMany:fixture.remove,findUnique:async()=>({}),updateMany:fixture.restore}}),
+    $transaction: (fn: (tx: unknown) => unknown)=>fn({recordingWriting:{deleteMany:fixture.remove,findMany:async()=>[],findUnique:async()=>({}),updateMany:fixture.restore}}),
   },
 }));
 vi.mock('@/lib/replayWriting.server', () => ({

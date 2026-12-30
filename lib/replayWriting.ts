@@ -3,7 +3,7 @@ import { lineRef, workflow } from './writingImprovements';
 import { visualCues } from './replayScenes';
 import { evidenceText, type EvidenceLine } from './meetingEvidence';
 import { isAttendeeSpeakerKey } from '@/lib/replaySpeakerIdentity';
-import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide } from '@/lib/meetingPresentation';
+import { meetingLanguage, PRESENTATION_VERSION, speakSeconds, type MeetingPresentation, type PresentationSlide, type SlideBullet } from '@/lib/meetingPresentation';
 import { snapToTranscript, stripEmoji, type SummaryTranscriptLine } from '@/lib/meetingSummary';
 import { shotAt, type ShareShot } from '@/lib/shareShot';
 import { isWritingPart } from '@/lib/writingDocument';
@@ -508,6 +508,16 @@ export function readP1Spec(value: unknown): P1SpecState | undefined {
   return undefined;
 }
 
+export type WritingVersionReason = 'regenerate' | 'improve' | 'restore';
+
+export interface WritingVersion {
+  id: string;
+  /** When it was replaced, as an ISO time */
+  at: string;
+  reason: WritingVersionReason;
+  presentation?: MeetingPresentation;
+}
+
 export interface ReplayWriting extends WritingBrief {
   editionOf?: string;
   id: string;
@@ -527,6 +537,9 @@ export interface ReplayWriting extends WritingBrief {
   sourceId?: string;
   canApplyRepair?: boolean;
   repairOriginal?: ReplayWriting;
+  /** Board 34 (G2, G3): the version this write replaced, kept so it can be restored. Its document is
+   * sent only while the write is being rewritten or failed, so the page can still show it. */
+  previous?: WritingVersion;
   pdf?: { name: string; attachmentId: number };
   /** The write saved in LiveDoc as a Markdown document, where it can be read and edited */
   markdownDoc?: { name: string; attachmentId: number };
@@ -682,6 +695,7 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     }];
   });
   if (!slides.length) return null;
+  const actions = writingActions('actions' in raw ? raw.actions : undefined, byId, roster, clean);
 
   return {
     version: PRESENTATION_VERSION,
@@ -691,7 +705,32 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     speakers: [],
     meetingSeconds: offsets[offsets.length - 1] ?? 0,
     slides,
+    ...(actions.length ? { actions } : {}),
   };
+}
+
+export const WRITING_ACTION_LIMIT = 12;
+
+/**
+ * A summary's to-dos (board 34, G1). Each must cite the line where it was taken on; the owner is kept
+ * only when they are on the verified roster, and the due date only as it was said.
+ */
+function writingActions(value: unknown, byId: ReadonlyMap<number, WritingTranscriptLine>, roster: ReadonlyMap<string, string>,
+  clean: (value: unknown, limit: number) => string): SlideBullet[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((item): SlideBullet[] => {
+    if (!item || typeof item !== 'object') return [];
+    const action = item as Record<string, unknown>;
+    const text = clean(action.task, 160);
+    const lineId = lineRef(action.lineId);
+    const line = lineId === undefined ? undefined : byId.get(lineId);
+    if (!text || !line || seen.has(text)) return [];
+    seen.add(text);
+    const owner = typeof action.ownerKey === 'string' ? roster.get(action.ownerKey.trim()) ?? null : null;
+    const due = clean(action.due, 40) || null;
+    return [{ text, sec: line.offsetSeconds ?? null, owner, due }];
+  }).slice(0, WRITING_ACTION_LIMIT);
 }
 
 export const WRITING_OUTCOME_LIMIT = 4;

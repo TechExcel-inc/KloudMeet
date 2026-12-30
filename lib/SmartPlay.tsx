@@ -28,7 +28,7 @@ import { coverPhrases, replayCoverText, writingSourceSeconds, primaryTopicSpeake
 import { getInitials } from '@/lib/getInitials';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
 import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
-import { screenLabel, writingDocument } from '@/lib/writingDocument';
+import { actionDetails, screenLabel, writingDocument, writingWords } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { authFetch } from '@/lib/kloudSession';
@@ -842,7 +842,7 @@ export function SmartPlay({
         playbackHost,
       )}
       {chartHost && createPortal(renderSpeakerChart(topicSource), chartHost)}
-      {scriptHost && createPortal(slides.map((part, index) => {
+      {scriptHost && createPortal(<>{slides.map((part, index) => {
         // Product review frames have their own timeline, without an original meeting timestamp.
         const start = !onJump || part.specShotId ? null : part.startSec;
         const time = start === null
@@ -907,7 +907,18 @@ export function SmartPlay({
             </div>
           </section>
         );
-      }), scriptHost)}
+      })}
+      {/* Board 34 (G1): the summary's to-dos stay under the script while it plays. */}
+      {doc.actions && doc.actions.length > 0 && <div className={s.summaryTodos}>
+        <h3>{writingWords(presentation.language).todo} · {doc.actions.length}</h3>
+        <ul className={s.writingDocChecks}>{doc.actions.map((action, index) => <li key={index}>
+          <span>{show(action.text)}</span>
+          {actionDetails(action) && <small>{action.sec !== null && onJump
+            ? <button type="button" className={s.writingPlayTime} title={t('replay.jumpHere')} onClick={() => onJump(action.sec!)}>{actionDetails(action)}</button>
+            : actionDetails(action)}</small>}
+        </li>)}</ul>
+      </div>}
+      </>, scriptHost)}
       <audio ref={audio} src={clip?.url} preload="auto"
         onLoadedMetadata={(event) => {
           if (!clip) return;

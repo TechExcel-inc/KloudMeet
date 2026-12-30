@@ -14,7 +14,7 @@ import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel'
 import { reviewShots } from './specReview';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowUpRight, ChevronDown, Scan, Pencil, Play, BookOpen, X, Check, MoreHorizontal, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2, RefreshCw, Mic, Languages as LanguagesIcon, Settings2 } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Scan, Pencil, Play, BookOpen, X, Check, MoreHorizontal, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2, RefreshCw, Mic, Languages as LanguagesIcon, Settings2, History } from 'lucide-react';
 import { writingPlayPath } from './writingPlayPath';
 import { writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
@@ -117,7 +117,9 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   minutes: WritingLength | 'auto';
   custom?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
-  mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate';
+  mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate' | 'restore';
+  /** Board 34 (G2): a fix changes this write (the default) or is saved as a copy. */
+  inPlace?: boolean;
   /** Board 34: an 'edit' opened from the menu shows one part of the write: its name, its narrator, or its languages. */
   section?: 'name' | 'voice' | 'languages';
   sourceId?: string;
@@ -130,6 +132,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
 };
 
 const OUTDATED_HIDDEN_KEY = 'kloudmeet.outdatedSummaryHidden';
+const IN_PLACE_KEY = 'kloudmeet.fixInPlace';
 const SECTION_TITLES = { name: 'replay.write.menuRename', voice: 'replay.write.menuVoice', languages: 'replay.write.menuLanguages' } as const;
 
 export function ReplayWritingPanel({
@@ -377,6 +380,40 @@ export function ReplayWritingPanel({
     setOutdatedHidden(next);
     try { localStorage.setItem(OUTDATED_HIDDEN_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   }
+  // Board 34 (G2): a fix asked for in place is applied to the write as soon as it is ready, and the copy goes.
+  // The ids are kept on this device, so a fix finished while the page was closed is applied on the next visit.
+  const applyingFix = useRef(new Set<string>());
+  function rememberInPlace(id: string) {
+    try {
+      const ids: string[] = JSON.parse(localStorage.getItem(IN_PLACE_KEY) ?? '[]');
+      localStorage.setItem(IN_PLACE_KEY, JSON.stringify([...ids.filter(item => item !== id), id].slice(-20)));
+    } catch { /* private mode: the copy stays, with its Apply button */ }
+  }
+  useEffect(() => {
+    if (!canEditWriting) return;
+    let ids: string[] = [];
+    try { ids = JSON.parse(localStorage.getItem(IN_PLACE_KEY) ?? '[]'); } catch { return; }
+    const forget = (id: string) => {
+      try { localStorage.setItem(IN_PLACE_KEY, JSON.stringify((JSON.parse(localStorage.getItem(IN_PLACE_KEY) ?? '[]') as string[]).filter(item => item !== id))); } catch { /* none */ }
+    };
+    for (const id of ids) {
+      const copy = writings.find(item => item.id === id);
+      if (!copy) { if (!loading) forget(id); continue; }
+      if (copy.status === 'FAILED') { forget(id); continue; }
+      if (copy.status !== 'READY' || !copy.canApplyRepair || applyingFix.current.has(id)) continue;
+      applyingFix.current.add(id);
+      void authFetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, applyRepair: true, discardCopy: true }) })
+        .then(response => readWritingResponse(response))
+        .then(({ writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string }) => {
+          forget(id);
+          setWritings(saved);
+          if (selectedId && selected === id) selectWrite(selectedId);
+        })
+        .catch(() => forget(id))
+        .finally(() => applyingFix.current.delete(id));
+    }
+  }, [writings, loading, canEditWriting, endpoint, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   // Board 34: the panel opens on the meeting summary; other writes sit under "More writing".
   const [view, setView] = useState<'summary' | 'more'>('summary');
   const tab: 'summary' | 'more' | 'transcript' = showingTranscript ? 'transcript'
@@ -418,6 +455,11 @@ export function ReplayWritingPanel({
   // The write as its document: text with each screenshot at the sentence it belongs to.
   const currentDocument = useMemo(
     () => current?.presentation ? writingDocument(current, current.presentation, viewShots(reviewShots(current.presentation, recordingKey, shots))) : null,
+    [current, shots, recordingKey],
+  );
+  const previousDocument = useMemo(
+    () => current && current.status !== 'READY' && current.previous?.presentation
+      ? writingDocument(current, current.previous.presentation, viewShots(reviewShots(current.previous.presentation, recordingKey, shots))) : null,
     [current, shots, recordingKey],
   );
   useEffect(() => {
@@ -739,6 +781,7 @@ export function ReplayWritingPanel({
       type: type ?? item?.type ?? (mode === 'new' ? 'recap' : undefined),
       productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id) : undefined),
       sourceId: prior ? prior.id : mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
+      ...(mode === 'improve' && item?.presentation && !isSpec(item) ? { inPlace: true } : {}),
     });
   }
 
@@ -860,10 +903,11 @@ export function ReplayWritingPanel({
       const editing = entry.mode === 'edit';
       const deleting = entry.mode === 'delete';
       const applying = entry.mode === 'apply';
+      const restoring = entry.mode === 'restore';
       const response = await authFetch(endpoint, {
-        method: deleting ? 'DELETE' : editing || applying ? 'PATCH' : 'POST',
+        method: deleting ? 'DELETE' : editing || applying || restoring ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
+        body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
           ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
@@ -871,6 +915,7 @@ export function ReplayWritingPanel({
       });
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
+      if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
@@ -1318,7 +1363,7 @@ export function ReplayWritingPanel({
   const validDraft = improving ? !issue : selectedPlans
     ? selectedPlans.length > 0 && (draft?.type === 'coding' || writerReady) && selectedPlans.every(p => p.name.trim() && p.prompt.trim())
     : draft && draft.portraitRef !== '' && (draft.mode !== 'new' || draft.custom || isSpec(draft) || isSummaryLevel(draft.type) || writerReady) &&
-      (draft.mode === 'delete' || draft.mode === 'apply' ||
+      (draft.mode === 'delete' || draft.mode === 'apply' || draft.mode === 'restore' ||
         (draft.mode === 'edit' ? draft.languages?.length && draft.name.trim() : draft.description.trim()));
   return (
     <div className={s.tabBody}>
@@ -1462,6 +1507,12 @@ export function ReplayWritingPanel({
                 onClick={() => openDraft({ ...current, description: current.prompt || current.description }, current, 'regenerate')}
                 title={t('replay.write.menuRegenerateHint')}>
                 <RefreshCw aria-hidden="true" /><span>{t('replay.write.regenerate')}</span>
+              </button>
+            )}
+            {canEditWriting && current?.previous && current.status !== 'GENERATING' && (
+              <button type="button" onClick={() => current && openDraft(current, current, 'restore')}
+                title={t('replay.write.restoreHint')}>
+                <History aria-hidden="true" /><span>{t('replay.write.restoreMenu')}</span>
               </button>
             )}
             {canEditWriting && current?.presentation && (
@@ -1673,7 +1724,7 @@ export function ReplayWritingPanel({
           }
         }}>
           <div className={s.writingDialogHeader}>
-            <h2 id="ai-write-dialog-title">{t(draft.custom ? 'replay.write.customPrompt' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'improve' ? 'replay.write.menuImprove' : draft.mode === 'delete' ? 'replay.write.deleteTitle' : draft.mode === 'edit' && draft.section ? SECTION_TITLES[draft.section] : draft.mode === 'edit' || (draft.mode === 'new' && !draft.custom) ? 'replay.write.editTitle' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : 'replay.write.newTitle')}</h2>
+            <h2 id="ai-write-dialog-title">{t(draft.custom ? 'replay.write.customPrompt' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'improve' ? 'replay.write.menuImprove' : draft.mode === 'delete' ? 'replay.write.deleteTitle' : draft.mode === 'edit' && draft.section ? SECTION_TITLES[draft.section] : draft.mode === 'edit' || (draft.mode === 'new' && !draft.custom) ? 'replay.write.editTitle' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreTitle' : 'replay.write.newTitle')}</h2>
             <button type="button" className={s.replayBtn} aria-label={t('replay.write.close')} disabled={submitting}
               onClick={cancelDialog}><X aria-hidden="true" /></button>
           </div>
@@ -1729,10 +1780,20 @@ export function ReplayWritingPanel({
                 <strong>{t('replay.write.reviewTerms')}</strong>
                 <ul>{current?.presentation?.reviewTerms?.map(term => <li key={term}>{term}</li>)}</ul>
               </div>}
-            </> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
+            </> : draft.mode === 'restore' ? <p className={s.writingDeleteNote}>
+              {t('replay.write.restoreConfirm', { time: current?.previous ? new Date(current.previous.at).toLocaleString() : '' })}
+            </p> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
               {t('replay.write.deleteConfirm', { name: draft.name })}
             </p> : draft.mode === 'improve' ? <>
-              <p className={s.muted}>{t('replay.write.improveCopy')}</p>
+              {draft.inPlace !== undefined && <div className={s.improveTarget} role="radiogroup" aria-label={t('replay.write.improveTarget')}>
+                {([true, false] as const).map(inPlace => <label key={String(inPlace)}>
+                  <input type="radio" name="improve-target" checked={draft.inPlace === inPlace}
+                    onChange={() => setDraft({ ...draft, inPlace })} />
+                  <span>{t(inPlace ? 'replay.write.improveInPlace' : 'replay.write.improveAsCopy')}
+                    <small>{t(inPlace ? 'replay.write.improveInPlaceHint' : 'replay.write.improveAsCopyHint')}</small></span>
+                </label>)}
+              </div>}
+              {draft.inPlace === undefined && <p className={s.muted}>{t('replay.write.improveCopy')}</p>}
               <strong className={s.improveSubject}>{current?.name}</strong>
               <div className={s.writingChecks}>
                 {improvementOptions.map(area => {
@@ -1848,7 +1909,7 @@ export function ReplayWritingPanel({
                 onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /> {t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
             )}
             {draft.mode === 'edit' ? (!draft.section || draft.section === 'languages') && <PlaybackLanguages languages={draft.languages ?? []}
-              onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode !== 'delete' && draft.mode !== 'apply' && draft.mode !== 'regenerate' && (
+              onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode !== 'delete' && draft.mode !== 'apply' && draft.mode !== 'regenerate' && draft.mode !== 'restore' && (
               <label>{t('replay.write.language')}
                 {draft.mode === 'new' ? <input readOnly value={t('replay.write.language.auto')} /> :
                 <span className={s.writingSelect}>
@@ -1878,7 +1939,7 @@ export function ReplayWritingPanel({
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               aria-describedby={feedback ? issueId : undefined}
               disabled={submitting || (!improving && !validDraft)}>
-              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.createCopy' : 'replay.write.generate')}
+              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : draft.inPlace ? 'replay.write.fixInPlace' : 'replay.write.createCopy' : 'replay.write.generate')}
             </button>
           </div>}
         </form>}
@@ -1963,12 +2024,17 @@ export function ReplayWritingPanel({
           <p className={s.muted}>{t('replay.aiNote')}</p>
         </div>
       ) : current?.status === 'GENERATING' ? (
-        <div className={s.writingContent}>
+        <div className={s.writingContent + (previousDocument ? ' ' + s.scroll : '')}>
           <WritingProgress
             title={current.name ? t('replay.write.generating', { name: current.name }) : t('replay.write.writing')}
-            detail={t('replay.write.generatingDetail')}
+            detail={t(previousDocument ? 'replay.write.generatingKeepsPrevious' : 'replay.write.generatingDetail')}
             pace={90000}
           />
+          {/* Board 34 (G3): the version being replaced stays readable until the new one is ready. */}
+          {previousDocument && <div className={s.previousVersion}>
+            <p className={s.muted}>{t('replay.write.previousVersion')}</p>
+            <WritingDocumentView recordingKey={recordingKey} doc={previousDocument} images="thumbnail" onSeek={onSeek} />
+          </div>}
         </div>
       ) : (
         <div className={s.scroll + ' ' + s.writingContent}>
@@ -2012,6 +2078,8 @@ export function ReplayWritingPanel({
             <p>{current.failure ? t('replay.write.failure.' + current.failure) + ' ' : ''}{t('replay.write.failureSafe')}</p>
             {canCreate && <button type="button" className={s.writingSuggestGo}
               onClick={() => openDraft({ ...current, name: writeName(current) }, current, current.sourceId ? 'improve' : 'new')}>{t('replay.write.retry')}</button>}
+            {canEditWriting && current.previous && <button type="button" className={s.replayBtn}
+              onClick={() => openDraft(current, current, 'restore')}>{t('replay.write.restoreMenu')}</button>}
           </div>}
           {!loading && !loadFailed && hasSavedWrite && !current && tab !== 'transcript' && (
             <div className={s.writingEmpty}>

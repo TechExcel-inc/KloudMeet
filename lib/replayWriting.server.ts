@@ -17,6 +17,7 @@ import { aiWriterCode } from '@/lib/aiWriterCode.server';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { Prisma, type Recording, type RecordingWriting } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { latestWritingVersions } from '@/lib/writingVersions.server';
 import { writingIntent } from './writingIntent.mjs';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { meetingLanguage, readPresentation, SUMMARY_RULES, type MeetingPresentation } from '@/lib/meetingPresentation';
@@ -28,7 +29,7 @@ import { buildReplayWriting, carryTopicSpeakers, keepSupportedSlides, numberWrit
  * How a meeting summary is organised: by topic and outcome, never by stretches of time,
  * and only from what was actually said. The kind of meeting decides the shape.
  */
-const SUMMARY_TOPICS = `This summary overrides the per-passage rules above. First decide what kind of meeting this was: a decision or planning meeting, a discussion or brainstorm, a training or demonstration, or a customer conversation. Return it as "meetingKind", one of "decision", "discussion", "training", "customer". Organize by topic, never by stretches of time. When the same subject comes up several times, merge every mention into one section, citing lines from anywhere in the meeting. Begin with one short section that says what the meeting settled and what is still open. Then shape the remaining sections by the kind of meeting: for a decision meeting, one section per topic stating what was decided, what is still in question and why; for a discussion, one section per viewpoint, saying who raised it, without claiming anything was decided; for a training or demonstration, the points taught, in the order they were taught; for a customer conversation, the customer's needs, their concerns, what we committed to and the next step. End with the to-dos people took on, if any. A section may cite several speakers; set speakerKey to the one who carries the topic. Skip content-free talk entirely: greetings, mic and screen checks, repeated confirmations, thinking aloud that went nowhere, and off-topic chatter. Never cite such lines and never write a section to cover a stretch of time. Never narrate acknowledgements either, such as someone saying they can see the screen, that they understand or that they agree in general. Write each topic title as its outcome, not a label such as "Discussion of the strategy". When product names appear in the product maps, spell them that way, even when the transcript misspells them. A to-do needs a line where the person who will do it says so or accepts it; otherwise leave it out.`;
+const SUMMARY_TOPICS = `This summary overrides the per-passage rules above. First decide what kind of meeting this was: a decision or planning meeting, a discussion or brainstorm, a training or demonstration, or a customer conversation. Return it as "meetingKind", one of "decision", "discussion", "training", "customer". Organize by topic, never by stretches of time. When the same subject comes up several times, merge every mention into one section, citing lines from anywhere in the meeting. Begin with one short section that says what the meeting settled and what is still open. Then shape the remaining sections by the kind of meeting: for a decision meeting, one section per topic stating what was decided, what is still in question and why; for a discussion, one section per viewpoint, saying who raised it, without claiming anything was decided; for a training or demonstration, the points taught, in the order they were taught; for a customer conversation, the customer's needs, their concerns, what we committed to and the next step. End with the to-dos people took on, if any. A section may cite several speakers; set speakerKey to the one who carries the topic. Skip content-free talk entirely: greetings, mic and screen checks, repeated confirmations, thinking aloud that went nowhere, and off-topic chatter. Never cite such lines and never write a section to cover a stretch of time. Never narrate acknowledgements either, such as someone saying they can see the screen, that they understand or that they agree in general. Write each topic title as its outcome, not a label such as "Discussion of the strategy". When product names appear in the product maps, spell them that way, even when the transcript misspells them. A to-do needs a line where the person who will do it says so or accepts it; otherwise leave it out. Also return every to-do of the whole meeting once, as "actions":[{"task":"short task","ownerKey":"the attendee key from their [[speaker:...]] token, or null","due":"when it is due, exactly as said, or null","lineId":"L12, the line where it was taken on"}]. Never guess an owner or a date.`;
 
 // Sent whenever the transcript is written with L12 labels (see writingTranscript).
 const LINE_LABELS = 'Each transcript line starts with its label, such as L12, followed by its time in seconds. Wherever a line is cited (sourceLineIds, quoteLineId, pronunciations), use that label, for example "sourceLineIds":["L12","L15"], never the seconds.';
@@ -150,6 +151,12 @@ export async function loadWritings(recordingId: number, forPlayback = true): Pro
     }
     return entry ? [entry] : [];
   });
+  // Board 34: each write says which version it replaced; one being rewritten, or failed, also carries its document.
+  const versions = latestWritingVersions(rows, new Set(writings.filter(w => w.status !== 'READY').map(w => w.id)));
+  for (const entry of writings) {
+    const previous = versions.get(entry.id);
+    if (previous) entry.previous = previous;
+  }
   // Revision checks must see exactly the stored content. Only playback inherits visuals.
   if (!forPlayback) return writings;
   const hidden = rows.flatMap(row => row.status === 'LANGUAGE_OFF'
