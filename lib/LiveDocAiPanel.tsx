@@ -13,6 +13,11 @@ import type {
 import { authFetch } from './kloudSession';
 import { roomAuthHeaders } from './roomAuth';
 import type { LiveDocUploadQueue } from './useLiveDocUploadQueue';
+import {
+  LIVEDOC_IFRAME_RELOAD_EVENT,
+  LIVEDOC_IFRAME_SLOW_MS,
+  requestLiveDocIframeReload,
+} from './livedoc/iframeReload';
 import styles from '../styles/LiveDocAiPanel.module.css';
 
 /** The design link shown on the meeting stage (Design mode); listed above the LiveDocs. */
@@ -42,6 +47,8 @@ interface LiveDocAiPanelProps {
   error: string;
   busy: boolean;
   bubblePos: LiveDocAiBubblePos | null;
+  /** Desktop side panel: sits beside the stage, no arrow, stays open on clicks outside */
+  docked?: boolean;
   /** 当前是否已在 LiveDoc 主视图；否时切换文档需确认 */
   isLiveDocView: boolean;
   onClose: () => void;
@@ -65,8 +72,6 @@ interface LiveDocAiPanelProps {
   onShowDesign?: () => void;
   /** "Link" next to the upload options opens "Show a link" (only for people who may switch views) */
   onAddDesignLink?: () => void;
-  /** Toggle SmartCam (Document PiP) from the empty state */
-  onToggleSmartCam?: () => void;
 }
 
 interface MeetingCaption {
@@ -527,6 +532,7 @@ export function LiveDocAiPanel({
   error,
   busy,
   bubblePos,
+  docked = false,
   isLiveDocView,
   onClose,
   onClearError,
@@ -539,7 +545,6 @@ export function LiveDocAiPanel({
   designItem = null,
   onShowDesign,
   onAddDesignLink,
-  onToggleSmartCam,
 }: LiveDocAiPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = React.useState<LiveDocAiTab>('file');
@@ -547,7 +552,6 @@ export function LiveDocAiPanel({
   const [transcriptSearch, setTranscriptSearch] = React.useState('');
   const [fileMenuItemId, setFileMenuItemId] = React.useState<number | null>(null);
   const [uploadMenuOpen, setUploadMenuOpen] = React.useState(false);
-  const [dragActive, setDragActive] = React.useState(false);
   const [removeItemId, setRemoveItemId] = React.useState<number | null>(null);
   const [pendingOpenItemId, setPendingOpenItemId] = React.useState<number | null>(null);
   const [summaryMenuOpen, setSummaryMenuOpen] = React.useState(false);
@@ -564,14 +568,32 @@ export function LiveDocAiPanel({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const fileMenuBtnRefs = React.useRef<Map<number, HTMLButtonElement>>(new Map());
   const uploadMenuBtnRef = React.useRef<HTMLButtonElement>(null);
-  /** More, in the empty state: opens the same menu as Add, with only the sources not shown as buttons */
-  const emptyMoreBtnRef = React.useRef<HTMLButtonElement>(null);
   const summaryMenuBtnRef = React.useRef<HTMLButtonElement>(null);
   const transcriptMenuBtnRef = React.useRef<HTMLButtonElement>(null);
   const activeFileMenuBtnRef = React.useRef<HTMLButtonElement | null>(null);
   const transcriptBodyRef = React.useRef<HTMLDivElement>(null);
   const transcriptStickRef = React.useRef(true);
   const meetingCaptions = useMeetingCaptions(open && activeTab === 'transcript');
+  const waitingForPlugin = open && (!connected || !state);
+  const [pluginSlow, setPluginSlow] = React.useState(false);
+  const [reloadNonce, setReloadNonce] = React.useState(0);
+
+  React.useEffect(() => {
+    const onReload = () => setReloadNonce((n) => n + 1);
+    window.addEventListener(LIVEDOC_IFRAME_RELOAD_EVENT, onReload);
+    return () => window.removeEventListener(LIVEDOC_IFRAME_RELOAD_EVENT, onReload);
+  }, []);
+
+  // 与 LiveDoc 视图相同：等 60s 仍未就绪才给「重新加载」，不自动重载 iframe。
+  React.useEffect(() => {
+    if (!waitingForPlugin) {
+      setPluginSlow(false);
+      return;
+    }
+    setPluginSlow(false);
+    const timer = window.setTimeout(() => setPluginSlow(true), LIVEDOC_IFRAME_SLOW_MS);
+    return () => window.clearTimeout(timer);
+  }, [waitingForPlugin, reloadNonce]);
 
   const runAction = React.useCallback(
     (action: string, payload?: Record<string, unknown>) => {
@@ -702,13 +724,11 @@ export function LiveDocAiPanel({
   const captionGroups = groupBySpeaker(filteredCaptions);
   // From every caption, not just the search hits, so a search doesn't recolour people
   const speakerToneByName = speakerTones(meetingCaptions.items);
-  /** `more`: listed under More in the empty state; the Add menu lists every source */
   const addSources: Array<{
     key: string;
     icon: GlyphName;
     label: string;
     onClick: () => void;
-    more?: boolean;
   }> = [
     {
       key: 'local',
@@ -737,21 +757,18 @@ export function LiveDocAiPanel({
       icon: 'whiteboard',
       label: t('liveDocAi.whiteBoard'),
       onClick: () => runAction('document.addBlank'),
-      more: true,
     },
     {
       key: 'google',
       icon: 'drive',
       label: t('liveDocAi.googleDoc'),
       onClick: () => runAction('document.addGoogleDrive'),
-      more: true,
     },
     {
       key: 'dropbox',
       icon: 'dropbox',
       label: t('liveDocAi.dropbox'),
       onClick: () => runAction('document.addDropbox'),
-      more: true,
     },
   ];
 
@@ -759,14 +776,6 @@ export function LiveDocAiPanel({
     const files = Array.from(event.target.files || []);
     event.target.value = '';
     enqueueUploads(files);
-  };
-
-  const handleDrop = (event: React.DragEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setDragActive(false);
-    const files = Array.from(event.dataTransfer?.files || []);
-    if (files.length) enqueueUploads(files);
   };
 
   const copySummary = () => {
@@ -847,6 +856,7 @@ export function LiveDocAiPanel({
   };
 
   if (!bubblePos) {
+    if (docked) return null;
     return createPortal(
       <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />,
       document.body,
@@ -855,11 +865,11 @@ export function LiveDocAiPanel({
 
   const panel = (
     <>
-      <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />
+      {!docked && <div className={styles.dismiss} role="presentation" onMouseDown={onClose} />}
       <section
-        className={styles.panel}
-        role="dialog"
-        aria-modal="true"
+        className={`${styles.panel}${docked ? ` ${styles.panelDocked}` : ''}`}
+        role={docked ? 'complementary' : 'dialog'}
+        aria-modal={docked ? undefined : 'true'}
         aria-labelledby="live-doc-ai-panel-title"
         style={
           bubblePos
@@ -1031,7 +1041,19 @@ export function LiveDocAiPanel({
             )}
             <div className={styles.loading} role="status" aria-live="polite">
               {!error && <span className={styles.loadingSpinner} aria-hidden />}
-              <span>{t('liveDocAi.connecting')}</span>
+              <span>{pluginSlow ? t('livedoc.stillLoading') : t('liveDocAi.connecting')}</span>
+              {pluginSlow && (
+                <>
+                  <span className={styles.loadingDetail}>{t('livedoc.stillLoadingDetail')}</span>
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={requestLiveDocIframeReload}
+                  >
+                    {t('livedoc.retry')}
+                  </button>
+                </>
+              )}
             </div>
             {activeTab === 'file' && onAddDesignLink && (
               <footer className={styles.documentFooter}>
@@ -1063,7 +1085,11 @@ export function LiveDocAiPanel({
                     <div className={styles.sectionLabel}>{t('toolbar.liveDoc')}</div>
                   </>
                 )}
-                <div className={styles.documentList}>
+                <div
+                  className={`${styles.documentList}${
+                    documents.length === 0 ? ` ${styles.documentListEmpty}` : ''
+                  }`}
+                >
                   {/* First in the list: what went wrong is seen first and scrolls with the rest */}
                   {uploads.failures.length > 0 && (
                     <UploadFailures
@@ -1072,109 +1098,7 @@ export function LiveDocAiPanel({
                       onDismiss={uploads.dismissFailures}
                     />
                   )}
-                  {!documents.length && canManage && (
-                    <div
-                      className={`${styles.emptyStart}${dragActive ? ` ${styles.emptyStartDrag}` : ''}`}
-                      onDragEnter={(e) => {
-                        e.preventDefault();
-                        setDragActive(true);
-                      }}
-                      onDragOver={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setDragActive(true);
-                      }}
-                      onDragLeave={(e) => {
-                        e.preventDefault();
-                        setDragActive(false);
-                      }}
-                      onDrop={handleDrop}
-                    >
-                      <div className={styles.heroSection}>
-                        <span className={styles.heroTitle}>{t('liveDocAi.heroTitle')}</span>
-                        <span className={styles.heroSubtitle}>{t('liveDocAi.heroSubtitle')}</span>
-                      </div>
-                      <div className={styles.dropZone}>
-                        <div className={styles.dropZoneIcon}>
-                          <Glyph name="files" size={20} />
-                        </div>
-                        <span className={styles.dropZonePrompt}>{t('liveDocAi.dropPrompt')}</span>
-                        <span className={styles.dropZoneText}>{t('liveDocAi.dropHint')}</span>
-                        <button
-                          type="button"
-                          className={styles.browseButton}
-                          disabled={busy}
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          {t('liveDocAi.browseFiles')}
-                        </button>
-                      </div>
-                      <div className={styles.sourceList}>
-                        {state?.documents.companySpaceAllowed && (
-                          <button
-                            type="button"
-                            className={styles.sourceItem}
-                            disabled={busy}
-                            onClick={() => openPicker('space')}
-                          >
-                            <span className={styles.sourceItemIcon}>
-                              <Glyph name="space" size={18} />
-                            </span>
-                            <span className={styles.sourceItemText}>
-                              <span className={styles.sourceItemTitle}>
-                                {t('liveDocAi.selectLiveDoc')}
-                              </span>
-                              <span className={styles.sourceItemHint}>
-                                {t('liveDocAi.selectLiveDocHint')}
-                              </span>
-                            </span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className={styles.sourceItem}
-                          disabled={busy}
-                          onClick={() => runAction('document.addExcalidraw')}
-                        >
-                          <span className={styles.sourceItemIcon}>
-                            <Glyph name="whiteboard" size={18} />
-                          </span>
-                          <span className={styles.sourceItemText}>
-                            <span className={styles.sourceItemTitle}>
-                              {t('liveDocAi.excalidrawBoard')}
-                            </span>
-                            <span className={styles.sourceItemHint}>
-                              {t('liveDocAi.liveBoardHint')}
-                            </span>
-                          </span>
-                        </button>
-                        <div className={styles.menuAnchor}>
-                          <button
-                            ref={emptyMoreBtnRef}
-                            type="button"
-                            className={styles.sourceItem}
-                            disabled={busy}
-                            aria-expanded={uploadMenuOpen}
-                            aria-haspopup="menu"
-                            onClick={() => setUploadMenuOpen((value) => !value)}
-                          >
-                            <span className={styles.sourceItemIcon}>
-                              <Glyph name="more" size={18} />
-                            </span>
-                            <span className={styles.sourceItemText}>
-                              <span className={styles.sourceItemTitle}>
-                                {t('liveDocAi.moreWays')}
-                              </span>
-                              <span className={styles.sourceItemHint}>
-                                {t('liveDocAi.moreWaysHint')}
-                              </span>
-                            </span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                  {!documents.length && !canManage && (
+                  {!documents.length && (
                     <div className={styles.empty}>
                       <span className={styles.emptyIcon}>
                         <Glyph name="files" size={22} />
@@ -1282,17 +1206,6 @@ export function LiveDocAiPanel({
                             />
                             {t('liveDocAi.enableAnnotation')}
                           </label>
-                          {onToggleSmartCam && (
-                            <button
-                              type="button"
-                              className={styles.smartCamButton}
-                              disabled={busy}
-                              onClick={onToggleSmartCam}
-                            >
-                              <Glyph name="camera" size={16} />
-                              <span>{t('liveDocAi.enableSmartCam')}</span>
-                            </button>
-                          )}
                         </div>
                         <input
                           ref={fileInputRef}
@@ -1302,27 +1215,24 @@ export function LiveDocAiPanel({
                           multiple
                           onChange={handleLocalFile}
                         />
-                        {/* With no documents yet the sources sit in the list as cards; then they move here */}
-                        {documents.length > 0 && (
-                          <div className={styles.menuAnchor}>
-                            <button
-                              ref={uploadMenuBtnRef}
-                              type="button"
-                              className={styles.addButton}
-                              disabled={busy}
-                              aria-expanded={uploadMenuOpen}
-                              aria-haspopup="menu"
-                              onClick={() => {
-                                setFileMenuItemId(null);
-                                setSummaryMenuOpen(false);
-                                setUploadMenuOpen((value) => !value);
-                              }}
-                            >
-                              <Glyph name="plus" size={16} />
-                              {t('liveDocAi.add')}
-                            </button>
-                          </div>
-                        )}
+                        <div className={styles.menuAnchor}>
+                          <button
+                            ref={uploadMenuBtnRef}
+                            type="button"
+                            className={styles.addButton}
+                            disabled={busy}
+                            aria-expanded={uploadMenuOpen}
+                            aria-haspopup="menu"
+                            onClick={() => {
+                              setFileMenuItemId(null);
+                              setSummaryMenuOpen(false);
+                              setUploadMenuOpen((value) => !value);
+                            }}
+                          >
+                            <Glyph name="plus" size={16} />
+                            {t('liveDocAi.add')}
+                          </button>
+                        </div>
                       </div>
                     )}
                     {/* A presenter who can't manage LiveDocs can still show a design link */}
@@ -1560,26 +1470,24 @@ export function LiveDocAiPanel({
 
       {uploadMenuOpen && (
         <FloatingMenu
-          anchorRef={documents.length > 0 ? uploadMenuBtnRef : emptyMoreBtnRef}
+          anchorRef={uploadMenuBtnRef}
           className={styles.sourceMenu}
           onMouseDown={(event) => event.stopPropagation()}
         >
-          {addSources
-            .filter((source) => documents.length > 0 || source.more)
-            .map((source) => (
-              <button
-                key={source.key}
-                type="button"
-                title={source.key === 'link' ? t('liveDocAi.addLinkTip') : undefined}
-                onClick={() => {
-                  setUploadMenuOpen(false);
-                  source.onClick();
-                }}
-              >
-                <Glyph name={source.icon} size={18} />
-                {source.label}
-              </button>
-            ))}
+          {addSources.map((source) => (
+            <button
+              key={source.key}
+              type="button"
+              title={source.key === 'link' ? t('liveDocAi.addLinkTip') : undefined}
+              onClick={() => {
+                setUploadMenuOpen(false);
+                source.onClick();
+              }}
+            >
+              <Glyph name={source.icon} size={18} />
+              {source.label}
+            </button>
+          ))}
         </FloatingMenu>
       )}
 
@@ -2099,8 +2007,7 @@ type GlyphName =
   | 'sparkle'
   | 'transcript'
   | 'info'
-  | 'alert'
-  | 'camera';
+  | 'alert';
 
 /** Line icons of the panel, 24-unit grid, drawn in the current text colour */
 function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
@@ -2216,13 +2123,6 @@ function Glyph({ name, size = 18 }: { name: GlyphName; size?: number }) {
         <svg {...common}>
           <circle cx="12" cy="12" r="8.5" />
           <path d="M12 7.5V13M12 16.2v.2" />
-        </svg>
-      );
-    case 'camera':
-      return (
-        <svg {...common}>
-          <path d="M3.5 8a2 2 0 012-2h1.7l1-1.5h5.6l1 1.5H17.5a2 2 0 012 2v8.5a2 2 0 01-2 2h-12a2 2 0 01-2-2z" />
-          <circle cx="11.5" cy="12" r="3.2" />
         </svg>
       );
   }

@@ -48,6 +48,8 @@ const labels = {
   turnOnCam: 'Turn on camera',
   leave: 'Leave',
   endForEveryone: 'End for everyone',
+  leaveFolded: 'Leave Meeting',
+  endFolded: 'End Meeting',
   meeting: 'In meeting',
   you: 'You',
   minimize: 'Minimize',

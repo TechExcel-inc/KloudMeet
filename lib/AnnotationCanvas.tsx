@@ -17,6 +17,8 @@ import {
   type Stroke,
 } from '@/lib/annotationModel';
 import { findShareVideo, shareContentClientRect, toContentNormalized, type Rect } from '@/lib/shareContentRect';
+import { INK_EVENT } from '@/lib/shareInk';
+import type { InkEventDetail } from '@/lib/useShareInk';
 
 declare global {
   interface Window {
@@ -26,6 +28,11 @@ declare global {
       sendRemoteControlMessage?: (data: any) => void;
       getShareTargetBounds?: () => Promise<ShareTargetBounds | null>;
       clearShareTarget?: () => Promise<void>;
+      /** Desktop share bar: current mic and annotate state. */
+      setShareBarState?: (state: { micOn: boolean; annotating: boolean }) => void;
+      /** Stop, microphone, or annotate clicked on that bar. */
+      onShareBarAction?: (callback: (action: 'stop' | 'mic' | 'annotate') => void) => () => void;
+      miniWindow?: { focusMain: () => void };
       /** Desktop builds with wheel/keyboard support list them here. */
       remoteControlCaps?: string[];
       /** Tells the desktop app a control session started or ended (shows its banner, arms the stop shortcut). */
@@ -457,6 +464,11 @@ export function AnnotationLayer({
     if (stroke) {
       stroke.done = true;
       forwardToDesktopOverlay({ kind: 'none' }, true, stroke);
+      // While AI Notes records a share, the sharer keeps finished strokes for the AI Write (useShareInk).
+      if (stroke.base === 0 && stroke.pts.length >= 2) {
+        const detail: InkEventDetail = { color: stroke.color, width: stroke.width, pts: stroke.pts.slice() };
+        window.dispatchEvent(new CustomEvent(INK_EVENT, { detail }));
+      }
     }
   };
 
@@ -560,7 +572,7 @@ export function AnnotationLayer({
             gap: 8,
             maxWidth: 'calc(100% - 24px)',
             boxSizing: 'border-box',
-            background: 'rgba(30, 31, 36, 0.95)',
+            background: 'rgba(12, 15, 42, 0.95)',
             backdropFilter: 'blur(12px)',
             WebkitBackdropFilter: 'blur(12px)',
             padding: '8px 12px',

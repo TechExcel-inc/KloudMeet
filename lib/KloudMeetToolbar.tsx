@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MediaDeviceMenu, useMaybeRoomContext } from '@livekit/components-react';
 import styles from '../styles/KloudMeetToolbar.module.css';
 import { useIsLandscape, useToolbarIsMobile } from './useToolbarIsMobile';
 import { ShareFullscreenButton } from './ShareFullscreenButton';
 import { TILES_PER_PAGE_OPTIONS, type GalleryPrefs } from './galleryPrefs';
-import { RECORDING_MODES, type RecordingMode, type RecordingState } from './recordingControls';
+import { RECORDING_MODES, takesNotesOnly, visibleRecordingMode, type RecordingMode, type RecordingState } from './recordingControls';
 import type { LiveDocAiTab } from './liveDocAiProtocol';
 import { useI18n, LOCALE_OPTIONS } from './i18n';
 import type { Locale } from './i18n';
@@ -17,9 +17,14 @@ import { VideoBackgroundDialog, backgroundLabel } from './VideoBackgroundDialog'
 import { useRoomVideoBackground } from './useVideoBackground';
 import { saveCaptionSettings, type CaptionLanguage } from './RtasrHelper/captionLanguage';
 import { LiveDocAiPanel, type LiveDocDesignItem } from './LiveDocAiPanel';
+import { authFetch } from './kloudSession';
+import { pageObservation } from './meetingEvidence';
 import { useLiveDocAiBridge } from './useLiveDocAiBridge';
 import { useLiveDocUploadQueue } from './useLiveDocUploadQueue';
-import { MeetingCornerStatus } from './MeetingCornerStatus';
+import { MeetingCornerStatus, useRecordingClock } from './MeetingCornerStatus';
+import { MeetingSignInDialog } from './MeetingSignInDialog';
+import { LiveDocShareWarning } from './LiveDocShareWarning';
+import { KLOUD_AUTH_CHANGED, readStoredKloudUser } from './kloudSession';
 
 export type ViewMode = 'liveDoc' | 'webcam' | 'shareScreen' | 'design';
 export type WebcamLayoutMode = 'tile' | 'spotlight';
@@ -31,12 +36,42 @@ type ChatBubbleRect = {
   height: number;
 };
 
+type ChatResizeEdge = 'n' | 'e' | 's' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
 type ChatBubbleInteraction = {
   mode: 'move' | 'resize';
+  edge: ChatResizeEdge | null;
   startX: number;
   startY: number;
   startRect: ChatBubbleRect;
 };
+
+/** Resize from an edge or corner and keep the opposite side still. */
+function resizeChatBubble(start: ChatBubbleRect, dx: number, dy: number, edge: ChatResizeEdge): ChatBubbleRect {
+  const fixedRight = start.left + start.width;
+  const fixedBottom = start.top + start.height;
+  const fromLeft = edge === 'w' || edge === 'nw' || edge === 'sw';
+  const fromRight = edge === 'e' || edge === 'ne' || edge === 'se';
+  const fromTop = edge === 'n' || edge === 'nw' || edge === 'ne';
+  const fromBottom = edge === 's' || edge === 'sw' || edge === 'se';
+  const maxWidth = Math.max(CHAT_BUBBLE_MIN_WIDTH, window.innerWidth - CHAT_BUBBLE_VIEWPORT_MARGIN * 2);
+  const maxHeight = Math.max(CHAT_BUBBLE_MIN_HEIGHT, window.innerHeight - CHAT_BUBBLE_VIEWPORT_MARGIN * 2);
+  const width = fromLeft || fromRight
+    ? Math.min(maxWidth, Math.max(CHAT_BUBBLE_MIN_WIDTH, fromLeft ? start.width - dx : start.width + dx))
+    : start.width;
+  const height = fromTop || fromBottom
+    ? Math.min(maxHeight, Math.max(CHAT_BUBBLE_MIN_HEIGHT, fromTop ? start.height - dy : start.height + dy))
+    : start.height;
+  const left = Math.min(
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, fromLeft ? fixedRight - width : start.left),
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, window.innerWidth - width - CHAT_BUBBLE_VIEWPORT_MARGIN),
+  );
+  const top = Math.min(
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, fromTop ? fixedBottom - height : start.top),
+    Math.max(CHAT_BUBBLE_VIEWPORT_MARGIN, window.innerHeight - height - CHAT_BUBBLE_VIEWPORT_MARGIN),
+  );
+  return { left, top, width, height };
+}
 
 /** Earpiece / Bluetooth / speaker switching on phones is not wired to real audio output yet. */
 const MOBILE_AUDIO_ROUTE_SUPPORTED = false;
@@ -192,6 +227,8 @@ interface KloudMeetToolbarProps {
   meetingTitle?: string;
   /** 桌面底栏 Chats 角标（未读数）；缺省 / 0 时不显示 */
   chatBadgeCount?: number;
+  /** 未读里有人 @ 了自己或所有人 */
+  chatMentioned?: boolean;
 }
 
 /* ───────── Desktop bar icons (Google Meet–style stroke set) ───────── */
@@ -203,6 +240,14 @@ const ICON_STROKE = {
   strokeLinejoin: 'round' as const,
   'aria-hidden': true,
 };
+/** Record: a ring with a red dot, the same on the desktop toolbar and the phone's top row. */
+const IconRecord = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <circle cx="12" cy="12" r="9" />
+    <circle cx="12" cy="12" r="4.5" fill="#ff5449" stroke="none" />
+  </svg>
+);
+
 const IconMicOn = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
     <rect x="9" y="3" width="6" height="11" rx="3" />
@@ -299,12 +344,6 @@ const IconLeave = () => (
     <line x1="21" x2="9" y1="12" y2="12" />
   </svg>
 );
-const IconDocAi = () => (
-  <svg viewBox="0 0 24 24" {...ICON_STROKE}>
-    <path d="M14 3H6a2 2 0 00-2 2v14a2 2 0 002 2h5M14 3v6h6v2" />
-    <path d="M17 14l1 2.3 2.3 1-2.3 1-1 2.3-1-2.3-2.3-1 2.3-1z" />
-  </svg>
-);
 const IconCaptions = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
     <rect x="3" y="5" width="18" height="14" rx="3" />
@@ -325,6 +364,46 @@ const IconChat = () => (
 const IconLink = () => (
   <svg viewBox="0 0 24 24" {...ICON_STROKE}>
     <path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1" />
+  </svg>
+);
+/** Desktop side panel widths (Doc AI needs room for its tabs and file rows) and its gutter. */
+const DOCK_WIDTH = 360;
+const DOCK_WIDTH_DOC_AI = 400;
+const DOCK_GAP = 16;
+/** Side panel header: pop the chat out into its own movable window. */
+/** The close mark used by every panel and menu header (same drawing as Doc AI's). */
+const IconClose = () => (
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    aria-hidden="true"
+  >
+    <path d="M6 6l12 12M18 6L6 18" />
+  </svg>
+);
+
+const IconPopOut = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" {...ICON_STROKE}>
+    <path d="M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 01-2 2H6a2 2 0 01-2-2V8a2 2 0 012-2h4" />
+  </svg>
+);
+/** Popped-out chat header: put it back in the side panel. */
+const IconDockRight = () => (
+  <svg viewBox="0 0 24 24" width="18" height="18" {...ICON_STROKE}>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M14 4v16" />
+  </svg>
+);
+/** Invite menu: "Copy Invite" copies the full invitation text (title, link, code). */
+const IconInviteText = () => (
+  <svg viewBox="0 0 24 24" {...ICON_STROKE}>
+    <rect x="8" y="8" width="12" height="13" rx="2" />
+    <path d="M16 8V5a2 2 0 00-2-2H6a2 2 0 00-2 2v11a2 2 0 002 2h2M11 12.5h6M11 16h4" />
   </svg>
 );
 const IconSmartCam = () => (
@@ -415,8 +494,11 @@ export function KloudMeetToolbar({
   livekitToken = '',
   meetingTitle,
   chatBadgeCount = 0,
+  chatMentioned = false,
 }: KloudMeetToolbarProps) {
   const [visible, setVisible] = useState(true);
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [signInOpen, setSignInOpen] = useState(false);
   const { t } = useI18n();
   /** 新增文案在 locale 文件补齐前回退到英文，避免直接显示 key */
   const tr = React.useCallback(
@@ -429,6 +511,16 @@ export function KloudMeetToolbar({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maybeRoom = useMaybeRoomContext();
+
+  useEffect(() => {
+    const syncAccount = () => {
+      const user = readStoredKloudUser();
+      setAccountName(user ? user.displayName || user.username : null);
+    };
+    syncAccount();
+    window.addEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+    return () => window.removeEventListener(KLOUD_AUTH_CHANGED, syncAccount);
+  }, []);
   const videoBackground = useRoomVideoBackground(maybeRoom);
   const [backgroundDialogOpen, setBackgroundDialogOpen] = useState(false);
   const [inviteMenuOpen, setInviteMenuOpen] = useState(false);
@@ -464,6 +556,9 @@ export function KloudMeetToolbar({
   }, []);
   const moreMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const recordMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  // Desktop toolbar Record button; the recording menu opens over whichever of the two was used.
+  const recordBarBtnRef = useRef<HTMLButtonElement | null>(null);
+  const recordingAnchor = useRef<'corner' | 'bar'>('corner');
   const exitMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const chatMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const attendeeMenuBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -480,14 +575,58 @@ export function KloudMeetToolbar({
     height?: number;
   };
   const [desktopBubblePos, setDesktopBubblePos] = useState<BubblePos | null>(null);
-  const [chatBubbleRect, setChatBubbleRect] = useState<ChatBubbleRect | null>(null);
+  const [chatBubbleRect, setChatBubbleRect] = useState<ChatBubbleRect | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('skymeet-chat-bubble');
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return null;
+      const record = parsed as Record<string, unknown>;
+      const top = record.top;
+      const left = record.left;
+      const width = record.width;
+      const height = record.height;
+      if (
+        typeof top === 'number' && Number.isFinite(top) &&
+        typeof left === 'number' && Number.isFinite(left) &&
+        typeof width === 'number' && Number.isFinite(width) &&
+        typeof height === 'number' && Number.isFinite(height)
+      ) {
+        return { top, left, width, height };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  });
+  /** Desktop chat: docked in the side panel (default) or popped out as the movable window. */
+  const [chatFloating, setChatFloating] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('km-chat-floating') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setChatFloatingSaved = useCallback((next: boolean) => {
+    setChatFloating(next);
+    try {
+      localStorage.setItem('km-chat-floating', next ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const [isChatBubbleInteracting, setIsChatBubbleInteracting] = useState(false);
   const chatBubbleInteractionRef = useRef<ChatBubbleInteraction | null>(null);
+  const chatDragCleanupRef = useRef<(() => void) | null>(null);
   const chatBubbleRectRef = useRef<ChatBubbleRect | null>(null);
   chatBubbleRectRef.current = chatBubbleRect;
 
   type ActionSheetType = 'views' | 'more' | 'exit' | 'recording' | 'speaker' | null;
   const [activeSheet, setActiveSheet] = useState<ActionSheetType>(null);
+  /** False for the click that opened the recording menu, so that click cannot select a mode. */
+  const [recordingMenuArmed, setRecordingMenuArmed] = useState(false);
   const activeSheetRef = useRef<ActionSheetType>(null);
   activeSheetRef.current = activeSheet;
   const visibleRef = useRef(visible);
@@ -510,6 +649,9 @@ export function KloudMeetToolbar({
   const [liveDocPluginLoaded, setLiveDocPluginLoaded] = useState(false);
   const [liveDocActionDialogVisible, setLiveDocActionDialogVisible] = useState(false);
   const [liveDocMenuVisible, setLiveDocMenuVisible] = useState(false);
+  /** 屏幕共享中请求切到 LiveDoc：确认前先挂起这次操作 */
+  const [liveDocShareWarnOpen, setLiveDocShareWarnOpen] = useState(false);
+  const pendingLiveDocActionRef = useRef<(() => void) | null>(null);
   const [liveDocAnnotationEnabled, setLiveDocAnnotationEnabled] = useState(true);
   /** LiveDoc SyncPlayer / AI Present 播放中：禁用底栏 catch 层，避免挡住 #syncplayer */
   const [syncPlayerActive, setSyncPlayerActive] = useState(false);
@@ -524,7 +666,21 @@ export function KloudMeetToolbar({
   } | null>(null);
   // Uploads keep LiveDoc connected after the panel closes, so every file still gets its answer
   const [liveDocUploadsPending, setLiveDocUploadsPending] = useState(false);
-  const liveDocAiBridge = useLiveDocAiBridge(liveDocMenuVisible || liveDocUploadsPending);
+  const observedRecording = canChangeRecordingPolicy && activeView === 'liveDoc' && !hasScreenShare &&
+    recordingState?.active && !recordingState.paused ? recordingState.recordingId : undefined;
+  const liveDocAiBridge = useLiveDocAiBridge(liveDocMenuVisible || liveDocUploadsPending || !!observedRecording);
+  const documents = liveDocAiBridge.state?.documents;
+  const currentPage = observedRecording && documents?.items?.find(item => item.isCurrent && item.itemId === documents.currentItemId);
+  const observation = JSON.stringify(pageObservation(currentPage));
+  useEffect(() => {
+    if (!observedRecording || observation === 'null') return;
+    const timer = window.setTimeout(() => {
+      void authFetch(`/api/recordings/${observedRecording}/document-evidence`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: observation,
+      }).catch(() => {});
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [observedRecording, observation]);
   const liveDocUploads = useLiveDocUploadQueue(liveDocAiBridge);
   useEffect(() => setLiveDocUploadsPending(liveDocUploads.active), [liveDocUploads.active]);
   const closeLiveDocAiMenu = React.useCallback(() => setLiveDocMenuVisible(false), []);
@@ -569,11 +725,35 @@ export function KloudMeetToolbar({
 
   useEffect(() => {
     if (!chatOpen) {
-      setChatBubbleRect(null);
+      chatDragCleanupRef.current?.();
+      chatDragCleanupRef.current = null;
       chatBubbleInteractionRef.current = null;
       setIsChatBubbleInteracting(false);
+      return;
     }
-  }, [chatOpen]);
+    setChatBubbleRect((prev) => {
+      if (!prev) return prev;
+      const next = clampChatBubbleRect(prev);
+      if (
+        next.top === prev.top &&
+        next.left === prev.left &&
+        next.width === prev.width &&
+        next.height === prev.height
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [chatOpen, clampChatBubbleRect]);
+
+  useEffect(() => {
+    if (!chatBubbleRect) return;
+    try {
+      sessionStorage.setItem('skymeet-chat-bubble', JSON.stringify(chatBubbleRect));
+    } catch {
+      /* private mode */
+    }
+  }, [chatBubbleRect]);
 
   const clearDesktopToolbarAutoHide = React.useCallback(() => {
     if (desktopAutoHideTimerRef.current) {
@@ -822,12 +1002,32 @@ export function KloudMeetToolbar({
   const openSheet = (sheet: ActionSheetType) => {
     closeInviteMenu();
     closeViewModeMenu();
-    setLiveDocMenuVisible(false);
-    if (sheet !== null) {
+    // On desktop, Doc AI / Chat / People are a side panel and stay open beside a menu (as in Meet);
+    // a popped-out chat window shares the menu's spot, so it still closes.
+    if (isMobile) setLiveDocMenuVisible(false);
+    if (sheet !== null && (isMobile || (chatOpen && chatFloating))) {
       onOpenSheet?.(); // closes Chat & Attendee in parent synchronously
     }
+    if (sheet === 'recording') setRecordingMenuArmed(false);
     setActiveSheet(sheet);
   };
+
+  useEffect(() => {
+    if (activeSheet !== 'recording') return;
+    const id = window.setTimeout(() => setRecordingMenuArmed(true), 0);
+    return () => window.clearTimeout(id);
+  }, [activeSheet]);
+
+  useLayoutEffect(() => {
+    if (activeSheet !== 'recording') return;
+    const pin = () => {
+      const list = document.querySelector('[data-recording-scroll]');
+      if (list instanceof HTMLElement) list.scrollTop = 0;
+    };
+    pin();
+    const frame = requestAnimationFrame(pin);
+    return () => cancelAnimationFrame(frame);
+  }, [activeSheet]);
 
   const handleToggleChat = () => {
     closeInviteMenu();
@@ -904,7 +1104,8 @@ export function KloudMeetToolbar({
     'speaker',
   );
 
-  type DesktopAnchorKind = 'more' | 'exit' | 'chat' | 'attendee' | 'recording';
+  // People (and Chat unless popped out) live in the desktop side panel, not in this bubble.
+  type DesktopAnchorKind = 'more' | 'exit' | 'chat' | 'recording';
   const desktopAnchorBubbleKind: DesktopAnchorKind | null = !isMobile
     ? activeSheet === 'recording'
       ? 'recording'
@@ -912,11 +1113,9 @@ export function KloudMeetToolbar({
         ? 'more'
         : activeSheet === 'exit'
           ? 'exit'
-          : chatOpen && chatPanelSlot
+          : chatOpen && chatPanelSlot && chatFloating
             ? 'chat'
-            : attendeeOpen && attendeePanelSlot
-              ? 'attendee'
-              : null
+            : null
     : null;
 
   useEffect(() => {
@@ -1158,6 +1357,57 @@ export function KloudMeetToolbar({
 
   const canOpenLiveDocAi = canShowOperatorMenus || participantLiveDocAi;
 
+  /* Desktop side panel (Meet style): Doc AI, Chat or People sit at the right of the stage and the
+     stage (grid, LiveDoc, screen share) narrows beside it through --km-dock-w. One at a time. */
+  const dockKind: 'docai' | 'chat' | 'attendee' | null = isMobile
+    ? null
+    : liveDocMenuVisible && canOpenLiveDocAi
+      ? 'docai'
+      : chatOpen && chatPanelSlot && !chatFloating
+        ? 'chat'
+        : attendeeOpen && attendeePanelSlot
+          ? 'attendee'
+          : null;
+  const dockWidth = dockKind === 'docai' ? DOCK_WIDTH_DOC_AI : dockKind ? DOCK_WIDTH : 0;
+  const [dockRect, setDockRect] = useState<{ top: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!dockKind) {
+      if (root.style.getPropertyValue('--km-dock-w')) {
+        root.style.removeProperty('--km-dock-w');
+        window.dispatchEvent(new Event('km-dock-change'));
+      }
+      setDockRect(null);
+      return;
+    }
+    root.style.setProperty('--km-dock-w', `${dockWidth + DOCK_GAP}px`);
+    window.dispatchEvent(new Event('km-dock-change'));
+    const layout = () => {
+      // The stage runs under the toolbar, so the panel stops at the toolbar's top edge.
+      const r = document.querySelector('.main-meeting-area')?.getBoundingClientRect();
+      const bar = moreMenuBtnRef.current?.closest(`.${styles.toolbar}`)?.getBoundingClientRect();
+      const top = (r ? r.top : 0) + DOCK_GAP;
+      const stageBottom = r && r.height > 0 ? r.bottom : window.innerHeight;
+      const bottom = Math.min(stageBottom, bar && bar.height > 0 ? bar.top : window.innerHeight - 72) - DOCK_GAP;
+      setDockRect((prev) =>
+        prev && prev.top === top && prev.height === Math.max(240, bottom - top)
+          ? prev
+          : { top, height: Math.max(240, bottom - top) },
+      );
+    };
+    layout();
+    window.addEventListener('resize', layout);
+    return () => window.removeEventListener('resize', layout);
+  }, [dockKind, dockWidth]);
+
+  useEffect(
+    () => () => {
+      document.documentElement.style.removeProperty('--km-dock-w');
+    },
+    [],
+  );
+
   // 普通参会者被隐藏文档 AI，或失去操作者身份且会议不允许时，关掉面板
   useEffect(() => {
     if (canOpenLiveDocAi) return;
@@ -1213,7 +1463,7 @@ export function KloudMeetToolbar({
     }
     const anchorEl =
       desktopAnchorBubbleKind === 'recording'
-        ? recordMenuBtnRef.current
+        ? (recordingAnchor.current === 'bar' ? recordBarBtnRef.current : null) ?? recordMenuBtnRef.current
         : desktopAnchorBubbleKind === 'more'
           ? moreMenuBtnRef.current
           : desktopAnchorBubbleKind === 'exit'
@@ -1226,7 +1476,7 @@ export function KloudMeetToolbar({
       return;
     }
 
-    const isPanel = desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee';
+    const isPanel = desktopAnchorBubbleKind === 'chat';
     const width = isPanel
       ? Math.min(400, Math.max(300, window.innerWidth - 24))
       : Math.min(300, Math.max(240, window.innerWidth - 24));
@@ -1242,7 +1492,7 @@ export function KloudMeetToolbar({
       );
       // more/exit/recording：用满按钮上方可用高度，内容够则不出现滚动条
       const preferredMaxHeight =
-        desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+        desktopAnchorBubbleKind === 'chat'
           ? 500
           : availableHeight;
       const maxHeight = Math.min(preferredMaxHeight, Math.floor(availableHeight));
@@ -1277,7 +1527,7 @@ export function KloudMeetToolbar({
     if (!desktopAnchorBubbleKind || isMobile) return;
     const anchorEl =
       desktopAnchorBubbleKind === 'recording'
-        ? recordMenuBtnRef.current
+        ? (recordingAnchor.current === 'bar' ? recordBarBtnRef.current : null) ?? recordMenuBtnRef.current
         : desktopAnchorBubbleKind === 'more'
           ? moreMenuBtnRef.current
           : desktopAnchorBubbleKind === 'exit'
@@ -1285,7 +1535,7 @@ export function KloudMeetToolbar({
             : desktopAnchorBubbleKind === 'chat'
               ? chatMenuBtnRef.current
               : attendeeMenuBtnRef.current;
-    const isPanel = desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee';
+    const isPanel = desktopAnchorBubbleKind === 'chat';
     const width = isPanel
       ? Math.min(400, Math.max(300, window.innerWidth - 24))
       : Math.min(300, Math.max(240, window.innerWidth - 24));
@@ -1299,7 +1549,7 @@ export function KloudMeetToolbar({
         below ? window.innerHeight - r.bottom - 24 : r.top - 24,
       );
       const preferredMaxHeight =
-        desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+        desktopAnchorBubbleKind === 'chat'
           ? 500
           : availableHeight;
       const maxHeight = Math.min(preferredMaxHeight, Math.floor(availableHeight));
@@ -1325,43 +1575,7 @@ export function KloudMeetToolbar({
     return () => window.removeEventListener('resize', onResize);
   }, [chatBubbleRect, clampChatBubbleRect, isMobile]);
 
-  useEffect(() => {
-    if (!isChatBubbleInteracting) return;
-
-    const onPointerMove = (event: PointerEvent) => {
-      const interaction = chatBubbleInteractionRef.current;
-      if (!interaction) return;
-
-      const dx = event.clientX - interaction.startX;
-      const dy = event.clientY - interaction.startY;
-      const next =
-        interaction.mode === 'move'
-          ? {
-              ...interaction.startRect,
-              left: interaction.startRect.left + dx,
-              top: interaction.startRect.top + dy,
-            }
-          : {
-              ...interaction.startRect,
-              width: interaction.startRect.width + dx,
-              height: interaction.startRect.height + dy,
-            };
-
-      setChatBubbleRect(clampChatBubbleRect(next));
-    };
-
-    const onPointerUp = () => {
-      chatBubbleInteractionRef.current = null;
-      setIsChatBubbleInteracting(false);
-    };
-
-    document.addEventListener('pointermove', onPointerMove);
-    document.addEventListener('pointerup', onPointerUp, { once: true });
-    return () => {
-      document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerup', onPointerUp);
-    };
-  }, [clampChatBubbleRect, isChatBubbleInteracting]);
+  useEffect(() => () => chatDragCleanupRef.current?.(), []);
 
   const getCurrentChatBubbleRect = React.useCallback((): ChatBubbleRect | null => {
     if (chatBubbleRectRef.current) return chatBubbleRectRef.current;
@@ -1375,22 +1589,73 @@ export function KloudMeetToolbar({
   }, [desktopBubblePos]);
 
   const beginChatBubbleInteraction = React.useCallback(
-    (event: React.PointerEvent, mode: ChatBubbleInteraction['mode']) => {
+    (event: React.PointerEvent, mode: ChatBubbleInteraction['mode'], edge: ChatResizeEdge | null = null) => {
       if (desktopAnchorBubbleKind !== 'chat') return;
       const startRect = getCurrentChatBubbleRect();
       if (!startRect) return;
 
       event.preventDefault();
       event.stopPropagation();
+      chatDragCleanupRef.current?.();
       const clampedStartRect = clampChatBubbleRect(startRect);
+      const pointerId = event.pointerId;
+      const handle = event.currentTarget;
       chatBubbleInteractionRef.current = {
         mode,
+        edge,
         startX: event.clientX,
         startY: event.clientY,
         startRect: clampedStartRect,
       };
       setChatBubbleRect(clampedStartRect);
       setIsChatBubbleInteracting(true);
+
+      let stopped = false;
+      const stop = () => {
+        if (stopped) return;
+        stopped = true;
+        window.removeEventListener('pointermove', onPointerMove, true);
+        window.removeEventListener('pointerup', stop, true);
+        window.removeEventListener('pointercancel', stop, true);
+        window.removeEventListener('blur', stop);
+        chatDragCleanupRef.current = null;
+        chatBubbleInteractionRef.current = null;
+        setIsChatBubbleInteracting(false);
+        try {
+          if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        } catch {
+          /* capture already released */
+        }
+      };
+      const onPointerMove = (move: PointerEvent) => {
+        const interaction = chatBubbleInteractionRef.current;
+        if (!interaction || move.buttons === 0) {
+          stop();
+          return;
+        }
+        const dx = move.clientX - interaction.startX;
+        const dy = move.clientY - interaction.startY;
+        const next =
+          interaction.mode === 'move'
+            ? {
+                ...interaction.startRect,
+                left: interaction.startRect.left + dx,
+                top: interaction.startRect.top + dy,
+              }
+            : resizeChatBubble(interaction.startRect, dx, dy, interaction.edge ?? 'se');
+        setChatBubbleRect(clampChatBubbleRect(next));
+      };
+
+      window.addEventListener('pointermove', onPointerMove, true);
+      window.addEventListener('pointerup', stop, true);
+      window.addEventListener('pointercancel', stop, true);
+      window.addEventListener('blur', stop);
+      chatDragCleanupRef.current = stop;
+      try {
+        handle.setPointerCapture(pointerId);
+      } catch {
+        /* pointer already gone */
+      }
     },
     [clampChatBubbleRect, desktopAnchorBubbleKind, getCurrentChatBubbleRect],
   );
@@ -1408,6 +1673,7 @@ export function KloudMeetToolbar({
     const nextVisible = !liveDocMenuVisible;
     setLiveDocMenuVisible(nextVisible);
     if (!nextVisible) return;
+    if (!isMobile) onOpenSheet?.();
 
     setActiveSheet(null);
     setInviteMenuOpen(false);
@@ -1440,9 +1706,21 @@ export function KloudMeetToolbar({
     onPrepareLiveDoc?.();
     setActiveSheet(null);
     setInviteMenuOpen(false);
+    if (!isMobile) onOpenSheet?.();
     setLiveDocMenuVisible(true);
     setLiveDocRequestedTab({ tab: 'transcript', nonce: Date.now() });
   };
+  const recordingNotes = visibleRecordingMode(recordingState) === 'ai_notes';
+  const recordingClockText = useRecordingClock(!!isRecording, recordingState?.timerStartMs, recordingState?.pausedAtMs);
+  const recordBarLabel = isRecording
+    ? [
+        recordingNotes
+          ? recordingState?.paused ? t('toolbar.notesPaused') : t('toolbar.takingNotes')
+          : recordingState?.paused ? t('toolbar.recordingPaused') : t('toolbar.recording'),
+        recordingClockText,
+        t('toolbar.recordingControls'),
+      ].filter(Boolean).join(' · ')
+    : t('toolbar.record');
   const recordingControls = {
     state: recordingState,
     canChangePolicy: canChangeRecordingPolicy,
@@ -1451,10 +1729,42 @@ export function KloudMeetToolbar({
     onOpenLiveTranscript: openLiveTranscript,
   };
 
+  /**
+   * requestLiveDocView — 进入 LiveDoc。本机正在共享屏幕时先确认，取消则不执行。
+   */
+  const requestLiveDocView = (run: () => void) => {
+    if (!screenShareActive) {
+      run();
+      return;
+    }
+    pendingLiveDocActionRef.current = run;
+    setLiveDocShareWarnOpen(true);
+  };
+
+  const cancelLiveDocShareWarn = () => {
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  };
+
+  const confirmLiveDocShareWarn = () => {
+    const run = pendingLiveDocActionRef.current;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+    run?.();
+  };
+
+  useEffect(() => {
+    if (screenShareActive || !liveDocShareWarnOpen) return;
+    pendingLiveDocActionRef.current = null;
+    setLiveDocShareWarnOpen(false);
+  }, [screenShareActive, liveDocShareWarnOpen]);
+
   const handleLiveDocDocumentOpen = (itemId: number) => {
-    void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
-    setLiveDocMenuVisible(false);
-    onViewChange('liveDoc');
+    requestLiveDocView(() => {
+      void liveDocAiBridge.sendAction('document.switch', { itemId }).catch(() => undefined);
+      setLiveDocMenuVisible(false);
+      onViewChange('liveDoc');
+    });
   };
 
   const postSetLiveDocAnnotation = (enabled: boolean) => {
@@ -1475,10 +1785,10 @@ export function KloudMeetToolbar({
 
   const handleLiveDocTabClick = () => {
     // 仅切换到协作文档视图；不再弹菜单、不向 iframe 发 ToggleDocPopup
-    if (activeView === 'liveDoc') {
+    if (activeView === 'liveDoc' && !screenShareActive) {
       return;
     }
-    onViewChange('liveDoc');
+    requestLiveDocView(() => onViewChange('liveDoc'));
   };
 
   const handleWebcamLayoutSelect = (layout: 'tile' | 'spotlight') => {
@@ -1830,6 +2140,8 @@ export function KloudMeetToolbar({
   /**
    * Web：视图切换分段控件「LiveDoc / Webcam / Share Screen」。
    * - LiveDoc / Webcam 段：所有人可见；仅 canSwitchViews && 操作者可点，其他人看到灰色锁定态（与工具栏布局保持一致）
+   * - LiveDoc 段主体点击：切换到协作文档
+   * - LiveDoc 段右侧箭头：打开文档 AI 面板（原底栏「文档 AI」按钮）
    * - Webcam 段主体点击：非 Webcam 时切到 Webcam，已在 Webcam 时切换宫格/焦点（与旧版一致）
    * - Webcam 段右侧箭头：弹出 Tile / Spotlight 子菜单（复用 handleWebcamLayoutSelect）
    * - Share Screen 段：所有人可见
@@ -1846,33 +2158,55 @@ export function KloudMeetToolbar({
       : screenShareActive
         ? `${t('toolbar.shareScreen')} · ${t('toolbar.sharing')}`
         : t('toolbar.shareScreen');
-    const webcamLayoutLabel = tr('toolbar.webcamLayout', 'Webcam layout');
+    const webcamLayoutLabel = tr('toolbar.webcamLayout', 'WebCam layout');
     return (
       <div className={styles.viewSwitch} role="group" aria-label={t('toolbar.selectViewLayout')}>
         {/* Everyone sees LiveDoc and Webcam. Host / co-host / presenter switch what everyone sees;
             attendees switch only their own screen until the host switches again */}
-        <button
-          type="button"
-          className={`${styles.seg} ${activeView === 'liveDoc' ? styles.segActive : ''}`}
-          onClick={() => {
-            closeViewModeMenu();
-            handleLiveDocTabClick();
-          }}
-          aria-pressed={activeView === 'liveDoc'}
-          aria-label={
-            showOperatorSegments
-              ? t('toolbar.liveDocView')
-              : `${t('toolbar.liveDoc')} · ${ownViewTip}`
-          }
-          data-tip={
-            showOperatorSegments
-              ? t('toolbar.liveDocView')
-              : `${t('toolbar.liveDoc')} · ${ownViewTip}`
-          }
+        <div
+          className={`${styles.segSplit} ${activeView === 'liveDoc' ? styles.segActive : ''}`}
         >
-          <IconDoc />
-          <span className={styles.segLabel}>{t('toolbar.liveDoc')}</span>
-        </button>
+          <button
+            type="button"
+            className={`${styles.seg} ${styles.segMain}`}
+            onClick={() => {
+              closeViewModeMenu();
+              handleLiveDocTabClick();
+            }}
+            aria-pressed={activeView === 'liveDoc'}
+            aria-label={
+              showOperatorSegments
+                ? t('toolbar.liveDocView')
+                : `${t('toolbar.liveDoc')} · ${ownViewTip}`
+            }
+            data-tip={
+              showOperatorSegments
+                ? t('toolbar.liveDocView')
+                : `${t('toolbar.liveDoc')} · ${ownViewTip}`
+            }
+          >
+            <IconDoc />
+            <span className={styles.segLabel}>{t('toolbar.liveDoc')}</span>
+          </button>
+          {canOpenLiveDocAi && (
+            <button
+              ref={liveDocAiBtnRef}
+              type="button"
+              className={`${styles.segChevron} ${liveDocMenuVisible ? styles.segChevronOn : ''}`}
+              onClick={() => {
+                closeViewModeMenu();
+                setShareToolsOpen(false);
+                handleLiveDocSettingsClick();
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={liveDocMenuVisible}
+              aria-label={t('toolbar.liveDocMenu')}
+              data-tip={t('toolbar.liveDocMenu')}
+            >
+              <IconChevronUp />
+            </button>
+          )}
+        </div>
 
         <div
           className={`${styles.segSplit} ${activeView === 'webcam' ? styles.segActive : ''}`}
@@ -1930,6 +2264,7 @@ export function KloudMeetToolbar({
    * in the middle of the toolbar). A dot on the chevron shows either one is on.
    */
   const renderShareSegment = (shareTip: string, shareConflict: boolean) => {
+    const suggestDesktop = !isDesktop && canSwitchViews && !hasScreenShare && !screenShareActive;
     const shareButton = (extraClass: string) => (
       <button
         type="button"
@@ -1940,8 +2275,9 @@ export function KloudMeetToolbar({
           handleShareScreenClick();
         }}
         aria-pressed={activeView === 'shareScreen'}
-        aria-label={shareTip}
-        data-tip={shareTip}
+        aria-label={suggestDesktop ? shareTip + '. ' + t('toolbar.cleanShareHint') : shareTip}
+        data-tip={suggestDesktop ? t('toolbar.cleanShareHint') : shareTip}
+        data-share-hint={suggestDesktop || undefined}
       >
         {shareConflict && <span className={styles.segConflictDot} aria-hidden="true" />}
         {screenShareActive && (
@@ -2069,60 +2405,6 @@ export function KloudMeetToolbar({
     );
   };
 
-  /** Web 右侧：LiveDoc AI 图标按钮（保留主持人/演示者的「批注开关」角标） */
-  const renderDesktopLiveDocAiButton = () => {
-    if (!canOpenLiveDocAi) return null;
-    const isActive = liveDocMenuVisible || liveDocActionDialogVisible;
-    const annotationLabel = liveDocAnnotationEnabled
-      ? tr('toolbar.disableAnnotation', 'Disable Annotation')
-      : tr('toolbar.enableAnnotation', 'Enable Annotation');
-    return (
-      <button
-        ref={liveDocAiBtnRef}
-        type="button"
-        className={`${styles.actBtn} ${isActive ? styles.actBtnActive : ''}`}
-        onClick={handleLiveDocSettingsClick}
-        aria-label={t('toolbar.liveDocMenu')}
-        aria-pressed={isActive}
-      >
-        <span className={styles.actIcon}>
-          <IconDocAi />
-          {canToggleLiveDocAnnotation && (
-            <span
-              role="button"
-              tabIndex={0}
-              className={`${styles.annotationToggle} ${liveDocAnnotationEnabled ? styles.annotationToggleOn : styles.annotationToggleOff}`}
-              onClick={handleLiveDocAnnotationBadgeClick}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  handleLiveDocAnnotationBadgeClick(e as unknown as React.MouseEvent);
-                }
-              }}
-              title={annotationLabel}
-              aria-label={annotationLabel}
-              aria-pressed={liveDocAnnotationEnabled}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                aria-hidden="true"
-              >
-                {liveDocAnnotationEnabled ? (
-                  <path d="M18 15l-6-6-6 6" />
-                ) : (
-                  <path d="M6 9l6 6 6-6" />
-                )}
-              </svg>
-            </span>
-          )}
-        </span>
-        <span className={styles.actLabel}>{t('toolbar.liveDocMenu')}</span>
-      </button>
-    );
-  };
-
   const captionsTitle = !captionsEnabled
     ? t('toolbar.captionsOff')
     : captionsHealth === 'failed'
@@ -2135,6 +2417,21 @@ export function KloudMeetToolbar({
     count > 0 ? (
       <span className={styles.countBadge} aria-hidden="true">
         {count > 9 ? '9+' : count}
+      </span>
+    ) : null;
+
+  const chatUnreadLabel =
+    chatBadgeCount > 0
+      ? chatMentioned
+        ? t('toolbar.chatMentionedCount', { count: chatBadgeCount > 99 ? '99+' : chatBadgeCount })
+        : t('toolbar.chatUnreadCount', { count: chatBadgeCount > 99 ? '99+' : chatBadgeCount })
+      : t('toolbar.chats');
+
+  const renderChatUnread = () =>
+    !chatOpen && chatBadgeCount > 0 ? (
+      <span className={styles.chatUnreadBadge} aria-hidden="true">
+        {chatMentioned ? <span className={styles.chatUnreadAt}>@</span> : null}
+        {chatBadgeCount > 99 ? '99+' : chatBadgeCount}
       </span>
     ) : null;
 
@@ -2264,7 +2561,18 @@ export function KloudMeetToolbar({
         connected={liveDocAiBridge.connected}
         error={liveDocAiBridge.error}
         busy={liveDocAiBridge.pendingActions.size > 0}
-        bubblePos={liveDocBubblePos}
+        bubblePos={
+          dockKind === 'docai' && dockRect
+            ? {
+                top: dockRect.top,
+                left: window.innerWidth - DOCK_WIDTH_DOC_AI - DOCK_GAP,
+                width: DOCK_WIDTH_DOC_AI,
+                height: dockRect.height,
+                arrowLeft: 0,
+              }
+            : liveDocBubblePos
+        }
+        docked={dockKind === 'docai'}
         isLiveDocView={activeView === 'liveDoc'}
         onClose={closeLiveDocAiMenu}
         onClearError={liveDocAiBridge.clearError}
@@ -2283,7 +2591,6 @@ export function KloudMeetToolbar({
               }
             : undefined
         }
-        onToggleSmartCam={onToggleDocumentPip}
       />
 
       {!visible && !syncPlayerActive && (
@@ -2619,7 +2926,47 @@ export function KloudMeetToolbar({
               <span className={styles.zoneSeparator} aria-hidden="true" />
 
               <div className={styles.actionGroup}>
-                {renderDesktopLiveDocAiButton()}
+                {/* Record: host / co-host. While it runs it shows the length and opens the recording menu */}
+                {canRecord && (
+                  <button
+                    ref={recordBarBtnRef}
+                    type="button"
+                    className={`${styles.actBtn} ${styles.actBtnRecord} ${isRecording ? styles.actBtnRecording : ''} ${
+                      isRecording && activeSheet === 'recording' && recordingAnchor.current === 'bar' ? styles.actBtnActive : ''
+                    }`}
+                    onClick={() => {
+                      if (!isRecording) {
+                        setActiveSheet(null);
+                        onOpenRecordPopup?.();
+                        return;
+                      }
+                      if (activeSheet === 'recording' && recordingAnchor.current === 'bar') {
+                        setActiveSheet(null);
+                        return;
+                      }
+                      recordingAnchor.current = 'bar';
+                      openSheet('recording');
+                    }}
+                    aria-haspopup={isRecording ? 'menu' : 'dialog'}
+                    aria-expanded={isRecording ? activeSheet === 'recording' : undefined}
+                    aria-label={recordBarLabel}
+                    title={recordBarLabel}
+                  >
+                    {isRecording ? (
+                      <span
+                        className={`${styles.recordStop} ${recordingNotes ? styles.recordStopNotes : ''} ${
+                          recordingState?.paused ? styles.recordStopPaused : ''
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <IconRecord />
+                    )}
+                    <span className={styles.actLabel}>
+                      {isRecording ? recordingClockText ?? t('toolbar.recording') : t('toolbar.record')}
+                    </span>
+                  </button>
+                )}
                 {/* Captions: host / co-host set them up; others can open their caption settings once they run */}
                 {(canToggleCaptions || captionsEnabled) && (
                   <button
@@ -2680,18 +3027,17 @@ export function KloudMeetToolbar({
                 <button
                   ref={chatMenuBtnRef}
                   type="button"
-                  className={`${styles.actBtn} ${chatOpen ? styles.actBtnActive : ''}`}
+                  className={`${styles.actBtn} ${chatOpen ? styles.actBtnActive : ''} ${
+                    !chatOpen && chatBadgeCount > 0 ? styles.actBtnUnread : ''
+                  }`}
                   onClick={handleToggleChat}
                   aria-pressed={chatOpen}
-                  aria-label={
-                    chatBadgeCount > 0
-                      ? `${t('toolbar.chats')} (${chatBadgeCount})`
-                      : t('toolbar.chats')
-                  }
+                  aria-label={chatUnreadLabel}
+                  title={chatUnreadLabel}
                 >
                   <span className={styles.actIcon}>
                     <IconChat />
-                    {!chatOpen && renderCountBadge(chatBadgeCount)}
+                    {renderChatUnread()}
                   </span>
                   <span className={styles.actLabel}>{t('toolbar.chats')}</span>
                 </button>
@@ -2730,6 +3076,7 @@ export function KloudMeetToolbar({
                           closeInviteMenu();
                         }}
                       >
+                        <IconLink />
                         {t('schedule.copyLink')}
                       </button>
                       <button
@@ -2744,6 +3091,7 @@ export function KloudMeetToolbar({
                           closeInviteMenu();
                         }}
                       >
+                        <IconInviteText />
                         {t('schedule.copyInvite')}
                       </button>
                     </div>
@@ -2792,7 +3140,10 @@ export function KloudMeetToolbar({
             className={`${styles.actionSheetOverlay} ${activeSheet ? styles.open : ''}`}
             onClick={() => setActiveSheet(null)}
           />
-          <div className={`${styles.actionSheet} ${activeSheet ? styles.open : ''}`}>
+          <div
+            className={`${styles.actionSheet} ${activeSheet ? styles.open : ''}`}
+            data-km-action-sheet={activeSheet ? 'open' : undefined}
+          >
             <div className={styles.actionSheetHeader}>
               <span className={styles.actionSheetTitle}>
                 {activeSheet === 'views'
@@ -2809,15 +3160,20 @@ export function KloudMeetToolbar({
                 type="button"
                 className={styles.actionSheetClose}
                 onClick={() => setActiveSheet(null)}
+                aria-label={t('common.close')}
               >
-                ✕
+                <IconClose />
               </button>
             </div>
-            <div className={styles.actionSheetList}>
+            {activeSheet === 'more' && (
+              <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+            )}
+            <div className={styles.actionSheetList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
               <ActiveSheetContent
                 activeSheet={activeSheet}
                 activeView={activeView}
                 onViewChange={onViewChange}
+                requestLiveDocView={requestLiveDocView}
                 handleShareScreenClick={handleShareScreenClick}
                 canShareScreen={canShareScreen}
                 attendeeOpen={attendeeOpen}
@@ -2851,6 +3207,7 @@ export function KloudMeetToolbar({
                 onOpenDesktopApp={onOpenDesktopApp}
                 isMobile={isMobile}
                 canShowOperatorMenus={canShowOperatorMenus}
+                recordingMenuArmed={recordingMenuArmed}
               />
             </div>
           </div>
@@ -2865,8 +3222,9 @@ export function KloudMeetToolbar({
               type="button"
               className={styles.desktopPopupMenuClose}
               onClick={() => setActiveSheet(null)}
+              aria-label={t('common.close')}
             >
-              ✕
+              <IconClose />
             </button>
           </div>
           <div className={styles.desktopPopupMenuList}>
@@ -2874,6 +3232,7 @@ export function KloudMeetToolbar({
               activeSheet={activeSheet}
               activeView={activeView}
               onViewChange={onViewChange}
+              requestLiveDocView={requestLiveDocView}
               handleShareScreenClick={handleShareScreenClick}
               canShareScreen={canShareScreen}
               attendeeOpen={attendeeOpen}
@@ -2909,13 +3268,60 @@ export function KloudMeetToolbar({
           room={maybeRoom}
           isRecording={!!isRecording}
           paused={!!recordingState?.paused}
+          mode={visibleRecordingMode(recordingState)}
+          notesOnly={!!recordingState && takesNotesOnly(recordingState)}
           canControlRecording={canRecord}
           controlsOpen={activeSheet === 'recording'}
-          onOpenRecordingControls={() => openSheet('recording')}
+          onOpenRecordingControls={() => {
+            recordingAnchor.current = 'corner';
+            openSheet('recording');
+          }}
+          onRecordingDragStart={() => { if (activeSheet === 'recording') setActiveSheet(null); }}
           recordingButtonRef={recordMenuBtnRef}
           besideLeftRail={activeView === 'liveDoc'}
         />
       )}
+
+      {(dockKind === 'chat' || dockKind === 'attendee') &&
+        dockRect &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <section
+            className={styles.dockPanel}
+            style={{ top: dockRect.top, height: dockRect.height, width: dockWidth }}
+            aria-label={dockKind === 'chat' ? t('toolbar.chats') : t('toolbar.participants')}
+          >
+            <div className={styles.dockHeader}>
+              <h2 className={styles.dockTitle}>
+                {dockKind === 'chat' ? t('toolbar.chats') : t('toolbar.participants')}
+              </h2>
+              {dockKind === 'chat' && (
+                <button
+                  type="button"
+                  className={styles.toolbarBubbleClose}
+                  onClick={() => setChatFloatingSaved(true)}
+                  title={t('toolbar.popOutChat')}
+                  aria-label={t('toolbar.popOutChat')}
+                >
+                  <IconPopOut />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`${styles.toolbarBubbleClose}${dockKind === 'chat' ? ` ${styles.toolbarBubbleCloseAfterTool}` : ''}`}
+                onClick={() => (dockKind === 'chat' ? onToggleChat() : onToggleAttendee())}
+                title={t('common.close')}
+                aria-label={t('common.close')}
+              >
+                <IconClose />
+              </button>
+            </div>
+            <div className={styles.dockBody}>
+              {dockKind === 'chat' ? chatPanelSlot : attendeePanelSlot}
+            </div>
+          </section>,
+          document.body,
+        )}
 
       {desktopAnchorBubbleKind &&
         !isMobile &&
@@ -2933,8 +3339,6 @@ export function KloudMeetToolbar({
                         desktopAnchorBubbleKind === 'recording'
                       ) {
                         setActiveSheet(null);
-                      } else if (desktopAnchorBubbleKind === 'attendee' && attendeeOpen) {
-                        onToggleAttendee();
                       }
                     }}
                   />
@@ -2942,7 +3346,7 @@ export function KloudMeetToolbar({
                 <div
                   ref={desktopBubbleRef}
                   className={`${styles.toolbarBubble} ${
-                    desktopAnchorBubbleKind === 'chat' || desktopAnchorBubbleKind === 'attendee'
+                    desktopAnchorBubbleKind === 'chat'
                       ? styles.toolbarBubblePanel
                       : ''
                   } ${desktopAnchorBubbleKind === 'chat' ? styles.toolbarBubbleDraggable : ''} ${
@@ -2991,13 +3395,22 @@ export function KloudMeetToolbar({
                           ? t('toolbar.recordingControls')
                           : desktopAnchorBubbleKind === 'chat'
                             ? t('toolbar.chats')
-                            : desktopAnchorBubbleKind === 'attendee'
-                              ? t('toolbar.participants')
-                              : t('toolbar.moreOptions')}
+                            : t('toolbar.moreOptions')}
                     </span>
+                    {desktopAnchorBubbleKind === 'chat' && (
+                      <button
+                        type="button"
+                        className={`${styles.toolbarBubbleClose} ${styles.dockToggleBtn}`}
+                        onClick={() => setChatFloatingSaved(false)}
+                        title={t('toolbar.dockChat')}
+                        aria-label={t('toolbar.dockChat')}
+                      >
+                        <IconDockRight />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className={styles.toolbarBubbleClose}
+                      className={`${styles.toolbarBubbleClose}${desktopAnchorBubbleKind === 'chat' ? ` ${styles.toolbarBubbleCloseAfterTool}` : ''}`}
                       onClick={() => {
                         if (
                           desktopAnchorBubbleKind === 'more' ||
@@ -3007,24 +3420,25 @@ export function KloudMeetToolbar({
                           setActiveSheet(null);
                         } else if (desktopAnchorBubbleKind === 'chat' && chatOpen) {
                           onToggleChat();
-                        } else if (desktopAnchorBubbleKind === 'attendee' && attendeeOpen) {
-                          onToggleAttendee();
                         }
                       }}
                     >
-                      ✕
+                      <IconClose />
                     </button>
                   </div>
                   {desktopAnchorBubbleKind === 'chat' && chatPanelSlot ? (
                     <div className={styles.toolbarBubblePanelBody}>{chatPanelSlot}</div>
-                  ) : desktopAnchorBubbleKind === 'attendee' && attendeePanelSlot ? (
-                    <div className={styles.toolbarBubblePanelBody}>{attendeePanelSlot}</div>
                   ) : (
-                    <div className={styles.toolbarBubbleList}>
+                    <>
+                    {desktopAnchorBubbleKind === 'more' && (
+                      <MoreAccountRow name={accountName} onSignIn={() => setSignInOpen(true)} />
+                    )}
+                    <div className={styles.toolbarBubbleList} data-recording-scroll={activeSheet === 'recording' ? '' : undefined}>
                       <ActiveSheetContent
                         activeSheet={activeSheet}
                         activeView={activeView}
                         onViewChange={onViewChange}
+                        requestLiveDocView={requestLiveDocView}
                         handleShareScreenClick={handleShareScreenClick}
                         canShareScreen={canShareScreen}
                         attendeeOpen={attendeeOpen}
@@ -3061,18 +3475,21 @@ export function KloudMeetToolbar({
                         canDocumentPip={canDocumentPip}
                         documentPipEnabled={documentPipEnabled}
                         onToggleDocumentPip={onToggleDocumentPip}
+                        recordingMenuArmed={recordingMenuArmed}
                       />
                     </div>
+                    </>
                   )}
-                  {desktopAnchorBubbleKind === 'chat' && (
-                    <button
-                      type="button"
-                      className={styles.toolbarBubbleResizeHandle}
-                      onPointerDown={(e) => beginChatBubbleInteraction(e, 'resize')}
-                      aria-label="Resize chat"
-                      title="Resize chat"
-                    />
-                  )}
+                  {desktopAnchorBubbleKind === 'chat' &&
+                    (['n', 'e', 's', 'w', 'nw', 'ne', 'sw', 'se'] as const).map((edge) => (
+                      <button
+                        key={edge}
+                        type="button"
+                        className={`${styles.toolbarBubbleEdge} ${styles[`toolbarBubbleEdge${edge[0].toUpperCase()}${edge.slice(1)}`]}`}
+                        onPointerDown={(e) => beginChatBubbleInteraction(e, 'resize', edge)}
+                        aria-label={t('chat.resize')}
+                      />
+                    ))}
                 </div>
               </>,
               document.body,
@@ -3121,6 +3538,7 @@ export function KloudMeetToolbar({
                     closeInviteMenu();
                   }}
                 >
+                  <IconLink />
                   {t('schedule.copyLink')}
                 </button>
                 <button
@@ -3136,6 +3554,7 @@ export function KloudMeetToolbar({
                     closeInviteMenu();
                   }}
                 >
+                  <IconInviteText />
                   {t('schedule.copyInvite')}
                 </button>
               </div>
@@ -3150,15 +3569,13 @@ export function KloudMeetToolbar({
               e.stopPropagation();
               handleToggleChat();
             }}
-            aria-label={
-              chatBadgeCount > 0 ? `${t('toolbar.chats')} (${chatBadgeCount})` : t('toolbar.chats')
-            }
-            title={t('toolbar.chats') || 'Chat'}
+            aria-label={chatUnreadLabel}
+            title={chatUnreadLabel}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
               <path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
-            {!chatOpen && renderCountBadge(chatBadgeCount)}
+            {renderChatUnread()}
           </button>
 
           {/* Record — host/co-host only. While recording, "Recording" sits in the top-left corner instead */}
@@ -3173,10 +3590,7 @@ export function KloudMeetToolbar({
               aria-label={t('toolbar.record') || 'Record'}
               title={t('toolbar.record') || 'Record'}
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-                <circle cx="12" cy="12" r="5" />
-                <circle cx="12" cy="12" r="9" />
-              </svg>
+              <IconRecord />
             </button>
           )}
 
@@ -3218,6 +3632,23 @@ export function KloudMeetToolbar({
         />
       )}
 
+      <LiveDocShareWarning
+        open={liveDocShareWarnOpen}
+        onCancel={cancelLiveDocShareWarn}
+        onConfirm={confirmLiveDocShareWarn}
+      />
+
+      <MeetingSignInDialog
+        open={signInOpen}
+        onClose={() => setSignInOpen(false)}
+        onSignedIn={({ synced }) => {
+          if (synced) return;
+          setToastMsg(t('toolbar.signInSyncFailed'));
+          if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = setTimeout(() => setToastMsg(null), 2600);
+        }}
+      />
+
       <CaptionSettingsDialog
         isOpen={showSTTSettings}
         onClose={() => setShowSTTSettings(false)}
@@ -3231,10 +3662,39 @@ export function KloudMeetToolbar({
 }
 
 /* Helper Component so we don't duplicate the 100 lines of buttons */
+function MoreAccountRow({
+  name,
+  onSignIn,
+}: {
+  name: string | null;
+  onSignIn: () => void;
+}) {
+  const { t } = useI18n();
+  if (name) {
+    return (
+      <div className={styles.moreAccount}>
+        <span className={styles.moreAccountMark} aria-hidden>
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className={styles.moreAccountName}>{name}</span>
+      </div>
+    );
+  }
+  return (
+    <button type="button" className={`${styles.actionSheetItem} ${styles.moreAccountBtn}`} onClick={onSignIn}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM6 21v-1a6 6 0 0112 0v1" />
+      </svg>
+      {t('nav.signIn')}
+    </button>
+  );
+}
+
 function ActiveSheetContent({
   activeSheet,
   activeView,
   onViewChange,
+  requestLiveDocView,
   handleShareScreenClick,
   canShareScreen,
   attendeeOpen,
@@ -3271,6 +3731,7 @@ function ActiveSheetContent({
   canDocumentPip = false,
   documentPipEnabled = false,
   onToggleDocumentPip,
+  recordingMenuArmed = false,
 }: any) {
   const { t, locale, setLocale } = useI18n();
   const [langOpen, setLangOpen] = useState(false);
@@ -3402,8 +3863,8 @@ function ActiveSheetContent({
             <button
               className={`${styles.actionSheetItem} ${activeView === 'liveDoc' ? styles.active : ''}`}
               onClick={() => {
-                onViewChange('liveDoc');
                 setActiveSheet(null);
+                requestLiveDocView(() => onViewChange('liveDoc'));
               }}
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -3526,12 +3987,14 @@ function ActiveSheetContent({
                 <circle cx="12" cy="12" r="10" />
               </svg>
               <span className={styles.actionSheetItemLabel}>
-                {isRecording ? t('toolbar.stopRecording') : t('toolbar.record')}
+                {isRecording
+                  ? t(visibleRecordingMode(recordingControls?.state) === 'ai_notes' ? 'toolbar.stopNotes' : 'toolbar.stopRecording')
+                  : t('toolbar.record')}
               </span>
               {isRecording && (
                 <span className={styles.recStatus}>
                   <span className={styles.recStatusDot} aria-hidden="true" />
-                  {t('toolbar.recording')}
+                  {t(visibleRecordingMode(recordingControls?.state) === 'ai_notes' ? 'toolbar.takingNotes' : 'toolbar.recording')}
                 </span>
               )}
             </button>
@@ -3774,60 +4237,13 @@ function ActiveSheetContent({
         (() => {
           const rec: RecordingState | undefined = recordingControls?.state;
           const paused = !!rec?.paused;
-          const mode: RecordingMode = rec?.mode ?? 'follow';
+          const mode: RecordingMode = visibleRecordingMode(rec);
+          const notes = mode === 'ai_notes';
           const policyTitle = recordingControls?.canChangePolicy
             ? undefined
             : t('toolbar.recordingHostSetting');
           return (
             <>
-              <button
-                className={styles.actionSheetItem}
-                onClick={() => {
-                  recordingControls?.onAction?.(paused ? 'resume' : 'pause');
-                  setActiveSheet(null);
-                }}
-              >
-                {paused ? (
-                  <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <rect x="6" y="4" width="4" height="16" />
-                    <rect x="14" y="4" width="4" height="16" />
-                  </svg>
-                )}
-                {paused ? t('toolbar.resumeRecording') : t('toolbar.pauseRecording')}
-              </button>
-              <button
-                className={`${styles.actionSheetItem} ${styles.actionSheetItemDanger}`}
-                onClick={() => {
-                  onStopRecording?.();
-                  setActiveSheet(null);
-                }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <rect x="6" y="6" width="12" height="12" rx="2" />
-                </svg>
-                {t('toolbar.stopRecording')}
-              </button>
-
-              <div
-                style={{ height: '1px', background: 'rgba(255,255,255,0.1)', margin: '8px 16px' }}
-              />
-
-              <button
-                className={styles.actionSheetItem}
-                onClick={() => {
-                  recordingControls?.onOpenLiveTranscript?.();
-                }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z" />
-                </svg>
-                {t('toolbar.liveTranscript')}
-              </button>
-
               <div
                 style={{
                   padding: '8px 16px',
@@ -3836,7 +4252,6 @@ function ActiveSheetContent({
                   color: '#9ca3af',
                   textTransform: 'uppercase',
                   letterSpacing: '0.05em',
-                  marginTop: '4px',
                 }}
               >
                 {t('toolbar.cloudRecordingMode')}
@@ -3848,8 +4263,15 @@ function ActiveSheetContent({
                     type="button"
                     role="radio"
                     aria-checked={mode === m}
+                    disabled={Boolean(rec?.active)}
+                    data-recording-mode={m}
                     className={`${styles.actionSheetItem} ${mode === m ? styles.active : ''}`}
-                    onClick={() => recordingControls?.onSettings?.({ mode: m })}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      // The click that opened this menu must not change the type.
+                      if (!recordingMenuArmed || m === mode) return;
+                      recordingControls?.onSettings?.({ mode: m });
+                    }}
                   >
                     <span
                       style={{
@@ -3872,12 +4294,66 @@ function ActiveSheetContent({
                     >
                       <span>{t(`toolbar.recordingMode.${m}`)}</span>
                       <span style={{ fontSize: 11, opacity: 0.6 }}>
-                        {t(`toolbar.recordingMode.${m}Hint`)}
+                        {t(m === 'ai_notes' ? 'toolbar.recordingMode.ai_notesLiveHint' : `toolbar.recordingMode.${m}Hint`)}
                       </span>
                     </span>
                   </button>
                 ))}
               </div>
+
+              <div
+                style={{ height: '1px', background: 'rgba(255,255,255,0.1)', margin: '8px 16px' }}
+              />
+
+              <button
+                className={styles.actionSheetItem}
+                onClick={() => {
+                  recordingControls?.onAction?.(paused ? 'resume' : 'pause');
+                  setActiveSheet(null);
+                }}
+              >
+                {paused ? (
+                  <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <rect x="6" y="4" width="4" height="16" />
+                    <rect x="14" y="4" width="4" height="16" />
+                  </svg>
+                )}
+                {notes
+                  ? paused ? t('toolbar.resumeNotes') : t('toolbar.pauseNotes')
+                  : paused ? t('toolbar.resumeRecording') : t('toolbar.pauseRecording')}
+              </button>
+              <button
+                className={`${styles.actionSheetItem} ${styles.actionSheetItemDanger}`}
+                onClick={() => {
+                  onStopRecording?.();
+                  setActiveSheet(null);
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <rect x="6" y="6" width="12" height="12" rx="2" />
+                </svg>
+                {t(notes ? 'toolbar.stopNotes' : 'toolbar.stopRecording')}
+              </button>
+
+              <div
+                style={{ height: '1px', background: 'rgba(255,255,255,0.1)', margin: '8px 16px' }}
+              />
+
+              <button
+                className={styles.actionSheetItem}
+                onClick={() => {
+                  recordingControls?.onOpenLiveTranscript?.();
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2v10z" />
+                </svg>
+                {t('toolbar.liveTranscript')}
+              </button>
 
               <label
                 className={styles.actionSheetItem}
@@ -3908,7 +4384,7 @@ function ActiveSheetContent({
                   onChange={(e) =>
                     recordingControls?.onSettings?.({ syncTranscript: e.target.checked })
                   }
-                  style={{ accentColor: '#7c79ff' }}
+                  style={{ accentColor: '#8B89F2' }}
                 />
               </label>
 
@@ -3942,7 +4418,7 @@ function ActiveSheetContent({
                   checked={rec?.hostOnly ?? true}
                   disabled={!recordingControls?.canChangePolicy}
                   onChange={(e) => recordingControls?.onSettings?.({ hostOnly: e.target.checked })}
-                  style={{ accentColor: '#7c79ff' }}
+                  style={{ accentColor: '#8B89F2' }}
                 />
               </label>
             </>

@@ -1,21 +1,24 @@
 'use client';
 
+import { CompanySettingsModal } from '@/lib/CompanySettingsModal';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { generateRoomId } from '@/lib/client-utils';
 import { ScheduleMeetingModal } from '@/lib/ScheduleMeetingModal';
-import { SystemSettingsModal, type AccountSettingsTab } from '@/lib/SystemSettingsModal';
 import { REOPEN_ACCOUNT_SETTINGS_KEY } from '@/lib/settings/KloudIntegrationPanel';
-import { MyProfileModal } from '@/lib/MyProfileModal';
+import { MySettingsModal } from '@/lib/MySettingsModal';
 import { useI18n } from '@/lib/i18n';
 import { HelpModal } from '@/lib/HelpModal';
 import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { authFetch, authHeaders, getKloudSessionBearer } from '@/lib/kloudSession';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
+import { recordingListKey } from '@/lib/recordingShortKey';
+import { joinPathFromInput, roomIdFromJoinInput, roomPath } from '@/lib/roomUrl';
+import { recordingClock, recordingModeOf } from '@/lib/recordingControls';
+import { joinLevelOf } from '@/lib/meetingAccess';
 import {
-  calendarMenuItems,
   inviteCalendarLines,
   isCalendarEligible,
   toCalendarMeetingFromClient,
@@ -24,10 +27,11 @@ import { ActiveMeetingConflictModal } from '@/lib/ActiveMeetingConflictModal';
 import {
   checkMeetingStartGuard,
   endMeetingByHost,
+  markActiveRoomForDirectJoin,
   type ActiveMeetingInfo,
   type MeetingStartIntent,
 } from '@/lib/meetingStartGuard';
-import { CalendarDays, CalendarPlus, ChevronDown, Copy, Hash, Keyboard, Video, X } from 'lucide-react';
+import { CalendarDays, CalendarPlus, ChevronDown, Globe, Hash, Keyboard, Link2, Lock, MessageSquare, Pencil, Shield, Trash2, User, UserPlus, Video, X } from 'lucide-react';
 import { PersonalRoomIdDialog } from '@/lib/PersonalRoomIdDialog';
 import {
   isPersonalIdPromptVisible,
@@ -35,10 +39,12 @@ import {
   personalIdPromptKey,
   snoozePersonalIdPrompt,
 } from '@/lib/personalRoomId';
+import { MeetingRoomPicker, type HostRoom } from '../components/MeetingRoomPicker';
 import styles from '../../../styles/Home.module.css';
 import type { AuthUser, SignupStep } from '../types';
 import { KloudLogo } from '../components/KloudLogo';
 import { TopToolbar } from '../components/TopToolbar';
+import ParticipantNetwork from '@/lib/ParticipantNetwork';
 import { useTx } from '../components/ui';
 import { MeetingDatePicker, fromYmd, toYmd, type Ymd } from '../components/MeetingDatePicker';
 import type { ToastAction } from '../components/useToast';
@@ -67,6 +73,48 @@ function placeRowMenu(anchor: HTMLElement, menu: HTMLElement): void {
 /** How many recent meetings the home page looks at for "Up next" and "Recent replays". */
 
 type MeetingListScope = 'all' | 'hosted';
+
+type ListRecording = {
+  title?: string;
+  timerStartMs?: number; pausedAtMs?: number;
+  id: number; shareKey?: string; storageProvider: string; mode: string; status: string;
+  durationSeconds: number | null; mediaStartedAt?: string; createdAt: string;
+};
+
+const LIST_PLACE = 'skymeet-meeting-list-place';
+
+type ListPlace = {
+  scroll: number;
+  page: number;
+  pageSize: number;
+  scope: MeetingListScope;
+  viewer?: string;
+  hosts?: number[];
+  jump: Ymd | null;
+  selected: number | null;
+};
+
+function readListPlace(): ListPlace | null {
+  try {
+    const raw = sessionStorage.getItem(LIST_PLACE);
+    if (!raw) return null;
+    const place = JSON.parse(raw) as Partial<ListPlace>;
+    if (typeof place.scroll !== 'number' || !Number.isFinite(place.scroll)) return null;
+    if (typeof place.page !== 'number' || place.page < 1) return null;
+    if (place.scope !== 'all' && place.scope !== 'hosted') return null;
+    const jump = typeof place.jump === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(place.jump) ? place.jump : null;
+    return {
+      scroll: Math.max(0, place.scroll),
+      page: place.page,
+      pageSize: typeof place.pageSize === 'number' && place.pageSize > 0 ? place.pageSize : 15,
+      scope: place.scope, viewer: place.viewer, hosts: place.hosts,
+      jump,
+      selected: typeof place.selected === 'number' ? place.selected : null,
+    };
+  } catch {
+    return null;
+  }
+}
 
 /** Go to date: the list starts at the picked day — everything dated before the next day's midnight. */
 function jumpBefore(day: Ymd | null): string | null {
@@ -98,14 +146,14 @@ function meetingWhen(m: {
   return latest;
 }
 
-function meetingsQuery(page: number, size: number, search: string, scope: MeetingListScope, jumpDay: Ymd | null = null): string {
+function meetingsQuery(page: number, size: number, search: string, scope: MeetingListScope, hosts: string, jumpDay: Ymd | null = null): string {
   const qs = new URLSearchParams({
     page: String(page),
     pageSize: String(size),
   });
   const term = search.trim();
   if (term) qs.set('search', term);
-  if (scope === 'hosted') qs.set('scope', 'hosted');
+  if (scope === 'hosted') qs.set(hosts ? 'hosts' : 'scope', hosts || 'hosted');
   const before = jumpBefore(jumpDay);
   if (before) qs.set('before', before);
   return qs.toString();
@@ -134,10 +182,8 @@ export function DashboardView({
   const router = useRouter();
   const [joinCode, setJoinCode] = useState('');
   const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<AccountSettingsTab | undefined>(undefined);
-
-  // Back from connecting Kloud in Account Settings → Kloud Integration: open it again on that tab.
+  const [companySettings, setCompanySettings] = useState<'open' | 'kloud' | null>(null);
+  // Return to Company settings after the Kloud sign-in round trip.
   useEffect(() => {
     let reopen: string | null = null;
     try {
@@ -147,11 +193,10 @@ export function DashboardView({
       // Storage blocked: nothing to reopen.
     }
     if (reopen === 'kloud') {
-      setSettingsTab('kloud');
-      setShowSettingsModal(true);
+      setCompanySettings('kloud');
     }
   }, []);
-  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [showMySettings, setShowMySettings] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<any>(null);
   const [personalRoomId, setPersonalRoomId] = useState<string | null>(null);
   // Members without a personal meeting ID get a prompt to set one (until "Not now")
@@ -186,7 +231,30 @@ export function DashboardView({
   const [deleteLoading, setDeleteLoading] = useState(false);
   // meetingView removed — all meetings shown together
   const [searchQuery, setSearchQuery] = useState('');
-  const [meetingScope, setMeetingScope] = useState<MeetingListScope>('all');
+  const [meetingScope, setMeetingScope] = useState<MeetingListScope>('hosted');
+  const [roomIds, setRoomIds] = useState<number[]>([]);
+  const [teamRooms, setTeamRooms] = useState<HostRoom[]>([]);
+  const [roomsFailed, setRoomsFailed] = useState(false);
+  const self = Number(user.id);
+  const rooms = [
+    { id: self, name: user.displayName || user.username, roomId: personalRoomId },
+    ...teamRooms.filter(r => r.id !== self),
+  ];
+  const selectedRooms = roomIds.flatMap(id => rooms.filter(r => r.id === id));
+  const hosts = roomIds.join(',');
+  const loadRooms = useCallback(async () => {
+    try {
+      const response = await fetch('/api/account/meetings/rooms', {
+        headers: { Authorization: `Bearer ${user.token}` },
+      });
+      if (!response.ok) throw new Error();
+      const data: { rooms: HostRoom[] } = await response.json();
+      setTeamRooms(data.rooms);
+      setRoomIds(prev => prev.filter(id => data.rooms.some(room => room.id === id)));
+      setRoomsFailed(false);
+    } catch { setRoomsFailed(true); }
+  }, [user.token]);
+  useEffect(() => { void loadRooms(); }, [loadRooms]);
   const [inviteMenuRoomName, setInviteMenuRoomName] = useState<string | null>(null);
   // Row selection for click and keyboard (↑ ↓ Home End move, Enter runs the row's main action)
   const [selectedMeetingId, setSelectedMeetingId] = useState<number | null>(null);
@@ -195,10 +263,38 @@ export function DashboardView({
   const [jumpDate, setJumpDate] = useState<Ymd | null>(null);
   const [datePicker, setDatePicker] = useState<{ anchor: HTMLElement; day: Ymd } | null>(null);
   // The list scrolls inside its card; a new page, size, scope or date starts at the top
+  const [segmentExpansion, setSegmentExpansion] = useState<Partial<Record<number, boolean>>>({});
   const meetingListScrollRef = useRef<HTMLDivElement>(null);
+  const savedList = useRef<ListPlace | null>(null);
+  useLayoutEffect(() => {
+    const place = readListPlace();
+    if (!place) return;
+    if (place.viewer && place.viewer !== String(user.id)) return;
+    if (Array.isArray(place.hosts) && place.hosts.every(Number.isInteger)) setRoomIds(place.hosts);
+    savedList.current = place;
+    setPage(place.page);
+    setPageSize(place.pageSize);
+    setMeetingScope(place.scope);
+    setJumpDate(place.jump);
+    setSelectedMeetingId(place.selected);
+    if (place.selected != null) setSegmentExpansion({ [place.selected]: true });
+  }, []);
   useEffect(() => {
+    if (savedList.current) return;
     meetingListScrollRef.current?.scrollTo({ top: 0 });
   }, [page, pageSize, meetingScope, jumpDate]);
+  const listFetched = useRef(false);
+  useLayoutEffect(() => {
+    const place = savedList.current;
+    if (!place || !listFetched.current || loadingMeetings || page !== place.page) return;
+    const id = place.selected;
+    const card = id != null ? meetingCardRefs.current.get(id) : undefined;
+    if (!card) return;
+    if (selectedMeetingId !== id) setSelectedMeetingId(id);
+    card.scrollIntoView({ block: 'center', inline: 'nearest' });
+    savedList.current = null;
+    try { sessionStorage.removeItem(LIST_PLACE); } catch { /* ignore */ }
+  }, [loadingMeetings, dbMeetings, page, selectedMeetingId]);
   const [meetingConflict, setMeetingConflict] = useState<{
     activeMeeting: ActiveMeetingInfo;
     pendingIntent: MeetingStartIntent;
@@ -284,34 +380,59 @@ export function DashboardView({
   meetingScopeRef.current = meetingScope;
   const jumpDateRef = useRef(jumpDate);
   jumpDateRef.current = jumpDate;
+  const liveIdsRef = useRef('');
+  liveIdsRef.current = dbMeetings
+    .map((m) => Number(m.id))
+    .filter((id) => Number.isInteger(id) && id > 0)
+    .join(',');
   const meetingsFetchGenRef = useRef(0);
+  const loadedPageRef = useRef({ page, pageSize });
+  const reportPageError = useRef(() => toast.show(t('dash.networkError')));
+  reportPageError.current = () => toast.show(t('dash.networkError'));
   const prevScopeRef = useRef(meetingScope);
   const prevJumpDateRef = useRef(jumpDate);
 
   const fetchMeetings = useCallback((searchTerm?: string, pageOverride?: number) => {
     const term = searchTerm ?? searchQueryRef.current;
-    if (!userToken && !userId) return;
+    if (!userToken && !userId) {
+      listFetched.current = true;
+      return;
+    }
     const currentPage = pageOverride ?? pageRef.current;
     const gen = ++meetingsFetchGenRef.current;
     setLoadingMeetings(true);
-    const qs = meetingsQuery(currentPage, pageSizeRef.current, term, meetingScopeRef.current, jumpDateRef.current);
+    const size = pageSizeRef.current;
+    const qs = meetingsQuery(currentPage, size, term, meetingScopeRef.current, hosts, jumpDateRef.current);
     fetch(`/api/account/meetings?${qs}`, {
       headers: { Authorization: `Bearer ${userToken}` }
     })
-      .then(res => res.json())
+      .then(res => {
+        if (!res.ok) throw new Error('Failed to load meetings');
+        return res.json();
+      })
       .then(data => {
         if (gen !== meetingsFetchGenRef.current) return;
-        if (data.meetings) {
-          const sorted = data.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
-          setDbMeetings(sorted);
-          setTotalMeetings(data.total || 0);
+        if (!Array.isArray(data?.meetings) || (data.page != null && data.page !== currentPage)) {
+          throw new Error('Invalid meeting page');
         }
+        const sorted = data.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
+        loadedPageRef.current = { page: currentPage, pageSize: size };
+        setDbMeetings(sorted);
+        setTotalMeetings(data.total || 0);
       })
-      .catch(console.error)
+      .catch(() => {
+        if (gen !== meetingsFetchGenRef.current) return;
+        // Keep the pager aligned with the rows still on screen if navigation fails.
+        setPage(loadedPageRef.current.page);
+        setPageSize(loadedPageRef.current.pageSize);
+        reportPageError.current();
+      })
       .finally(() => {
-        if (gen === meetingsFetchGenRef.current) setLoadingMeetings(false);
+        if (gen !== meetingsFetchGenRef.current) return;
+        listFetched.current = true;
+        setLoadingMeetings(false);
       });
-  }, [userId, userToken]);
+  }, [userId, userToken, hosts]);
 
   useEffect(() => {
     fetchMeetings();
@@ -332,6 +453,10 @@ export function DashboardView({
   }, [searchQuery, fetchMeetings]);
 
   useEffect(() => {
+    if (savedList.current) {
+      prevScopeRef.current = meetingScope;
+      return;
+    }
     if (prevScopeRef.current === meetingScope) return;
     prevScopeRef.current = meetingScope;
     if (pageRef.current !== 1) {
@@ -342,6 +467,10 @@ export function DashboardView({
   }, [meetingScope, fetchMeetings]);
 
   useEffect(() => {
+    if (savedList.current) {
+      prevJumpDateRef.current = jumpDate;
+      return;
+    }
     if (prevJumpDateRef.current === jumpDate) return;
     prevJumpDateRef.current = jumpDate;
     if (pageRef.current !== 1) {
@@ -357,14 +486,14 @@ export function DashboardView({
       const qs = new URLSearchParams({ from: first.toISOString(), to: next.toISOString() });
       const term = searchQueryRef.current.trim();
       if (term) qs.set('search', term);
-      if (meetingScopeRef.current === 'hosted') qs.set('scope', 'hosted');
+      if (meetingScopeRef.current === 'hosted') qs.set(hosts ? 'hosts' : 'scope', hosts || 'hosted');
       return fetch(`/api/account/meetings/days?${qs}`, {
         headers: { Authorization: `Bearer ${userToken}` },
       })
         .then((res) => (res.ok ? res.json() : { dates: [] }))
         .then((d: { dates?: string[] }) => new Set((d.dates || []).map((iso) => toYmd(new Date(iso)))));
     },
-    [userToken],
+    [userToken, hosts],
   );
 
 
@@ -379,21 +508,26 @@ export function DashboardView({
 
     if (!hasProcessing) return;
 
+    const gen = meetingsFetchGenRef.current;
+    let busy = false;
+    let disposed = false;
     const intervalId = setInterval(() => {
+      if (busy || disposed) return;
+      busy = true;
       fetch('/api/account/recordings/sync', {
         headers: { Authorization: `Bearer ${userToken}` }
       })
-      .then(res => res.json())
-      .then(data => {
-        if (data.updatedCount > 0) {
+      .then(res => {
+        // The webhook can finish before sync, in which case updatedCount is zero.
+        if (!disposed && gen === meetingsFetchGenRef.current && res.ok) {
           // Re-fetch meetings silently without setting loading state
-            const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
-            fetch(`/api/account/meetings?${qs}`, {
+            const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, hosts, jumpDateRef.current);
+            return fetch(`/api/account/meetings?${qs}`, {
               headers: { Authorization: `Bearer ${userToken}` }
             })
-              .then(res => res.json())
+              .then(res => res.ok ? res.json() : null)
               .then(d => {
-                if (d.meetings) {
+                if (!disposed && gen === meetingsFetchGenRef.current && Array.isArray(d?.meetings)) {
                   const sorted = d.meetings.sort((a: any, b: any) => meetingWhen(b) - meetingWhen(a));
                   setDbMeetings(sorted);
                   setTotalMeetings(d.total || 0);
@@ -401,11 +535,12 @@ export function DashboardView({
               });
         }
       })
-      .catch(console.error);
+      .catch(console.error)
+      .finally(() => { busy = false; });
     }, 5000);
 
-    return () => clearInterval(intervalId);
-  }, [userToken, dbMeetings, page, pageSize]);
+    return () => { disposed = true; clearInterval(intervalId); };
+  }, [userToken, dbMeetings, page, pageSize, hosts]);
 
   // 有 Live 会议时每 30s 静默拉状态，只合并有变化的条目
   const hasLiveMeeting = dbMeetings.some((m) => m.isActive);
@@ -418,7 +553,10 @@ export function DashboardView({
       const next = prev.map((old) => {
         const fresh = byId.get(old.id);
         if (!fresh) return old;
+        // Older status-only endpoints omit this field. An explicit empty list still clears it.
+        const recordings = fresh.recordings ?? old.recordings;
         const same =
+          JSON.stringify(old.recordings) === JSON.stringify(recordings) &&
           old.status === fresh.status &&
           old.isActive === fresh.isActive &&
           old.isIdle === fresh.isIdle &&
@@ -433,6 +571,7 @@ export function DashboardView({
         return {
           ...old,
           status: fresh.status,
+          recordings,
           isActive: fresh.isActive,
           isIdle: fresh.isIdle,
           endedAt: fresh.endedAt,
@@ -447,20 +586,22 @@ export function DashboardView({
     };
 
     const intervalId = setInterval(() => {
-      const qs = meetingsQuery(page, pageSize, searchQueryRef.current, meetingScopeRef.current, jumpDateRef.current);
-      fetch(`/api/account/meetings?${qs}`, {
+      const ids = liveIdsRef.current;
+      if (!ids) return;
+      const gen = meetingsFetchGenRef.current;
+      fetch(`/api/account/meetings?ids=${ids}${meetingScope === 'hosted' && hosts ? '&hosts=' + hosts : ''}`, {
         headers: { Authorization: `Bearer ${userToken}` },
       })
         .then((res) => res.json())
         .then((d) => {
-          if (!d.meetings) return;
+          if (gen !== meetingsFetchGenRef.current || !d.meetings) return;
           setDbMeetings((prev) => mergeLiveStatus(prev, d.meetings));
         })
         .catch(console.error);
     }, 30000);
 
     return () => clearInterval(intervalId);
-  }, [userToken, hasLiveMeeting, page, pageSize]);
+  }, [userToken, hasLiveMeeting, hosts, meetingScope]);
 
   useEffect(() => {
     if (!scheduledModalData?.scheduledFor) return;
@@ -549,15 +690,15 @@ export function DashboardView({
     });
   };
 
-  const copyMeetingLink = (meeting: any) => {
-    const link = `${window.location.origin}/?code=${meeting.roomName}`;
+  const copyMeetingLink = (meeting: any, finishedPath?: string) => {
+    const link = new URL(finishedPath ?? roomPath(meeting.roomName), window.location.origin).href;
     navigator.clipboard?.writeText(link);
     toast.show(t('schedule.linkCopied'));
     setInviteMenuRoomName(null);
   };
 
   const copyMeetingInvite = (meeting: any) => {
-    const link = `${window.location.origin}/?code=${meeting.roomName}`;
+    const link = `${window.location.origin}${roomPath(meeting.roomName)}`;
     const hostName =
       meeting?.createdByMember?.fullName ||
       meeting?.createdByMember?.username ||
@@ -589,6 +730,13 @@ export function DashboardView({
       .filter(Boolean)
       .join('\n');
     navigator.clipboard?.writeText(inviteText);
+    toast.show(t('schedule.inviteCopied'));
+    setInviteMenuRoomName(null);
+  };
+
+  const copyFinishedInvite = (title: string, path: string) => {
+    const link = new URL(path, window.location.origin).href;
+    navigator.clipboard?.writeText(t('dash.finishedInviteText', { title, link }));
     toast.show(t('schedule.inviteCopied'));
     setInviteMenuRoomName(null);
   };
@@ -654,6 +802,7 @@ export function DashboardView({
               /* ignore */
             }
           }
+          markActiveRoomForDirectJoin(result.roomName);
           router.push(`/rooms/${result.roomName}`);
           return true;
         }
@@ -711,6 +860,7 @@ export function DashboardView({
     } catch {
       /* ignore */
     }
+    markActiveRoomForDirectJoin(roomName);
     router.push(`/rooms/${roomName}`);
   };
 
@@ -760,14 +910,10 @@ export function DashboardView({
     }
     if (isJoining) return;
     
-    let roomId = raw;
-    if (raw.includes('/rooms/')) {
-      roomId = raw.split('/rooms/')[1].split('?')[0].split('#')[0];
-    } else {
-      roomId = raw.replace(/\s/g, '');
-    }
+    const roomId = roomIdFromJoinInput(raw);
+    const target = joinPathFromInput(raw);
 
-    if (!roomId) {
+    if (!roomId || !target) {
       toast.show(t('anon.enterValidCode'));
       return;
     }
@@ -796,7 +942,7 @@ export function DashboardView({
       
       // 6. Already In Progress
       if (data.isActive) {
-        router.push(`/rooms/${roomId}`);
+        router.push(target);
         return;
       }
 
@@ -812,13 +958,13 @@ export function DashboardView({
         } else {
           // 3. Past Start Date (But Not Started)
           toast.show(t('anon.pastStartTime'));
-          router.push(`/rooms/${roomId}`);
+          router.push(target);
           return;
         }
       }
       
       // Valid routing
-      router.push(`/rooms/${roomId}`);
+      router.push(target);
     } catch(e) {
       console.error(e);
       setWarningMessage(t('anon.apiError'));
@@ -853,6 +999,7 @@ export function DashboardView({
   const isUpcomingMeeting = (m: any) =>
     !!m.isActive ||
     (m.status !== 'ENDED' &&
+      m.status !== 'FINISHED' &&
       m.status !== 'CANCELED' &&
       !!m.scheduledFor &&
       new Date(m.scheduledFor).getTime() >= currentTime - 60 * 60 * 1000);
@@ -879,34 +1026,6 @@ export function DashboardView({
     ? selectedMeetingId
     : orderedMeetings[0]?.id;
 
-  /** Finished meeting: its recording when there is one, else the chat history. */
-  const openFinishedMeeting = (m: any) => {
-    const rec =
-      m.recordings?.find((r: any) => r.status === 'READY') ??
-      m.recordings?.find((r: any) => ['PROCESSING', 'UPLOADING'].includes(r.status));
-    if (rec) {
-      const key = rec.shareKey as string | undefined;
-      window.open(key ? recordingReplayPath(key) : `/recordings/${rec.id}`, '_blank');
-    } else {
-      router.push(`/meeting/${m.id}/chat`);
-    }
-  };
-
-  // Open (finished) / Start (host) / Join (guest or live)
-  const runPrimaryAction = (m: any) => {
-    if (m.isActive) {
-      router.push(`/rooms/${m.roomName}`);
-    } else if (m.status === 'ENDED') {
-      openFinishedMeeting(m);
-    } else if (m.status === 'CANCELED') {
-      return;
-    } else if (m.createdByMemberId === user.id) {
-      handleStartMeetingClick(m);
-    } else {
-      router.push(`/rooms/${m.roomName}`);
-    }
-  };
-
   const selectMeetingAt = (index: number) => {
     const m = orderedMeetings[Math.max(0, Math.min(index, orderedMeetings.length - 1))];
     if (!m) return;
@@ -920,7 +1039,7 @@ export function DashboardView({
     else selectMeetingAt(idx + delta);
   };
 
-  const handleMeetingCardKeyDown = (e: React.KeyboardEvent<HTMLElement>, m: any) => {
+  const handleMeetingCardKeyDown = (e: React.KeyboardEvent<HTMLElement>, open?: () => void) => {
     // Keys on the buttons inside the row keep their own behaviour
     if (e.target !== e.currentTarget) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -929,16 +1048,16 @@ export function DashboardView({
     } else if (e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
       selectMeetingAt(e.key === 'Home' ? 0 : orderedMeetings.length - 1);
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && open) {
       e.preventDefault();
-      runPrimaryAction(m);
+      open();
     }
   };
 
   const anyDashModalOpen = Boolean(
     showScheduleModal ||
-    showSettingsModal ||
-    showProfileModal ||
+    companySettings ||
+    showMySettings ||
     editingMeeting ||
     scheduledModalData ||
     warningMessage ||
@@ -968,12 +1087,15 @@ export function DashboardView({
 
   /* ── Display helpers (presentation only) ── */
   const greetingHour = new Date(currentTime).getHours();
+  // The name is styled on its own; its place in the sentence depends on the language
+  const NAME_SLOT = '\u0001';
   const greeting =
     greetingHour < 12
-      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: user.displayName })
+      ? tx('dash.greeting.morning', 'Good morning, {name}', { name: NAME_SLOT })
       : greetingHour < 18
-        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: user.displayName })
-        : tx('dash.greeting.evening', 'Good evening, {name}', { name: user.displayName });
+        ? tx('dash.greeting.afternoon', 'Good afternoon, {name}', { name: NAME_SLOT })
+        : tx('dash.greeting.evening', 'Good evening, {name}', { name: NAME_SLOT });
+  const [greetingBefore, greetingAfter = ''] = greeting.split(NAME_SLOT);
   const todayLabel = new Date(currentTime).toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric' });
   // Today's line under the title, from the meetings on this page of the list.
   // (A picked date keeps the line from the whole list, since live and upcoming meetings aren't in view)
@@ -993,14 +1115,9 @@ export function DashboardView({
     ...(liveCount > 0 ? [{ key: 'live', text: tx('dash.summaryLive', '{n} in progress', { n: liveCount }) }] : []),
     ...(soonCount > 0 ? [{ key: 'soon', text: tx('dash.summarySoon', '{n} starting soon', { n: soonCount }) }] : []),
   ];
-  const replayLabel = t('dash.replay').replace(/^[^\p{L}\p{N}]+/u, '').trim() || t('dash.replay');
   const hasJoinCode = joinCode.trim().length > 0;
   const totalPages = Math.ceil(totalMeetings / pageSize) || 1;
 
-
-  const openRecording = (recording: { id: number | string; shareKey?: string | null }) => {
-    window.open(recording.shareKey ? recordingReplayPath(recording.shareKey) : `/recordings/${recording.id}`, '_blank');
-  };
 
   const copyIcon = (size: number) => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width={size} height={size} aria-hidden="true">
@@ -1028,102 +1145,67 @@ export function DashboardView({
       <circle cx="12" cy="12" r="3" fill="currentColor" />
     </svg>
   );
-  const chatIcon = (size: number) => (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width={size} height={size} aria-hidden="true">
-      <path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
-  );
-
-  /** The row's ⋯ menu: link and invite, add to calendar, then chat history, edit and delete. */
   const renderRowMenu = (
     m: any,
-    opts: { chat: boolean; edit: boolean; remove: boolean; invite: boolean },
-  ) =>
-    inviteMenuRoomName === m.roomName && typeof document !== 'undefined' ? (
+    opts: { invite: boolean; edit: boolean; remove: boolean; finishedPath?: string; openFinished?: () => void },
+  ) => {
+    const { finishedPath } = opts;
+    return inviteMenuRoomName === m.roomName && typeof document !== 'undefined' ? (
       createPortal(
-      <div
-        ref={menuRef}
-        data-invite-menu="true"
-        className={`${styles.dropdownMenu} ${styles.inviteMenu} ${styles.inviteMenuFloating}`}
-        role="menu"
-      >
-        <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingLink(m)}>
-          {t('schedule.copyLink')}
-        </button>
-        {opts.invite && (
-          <button type="button" role="menuitem" className={styles.dropdownItem} onClick={() => copyMeetingInvite(m)}>
-            {t('dash.copyInvite')}
+        <div
+          ref={menuRef}
+          data-invite-menu="true"
+          className={`${styles.dropdownMenu} ${styles.inviteMenu} ${styles.inviteMenuFloating}`}
+          role="menu"
+        >
+          <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingLink(m, opts.finishedPath)}>
+            <Link2 size={16} aria-hidden="true" />
+            <span>{t('schedule.copyLink')}</span>
           </button>
-        )}
-        {opts.invite && isCalendarEligible(m) && (
-          <>
-            <div className={styles.dropdownSeparator} role="separator" />
-            <div className={styles.dropdownSectionLabel}>{t('calendar.addToCalendar')}</div>
-            {calendarMenuItems(
-              toCalendarMeetingFromClient(m, {
-                hostName:
-                  m?.createdByMember?.fullName || m?.createdByMember?.username || user?.displayName || null,
-              }),
-              window.location.origin,
-              t,
-            ).map((item) => (
-              <a
-                key={item.key}
-                role="menuitem"
-                className={styles.dropdownItem}
-                href={item.href}
-                {...(item.download ? { download: true } : { target: '_blank', rel: 'noopener noreferrer' })}
-                onClick={() => setInviteMenuRoomName(null)}
-              >
-                {item.label}
-              </a>
-            ))}
-          </>
-        )}
-        {(opts.chat || opts.edit || opts.remove) && <div className={styles.dropdownSeparator} role="separator" />}
-        {opts.chat && (
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.dropdownItem}
-            onClick={() => {
-              setInviteMenuRoomName(null);
-              router.push(`/meeting/${m.id}/chat`);
-            }}
-          >
-            {t('chatHistory.open')}
-          </button>
-        )}
-        {opts.edit && (
-          <button
-            type="button"
-            role="menuitem"
-            className={styles.dropdownItem}
-            onClick={() => {
+          {finishedPath ? (
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyFinishedInvite(m.title || m.roomName, finishedPath)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.inviteToViewFinished')}</span>
+            </button>
+          ) : opts.invite && (
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => copyMeetingInvite(m)}>
+              <UserPlus size={16} aria-hidden="true" />
+              <span>{t('dash.invite')}</span>
+            </button>
+          )}
+          {(opts.edit || opts.remove || opts.openFinished) && <div className={styles.dropdownSeparator} role="separator" />}
+          {opts.edit && (
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
               setInviteMenuRoomName(null);
               setEditingMeeting(m);
-            }}
-          >
-            {t('dash.editMeeting')}
-          </button>
-        )}
-        {opts.remove && (
-          <button
-            type="button"
-            role="menuitem"
-            className={`${styles.dropdownItem} ${styles.dropdownItemDanger}`}
-            onClick={() => {
+            }}>
+              <Pencil size={16} aria-hidden="true" />
+              <span>{t('dash.editMeeting')}</span>
+            </button>
+          )}
+          {opts.remove && (
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon} ${styles.dropdownItemDanger}`} onClick={() => {
               setInviteMenuRoomName(null);
               setDeletingMeeting(m);
-            }}
-          >
-            {t('dash.deleteMeeting')}
-          </button>
-        )}
-      </div>,
-      document.body,
+            }}>
+              <Trash2 size={16} aria-hidden="true" />
+              <span>{t('dash.deleteMeeting')}</span>
+            </button>
+          )}
+          {opts.openFinished && (
+            <button type="button" role="menuitem" className={`${styles.dropdownItem} ${styles.dropdownItemIcon}`} onClick={() => {
+              setInviteMenuRoomName(null);
+              opts.openFinished?.();
+            }}>
+              <MessageSquare size={16} aria-hidden="true" />
+              <span>{t('dash.open')}</span>
+            </button>
+          )}
+        </div>,
+        document.body,
       )
     ) : null;
+  };
 
   /** Personal-room sessions are archived as "<id>_<meetingId>"; show the room ID people type. */
   const displayRoomCode = (m: any): string => {
@@ -1133,13 +1215,26 @@ export function DashboardView({
 
   const renderMeetingRow = (m: any, i: number, upcoming: boolean) => {
     const d = new Date(meetingWhen(m) || Date.now());
-    const recording = m.recordings?.find((r: any) => r.status === 'READY');
-    const processingRecording =
-      !recording && m.recordings?.find((r: any) => ['PROCESSING', 'UPLOADING'].includes(r.status));
-    const isHost = m.createdByMemberId === user.id;
+    const segments = ((m.recordings ?? []) as ListRecording[])
+      .filter(row => ['READY', 'PROCESSING', 'UPLOADING'].includes(row.status))
+      .map(row => m.isActive && row.status === 'PROCESSING' && row.timerStartMs
+        ? { ...row, durationSeconds: Math.max(0, Math.floor(((row.pausedAtMs ?? currentTime) - row.timerStartMs) / 1000)) }
+        : row);
+    const recording = segments.find(row => row.status === 'READY');
+    const processingRecording = !recording && segments.find(row => row.status !== 'READY');
+    const multiple = segments.length > 1;
+    const expanded = segmentExpansion[m.id] ?? multiple;
+    const toggleSegments = () => setSegmentExpansion(prev => ({ ...prev, [m.id]: !expanded }));
+    const isHost = m.createdByMemberId === self;
     const isLive = !!m.isActive;
     const canceled = m.status === 'CANCELED';
-    const happened = m.status === 'ENDED' || !!m.actualStartedAt || (m._count?.participants ?? 0) > 0;
+    const happened =
+      m.status === 'ENDED' ||
+      m.status === 'FINISHED' ||
+      !!m.actualStartedAt ||
+      (m._count?.participants ?? 0) > 0 ||
+      !!recording ||
+      !!processingRecording;
     // A past meeting that took place reads as finished, even if nobody closed it
     const finished = !isLive && !upcoming && !canceled && happened;
     const notHeld = !isLive && !upcoming && !canceled && !happened;
@@ -1156,8 +1251,12 @@ export function DashboardView({
       (m.endedAt && m.actualStartedAt
         ? Math.max(1, Math.round((new Date(m.endedAt).getTime() - new Date(m.actualStartedAt).getTime()) / 60000))
         : null);
-    const durationText =
-      elapsedMin !== null
+    const totalRecorded = segments.reduce((sum, row) => sum + (row.durationSeconds ?? 0), 0);
+    const durationText = segments.length
+      ? segments.every(row => row.durationSeconds != null)
+        ? recordingClock(totalRecorded)
+        : segments.some(row => row.status !== 'READY') ? t('common.processing') : '—'
+      : elapsedMin !== null
         ? tx('dash.elapsed', '{n} min in', { n: elapsedMin })
         : finished
           ? heldMin
@@ -1167,8 +1266,8 @@ export function DashboardView({
             ? t('dash.mins', { n: m.durationMinutes })
             : '';
 
-    // One chip per row, only when it says something the row doesn't already show
-    let chip: { cls: string; text: string; live?: boolean; rec?: boolean } | null = null;
+    // One status chip per row (the host and access tags are separate), only when it says something the row doesn't already show
+    let chip: { cls: string; text: string; title?: string; live?: boolean; rec?: boolean } | null = null;
     if (isLive) chip = { cls: styles.statusInProgress, text: t('dash.statusInProgress'), live: true };
     else if (canceled) chip = { cls: styles.statusCanceled, text: t('dash.statusCanceled') };
     else if (upcoming && m.scheduledFor) {
@@ -1182,35 +1281,75 @@ export function DashboardView({
           cls: styles.statusScheduled,
           text: d.toLocaleDateString(locale, { month: 'short', day: 'numeric', weekday: 'short', timeZone: userTZ }),
         };
-    } else if (recording)
+    } else if (recording) {
+      const notesOnly = recording.storageProvider === 'NONE' || recordingModeOf(recording.mode) === 'ai_notes';
       chip = {
         cls: styles.statusFinished,
         rec: true,
-        text: `${tx('dash.hasRecording', 'Recording')} · ${
-          recording.visibility === 'PUBLIC' ? t('dash.recordingPublic') : t('dash.recordingPrivate')
-        }`,
+        text: notesOnly ? tx('dash.tagAiNotes', 'AI Notes') : tx('dash.tagRecorded', 'Recorded'),
       };
+    }
     else if (processingRecording) chip = { cls: styles.statusFinished, rec: true, text: t('common.processing') };
-    else if (notHeld) chip = { cls: styles.statusFinished, text: tx('dash.statusNotHeld', 'Not held') };
+    else if (notHeld) chip = { cls: styles.statusPastDue, text: t('dash.statusPastDue') };
 
     const hostLabel = m.createdByMember?.fullName || m.createdByMember?.username || '';
+    // Meetings from before access levels join as Public
+    const accessLevel = joinLevelOf(m.accessLevel);
+    const access = {
+      PUBLIC: { icon: <Globe size={12} aria-hidden="true" />, text: t('prejoin.accessLevelPublic') },
+      PROTECTED: { icon: <Shield size={12} aria-hidden="true" />, text: t('prejoin.accessLevelProtected') },
+      PRIVATE: { icon: <Lock size={12} aria-hidden="true" />, text: t('prejoin.accessLevelPrivate') },
+    }[accessLevel];
+    const attendeeNames: string[] = m.attendeeNames ?? [];
+    const attendeeCount: number = m._count?.participants ?? 0;
+    const moreAttendees = Math.max(0, attendeeCount - attendeeNames.length);
     const instant = !m.title && !m.scheduledFor;
     const displayTitle = m.title || (instant ? tx('dash.instantMeeting', 'Instant meeting') : m.roomName || t('dash.untitledMeeting'));
     const showCode = (upcoming || isLive) && !!m.roomName;
 
-    // The one main action; everything else is in the ⋯ menu
+    const replay = recording ?? processingRecording;
+    const replayPath = (row: ListRecording) => row.shareKey
+      ? recordingReplayPath(recordingListKey(row.shareKey))
+      : `/recordings/${encodeURIComponent(row.id)}`;
+    const play = (row: ListRecording) => {
+      if (row.status !== 'READY') return;
+      try {
+        sessionStorage.setItem(LIST_PLACE, JSON.stringify({
+          scroll: meetingListScrollRef.current?.scrollTop ?? 0,
+          page, pageSize, scope: meetingScope, viewer: String(user.id), hosts: roomIds, jump: jumpDate, selected: m.id,
+        } satisfies ListPlace));
+      } catch { /* Storage may be unavailable. */ }
+      router.push(replayPath(row));
+    };
+    const finishedPath = finished && !multiple
+      ? replay ? replayPath(replay) : `/meeting/${m.id}/chat`
+      : undefined;
+    const openFinished = finishedPath ? () => replay ? play(replay) : router.push(finishedPath) : undefined;
+    const canOpenRoom = notHeld || (!isLive && !finished && !canceled && !!m.scheduledFor);
+    const showEdit = isHost && (canOpenRoom || finished);
     let primary: { label: string; icon: React.ReactNode; fill?: boolean; onClick: () => void; title?: string } | null = null;
     if (isLive) primary = { label: t('common.join'), icon: videoIcon(15), fill: true, onClick: () => router.push(`/rooms/${m.roomName}`) };
-    else if (recording && !upcoming) primary = { label: replayLabel, icon: playIcon(12), onClick: () => openRecording(recording), title: t('dash.replayTitle') };
-    else if (processingRecording && !upcoming) primary = { label: t('common.processing'), icon: playIcon(12), onClick: () => openFinishedMeeting(m) };
-    else if ((upcoming || notHeld) && !canceled) {
-      if (isHost) primary = { label: t('common.start'), icon: playIcon(12), onClick: () => handleStartMeetingClick(m) };
-      else if (upcoming) primary = { label: t('common.join'), icon: videoIcon(14), onClick: () => router.push(`/rooms/${m.roomName}`) };
-    } else if (finished) {
-      primary = recording
-        ? { label: replayLabel, icon: playIcon(12), onClick: () => openRecording(recording), title: t('dash.replayTitle') }
-        : { label: tx('dash.chatRecord', 'Chat'), icon: chatIcon(14), onClick: () => openFinishedMeeting(m), title: t('chatHistory.open') };
-    }
+    else if (multiple) primary = {
+      label: t('dash.segments', { n: segments.length }),
+      icon: <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>,
+      onClick: toggleSegments,
+    };
+    else if (openFinished && replay) primary = {
+      label: recording ? t('common.play') : t('common.processing'),
+      icon: playIcon(12),
+      onClick: openFinished,
+      title: t('dash.replayTitle'),
+    };
+    else if (openFinished) primary = {
+      label: t('dash.open'),
+      icon: <MessageSquare size={14} aria-hidden="true" />,
+      onClick: openFinished,
+    };
+    else if (canOpenRoom) primary = {
+      label: t('dash.open'),
+      icon: videoIcon(14),
+      onClick: () => isHost ? handleStartMeetingClick(m) : router.push(`/rooms/${m.roomName}`),
+    };
 
     return (
       <article
@@ -1226,7 +1365,7 @@ export function DashboardView({
         }${cardMenuOpen ? ` ${styles.meetingCardInviteMenuOpen}` : ''}`}
         onClick={() => setSelectedMeetingId(m.id)}
         onFocus={() => setSelectedMeetingId(m.id)}
-        onKeyDown={(e) => handleMeetingCardKeyDown(e, m)}
+        onKeyDown={(e) => handleMeetingCardKeyDown(e, primary?.onClick ?? openFinished)}
         onDoubleClick={() => {
           if (isHost) setEditingMeeting(m);
         }}
@@ -1238,8 +1377,19 @@ export function DashboardView({
 
         <div className={styles.meetingCardTitleRow}>
           <h4 className={`${styles.meetingCardTitle}${instant ? ` ${styles.meetingCardTitleQuiet}` : ''}`}>{displayTitle}</h4>
-          {chip && (
-            <span className={`${styles.statusBadge} ${chip.cls}`}>
+          {hostLabel && (
+            <span className={`${styles.statusBadge} ${styles.rowTag}`} title={tx('dash.hostedBy', 'Host: {name}', { name: hostLabel })}>
+              <User size={12} aria-hidden="true" />
+              <span className={styles.srOnly}>{t('dash.host')}</span>
+              <span className={styles.rowTagText}>{hostLabel}{m.createdByMember?.personalRoomId && ' · ' + m.createdByMember.personalRoomId}</span>
+            </span>
+          )}
+          <span className={`${styles.statusBadge} ${styles.rowTag}`}>
+            {access.icon}
+            {access.text}
+          </span>
+          {chip && (!multiple || isLive) && (
+            <span className={`${styles.statusBadge} ${chip.cls}`} title={chip.title}>
               {chip.live && <span className={styles.liveDot} aria-hidden="true" />}
               {chip.rec && recIcon(11)}
               {chip.text}
@@ -1248,11 +1398,17 @@ export function DashboardView({
         </div>
 
         <div className={styles.meetingCardMeta}>
-          {!isHost && hostLabel && <span>{tx('dash.hostedBy', 'Host: {name}', { name: hostLabel })}</span>}
-          {m._count?.participants > 0 && (
-            <span className={styles.meetingCardMetaItem} title={t('dash.attendees')}>
+          {attendeeCount > 0 && (
+            <span className={styles.meetingCardMetaItem} title={`${t('dash.attendees')} (${attendeeCount}): ${attendeeNames.join(', ')}${moreAttendees > 0 ? ` +${moreAttendees}` : ''}`}>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="13" height="13" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              {m._count.participants}
+              {attendeeNames.length > 0 ? (
+                <>
+                  <span className={styles.attendeeNames}>{attendeeNames.join(tx('dash.listSep', ', '))}</span>
+                  {moreAttendees > 0 && <span className={styles.attendeeMore}>+{moreAttendees}</span>}
+                </>
+              ) : (
+                attendeeCount
+              )}
             </span>
           )}
           {showCode && (
@@ -1273,11 +1429,29 @@ export function DashboardView({
         </div>
 
         <div className={styles.meetingCardActions}>
+          {showEdit && (
+            <button
+              type="button"
+              className={`${styles.rowAction} ${styles.rowEditAction}`}
+              onClick={() => setEditingMeeting(m)}
+              title={t('dash.editMeeting')}
+            >
+              <Pencil size={13} aria-hidden="true" />
+              {t('common.edit')}
+            </button>
+          )}
+          {isLive && segments.length > 0 && (
+            <button className={styles.rowAction} type="button" aria-expanded={expanded} onClick={toggleSegments}>
+              {t('dash.segments', { n: segments.length })} {expanded ? '▴' : '▾'}
+            </button>
+          )}
           {primary ? (
             <button
               type="button"
               className={`${styles.rowAction}${primary.fill ? ` ${styles.rowActionPrimary}` : ''}`}
               onClick={primary.onClick}
+              aria-expanded={multiple && !isLive ? expanded : undefined}
+              disabled={!!processingRecording && !multiple && !isLive}
               title={primary.title}
             >
               {primary.icon}
@@ -1304,25 +1478,53 @@ export function DashboardView({
                 {dotsIcon(18)}
               </button>
               {renderRowMenu(m, {
-                invite: upcoming || isLive,
-                chat: finished && !!recording,
+                invite: !canceled,
+                finishedPath,
+                openFinished,
                 edit: isHost,
                 remove: isHost && !isLive,
               })}
             </div>
           )}
         </div>
+        {expanded && (multiple || isLive) && segments.length > 0 && (
+          <div className={styles.recordingList} onDoubleClick={event => event.stopPropagation()}>
+            {segments.map((row, index) => {
+              const title = row.title || (multiple ? t('dash.segmentTitle', { n: index + 1 }) : displayTitle);
+              const notes = row.storageProvider === 'NONE' || recordingModeOf(row.mode) === 'ai_notes';
+              const start = new Date(row.mediaStartedAt || row.createdAt);
+              const ready = row.status === 'READY';
+              return (
+                <button type="button" className={styles.recordingRow} key={row.id} disabled={!ready}
+                  onClick={() => play(row)}>
+                  <span>{String(index + 1).padStart(2, '0')}</span>
+                  <span className={styles.recordingLabel}>
+                    <strong title={title}>{title}</strong>
+                    <span>{t(notes ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full')}</span>
+                  </span>
+                  <time>{start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: userTZ })}</time>
+                  <span>{row.durationSeconds != null ? recordingClock(row.durationSeconds) : '—'}</span>
+                  <span>{ready ? <>{playIcon(11)} {t('common.play')}</> :
+                    t(row.status === 'PROCESSING' && isLive ? 'toolbar.recording' : 'common.processing')}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </article>
     );
   };
 
   return (
     <div className={`${styles.anonWrapper} ${styles.dashPage}`}>
+      <div className={`${styles.dashBackdrop} km-night-drift`} aria-hidden="true">
+        <ParticipantNetwork area="top" className={styles.anonNetwork} />
+      </div>
       <TopToolbar 
         user={user} 
         onSignOut={onSignOut} 
-        onOpenSettings={() => setShowSettingsModal(true)}
-        onOpenProfile={() => setShowProfileModal(true)}
+        onOpenCompanySettings={() => setCompanySettings('open')}
+        onOpenMySettings={() => setShowMySettings(true)}
         onOpenHelp={onOpenHelp}
         onOpenDesktopApp={onOpenDesktopApp}
         hideAvatar={false} 
@@ -1333,8 +1535,12 @@ export function DashboardView({
         {/* ── Join with a code (or a personal meeting ID) first, then start a new meeting ── */}
         <section className={styles.dashHero}>
           <div className={styles.dashTitleBlock}>
-            <h1 className={styles.dashTitle}>{greeting}</h1>
-            <p className={styles.dashSummary}>
+            <h1 className={styles.dashTitle}>
+              {greetingBefore}
+              <span className={styles.dashTitleName}>{user.displayName}</span>
+              {greetingAfter}
+            </h1>
+            <div className={styles.dashSummary}>
               {todayLabel}
               {summaryParts.length > 0 && (
                 <>
@@ -1347,22 +1553,23 @@ export function DashboardView({
                   ))}
                 </>
               )}
-              {personalRoomId && (
-                <>
-                  <span className={styles.dashSummaryDot} aria-hidden="true">·</span>
-                  <button
-                    type="button"
-                    className={styles.personalIdPill}
-                    onClick={() => copyPersonalRoomLink(personalRoomId)}
-                    title={tx('personalId.copyLinkTitle', 'Copy the link to your meeting ID')}
-                  >
-                    {tx('personalId.yourId', 'Your ID')}
-                    <b>{personalRoomId}</b>
-                    <Copy size={13} aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </p>
+              <span className={styles.dashSummaryDot} aria-hidden="true">·</span>
+              <MeetingRoomPicker rooms={rooms} selected={selectedRooms.length ? selectedRooms : [rooms[0]]}
+                reload={loadRooms} failed={roomsFailed} onCopy={copyPersonalRoomLink}
+                onChange={ids => {
+                  setRoomIds(ids);
+                  setMeetingScope('hosted');
+                  setPage(1);
+                  setJumpDate(null);
+                  setSearchQuery('');
+                  setSelectedMeetingId(null);
+                  meetingListScrollRef.current?.scrollTo(0, 0);
+                  if (hosts !== ids.join(',') || meetingScope !== 'hosted') {
+                    setDbMeetings([]);
+                    setTotalMeetings(0);
+                  }
+                }} />
+            </div>
           </div>
           <div className={styles.actionBar}>
             <div className={styles.joinGroup}>
@@ -1467,8 +1674,8 @@ export function DashboardView({
             {/* All meetings / hosted by me: the two filter choices as tabs */}
             <div className={styles.scopeTabs} role="group" aria-label={t('dash.filterShow')}>
               {([
-                ['all', 'dash.filterAll', 'dash.filterAllHint'],
-                ['hosted', 'dash.filterHosted', 'dash.filterHostedHint'],
+                ['hosted', roomIds.some(id => id !== self) ? 'rooms.meetings' : 'dash.filterHosted', 'rooms.hint'],
+                ['all', 'rooms.personal', 'dash.filterAllHint'],
               ] as const).map(([scope, labelKey, hintKey]) => {
                 const selected = meetingScope === scope;
                 return (
@@ -1559,7 +1766,7 @@ export function DashboardView({
               <div className={styles.meetingLoadingSpinner} aria-hidden="true" />
               <p className={styles.meetingLoadingTitle}>{t('dash.loadingMeetings')}</p>
             </div>
-          ) : Object.keys(groupedMeetings).length === 0 ? (
+          ) : orderedMeetings.length === 0 ? (
             <div className={styles.meetingEmptyState}>
               <span className={styles.meetingEmptyIcon} aria-hidden="true">
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -1778,7 +1985,7 @@ export function DashboardView({
                   }} 
                   className={`${styles.btn} ${styles.btnSm} ${styles.btnFill} ${styles.btnFlat}`}
                 >
-                  {scheduledModalData.createdByMemberId === user.id ? t('dash.startMeetingBtn') : t('anon.joinAnyway')}
+                  {scheduledModalData.createdByMemberId === self ? t('dash.startMeetingBtn') : t('anon.joinAnyway')}
                 </button>
               )}
             </div>
@@ -1858,21 +2065,6 @@ export function DashboardView({
         </div>
       )}
 
-      {showSettingsModal && (
-        <SystemSettingsModal 
-          initialTab={settingsTab}
-          onNotice={(message) => toast.show(message)}
-          onClose={() => {
-            setShowSettingsModal(false);
-            setSettingsTab(undefined);
-          }}
-          onSave={() => {
-            setShowSettingsModal(false);
-            toast.show(t('dash.settingsSaved'));
-          }}
-        />
-      )}
-
       <PersonalRoomIdDialog
         open={showPersonalIdDialog}
         token={userToken}
@@ -1880,10 +2072,15 @@ export function DashboardView({
         onSaved={handlePersonalIdSaved}
       />
 
-      {showProfileModal && (
-        <MyProfileModal 
-          user={user} 
-          onClose={() => setShowProfileModal(false)}
+      {companySettings && (
+        <CompanySettingsModal initialTab={companySettings === 'kloud' ? 'kloud' : undefined}
+          onClose={() => setCompanySettings(null)} />
+      )}
+      {showMySettings && (
+        <MySettingsModal
+          key={userToken}
+          token={userToken}
+          onClose={() => setShowMySettings(false)}
           onSave={({ personalRoomId: newId, avatarUrl: newAvatar, displayName: newName }) => {
             setPersonalRoomId(newId || null);
             // Update user state so top-right avatar + name refresh immediately
@@ -1898,7 +2095,6 @@ export function DashboardView({
               onUpdateUser(updated);
             }
           }}
-          toast={toast}
         />
       )}
 

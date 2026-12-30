@@ -69,6 +69,10 @@ model KloudMeetAccount {
   /// Company settings → Camera backgrounds: what members start with, and whether only company images may be used (prisma/add_company_backgrounds.sql)
   defaultBackgroundId    Int?
   backgroundsCompanyOnly Boolean                @default(false)
+  /// Company settings → AI Play: the topic page look members play and export in ('auto' or a look; null = not set,
+  /// everyone keeps their own), and whether members may switch to their own (prisma/add_company_play_look.sql)
+  playLook               String?                @db.VarChar(16)
+  playLookMembersChoose  Boolean                @default(false)
   status                 Int                    @default(1)
   createdAt              DateTime               @default(now())
   createdBy              String?
@@ -133,7 +137,7 @@ model Meeting {
   roomEmptyAt             DateTime?
   /// Recording settings for this meeting (set by the host in the recording sheet)
   recordingHostOnly       Boolean                  @default(true)
-  recordingMode           String                   @default("follow")
+  recordingMode           String                   @default("full")
   recordingSyncTranscript Boolean                  @default(true)
   /// Pre-join Recording choice: none | ai_smart | livedoc_full | screen_share. Only livedoc_full
   /// changes how the record API works today; the others use the screen share recording.
@@ -158,6 +162,7 @@ model Meeting {
   chatMessages            MeetingChatMessage[]
   summaryItems            MeetingSummaryItem[]
   summary                 MeetingSummary?
+  presentation            MeetingPresentation?
   transcripts             MeetingTranscript[]
   recordings              Recording[]
   recordingAccessRequests RecordingAccessRequest[]
@@ -262,6 +267,27 @@ model MeetingSummary {
   @@map("MeetingSummary")
 }
 
+/// AI presentation of a meeting: the meeting retold as slides that play by themselves, much
+/// shorter than the meeting (lib/meetingPresentation.ts). Made as soon as an AI Notes session ends.
+model MeetingPresentation {
+  id        Int      @id @default(autoincrement())
+  meetingId Int      @unique(map: "MeetingPresentation_meetingId_key")
+  /// GENERATING | READY | FAILED
+  status    String   @default("GENERATING") @db.VarChar(20)
+  /// MeetingPresentation JSON (version, title, language, slides); null until READY
+  content   Json?
+  /// Model that directed it, and a short reason when generation failed. Internal notes.
+  model     String?  @db.VarChar(100)
+  error     String?  @db.VarChar(500)
+  /// When the current generation was claimed: a newer claim replaces an abandoned one
+  startedAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade, map: "MeetingPresentation_meetingId_fkey")
+
+  @@map("MeetingPresentation")
+}
+
 model MeetingTranscript {
   id              Int      @id @default(autoincrement())
   meetingId       Int
@@ -319,7 +345,8 @@ model MeetUser {
 model Recording {
   id                 Int                      @id @default(autoincrement())
   shareKey           String?                  @unique(map: "Recording_shareKey_key")
-  visibility         String                   @default("PRIVATE")
+  /// Legacy column retained for existing databases. Meeting.accessLevel governs playback.
+  visibility         String                   @default("PRIVATE") @ignore
   meetingId          Int
   teamMemberId       Int
   fileName           String
@@ -336,8 +363,8 @@ model Recording {
   sttStatus          String?
   sttStartedAt       DateTime?
   sttError           String?                  @db.Text
-  /// Layout recorded: follow | gallery | speaker | audio
-  mode               String                   @default("follow")
+  /// ai_notes（只录音频）| full（会议视频）。旧行里的 follow / gallery / speaker / audio 读取时折算。
+  mode               String                   @default("full")
   /// Set while the recording is paused (pause = the recorder shows a "paused" slate and is silent)
   pausedAt           DateTime?
   /// Closed pauses as [{ "from": ISO, "to": ISO }] — skipped on replay and not billed
@@ -360,7 +387,9 @@ model Recording {
   teamMember         TeamMember               @relation(fields: [teamMemberId], references: [id], map: "Recording_teamMemberId_fkey")
   accessRequests     RecordingAccessRequest[]
   speakIntervals     RecordingSpeakInterval[]
+  writings           RecordingWriting[]
   sections           RecordingSection[]
+  presence           RecordingPresence[]
 
   @@index([meetingId], map: "Recording_meetingId_fkey")
   @@index([teamMemberId], map: "Recording_teamMemberId_fkey")
@@ -368,6 +397,21 @@ model Recording {
 }
 
 /// One media file of a livedoc_full recording (voice, a screen share), placed on the LiveDoc timeline.
+model RecordingWriting {
+  recordingId Int
+  id          String    @db.VarChar(36)
+  minutes     Int
+  name        String?   @db.VarChar(200)
+  description String?   @db.Text
+  voice       String    @default("marin") @db.VarChar(16)
+  status      String    @db.VarChar(20)
+  content     Json?
+  startedAt   DateTime  @default(now())
+  recording   Recording @relation(fields: [recordingId], references: [id], onDelete: Cascade, map: "RecordingWriting_recordingId_fkey")
+
+  @@id([recordingId, id])
+}
+
 model RecordingSection {
   id          Int       @id @default(autoincrement())
   recordingId Int
@@ -405,6 +449,24 @@ model RecordingSpeakInterval {
 
   @@index([recordingId, startedAt], map: "RecordingSpeakInterval_recordingId_startedAt_idx")
   @@map("RecordingSpeakInterval")
+}
+
+/// One presence change during a LiveDoc Full recording: in the room, microphone, or camera.
+model RecordingPresence {
+  id          Int       @id @default(autoincrement())
+  recordingId Int
+  identity    String
+  name        String    @default("")
+  /// room | mic | cam
+  kind        String
+  on          Boolean
+  /// Milliseconds from Recording.livedocStartedAt
+  atMs        Int
+  createdAt   DateTime  @default(now())
+  recording   Recording @relation(fields: [recordingId], references: [id], map: "RecordingPresence_recordingId_fkey")
+
+  @@index([recordingId, atMs], map: "RecordingPresence_recordingId_atMs_idx")
+  @@map("RecordingPresence")
 }
 
 model RecordingAccessRequest {
@@ -464,6 +526,8 @@ model TeamMember {
   middleName          String?
   lastName            String?
   biography           String?
+  /// Job title shown under the name on AI Play's speaker plate (My Profile); null = none (prisma/add_member_job_title.sql)
+  jobTitle            String?                @db.VarChar(40)
   personalRoomId      String?                @unique(map: "TeamMember_personalRoomId_key")
   /// Secret for the private calendar subscription feed; null = feed disabled (prisma/add_calendar_feed.sql)
   calendarFeedToken   String?                @unique(map: "TeamMember_calendarFeedToken_key") @db.VarChar(64)

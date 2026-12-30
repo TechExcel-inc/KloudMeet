@@ -7,6 +7,7 @@ import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { consumeMeetingClosedNotice } from '@/lib/meetingClosedNotice';
 import { safeReplayNext } from '@/lib/recordingReplayPath';
+import { joinPathFromInput, roomIdFromJoinInput } from '@/lib/roomUrl';
 import { SlowLoadHint } from '@/lib/SlowLoadHint';
 import styles from '../../styles/Home.module.css';
 import type { AuthUser, PageView } from './types';
@@ -30,6 +31,13 @@ export function HomeContent() {
   const toast = useToast();
   const router = useRouter();
   const searchParams = useSearchParams();
+
+  // 旧的会议列表链接是 /?code=房间号。手机点开应直接进房间，不必先等首页登录检查。
+  useEffect(() => {
+    const code = searchParams.get('code');
+    if (!code || !roomIdFromJoinInput(code)) return;
+    router.replace(joinPathFromInput(code));
+  }, [searchParams, router]);
 
   useEffect(() => {
     const notice = consumeMeetingClosedNotice();

@@ -30,8 +30,6 @@ export interface PlanLimits {
   replaySecondsPerPeriod: number | null;
   /** Only the latest N replays stay visible; older ones are archived (never deleted). */
   replaysKept: number | null;
-  /** Can set a replay to PUBLIC. */
-  publicReplays: boolean;
   /** AI summaries per calendar month. */
   aiSummariesPerMonth: number | null;
   /** Can buy hour packs. */
@@ -70,7 +68,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       maxParticipants: 10,
       replaySecondsPerPeriod: 2 * HOUR,
       replaysKept: 3,
-      publicReplays: false,
       aiSummariesPerMonth: 5,
       canBuyCredits: false,
     },
@@ -86,7 +83,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       maxParticipants: 300,
       replaySecondsPerPeriod: 10 * HOUR,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
       canBuyCredits: true,
     },
@@ -105,7 +101,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       maxParticipants: 300,
       replaySecondsPerPeriod: 15 * HOUR,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
       canBuyCredits: true,
     },
@@ -124,7 +119,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       maxParticipants: 500,
       replaySecondsPerPeriod: 25 * HOUR,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
       canBuyCredits: true,
     },
@@ -144,7 +138,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       // 合同约定：v1 不在系统内限额。
       replaySecondsPerPeriod: null,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
       canBuyCredits: false,
     },
@@ -160,7 +153,6 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       maxParticipants: null,
       replaySecondsPerPeriod: null,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
       canBuyCredits: false,
     },

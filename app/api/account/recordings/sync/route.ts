@@ -1,25 +1,31 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 import { EgressClient } from 'livekit-server-sdk';
-import { egressOutputFile } from '@/lib/egressFile';
+import { egressDuration, egressOutputFile } from '@/lib/egressFile';
 import { egressTimeToDate } from '@/lib/recordingSpeakActivity';
 import { onRecordingReady } from '@/lib/billing/limits';
+import { hasNoMedia } from '@/lib/liveNotes';
+import { finishLiveNotes } from '@/lib/liveNotesServer';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
+import { playableSeconds } from '@/lib/recordingControls';
+import { startAutomaticRecordingTranscription } from '@/lib/recordingTranscription';
+import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
 const LIVEKIT_URL = process.env.LIVEKIT_URL || '';
 const API_KEY = process.env.LIVEKIT_API_KEY || '';
 const API_SECRET = process.env.LIVEKIT_API_SECRET || '';
 
 export async function GET(request: NextRequest) {
+  return runWithLocale(request, async () => {
   try {
     const member = await getSessionTeamMember(request);
     if (!member) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return apiJson({ error: 'Unauthorized' }, { status: 401 });
     }
 
     if (!LIVEKIT_URL || !API_KEY || !API_SECRET) {
-      return NextResponse.json({ error: 'LiveKit configuration missing' }, { status: 500 });
+      return apiJson({ error: 'LiveKit configuration missing' }, { status: 500 });
     }
 
     const egressClient = new EgressClient(LIVEKIT_URL, API_KEY, API_SECRET);
@@ -57,7 +63,14 @@ export async function GET(request: NextRequest) {
           newStatus = 'FAILED';
         }
 
-        if (newStatus === 'READY' && fileInfo) {
+        if (newStatus && hasNoMedia(rec)) {
+          // AI Taking Notes has no file: the session ends when its recorder has.
+          await finishLiveNotes(rec, {
+            endedAt: egressTimeToDate(egressInfo.endedAt) ?? new Date(),
+            failed: newStatus === 'FAILED',
+          });
+          updatedCount++;
+        } else if (newStatus === 'READY' && fileInfo) {
           const ready = await prisma.recording.update({
             where: { id: rec.id },
             data: {
@@ -69,12 +82,15 @@ export async function GET(request: NextRequest) {
               storageKey: fileInfo.filename || egressId,
               storageUrl: fileInfo.location,
               fileSizeBytes: fileInfo.size ? Number(fileInfo.size) : null,
-              durationSeconds: fileInfo.duration ? Math.floor(Number(fileInfo.duration) / 1000000000) : null,
+              durationSeconds: egressDuration(fileInfo, egressInfo),
             }
           });
           // Billing (no-op when disabled): same metering as egress_ended; rec:<id> is idempotent.
-          await onRecordingReady(ready);
+          await onRecordingReady({ ...ready, durationSeconds: playableSeconds(ready) });
           updatedCount++;
+          await startAutomaticRecordingTranscription(ready).catch((err) =>
+            console.error('[account recordings sync] transcript failed to start', ready.id, err),
+          );
         } else if (newStatus === 'FAILED') {
           await prisma.recording.update({
             where: { id: rec.id },
@@ -97,9 +113,11 @@ export async function GET(request: NextRequest) {
       console.error('[account recordings sync] screen sections failed to finish', e),
     );
 
-    return NextResponse.json({ success: true, updatedCount });
+    return apiJson({ success: true, updatedCount });
   } catch (error: any) {
     console.error('[account recordings sync GET]', error);
-    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 });
+    return apiJson({ error: error.message || 'Internal server error' }, { status: 500 });
   }
+
+  });
 }

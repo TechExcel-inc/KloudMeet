@@ -26,22 +26,16 @@ function profilePutErrorMessage(
   return data.error || t('profile.saveFailed');
 }
 
-interface AuthUser {
-  id: string;
-  username: string;
-  displayName: string;
-  email?: string;
-  avatarUrl?: string;
-  token: string;
-}
 
 export function MyProfileModal({
   user,
+  embedded = false,
   onClose,
   onSave,
   toast,
 }: {
-  user: AuthUser;
+  user: { token: string };
+  embedded?: boolean;
   onClose: () => void;
   onSave?: (data: { personalRoomId: string; avatarUrl?: string; displayName?: string }) => void;
   toast?: { show: (m: string) => void };
@@ -56,6 +50,7 @@ export function MyProfileModal({
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
   const [biography, setBiography] = useState('');
+  const [jobTitle, setJobTitle] = useState('');
   const [personalRoomId, setPersonalRoomId] = useState('');
   const [personalRoomEnabled, setPersonalRoomEnabled] = useState(false);
   const [showRoomIdDialog, setShowRoomIdDialog] = useState(false);
@@ -112,6 +107,7 @@ export function MyProfileModal({
           setUsername(data.username || '');
           setPhone(data.phone || '');
           setBiography(data.biography || '');
+          setJobTitle(data.jobTitle || '');
           const roomId = data.personalRoomId || '';
           setPersonalRoomId(roomId);
           setPersonalRoomEnabled(!!roomId);
@@ -190,6 +186,7 @@ export function MyProfileModal({
           middleName,
           lastName,
           biography,
+          jobTitle,
           personalRoomId: personalRoomEnabled ? personalRoomId : null,
           phone,
           ...(defaultAccessTouched ? { defaultMeetingAccess: defaultAccess } : {}),
@@ -223,7 +220,8 @@ export function MyProfileModal({
         }
       } catch {}
       
-      onClose();
+      if (embedded) setSaving(false);
+      else onClose();
     } catch (err) {
       console.error(err);
       setError(t('profile.networkError'));
@@ -420,10 +418,13 @@ export function MyProfileModal({
   const displayName = [firstName, lastName].filter(Boolean).join(' ') || username;
 
   // Loading skeleton
+  const containerClass = embedded ? styles.embedded : `${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`;
+  const contentClass = embedded ? styles.embeddedContent : `${styles.modalContent} ${visible ? styles.contentVisible : ''}`;
+
   if (loading) {
     return (
-      <div className={`${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`}>
-        <div className={`${styles.modalContent} ${visible ? styles.contentVisible : ''}`}>
+      <div className={containerClass}>
+        <div className={contentClass}>
           <div className={styles.headerActions}>
             <div className={styles.skeletonBtn} />
             <div className={styles.skeletonBtn} />
@@ -450,8 +451,8 @@ export function MyProfileModal({
   }
 
   return (
-    <div className={`${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`} onClick={handleClose}>
-      <div className={`${styles.modalContent} ${visible ? styles.contentVisible : ''}`} onClick={e => e.stopPropagation()}>
+    <div className={containerClass} onClick={embedded ? undefined : handleClose}>
+      <div className={contentClass} aria-busy={saving || avatarUploading || passwordSaving || roomIdDialogSaving} onClick={e => e.stopPropagation()}>
         
         {/* Header with title + Actions */}
         <div className={styles.headerBar}>
@@ -475,13 +476,11 @@ export function MyProfileModal({
                 </>
               )}
             </button>
-            <button 
-              className={styles.btnCancel} 
-              onClick={handleClose} 
-              disabled={saving}
-            >
-              {t('common.cancel')}
-            </button>
+            {!embedded && (
+              <button className={styles.btnCancel} onClick={handleClose} disabled={saving}>
+                {t('common.cancel')}
+              </button>
+            )}
           </div>
         </div>
 
@@ -632,6 +631,25 @@ export function MyProfileModal({
                   toast={toast}
                   onConfirmed={handleEmailConfirmed}
                 />
+              </div>
+
+              <div className={styles.formRow}>
+                <div className={styles.formLabel}>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                  <label htmlFor="profile-job-title">{t('profile.jobTitle')}</label>
+                </div>
+                <div className={styles.formField}>
+                  <input
+                    id="profile-job-title"
+                    className={styles.inputBox}
+                    placeholder={t('profile.jobTitlePlaceholder')}
+                    maxLength={40}
+                    value={jobTitle}
+                    aria-describedby="profile-job-title-hint"
+                    onChange={e => setJobTitle(e.target.value)}
+                  />
+                  <span id="profile-job-title-hint" className={styles.fieldHint}>{t('profile.jobTitleHint')}</span>
+                </div>
               </div>
 
               <div className={styles.formRow}>
@@ -896,6 +914,12 @@ export function MyProfileModal({
         {showRoomIdDialog && (
           <div
             className={styles.roomIdSubOverlay}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (!roomIdDialogSaving) closeRoomIdDialog();
+            }}
             onClick={closeRoomIdDialog}
           >
             <div

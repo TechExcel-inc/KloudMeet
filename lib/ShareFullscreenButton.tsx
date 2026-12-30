@@ -4,92 +4,53 @@ import * as React from 'react';
 import { useI18n } from './i18n';
 import styles from '../styles/ShareFullscreenButton.module.css';
 
-type FullscreenDocument = Document & {
-  webkitFullscreenElement?: Element | null;
-  webkitFullscreenEnabled?: boolean;
-  webkitExitFullscreen?: () => Promise<void> | void;
-};
-type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void };
-type LockableOrientation = ScreenOrientation & { lock?: (orientation: string) => Promise<void> };
-
-function fullscreenElement(): Element | null {
-  const doc = document as FullscreenDocument;
-  return doc.fullscreenElement ?? doc.webkitFullscreenElement ?? null;
-}
-
-function unlockOrientation() {
-  try {
-    screen.orientation?.unlock?.();
-  } catch {
-    // not supported
-  }
-}
-
-async function enterFullscreen() {
-  const root = document.documentElement as FullscreenElement;
-  try {
-    if (root.requestFullscreen) await root.requestFullscreen({ navigationUI: 'hide' });
-    else await root.webkitRequestFullscreen?.();
-  } catch {
-    return;
-  }
-  // Android turns to landscape this way even with auto-rotate off; elsewhere it stays as held
-  try {
-    await (screen.orientation as LockableOrientation | undefined)?.lock?.('landscape');
-  } catch {
-    // not supported
-  }
-}
-
-async function leaveFullscreen() {
-  unlockOrientation();
-  if (!fullscreenElement()) return;
-  const doc = document as FullscreenDocument;
-  try {
-    if (doc.exitFullscreen) await doc.exitFullscreen();
-    else await doc.webkitExitFullscreen?.();
-  } catch {
-    // already left
-  }
-}
+const FILL_ATTR = 'data-km-share-fill';
 
 /**
- * Phone, watching someone's screen: full screen and turned on its side, so the shared screen is
- * as large as the phone allows. Only where the browser lets a page go full screen (Android; an
- * iPhone browser doesn't, so there the phone is simply turned). Leaving the share leaves full screen.
+ * Phone, watching someone's screen: the shared screen fills the page, turned on its side while the
+ * phone is held upright, so it is as large as the phone allows. This stays inside the page instead
+ * of asking the browser for full screen, so no browser notice ("swipe to exit" in English, for
+ * several seconds) covers the share; the address bar stays. Back, the button, or the share ending
+ * leaves it.
  */
 export function ShareFullscreenButton({ hidden }: { hidden: boolean }) {
   const { t } = useI18n();
-  const [supported, setSupported] = React.useState(false);
   const [active, setActive] = React.useState(false);
+  const pushedRef = React.useRef(false);
 
   React.useEffect(() => {
-    const doc = document as FullscreenDocument;
-    setSupported(!!(doc.fullscreenEnabled || doc.webkitFullscreenEnabled));
-    const update = () => {
-      const on = !!fullscreenElement();
-      setActive(on);
-      if (!on) unlockOrientation();
+    const root = document.documentElement;
+    if (!active) {
+      root.removeAttribute(FILL_ATTR);
+      return;
+    }
+    root.setAttribute(FILL_ATTR, '');
+    // Back leaves the filled view instead of the meeting
+    window.history.pushState({ kmShareFill: true }, '');
+    pushedRef.current = true;
+    const onPop = () => {
+      pushedRef.current = false;
+      setActive(false);
     };
-    update();
-    document.addEventListener('fullscreenchange', update);
-    document.addEventListener('webkitfullscreenchange', update);
+    window.addEventListener('popstate', onPop);
     return () => {
-      document.removeEventListener('fullscreenchange', update);
-      document.removeEventListener('webkitfullscreenchange', update);
-      void leaveFullscreen();
+      window.removeEventListener('popstate', onPop);
+      root.removeAttribute(FILL_ATTR);
+      if (pushedRef.current) {
+        pushedRef.current = false;
+        window.history.back();
+      }
     };
-  }, []);
+  }, [active]);
 
-  if (!supported) return null;
   const label = active ? t('meeting.exitFullScreen') : t('meeting.fullScreen');
   return (
     <button
       type="button"
-      className={`${styles.button} ${hidden ? styles.hidden : ''}`}
+      className={`${styles.button} ${hidden && !active ? styles.hidden : ''}`}
       onClick={(e) => {
         e.stopPropagation();
-        void (active ? leaveFullscreen() : enterFullscreen());
+        setActive((on) => !on);
       }}
       aria-label={label}
       title={label}

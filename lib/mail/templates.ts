@@ -33,7 +33,7 @@ export function verificationEmail(to: string, code: string, purpose: Verificatio
         <h2 style="color: #111827; margin-bottom: 8px;">${copy.heading}</h2>
         <p style="color: #6b7280; font-size: 15px;">${copy.intro}</p>
         <div style="background: #f3f4f6; border-radius: 8px; padding: 20px; text-align: center; margin: 16px 0;">
-          <span style="font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #5E5CE6;">${code}</span>
+          <span style="font-size: 32px; font-weight: 700; letter-spacing: 6px; color: #5552D9;">${code}</span>
         </div>
         <p style="color: #9ca3af; font-size: 13px;">This code expires in 10 minutes. ${copy.ignore}</p>
       </div>

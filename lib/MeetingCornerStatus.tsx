@@ -4,6 +4,7 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { ConnectionQuality, ParticipantEvent, type Room } from 'livekit-client';
 import { useI18n } from './i18n';
+import { recordingClock, type RecordingMode } from './recordingControls';
 import styles from '../styles/MeetingCornerStatus.module.css';
 
 /** The weak-connection hint stays this long after the connection recovers, so it doesn't flicker. */
@@ -44,14 +45,33 @@ export function useWeakConnection(room: Room | undefined): boolean {
   return weak;
 }
 
+/** Running length of the recording ("12:04"), ticking each second while it runs; held while paused. */
+export function useRecordingClock(active: boolean, timerStartMs?: number, pausedAtMs?: number): string | null {
+  const [now, setNow] = React.useState(() => Date.now());
+  const running = active && timerStartMs !== undefined && pausedAtMs === undefined;
+  React.useEffect(() => {
+    if (!running) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
+  if (!active || timerStartMs === undefined) return null;
+  return recordingClock(((pausedAtMs ?? now) - timerStartMs) / 1000);
+}
+
 export interface MeetingCornerStatusProps {
   room: Room | undefined;
   isRecording: boolean;
   paused: boolean;
+  /** AI Notes Only：状态写成 AI Taking Notes，不再在右侧另标类型。 */
+  mode?: RecordingMode;
+  /** AI Taking Notes with no audio kept: the chip says so instead of "Recording" */
+  notesOnly?: boolean;
   /** Host / co-host: the chip opens the recording controls. Everyone else sees a status. */
   canControlRecording: boolean;
   controlsOpen: boolean;
   onOpenRecordingControls: () => void;
+  onRecordingDragStart?: () => void;
   recordingButtonRef: React.Ref<HTMLButtonElement>;
   /** LiveDoc keeps its annotation tools along the left edge: start to the right of them. */
   besideLeftRail?: boolean;
@@ -68,9 +88,12 @@ export function MeetingCornerStatus({
   room,
   isRecording,
   paused,
+  mode = 'full',
+  notesOnly = false,
   canControlRecording,
   controlsOpen,
   onOpenRecordingControls,
+  onRecordingDragStart,
   recordingButtonRef,
   besideLeftRail = false,
   phone = false,
@@ -78,15 +101,68 @@ export function MeetingCornerStatus({
   const { t } = useI18n();
   const weak = useWeakConnection(room);
 
+  const corner = React.useRef<HTMLDivElement>(null);
+  const [position, setPosition] = React.useState<{ left: number; top: number }>();
+  const drag = React.useRef<{ pointerId: number; x: number; y: number; left: number; top: number; moved: boolean } | null>(null);
+  const ignoreClick = React.useRef(false);
+  const notes = mode === 'ai_notes' || notesOnly;
+  const recLabel = notes
+    ? paused ? t('toolbar.notesPaused') : t('toolbar.takingNotes')
+    : paused ? t('toolbar.recordingPaused') : t('toolbar.recording');
+
+  const clampPosition = React.useCallback((left: number, top: number) => {
+    const box = corner.current?.getBoundingClientRect();
+    if (!box) return { left, top };
+    return {
+      left: Math.max(8, Math.min(left, window.innerWidth - box.width - 8)),
+      top: Math.max(8, Math.min(top, window.innerHeight - box.height - 8)),
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const keepInView = () => setPosition(prior => prior && clampPosition(prior.left, prior.top));
+    keepInView();
+    window.addEventListener('resize', keepInView);
+    return () => window.removeEventListener('resize', keepInView);
+  }, [clampPosition, recLabel, phone, weak, isRecording]);
+
   if ((!isRecording && !weak) || typeof document === 'undefined') return null;
 
-  const recLabel = paused ? t('toolbar.recordingPaused') : t('toolbar.recording');
+  const dragHandlers = {
+    onPointerDown(event: React.PointerEvent<HTMLElement>) {
+      if (!event.isPrimary || event.button !== 0) return;
+      const box = corner.current?.getBoundingClientRect();
+      if (!box) return;
+      ignoreClick.current = false;
+      drag.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY,
+        left: box.left, top: box.top, moved: false };
+      event.currentTarget.setPointerCapture(event.pointerId);
+    },
+    onPointerMove(event: React.PointerEvent<HTMLElement>) {
+      const current = drag.current;
+      if (!current || event.pointerId !== current.pointerId) return;
+      const dx = event.clientX - current.x;
+      const dy = event.clientY - current.y;
+      if (!current.moved) {
+        if (Math.hypot(dx, dy) < 5) return;
+        current.moved = true;
+        ignoreClick.current = true;
+        onRecordingDragStart?.();
+      }
+      setPosition(clampPosition(current.left + dx, current.top + dy));
+    },
+    onLostPointerCapture(event: React.PointerEvent<HTMLElement>) {
+      if (drag.current?.pointerId === event.pointerId) drag.current = null;
+    },
+  };
   const recClass = `${styles.rec} ${paused ? styles.recPaused : ''}`;
 
   return createPortal(
     <div
       className={`${styles.corner} ${phone ? styles.cornerPhone : ''} ${besideLeftRail ? styles.cornerBesideRail : ''}`}
       data-meeting-corner=""
+      ref={corner}
+      style={position}
     >
       {isRecording &&
         (canControlRecording ? (
@@ -94,7 +170,11 @@ export function MeetingCornerStatus({
             ref={recordingButtonRef}
             type="button"
             className={`${recClass} ${styles.recButton} ${controlsOpen ? styles.recButtonOpen : ''}`}
-            onClick={onOpenRecordingControls}
+            {...dragHandlers}
+            onClick={event => {
+              if (event.detail > 0 && ignoreClick.current) return;
+              onOpenRecordingControls();
+            }}
             aria-haspopup="menu"
             aria-expanded={controlsOpen}
             aria-label={phone ? recLabel : undefined}
@@ -107,7 +187,7 @@ export function MeetingCornerStatus({
             </svg>
           </button>
         ) : (
-          <span className={recClass} role="status" aria-label={phone ? recLabel : undefined} title={phone ? recLabel : undefined}>
+          <span {...dragHandlers} className={recClass} role="status" aria-label={phone ? recLabel : undefined} title={phone ? recLabel : undefined}>
             <span className={styles.recDot} aria-hidden="true" />
             <span className={styles.recLabel}>{recLabel}</span>
           </span>

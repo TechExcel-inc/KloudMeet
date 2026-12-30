@@ -224,8 +224,8 @@ export async function resolveAccessTarget(roomParam: string): Promise<AccessTarg
   const owner = await findPersonalRoomOwner(roomName);
   const closed = !meeting || Boolean(meeting.deletedAt) || CLOSED_STATUSES.includes(meeting.status);
   if (owner && closed) {
-    const { resolveMemberAccountId } = await import('@/lib/peerTimeCompany');
-    const accountId = await resolveMemberAccountId(owner.id);
+    const { meetingTeamId } = await import('@/lib/meetingTeam.server');
+    const accountId = await meetingTeamId(owner.id);
     return {
       id: 0,
       accountId,
@@ -271,8 +271,29 @@ export async function meetingHasStarted(meeting: {
   return Boolean(hostJoin);
 }
 
+const PRESENCE_TTL_MS = 2_000;
+const presenceCache = new Map<string, { at: number; value: { hostPresent: boolean | null; participantCount: number | null } }>();
+
 /** Whether the creator, the current host or a co-host is in the LiveKit room (null: unknown). */
 export async function hostIsPresent(meeting: Pick<AccessTarget, 'roomName' | 'createdByMemberId' | 'meetingRoles'>): Promise<{
+  hostPresent: boolean | null;
+  participantCount: number | null;
+}> {
+  const key = meeting.roomName.trim().toLowerCase();
+  const now = Date.now();
+  const hit = presenceCache.get(key);
+  if (hit && now - hit.at < PRESENCE_TTL_MS) return hit.value;
+  const value = await readHostPresence(meeting);
+  presenceCache.set(key, { at: now, value });
+  if (presenceCache.size > 200) {
+    for (const [room, row] of presenceCache) {
+      if (now - row.at >= PRESENCE_TTL_MS) presenceCache.delete(room);
+    }
+  }
+  return value;
+}
+
+async function readHostPresence(meeting: Pick<AccessTarget, 'roomName' | 'createdByMemberId' | 'meetingRoles'>): Promise<{
   hostPresent: boolean | null;
   participantCount: number | null;
 }> {
@@ -356,10 +377,9 @@ export async function recordingApprovedFor(recordingId: number, email: string | 
 }
 
 export async function evaluateRecordingView(
-  recording: Pick<Recording, 'id' | 'meetingId' | 'teamMemberId' | 'visibility'>,
+  recording: Pick<Recording, 'id' | 'meetingId' | 'teamMemberId'>,
   member: Pick<TeamMember, 'id' | 'email'> | null,
 ): Promise<RecordingDecision> {
-  if (recording.visibility === 'PUBLIC') return { kind: 'watch' };
   const meeting = await prisma.meeting.findUnique({
     where: { id: recording.meetingId },
     select: { accessLevel: true, accountId: true, createdByMemberId: true },
@@ -369,7 +389,6 @@ export async function evaluateRecordingView(
   if (level === 'PUBLIC' || !member) {
     return decideRecordingView({
       level,
-      visibility: recording.visibility,
       signedIn: Boolean(member),
       isRecorderOrHost: false,
       attended: false,
@@ -393,7 +412,6 @@ export async function evaluateRecordingView(
   ]);
   return decideRecordingView({
     level,
-    visibility: recording.visibility,
     signedIn: true,
     isRecorderOrHost: recording.teamMemberId === member.id || meeting.createdByMemberId === member.id,
     attended: Boolean(attended),

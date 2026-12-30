@@ -1,0 +1,126 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ScanFace } from 'lucide-react';
+import { authFetch, getKloudSessionBearer } from './kloudSession';
+import { useI18n } from './i18n';
+import { PortraitLibrary } from './PortraitLibrary';
+import type { Portrait } from './portraits';
+import s from '../styles/WritingPortraitPicker.module.css';
+
+// null is off, an empty string is on but still waiting for a selection.
+export function WritingPortraitPicker({
+  value,
+  onChange,
+}: {
+  value: string | null;
+  onChange: (value: string | null) => void;
+}) {
+  const { t } = useI18n();
+  const enabled = value !== null;
+  const [items, setItems] = useState<Portrait[]>();
+  const [failed, setFailed] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [manage, setManage] = useState(false);
+  const [reload, setReload] = useState(0);
+  const token = getKloudSessionBearer();
+
+  useEffect(() => {
+    if (!enabled || manage) return;
+    const controller = new AbortController();
+    setFailed(false);
+    setItems(undefined);
+    authFetch('/api/account/portraits', { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error();
+        const list = await res.json();
+        if (!controller.signal.aborted) setItems(list);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [enabled, manage, reload, token]);
+
+  const missing = value && items && !items.some((item) => item.id.split('_')[0] === value);
+  useEffect(() => {
+    if (missing && enabled && !manage) {
+      setUnavailable(true);
+      onChange('');
+    }
+  }, [missing, enabled, manage, onChange]);
+  return (
+    <section className={s.box}>
+      <button
+        type="button"
+        className={s.toggle}
+        role="switch"
+        aria-checked={enabled}
+        onClick={() => {
+          setUnavailable(false);
+          onChange(enabled ? null : '');
+        }}
+      >
+        <ScanFace size={18} aria-hidden="true" />
+        {t('portraits.enable')}
+        <span />
+      </button>
+      {enabled && (
+        <>
+          <div className={s.info}>
+            <span>{t('portraits.choose')}</span>
+            {token && (
+              <button type="button" onClick={() => setManage(true)}>
+                {t('portraits.saved')}
+              </button>
+            )}
+          </div>
+          {failed ? (
+            <button type="button" onClick={() => setReload((n) => n + 1)}>
+              {t('portraits.retry')}
+            </button>
+          ) : !items ? (
+            <span role="status">{t('common.loading')}…</span>
+          ) : (
+            <>
+              {unavailable && !value && <span role="alert">{t('portraits.missing')}</span>}
+              {!items.length ? (
+                <span>{t('portraits.uploadFirst')}</span>
+              ) : (
+                <div className={s.choices}>
+                  {items.map((item) => {
+                    const ref = item.id.split('_')[0];
+                    return (
+                      <button
+                        type="button"
+                        key={ref}
+                        aria-pressed={value === ref}
+                        title={item.name}
+                        onClick={() => {
+                          setUnavailable(false);
+                          onChange(ref);
+                        }}
+                      >
+                        <img src={item.url} alt="" loading="lazy" />
+                        <span>{item.name}</span>
+                        {value === ref && <Check size={15} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+          <small className={s.visible}>{t('portraits.visible')}</small>
+          {manage &&
+            token &&
+            createPortal(
+              <PortraitLibrary token={token} onClose={() => setManage(false)} />,
+              document.body,
+            )}
+        </>
+      )}
+    </section>
+  );
+}

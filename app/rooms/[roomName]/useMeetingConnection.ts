@@ -1,6 +1,7 @@
 import React from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  ConnectionQuality,
   ConnectionState,
   DisconnectReason,
   RoomEvent,
@@ -8,10 +9,8 @@ import {
   type Participant,
   type Room,
   type RoomConnectOptions,
-  type LocalTrackPublication,
-  type TrackPublication,
 } from 'livekit-client';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+
 import { handleKloudSessionExpired } from '@/lib/handleKloudSessionExpired';
 import { appendKloudDeviceId } from '@/lib/kloudDeviceId';
 import { authHeaders, connectionDetailsFetchInit } from '@/lib/kloudSession';
@@ -19,7 +18,6 @@ import { isMeetingEnded, setMeetingClosedNotice } from '@/lib/meetingClosedNotic
 import { isDbMeetingOwner } from '@/lib/meetingOwner';
 import { classifyScreenShareFailure } from '@/lib/screenShareFailure';
 import { replaceBrowserRoomUrl } from '@/lib/roomUrl';
-import { unlockMobileRoomAudio } from '@/lib/mobileAudioUnlock';
 import { isToolbarMobileUserAgent } from '@/lib/useToolbarIsMobile';
 import {
   isLiveKitAuthError,
@@ -44,7 +42,6 @@ import {
   RECONNECT_MAX_DELAY_MS,
   RECONNECT_SERIOUS_LOG_EVERY,
   RECONNECT_WATCHDOG_MS,
-  screenShareCaptureOptions,
   TOKEN_REFRESH_RETRY_MS,
 } from './roomConstants';
 import { publishMic } from './roomMedia';
@@ -66,16 +63,17 @@ export interface MeetingConnectionOptions {
   desiredCamRef: React.MutableRefObject<boolean>;
   localMicRestrictedRef: React.MutableRefObject<boolean>;
   localCamRestrictedRef: React.MutableRefObject<boolean>;
-  beginLocalScreenShareView: () => void;
+
   endLocalScreenShareView: () => ViewMode | null;
   setActiveView: React.Dispatch<React.SetStateAction<ViewMode>>;
   setScreenShareActive: React.Dispatch<React.SetStateAction<boolean>>;
   setMicEnabled: React.Dispatch<React.SetStateAction<boolean>>;
-  setCanPlaybackAudio: React.Dispatch<React.SetStateAction<boolean>>;
   setShowMeetingReadyModal: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 export interface MeetingConnectionApi {
+  shareInterrupted: boolean;
+  dismissShareInterrupted: () => void;
   connectError: string | null;
   setConnectError: React.Dispatch<React.SetStateAction<string | null>>;
   meetingEndedByHost: boolean;
@@ -103,7 +101,7 @@ export interface MeetingConnectionApi {
 /**
  * useMeetingConnection — 入会、断线重连、后台换票与连接错误态
  *
- * 首次 E2EE 就绪后发起连接；失败无限重试（1s 起步翻倍，封顶 10s + 抖动）。
+ * 首次 E2EE 就绪后发起连接；失败无限重试（1s 起步翻倍，封顶 5s + 抖动）。
  * 被移出 / 被顶号 / 会议结束 / 登录失效进入终止态，不再自动重连。
  */
 export function useMeetingConnection({
@@ -120,12 +118,11 @@ export function useMeetingConnection({
   desiredCamRef,
   localMicRestrictedRef,
   localCamRestrictedRef,
-  beginLocalScreenShareView,
+
   endLocalScreenShareView,
   setActiveView,
   setScreenShareActive,
   setMicEnabled,
-  setCanPlaybackAudio,
   setShowMeetingReadyModal,
 }: MeetingConnectionOptions): MeetingConnectionApi {
   const { t } = useI18n();
@@ -133,9 +130,18 @@ export function useMeetingConnection({
   tRef.current = t;
   const router = useRouter();
 
+  const [shareInterrupted, setShareInterrupted] = React.useState(false);
+  const generation = React.useRef(0);
+  const pendingStatus = React.useRef<AbortController | null>(null);
+  const pendingTicket = React.useRef<AbortController | null>(null);
   const connectAttemptedRef = React.useRef(false);
   /** 当前连续失败轮次，连上后清零；决定退避时长与是否换票 */
   const reconnectAttemptRef = React.useRef(0);
+  // Separate short-lived successes from failed joins. Only repeated hard drops
+  // need a cooldown. The first drop still gets an immediate recovery attempt.
+  const lastJoinAt = React.useRef<number | null>(null);
+  const shortSessions = React.useRef(0);
+  const retryAfter = React.useRef(0);
   const reconnectTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   /** 同一时刻只允许一个 connect 尝试 */
   const reconnectInFlightRef = React.useRef(false);
@@ -192,9 +198,11 @@ export function useMeetingConnection({
       return refreshConnectionDetailsInFlightRef.current;
     }
 
+    const controller = new AbortController();
+    pendingTicket.current = controller;
+    const timeout = setTimeout(() => controller.abort(), CONNECTION_DETAILS_TIMEOUT_MS);
     const run = (async (): Promise<ConnectionDetails> => {
-      const participantName =
-        connectionDetailsRef.current.participantName || username || 'Guest';
+      const participantName = connectionDetailsRef.current.participantName || username || 'Guest';
       const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
       url.searchParams.append('roomName', connectionDetailsRef.current.roomName);
       url.searchParams.append('participantName', participantName);
@@ -205,11 +213,12 @@ export function useMeetingConnection({
         url.searchParams.append('region', region);
       }
 
-      const response = await fetchWithTimeout(
+      const response = await fetch(
         url.toString(),
-        connectionDetailsFetchInit({ cache: 'no-store' }),
-        CONNECTION_DETAILS_TIMEOUT_MS,
+        connectionDetailsFetchInit({ cache: 'no-store', signal: controller.signal }),
       );
+      if (controller.signal.aborted || intentionalDisconnectRef.current)
+        throw new Error('Cancelled');
       if (response.status === 401) {
         handleKloudSessionExpired();
         throw new Error('Session expired');
@@ -226,6 +235,8 @@ export function useMeetingConnection({
       }
 
       const fresh = (await response.json()) as ConnectionDetails;
+      if (controller.signal.aborted || intentionalDisconnectRef.current)
+        throw new Error('Cancelled');
       connectionDetailsRef.current = fresh;
       setRoomAuthToken(fresh.participantToken);
       return fresh;
@@ -235,6 +246,8 @@ export function useMeetingConnection({
     try {
       return await run;
     } finally {
+      clearTimeout(timeout);
+      if (pendingTicket.current === controller) pendingTicket.current = null;
       if (refreshConnectionDetailsInFlightRef.current === run) {
         refreshConnectionDetailsInFlightRef.current = null;
       }
@@ -263,14 +276,6 @@ export function useMeetingConnection({
     [refreshConnectionDetails],
   );
 
-  const connectRoom = React.useCallback(
-    async (opts?: { forceRefresh?: boolean }) => {
-      const cd = await ensureConnectionDetails(opts);
-      return room.connect(cd.serverUrl, cd.participantToken, connectOptionsRef.current);
-    },
-    [ensureConnectionDetails, room],
-  );
-
   const showScreenShareFailureToast = React.useCallback((error: unknown, restore = false) => {
     const failure = classifyScreenShareFailure(error);
     if (!failure || typeof document === 'undefined') return;
@@ -289,93 +294,93 @@ export function useMeetingConnection({
     setTimeout(() => toastEl.remove(), 4500);
   }, []);
 
-  /** Re-request getDisplayMedia after renew/reconnect when we were sharing. */
-  const restoreScreenShareAfterReconnect = React.useCallback(async () => {
-    if (!screenShareRestorePendingRef.current) return;
-    if (isToolbarMobileUserAgent()) {
-      screenShareRestorePendingRef.current = false;
-      const restored = endLocalScreenShareView();
-      if (restored) setActiveView(restored);
-      return;
-    }
-    try {
-      await room.localParticipant.setScreenShareEnabled(true, screenShareCaptureOptions());
-      setScreenShareActive(true);
-      beginLocalScreenShareView();
-      console.warn('[KloudMeet] Screen share restored after reconnect');
-    } catch (e: unknown) {
-      screenShareRestorePendingRef.current = false;
-      setScreenShareActive(false);
-      void window.electronAPI?.clearShareTarget?.();
-      const restored = endLocalScreenShareView();
-      if (restored) setActiveView(restored);
-      console.warn(
-        '[KloudMeet] Screen share restore failed (browser may require a user gesture):',
-        e instanceof Error ? e.message : e,
-      );
-      showScreenShareFailureToast(e, true);
-    }
-  }, [
-    room,
-    showScreenShareFailureToast,
-    beginLocalScreenShareView,
-    endLocalScreenShareView,
-    setActiveView,
-    setScreenShareActive,
-  ]);
+  const checkShare = React.useCallback(() => {
+    if (!screenShareRestorePendingRef.current || room.localParticipant.isScreenShareEnabled) return;
+    screenShareRestorePendingRef.current = false;
+    setScreenShareActive(false);
+    void window.electronAPI?.clearShareTarget?.();
+    const restored = endLocalScreenShareView();
+    if (restored) setActiveView(restored);
+    if (!isToolbarMobileUserAgent()) setShareInterrupted(true);
+  }, [room, endLocalScreenShareView, setActiveView, setScreenShareActive]);
 
-  const restoreLocalMediaAfterReconnect = React.useCallback(async () => {
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoIds = new Set(
-        devices.filter((d) => d.kind === 'videoinput').map((d) => d.deviceId),
-      );
-      const audioIds = new Set(
-        devices.filter((d) => d.kind === 'audioinput').map((d) => d.deviceId),
-      );
-      const wantedVideo = videoDeviceId;
-      if (wantedVideo && !videoIds.has(wantedVideo)) {
-        room.options.videoCaptureDefaults = {
-          ...room.options.videoCaptureDefaults,
-          deviceId: undefined,
-        };
+  React.useEffect(() => {
+    room.on(RoomEvent.Reconnected, checkShare);
+    return () => {
+      room.off(RoomEvent.Reconnected, checkShare);
+    };
+  }, [room, checkShare]);
+
+  const restoreLocalMediaAfterReconnect = React.useCallback(
+    async (current: () => boolean) => {
+      checkShare();
+      try {
+        const devices = await Promise.race([
+          navigator.mediaDevices.enumerateDevices(),
+          new Promise<MediaDeviceInfo[]>((resolve) => setTimeout(() => resolve([]), 600)),
+        ]);
+        if (!current()) return;
+        const videoIds = new Set(
+          devices.filter((d) => d.kind === 'videoinput').map((d) => d.deviceId),
+        );
+        const audioIds = new Set(
+          devices.filter((d) => d.kind === 'audioinput').map((d) => d.deviceId),
+        );
+        const wantedVideo = videoDeviceId;
+        if (videoIds.size && wantedVideo && !videoIds.has(wantedVideo)) {
+          room.options.videoCaptureDefaults = {
+            ...room.options.videoCaptureDefaults,
+            deviceId: undefined,
+          };
+        }
+        const wantedAudio = audioDeviceId;
+        if (audioIds.size && wantedAudio && !audioIds.has(wantedAudio)) {
+          room.options.audioCaptureDefaults = {
+            ...room.options.audioCaptureDefaults,
+            deviceId: undefined,
+          };
+        }
+      } catch {
+        /* proceed with defaults */
       }
-      const wantedAudio = audioDeviceId;
-      if (wantedAudio && !audioIds.has(wantedAudio)) {
-        room.options.audioCaptureDefaults = {
-          ...room.options.audioCaptureDefaults,
-          deviceId: undefined,
-        };
+      if (!current()) return;
+      const wantsMic = () => desiredMicRef.current && !localMicRestrictedRef.current;
+      const lp = room.localParticipant;
+      if (wantsMic()) {
+        void publishMic(room, current, wantsMic)
+          .then((ok) => {
+            if (current() && wantsMic()) setMicEnabled(ok);
+          })
+          .catch(console.warn);
+      } else {
+        void lp.setMicrophoneEnabled(false).catch(console.warn);
       }
-    } catch {
-      /* proceed with defaults */
-    }
-    const wantCam = desiredCamRef.current && !localCamRestrictedRef.current;
-    await room.localParticipant.setCameraEnabled(wantCam).catch(() => undefined);
-    if (desiredMicRef.current && !localMicRestrictedRef.current) {
-      setMicEnabled(await publishMic(room));
-    } else {
-      await room.localParticipant.setMicrophoneEnabled(false).catch(() => undefined);
-    }
-    if (isToolbarMobileUserAgent()) {
-      void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
-    }
-    await restoreScreenShareAfterReconnect();
-  }, [
-    videoDeviceId,
-    audioDeviceId,
-    room,
-    restoreScreenShareAfterReconnect,
-    desiredCamRef,
-    desiredMicRef,
-    localCamRestrictedRef,
-    localMicRestrictedRef,
-    setMicEnabled,
-    setCanPlaybackAudio,
-  ]);
+      const wantsCamera = () =>
+        current() && desiredCamRef.current && !localCamRestrictedRef.current;
+      void lp
+        .setCameraEnabled(wantsCamera())
+        .then(() => {
+          if (current() && !wantsCamera() && lp.isCameraEnabled) return lp.setCameraEnabled(false);
+        })
+        .catch(console.warn);
+    },
+    [
+      videoDeviceId,
+      audioDeviceId,
+      room,
+      checkShare,
+      desiredCamRef,
+      desiredMicRef,
+      localCamRestrictedRef,
+      localMicRestrictedRef,
+      setMicEnabled,
+    ],
+  );
 
   const markIntentionalDisconnect = React.useCallback(() => {
     intentionalDisconnectRef.current = true;
+    pendingStatus.current?.abort();
+    pendingTicket.current?.abort();
     clearReconnectTimer();
     if (hostEndedRedirectTimerRef.current) {
       clearTimeout(hostEndedRedirectTimerRef.current);
@@ -385,6 +390,8 @@ export function useMeetingConnection({
 
   const handleClosedByHostExit = React.useCallback(() => {
     if (hostEndedHandledRef.current) return;
+    pendingStatus.current?.abort();
+    pendingTicket.current?.abort();
     if (isDbMeetingOwner(meetingOwnerMemberId, room.localParticipant.metadata)) {
       hostEndedHandledRef.current = true;
       intentionalDisconnectRef.current = true;
@@ -417,19 +424,14 @@ export function useMeetingConnection({
     hostEndedRedirectTimerRef.current = setTimeout(() => {
       router.push('/');
     }, 2200);
-  }, [
-    room,
-    router,
-    t,
-    meetingOwnerMemberId,
-    clearActiveKloudRoom,
-    clearReconnectTimer,
-  ]);
+  }, [room, router, t, meetingOwnerMemberId, clearActiveKloudRoom, clearReconnectTimer]);
 
   /** Host/co-host 将本端移出会议 */
   const handleRemovedFromMeeting = React.useCallback(() => {
     if (removedFromMeetingHandledRef.current) return;
     removedFromMeetingHandledRef.current = true;
+    pendingStatus.current?.abort();
+    pendingTicket.current?.abort();
     intentionalDisconnectRef.current = true;
 
     clearReconnectTimer();
@@ -452,7 +454,7 @@ export function useMeetingConnection({
     }, 2500);
   }, [room, router, clearActiveKloudRoom, clearReconnectTimer]);
 
-  /** 下一轮退避：1s 起步翻倍、封顶 10s，叠加 ±20% 抖动，避免多人同时断网后同一时刻挤进服务端 */
+  /** 下一轮退避：1s 起步翻倍，叠加 ±20% 抖动，避免多人同时断网后同一时刻挤进服务端 */
   const computeBackoffMs = React.useCallback((attempt: number): number => {
     const base = Math.min(RECONNECT_MAX_DELAY_MS, 1000 * 2 ** Math.max(0, attempt - 1));
     return Math.round(base * (0.8 + Math.random() * 0.4));
@@ -479,10 +481,7 @@ export function useMeetingConnection({
     const rn = connectionDetails.roomName;
     replaceBrowserRoomUrl(rn);
 
-    const isMeetingOwner = isDbMeetingOwner(
-      meetingOwnerMemberId,
-      room.localParticipant.metadata,
-    );
+    const isMeetingOwner = isDbMeetingOwner(meetingOwnerMemberId, room.localParticipant.metadata);
     const wasRefresh =
       typeof window !== 'undefined' &&
       sessionStorage.getItem('activeKloudRoom') ===
@@ -527,13 +526,16 @@ export function useMeetingConnection({
   const runReconnect = React.useCallback(async (): Promise<void> => {
     if (reconnectInFlightRef.current || isReconnectBlocked()) return;
     if (room.state !== ConnectionState.Disconnected) return;
+    // A first join while offline also needs the online event to wake it up.
+    connectAttemptedRef.current = true;
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      scheduleReconnectRef.current();
       return;
     }
 
+    const id = generation.current;
+    const current = () => id === generation.current && !isReconnectBlocked();
+    const connected = () => current() && room.state === ConnectionState.Connected;
     reconnectInFlightRef.current = true;
-    connectAttemptedRef.current = true;
     clearReconnectTimer();
     const attempt = reconnectAttemptRef.current + 1;
     reconnectAttemptRef.current = attempt;
@@ -542,7 +544,16 @@ export function useMeetingConnection({
     try {
       const roomName = connectionDetailsRef.current?.roomName;
       if (!firstConnect && roomName) {
-        const ended = await isMeetingEnded(roomName, attempt === 1 ? 4 : 1, connectionDetailsRef.current?.meetingId);
+        const status = new AbortController();
+        pendingStatus.current = status;
+        const ended = await isMeetingEnded(
+          roomName,
+          connectionDetailsRef.current?.meetingId,
+          status.signal,
+        );
+        if (pendingStatus.current === status) pendingStatus.current = null;
+        if (!current()) return;
+        if (ended === null) reconnectFreshRef.current = true;
         if (ended) {
           if (!isDbMeetingOwner(meetingOwnerMemberId, room.localParticipant.metadata)) {
             handleClosedByHostExit();
@@ -553,10 +564,21 @@ export function useMeetingConnection({
       }
       if (isReconnectBlocked()) return;
 
-      const forceRefresh =
-        reconnectFreshRef.current || attempt >= RECONNECT_FRESH_TOKEN_ATTEMPT;
-      await connectRoom({ forceRefresh });
+      const forceRefresh = reconnectFreshRef.current || attempt >= RECONNECT_FRESH_TOKEN_ATTEMPT;
+      const cd = await ensureConnectionDetails({ forceRefresh });
+      // A late status/ticket response must not race an SDK-owned recovery.
+      if (!current() || room.state !== ConnectionState.Disconnected) return;
+      await room.connect(cd.serverUrl, cd.participantToken, connectOptionsRef.current);
+      if (!current()) {
+        if (intentionalDisconnectRef.current || !mountedRef.current) await room.disconnect();
+        return;
+      }
 
+      // Disconnected can fire before connect() settles. The in-flight guard suppresses
+      // that event's retry, so let the finally block schedule it once.
+      if (!connected()) return;
+      lastJoinAt.current = Date.now();
+      retryAfter.current = 0;
       reconnectAttemptRef.current = 0;
       reconnectFreshRef.current = false;
       if (firstConnect) handleFirstConnected();
@@ -571,9 +593,10 @@ export function useMeetingConnection({
       if (attempt > 1 || !firstConnect) {
         console.warn(`[KloudMeet] LiveKit connected after ${attempt} attempt(s)`);
       }
-      await restoreLocalMediaAfterReconnect();
+      void restoreLocalMediaAfterReconnect(connected).catch(console.warn);
       return;
     } catch (err: unknown) {
+      if (!current()) return;
       const error = err instanceof Error ? err : new Error(String(err));
       if (isKloudSessionExpiredError(error)) {
         intentionalDisconnectRef.current = true;
@@ -604,12 +627,14 @@ export function useMeetingConnection({
         });
       }
     } finally {
-      reconnectInFlightRef.current = false;
+      if (id === generation.current) {
+        reconnectInFlightRef.current = false;
+        if (room.state === ConnectionState.Disconnected) scheduleReconnectRef.current();
+      }
     }
-    scheduleReconnectRef.current();
   }, [
     clearReconnectTimer,
-    connectRoom,
+    ensureConnectionDetails,
     handleClosedByHostExit,
     handleFirstConnected,
     isReconnectBlocked,
@@ -627,12 +652,16 @@ export function useMeetingConnection({
     (opts?: { immediate?: boolean }) => {
       if (isReconnectBlocked()) return;
       if (room.state !== ConnectionState.Disconnected) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (reconnectInFlightRef.current) return;
       if (reconnectTimerRef.current) {
         if (!opts?.immediate) return;
         clearReconnectTimer();
       }
-      const delay = opts?.immediate ? 0 : computeBackoffMs(reconnectAttemptRef.current + 1);
+      const delay = Math.max(
+        retryAfter.current - Date.now(),
+        opts?.immediate ? 0 : computeBackoffMs(reconnectAttemptRef.current + 1),
+      );
       reconnectTimerRef.current = setTimeout(() => {
         reconnectTimerRef.current = null;
         void runReconnect();
@@ -652,7 +681,14 @@ export function useMeetingConnection({
   }, [e2eeSetupComplete, room, runReconnect]);
 
   React.useEffect(() => {
+    const session = generation;
     return () => {
+      session.current++;
+      pendingStatus.current?.abort();
+      pendingTicket.current?.abort();
+      refreshConnectionDetailsInFlightRef.current = null;
+      reconnectInFlightRef.current = false;
+      connectAttemptedRef.current = false;
       if (reconnectTimerRef.current) {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
@@ -692,7 +728,10 @@ export function useMeetingConnection({
     const msg = error?.message?.toLowerCase() ?? '';
     const name = error?.name?.toLowerCase() ?? '';
     if (DEVICE_ERRORS.some((k) => msg.includes(k) || name.includes(k))) {
-      console.warn('[KloudMeet] Media device unavailable, user may switch in settings:', error.message);
+      console.warn(
+        '[KloudMeet] Media device unavailable, user may switch in settings:',
+        error.message,
+      );
       return;
     }
     console.warn('[KloudMeet] LiveKit error:', error.message);
@@ -706,7 +745,37 @@ export function useMeetingConnection({
   }, []);
 
   React.useEffect(() => {
+    let recoveringSince: number | undefined;
+    let lostSince: number | undefined;
+    const onQuality = (quality: ConnectionQuality, participant: Participant) => {
+      if (participant !== room.localParticipant) return;
+      if (quality === ConnectionQuality.Lost) lostSince ??= Date.now();
+      else lostSince = undefined;
+    };
+    const onSdkReconnect = () => {
+      if (recoveringSince != null || intentionalDisconnectRef.current) return;
+      recoveringSince = Date.now();
+      clearReconnectTimer();
+      console.warn('[KloudMeet] SDK media reconnect', {
+        quality: room.localParticipant.connectionQuality,
+        lostMs: lostSince == null ? undefined : recoveringSince - lostSince,
+        online: navigator.onLine,
+        connectedMs: lastJoinAt.current == null ? undefined : recoveringSince - lastJoinAt.current,
+      });
+    };
+    const onSdkRecovered = () => {
+      clearReconnectTimer();
+      lostSince = undefined;
+      if (recoveringSince != null) {
+        console.info('[KloudMeet] SDK media restored in ms', Date.now() - recoveringSince);
+        recoveringSince = undefined;
+      }
+    };
     const handleUnexpectedDisconnected = (reason?: DisconnectReason) => {
+      if (room.state !== ConnectionState.Disconnected || intentionalDisconnectRef.current) return;
+      recoveringSince = undefined;
+      lostSince = undefined;
+      lastDisconnectReasonRef.current = undefined;
       if (reason !== undefined && reason !== null) {
         lastDisconnectReasonRef.current = DisconnectReason[reason] ?? String(reason);
       }
@@ -716,7 +785,6 @@ export function useMeetingConnection({
         'intentional=',
         intentionalDisconnectRef.current,
       );
-      if (intentionalDisconnectRef.current) return;
       // The server deleted the room: the meeting was ended (by the host, or its time limit).
       // Reconnecting with the old token would make LiveKit create the room again.
       if (reason === DisconnectReason.ROOM_DELETED) {
@@ -729,6 +797,8 @@ export function useMeetingConnection({
         reason === DisconnectReason.DUPLICATE_IDENTITY
       ) {
         intentionalDisconnectRef.current = true;
+        pendingStatus.current?.abort();
+        pendingTicket.current?.abort();
         clearReconnectTimer();
         clearActiveKloudRoom();
         try {
@@ -746,18 +816,46 @@ export function useMeetingConnection({
         setEvictedByDuplicateSession(true);
         return;
       }
-      if (!hasConnectedOnceRef.current) return;
-      scheduleReconnectRef.current({ immediate: true });
+      if (reconnectInFlightRef.current) return; // connect rejection drives its own retry
+      if (lastJoinAt.current != null) {
+        const now = Date.now();
+        shortSessions.current = now - lastJoinAt.current < 30_000 ? shortSessions.current + 1 : 0;
+        lastJoinAt.current = null;
+        if (shortSessions.current >= 2) {
+          const delay = computeBackoffMs(shortSessions.current);
+          retryAfter.current = now + delay;
+          console.warn('[KloudMeet] Repeated short sessions, retry in ms', delay);
+        }
+      }
+      generation.current++;
+      scheduleReconnectRef.current({
+        immediate: hasConnectedOnceRef.current && reconnectAttemptRef.current === 0,
+      });
     };
+    room.on(RoomEvent.ConnectionQualityChanged, onQuality);
+    room.on(RoomEvent.Reconnecting, onSdkReconnect);
+    room.on(RoomEvent.Reconnected, onSdkRecovered);
     room.on(RoomEvent.Disconnected, handleUnexpectedDisconnected);
     room.on(RoomEvent.EncryptionError, handleEncryptionError);
     room.on(RoomEvent.MediaDevicesError, handleError);
     return () => {
+      room.off(RoomEvent.ConnectionQualityChanged, onQuality);
+      room.off(RoomEvent.Reconnecting, onSdkReconnect);
+      room.off(RoomEvent.Reconnected, onSdkRecovered);
       room.off(RoomEvent.Disconnected, handleUnexpectedDisconnected);
       room.off(RoomEvent.EncryptionError, handleEncryptionError);
       room.off(RoomEvent.MediaDevicesError, handleError);
     };
-  }, [room, router, handleError, handleEncryptionError, clearActiveKloudRoom, clearReconnectTimer, handleClosedByHostExit]);
+  }, [
+    room,
+    router,
+    handleError,
+    handleEncryptionError,
+    clearActiveKloudRoom,
+    computeBackoffMs,
+    clearReconnectTimer,
+    handleClosedByHostExit,
+  ]);
 
   const rejoinAfterDuplicateSession = React.useCallback(() => {
     void (async () => {
@@ -787,8 +885,22 @@ export function useMeetingConnection({
   }, [clearReconnectTimer, runReconnect]);
 
   React.useEffect(() => {
+    // A mute delivered while connected (including a server mute) must win
+    // over automatic repair. Ignore teardown events during a reconnect.
+    const onMuted = (pub: { source?: Track.Source }, participant: unknown) => {
+      if (
+        participant !== room.localParticipant ||
+        room.state !== ConnectionState.Connected ||
+        reconnectInFlightRef.current ||
+        intentionalDisconnectRef.current
+      )
+        return;
+      if (pub.source === Track.Source.Microphone) desiredMicRef.current = false;
+      if (pub.source === Track.Source.Camera) desiredCamRef.current = false;
+    };
     const onLocalPub = (pub: { source?: Track.Source }) => {
       if (pub.source === Track.Source.ScreenShare) {
+        setShareInterrupted(false);
         screenShareRestorePendingRef.current = true;
       }
     };
@@ -802,16 +914,18 @@ export function useMeetingConnection({
       }
       screenShareRestorePendingRef.current = false;
     };
+    room.on(RoomEvent.TrackMuted, onMuted);
     room.on(RoomEvent.LocalTrackPublished, onLocalPub);
     room.on(RoomEvent.LocalTrackUnpublished, onLocalUnpub);
     if (room.localParticipant.isScreenShareEnabled) {
       screenShareRestorePendingRef.current = true;
     }
     return () => {
+      room.off(RoomEvent.TrackMuted, onMuted);
       room.off(RoomEvent.LocalTrackPublished, onLocalPub);
       room.off(RoomEvent.LocalTrackUnpublished, onLocalUnpub);
     };
-  }, [room]);
+  }, [room, desiredMicRef, desiredCamRef]);
 
   React.useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -823,9 +937,12 @@ export function useMeetingConnection({
       const waitMs =
         delayMs ?? msUntilLiveKitTokenRenew(connectionDetailsRef.current.participantToken);
       if (waitMs == null) return;
-      timer = setTimeout(() => {
-        void refresh();
-      }, Math.max(waitMs, LIVEKIT_TOKEN_RENEW_MIN_DELAY_MS));
+      timer = setTimeout(
+        () => {
+          void refresh();
+        },
+        Math.max(waitMs, LIVEKIT_TOKEN_RENEW_MIN_DELAY_MS),
+      );
     };
 
     const refresh = async (): Promise<void> => {
@@ -856,50 +973,29 @@ export function useMeetingConnection({
       scheduleReconnectRef.current({ immediate });
     };
     const handleOnline = () => kick(true);
+    const handleFocus = () => kick(false);
     const handleVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      kick(true);
+      kick(false);
     };
     const watchdog = window.setInterval(() => kick(false), RECONNECT_WATCHDOG_MS);
 
     window.addEventListener('online', handleOnline);
+    window.addEventListener('pageshow', handleOnline);
+    window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.clearInterval(watchdog);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('pageshow', handleOnline);
+      window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
-  React.useEffect(() => {
-    const setDesiredCam = (on: boolean) => {
-      desiredCamRef.current = on;
-    };
-    const onMuted = (pub: TrackPublication, participant: Participant) => {
-      if (participant !== room.localParticipant) return;
-      // 麦意图只由用户操作 / 主持人禁麦写入。重连卸轨会发 TrackMuted，
-      // 跟过去会把 desiredMic 打成 false，恢复时对方就听不到。
-      if (pub.source === Track.Source.Camera) setDesiredCam(false);
-    };
-    const onUnmuted = (pub: TrackPublication, participant: Participant) => {
-      if (participant !== room.localParticipant) return;
-      if (pub.source === Track.Source.Camera) setDesiredCam(true);
-    };
-    const onPublished = (pub: LocalTrackPublication) => {
-      if (pub.isMuted) return;
-      if (pub.source === Track.Source.Camera) setDesiredCam(true);
-    };
-    room.on(RoomEvent.TrackMuted, onMuted);
-    room.on(RoomEvent.TrackUnmuted, onUnmuted);
-    room.on(RoomEvent.LocalTrackPublished, onPublished);
-    return () => {
-      room.off(RoomEvent.TrackMuted, onMuted);
-      room.off(RoomEvent.TrackUnmuted, onUnmuted);
-      room.off(RoomEvent.LocalTrackPublished, onPublished);
-    };
-  }, [room, desiredCamRef]);
-
   return {
+    shareInterrupted,
+    dismissShareInterrupted: () => setShareInterrupted(false),
     connectError,
     setConnectError,
     meetingEndedByHost,

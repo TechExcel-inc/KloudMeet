@@ -44,7 +44,12 @@ function useMeetingLine(blocked: RecordingBlocked) {
   return date ? `${title} · ${date}` : title;
 }
 
-export function RecordingAccessBlocked({ recordingKey, blocked }: { recordingKey: string; blocked: RecordingBlocked }) {
+export function RecordingAccessBlocked({ recordingKey, blocked, returnPath }: {
+  recordingKey: string;
+  blocked: RecordingBlocked;
+  /** Where to come back to after signing in with another account */
+  returnPath?: string;
+}) {
   const { t } = useI18n();
   const meetingLine = useMeetingLine(blocked);
   const [status, setStatus] = React.useState<string | null>(blocked.requestStatus ?? null);
@@ -77,7 +82,7 @@ export function RecordingAccessBlocked({ recordingKey, blocked }: { recordingKey
     } catch {
       /* ignore */
     }
-    window.location.href = `/?next=${encodeURIComponent(recordingReplayPath(recordingKey))}`;
+    window.location.href = `/?next=${encodeURIComponent(returnPath ?? recordingReplayPath(recordingKey))}`;
   };
 
   if (blocked.code === 'ATTENDEES_ONLY') {

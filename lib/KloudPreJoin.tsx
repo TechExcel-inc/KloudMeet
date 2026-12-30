@@ -10,7 +10,10 @@ import {
 import type { LocalUserChoices } from '@livekit/components-react';
 import { ChevronDown, Mic, MicOff, TriangleAlert, Video, VideoOff, Volume2 } from 'lucide-react';
 import styles from '../styles/PreJoin.module.css';
+import { getInitials } from './getInitials';
+import { tileHue } from './tileLayout';
 import { useI18n } from './i18n';
+import { isToolbarMobileUserAgent } from './useToolbarIsMobile';
 import { saveAudioOutputDeviceId, loadAudioOutputDeviceId } from './audioOutputChoice';
 import { classifyDeviceError, type DeviceIssue } from './deviceIssue';
 import { VideoBackgroundDialog, backgroundLabel } from './VideoBackgroundDialog';
@@ -219,12 +222,9 @@ function DeviceChipLabel({
   return <span className={styles.chipLabel}>{label || fallback}</span>;
 }
 
-/** A calm, stable background tint per name, like a blurred profile photo. */
-function tileBackground(name: string): string {
-  let hash = 0;
-  for (const ch of name) hash = (hash * 31 + ch.codePointAt(0)!) | 0;
-  const hue = 170 + (Math.abs(hash) % 90); // teal → blue → indigo
-  return `radial-gradient(120% 120% at 75% 15%, hsl(${hue} 28% 42%), hsl(${hue + 20} 38% 24%) 70%)`;
+/** The same soft per-person tint as this person's camera-off tile in the meeting (globals.css). */
+function tileBackground(name: string): React.CSSProperties {
+  return { ['--km-tile-hue' as string]: String(tileHue(name)) };
 }
 
 const canPickSpeaker =
@@ -311,8 +311,20 @@ export function KloudPreJoin({
     saveUsername(username);
   }, [username, saveUsername]);
 
-  const mic = useDevicePreview('audio', canUseMediaDevices && audioEnabled, audioDeviceId, onError);
-  const cam = useDevicePreview('video', canUseMediaDevices && videoEnabled, videoDeviceId, onError);
+  // 手机不在进页面时打开设备。那次申请没有点击，iOS 会拒绝，还会占着麦，点「加入」时再申请就失败。
+  const mobilePreview = React.useState(() => isToolbarMobileUserAgent())[0];
+  const mic = useDevicePreview(
+    'audio',
+    !mobilePreview && canUseMediaDevices && audioEnabled,
+    audioDeviceId,
+    onError,
+  );
+  const cam = useDevicePreview(
+    'video',
+    !mobilePreview && canUseMediaDevices && videoEnabled,
+    videoDeviceId,
+    onError,
+  );
   const videoBackground = usePreviewVideoBackground(cam.track);
   const [backgroundOpen, setBackgroundOpen] = React.useState(false);
 
@@ -433,8 +445,8 @@ export function KloudPreJoin({
               : 'off'
         ];
 
-  const micOn = mic.status !== 'off';
-  const camOn = cam.status !== 'off';
+  const micOn = mobilePreview ? audioEnabled : mic.status !== 'off';
+  const camOn = mobilePreview ? videoEnabled : cam.status !== 'off';
   const micToggleLabel = micOn
     ? tf('toolbar.muteMic', 'Turn off microphone')
     : tf('toolbar.unmuteMic', 'Turn on microphone');
@@ -451,9 +463,9 @@ export function KloudPreJoin({
       {/* ── Left: preview + devices ── */}
       <section className={styles.stage}>
         <div
-          className={styles.preview}
+          className={`${styles.preview}${cam.status === 'live' ? '' : ` ${styles.previewCamOff}`}`}
           style={
-            cam.status === 'live' ? undefined : { background: tileBackground(trimmedName || '?') }
+            cam.status === 'live' ? undefined : tileBackground(trimmedName || '?')
           }
         >
           {cam.status === 'live' ? (
@@ -486,10 +498,12 @@ export function KloudPreJoin({
                     className={`${styles.avatar}${mic.status === 'live' ? ` ${styles.avatarSpeaking}` : ''}`}
                     aria-hidden="true"
                   >
-                    {trimmedName ? Array.from(trimmedName)[0] : '?'}
+                    {getInitials(trimmedName)}
                   </div>
                   <span className={styles.camOffText} role="status">
-                    {camTitle}
+                    {mobilePreview && videoEnabled
+                      ? tf('prejoin.devicesOnJoin', 'Microphone and camera start when you join')
+                      : camTitle}
                   </span>
                 </>
               )}

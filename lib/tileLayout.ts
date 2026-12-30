@@ -17,11 +17,14 @@ export interface GridFit {
 
 /** Tiles may be this much smaller than the largest possible if that leaves fewer empty slots. */
 const EVEN_GRID_TOLERANCE = 0.85;
+/** Tiles within this much of each other count as the same size when choosing a grid's shape. */
+const SAME_SIZE_TOLERANCE = 0.95;
 
 /**
  * The column count for `count` equal 16:9 tiles in a W×H box: tiles as large as possible, but
  * among sizes within EVEN_GRID_TOLERANCE of the largest, the grid with the fewest empty slots
- * (16 people → 4×4, not 5 + 5 + 5 + 1).
+ * (16 people → 4×4, not 5 + 5 + 5 + 1). When two grids give practically the same tile size,
+ * the one with fewer rows wins on a wide stage (fewer columns on a tall one).
  */
 export function fitGrid(count: number, width: number, height: number, gap: number, aspect = TILE_ASPECT): GridFit {
   if (count <= 0 || width <= 0 || height <= 0) return { cols: 0, rows: 0, tileWidth: 0, tileHeight: 0 };
@@ -36,9 +39,16 @@ export function fitGrid(count: number, width: number, height: number, gap: numbe
   if (options.length === 0) return { cols: 0, rows: 0, tileWidth: 0, tileHeight: 0 };
   const largest = Math.max(...options.map((o) => o.tileWidth));
   const empty = (o: GridFit) => o.cols * o.rows - count;
-  return options
-    .filter((o) => o.tileWidth >= largest * EVEN_GRID_TOLERANCE)
-    .sort((a, b) => empty(a) - empty(b) || b.tileWidth - a.tileWidth)[0];
+  const even = options.filter((o) => o.tileWidth >= largest * EVEN_GRID_TOLERANCE);
+  const fewestEmpty = Math.min(...even.map(empty));
+  const candidates = even.filter((o) => empty(o) === fewestEmpty);
+  const biggest = Math.max(...candidates.map((o) => o.tileWidth));
+  // Grids whose tiles are practically the same size: lay people out along the stage's long side,
+  // as Meet and Zoom do (two people side by side on a wide screen, not stacked).
+  const landscape = width >= height;
+  return candidates
+    .filter((o) => o.tileWidth >= biggest * SAME_SIZE_TOLERANCE)
+    .sort((a, b) => (landscape ? a.rows - b.rows : a.cols - b.cols) || b.tileWidth - a.tileWidth)[0];
 }
 
 /** Hues that read well as a dark tile background with white text. */

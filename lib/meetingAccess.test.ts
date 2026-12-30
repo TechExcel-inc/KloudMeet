@@ -11,7 +11,7 @@ import {
   type JoinFacts,
   type RecordingFacts,
 } from './meetingAccess';
-import { safeReplayNext } from './recordingReplayPath';
+import { aiWriterPath, recordingReplayPath, replayWritingId, replayWritingView, safeReplayNext } from './recordingReplayPath';
 
 const nobody: JoinFacts = {
   level: 'PROTECTED',
@@ -142,7 +142,6 @@ describe('mayKnockAgain', () => {
 describe('decideRecordingView', () => {
   const viewer: RecordingFacts = {
     level: 'PROTECTED',
-    visibility: 'PRIVATE',
     signedIn: true,
     isRecorderOrHost: false,
     attended: false,
@@ -152,8 +151,8 @@ describe('decideRecordingView', () => {
   };
   const view = (f: Partial<RecordingFacts>) => decideRecordingView({ ...viewer, ...f });
 
-  it('plays the host’s "Anyone with the link" recordings and Public meetings for everyone', () => {
-    expect(view({ visibility: 'PUBLIC', level: 'PRIVATE', signedIn: false })).toEqual({ kind: 'watch' });
+  it('allows anonymous playback only for public meetings', () => {
+    expect(view({ level: 'PRIVATE', signedIn: false })).toEqual({ kind: 'sign_in' });
     expect(view({ level: 'PUBLIC', signedIn: false })).toEqual({ kind: 'watch' });
   });
 
@@ -175,7 +174,7 @@ describe('decideRecordingView', () => {
     expect(view({ level: 'PRIVATE', isCompanyMember: true, invited: true, approved: true })).toEqual({ kind: 'refused' });
   });
 
-  it('legacy private recordings: attendees watch, others ask the host', () => {
+  it('meetings without a saved level: attendees watch, others ask the host', () => {
     expect(view({ level: null, attended: true })).toEqual({ kind: 'watch' });
     expect(view({ level: null })).toEqual({ kind: 'request' });
     expect(view({ level: null, approved: true })).toEqual({ kind: 'watch' });
@@ -186,6 +185,32 @@ describe('safeReplayNext', () => {
   it('allows a replay or a meeting as the return path after signing in', () => {
     expect(safeReplayNext('/recordings/abc')).toBe('/recordings/abc');
     expect(safeReplayNext('/rooms/yieg-kgxf')).toBe('/rooms/yieg-kgxf');
+  });
+
+  it('preserves a specific AI Write through sign-in', () => {
+    const id = 'acc57e33-d6c5-4056-aabd-36134df26f18';
+    const path = recordingReplayPath('abc', id);
+    expect(path).toBe(`/recordings/abc?write=${id}`);
+    expect(safeReplayNext(path)).toBe(path);
+    expect(replayWritingId(`?write=${id}`)).toBe(id);
+    for (const view of ['playback', 'pdf'] as const) {
+      expect(recordingReplayPath('abc', id, view)).toBe(`${path}&view=${view}`);
+      expect(safeReplayNext(`${path}&view=${view}`)).toBe(`${path}&view=${view}`);
+      expect(replayWritingView(`?write=${id}&view=${view}`)).toBe(view);
+    }
+    expect(safeReplayNext(`${path}&view=other`)).toBeNull();
+    expect(safeReplayNext(`${path}&next=/rooms/x`)).toBeNull();
+    expect(safeReplayNext('/rooms/x?write=legacy-5')).toBeNull();
+    expect(safeReplayNext('/recordings/abc?write=bogus')).toBeNull();
+  });
+
+  it('keeps the short address of an AI Write', () => {
+    const code = 'Ab3_-'.repeat(4) + 'xy';
+    for (const path of [aiWriterPath(code), aiWriterPath(code, 'pdf'), aiWriterPath(code, 'playback')]) expect(safeReplayNext(path)).toBe(path);
+    expect(aiWriterPath(code)).toBe(`/AIWriter/${code}`);
+    for (const raw of [`/AIWriter/${code}?view=md&next=//evil.com`, `/AIWriter/${code}/..`, '/AIWriter/short', `//AIWriter/${code}`]) {
+      expect(safeReplayNext(raw)).toBeNull();
+    }
   });
 
   it('rejects anything else', () => {

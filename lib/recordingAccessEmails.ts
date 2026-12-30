@@ -6,7 +6,7 @@ import { escapeHtml } from './meetingInvites';
 
 function card(heading: string, intro: string, buttonUrl: string | null, buttonLabel: string, footer: string) {
   const button = buttonUrl
-    ? `<a href="${escapeHtml(buttonUrl)}" style="display:inline-block;background:#5E5CE6;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px">${escapeHtml(buttonLabel)}</a>`
+    ? `<a href="${escapeHtml(buttonUrl)}" style="display:inline-block;background:#5552D9;color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:999px">${escapeHtml(buttonLabel)}</a>`
     : '';
   return `
     <div style="font-family: 'Plus Jakarta Sans', Inter, Arial, sans-serif; max-width: 560px; margin: 0 auto; padding: 32px;">

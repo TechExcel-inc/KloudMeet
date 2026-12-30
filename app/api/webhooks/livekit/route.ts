@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { WebhookReceiver } from 'livekit-server-sdk';
-import { egressOutputFile } from '@/lib/egressFile';
+import { TrackSource, WebhookReceiver } from 'livekit-server-sdk';
+import { egressDuration, egressOutputFile } from '@/lib/egressFile';
 import { egressTimeToDate } from '@/lib/recordingSpeakActivity';
 import {
   expireStaleIdleMeetings,
@@ -11,10 +11,13 @@ import {
 } from '@/lib/meetingRejoin';
 import { onRecordingReady } from '@/lib/billing/limits';
 import { meterCaptions, meterSafely } from '@/lib/billing/usage';
-import { parsePauseSpans, pausedSeconds } from '@/lib/recordingControls';
-import { startRecordingTranscription } from '@/lib/aliyunRecordingTranscription';
-import { finishLivedocRecording } from '@/lib/livedoc/kloudRecording';
+import { playableSeconds } from '@/lib/recordingControls';
+import { startAutomaticRecordingTranscription } from '@/lib/recordingTranscription';
+import { hasNoMedia } from '@/lib/liveNotes';
+import { finishLiveNotes } from '@/lib/liveNotesServer';
+import { closePendingLivedocAttachment, finishLivedocRecording } from '@/lib/livedoc/kloudRecording';
 import { onSectionEgressEnded, onTrackPublished } from '@/lib/livedoc/screenSections';
+import { appendPresence, isPresenceRecorder, type PresenceInput } from '@/lib/livedoc/presenceRecord';
 import { parseKloudMemberIdFromIdentity } from '@/lib/meetingOwner';
 import {
   closeOpenParticipants,
@@ -74,7 +77,7 @@ export async function POST(request: NextRequest) {
       const error = event.egressInfo.error;
 
       // Find the recording by egressId which we stored in storageKey temporarily
-      const recording = await prisma.recording.findFirst({
+      let recording = await prisma.recording.findFirst({
         where: { storageKey: egressId }
       });
 
@@ -84,6 +87,10 @@ export async function POST(request: NextRequest) {
       }
 
       if (recording) {
+        if (!recording.livedocRecordingId) {
+          await closePendingLivedocAttachment({ id: recording.id });
+          recording = await prisma.recording.findUnique({ where: { id: recording.id } }) ?? recording;
+        }
         // LiveDoc Full Recording: the media has ended, so Kloud stops saving actions too.
         if (recording.kind === 'livedoc_full') {
           const meeting = await prisma.meeting.findUnique({
@@ -92,7 +99,13 @@ export async function POST(request: NextRequest) {
           });
           await finishLivedocRecording(recording, meeting?.kloudMeetingId ?? null);
         }
-        if (error) {
+        if (hasNoMedia(recording)) {
+          // AI Taking Notes: no file comes back. The session ends when its recorder does.
+          await finishLiveNotes(recording, {
+            endedAt: egressTimeToDate(event.egressInfo.endedAt) ?? new Date(),
+            failed: !!error,
+          });
+        } else if (error) {
           await prisma.recording.update({
             where: { id: recording.id },
             data: { status: 'FAILED' }
@@ -110,25 +123,15 @@ export async function POST(request: NextRequest) {
               storageKey: fileInfo.filename || egressId, // Real Object Key
               storageUrl: fileInfo.location, // Public URL if the bucket is configured as such
               fileSizeBytes: fileInfo.size ? Number(fileInfo.size) : null,
-              durationSeconds: fileInfo.duration ? Math.floor(Number(fileInfo.duration) / 1000000000) : null,
+              durationSeconds: egressDuration(fileInfo, event.egressInfo),
             }
           });
           // Billing (no-op when disabled): meter rec:<id> seconds, then Free replay retention.
           // Paused stretches are in the file but skipped on replay, so they aren't billed.
-          const paused = pausedSeconds(parsePauseSpans(ready.pauseSpans));
-          await onRecordingReady({
-            ...ready,
-            durationSeconds: ready.durationSeconds === null ? null : Math.max(0, ready.durationSeconds - paused),
-          });
-          // Sync transcript: transcribe now unless the meeting already has a live-caption transcript.
-          if (ready.syncTranscript) {
-            const captionLines = await prisma.meetingTranscript.count({ where: { meetingId: ready.meetingId } });
-            if (captionLines === 0) {
-              await startRecordingTranscription(ready).catch((err) =>
-                console.error('[webhook] sync transcript failed to start', ready.id, err),
-              );
-            }
-          }
+          await onRecordingReady({ ...ready, durationSeconds: playableSeconds(ready) });
+          await startAutomaticRecordingTranscription(ready).catch((err) =>
+            console.error('[webhook] sync transcript failed to start', ready.id, err),
+          );
         }
       }
     }
@@ -138,6 +141,37 @@ export async function POST(request: NextRequest) {
       await onTrackPublished(event.room.name, event.track, event.participant.identity).catch((err) =>
         console.error('[webhooks livekit] screen section failed to start', err),
       );
+    }
+
+    // LiveDoc Full: join, leave, and a microphone or camera published or removed.
+    // Mute toggles are not webhook events; each person's page reports those.
+    if (
+      event.room &&
+      event.participant &&
+      !isPresenceRecorder(event.participant.metadata) &&
+      (event.event === 'participant_joined' ||
+        event.event === 'participant_left' ||
+        event.event === 'track_published' ||
+        event.event === 'track_unpublished')
+    ) {
+      const name = event.participant.name || event.participant.identity;
+      const identity = event.participant.identity;
+      const source = event.track?.source;
+      const device =
+        source === TrackSource.MICROPHONE ? 'mic' : source === TrackSource.CAMERA ? 'cam' : null;
+      const events: PresenceInput[] =
+        event.event === 'participant_joined'
+          ? [{ identity, name, kind: 'room', on: true }]
+          : event.event === 'participant_left'
+            ? [{ identity, name, kind: 'room', on: false }]
+            : device
+              ? [{ identity, name, kind: device, on: event.event === 'track_published' && event.track?.muted !== true }]
+              : [];
+      if (events.length) {
+        await appendPresence(event.room.name, events).catch((err) =>
+          console.error('[webhooks livekit] presence failed', err),
+        );
+      }
     }
 
     // 参会记录：只在真正连上房间时写入（拿到入会票不算），并记下在场时间窗
@@ -209,6 +243,7 @@ export async function POST(request: NextRequest) {
       }
       if (meeting) {
         // LiveDoc Full Recording: everyone left, so end Kloud's recording (stop may never come).
+        await closePendingLivedocAttachment({ meetingId: meeting.id });
         const livedocRecordings = await prisma.recording.findMany({
           where: { meetingId: meeting.id, kind: 'livedoc_full', livedocToken: { not: null } },
         });

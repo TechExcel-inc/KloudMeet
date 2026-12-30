@@ -1,41 +1,38 @@
-import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { recordingTranscriptWhere } from '@/lib/recordingTranscript';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Recording } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { assemblyAiKey } from '@/lib/speechSettings.server';
+import { storeClient } from '@/lib/objectStore';
+import { recordingModeOf } from '@/lib/recordingControls';
 import {
   alignSpeakTranscript,
   SPEAK_LAG_MS,
   type SpeakWindow,
   type TimedSentence,
+  type TimedWord,
 } from '@/lib/alignSpeakTranscript';
-import { toSttStatus, type TranscribeState } from '@/lib/recordingTranscribeState';
+import { submitProgress, toSttStatus, type TranscribeState } from '@/lib/recordingTranscribeState';
 
 const DASHSCOPE_BASE = process.env.DASHSCOPE_BASE_URL || 'https://dashscope.aliyuncs.com/api/v1';
-const MODEL = process.env.DASHSCOPE_FILE_ASR_MODEL || 'paraformer-v2';
-/** 阿里云排队后才下载文件，链接有效期要覆盖排队时间 */
-const FILE_URL_TTL_SECONDS = 12 * 3600;
-/** 提交阶段超过该时长仍未拿到 taskId，重新提交（进程中途退出等） */
-const SUBMIT_STALE_MS = 2 * 60 * 1000;
+const ASSEMBLY_BASE = 'https://api.assemblyai.com/v2/transcript';
+const ASSEMBLY_TASK_PREFIX = 'assemblyai:';
+// Allow in-flight legacy uploads to finish during the release switch.
+export const SUBMIT_STALE_MS = 30 * 60 * 1000;
 /** 对齐写入的互斥标记；超时后允许下一次打开接着写 */
 const SAVE_LOCK = 'resume';
 const SAVE_STALE_MS = 60 * 1000;
-const SOURCE_PREFIX = 'aliyun';
 /** DashScope's answer for a file it processed but found no speech in: done, not failed */
 const NO_SPEECH = 'SUCCESS_WITH_NO_VALID_FRAGMENT';
 
-const s3 = new S3Client({
-  region: process.env.S3_REGION || 'us-west-1',
-  credentials: {
-    accessKeyId: process.env.S3_ACCESS_KEY || '',
-    secretAccessKey: process.env.S3_SECRET || '',
-  },
-});
+const s3 = storeClient();
 
 function field(value: unknown, key: string): unknown {
   return typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
 }
 
-function apiKey(): string {
+function dashscopeKey(): string {
   const key = process.env.DASHSCOPE_API_KEY || '';
   if (!key) throw new Error('DASHSCOPE_API_KEY is not configured');
   return key;
@@ -54,34 +51,31 @@ function objectKey(recording: Recording): string | null {
   return fromUrl(recording.storageUrl);
 }
 
-async function fileUrl(recording: Recording): Promise<string> {
+async function submitTask(recording: Recording): Promise<string> {
+  const credential = await assemblyAiKey();
+  if (!credential) throw new Error('AssemblyAI is disabled or not configured');
   const key = objectKey(recording);
-  if (!key || !process.env.S3_BUCKET) throw new Error('Cannot determine recording object key');
-  return getSignedUrl(s3, new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key }), {
-    expiresIn: FILE_URL_TTL_SECONDS,
+  const bucket = process.env.S3_BUCKET;
+  if (!key || !bucket) throw new Error('Cannot determine recording object key');
+  const audioUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+    expiresIn: 86400,
   });
-}
-
-async function submitTask(url: string): Promise<string> {
-  const res = await fetch(`${DASHSCOPE_BASE}/services/audio/asr/transcription`, {
+  const response = await fetch(ASSEMBLY_BASE, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey()}`,
-      'Content-Type': 'application/json',
-      'X-DashScope-Async': 'enable',
-    },
+    headers: { Authorization: credential, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: MODEL,
-      input: { file_urls: [url] },
-      parameters: { channel_id: [0], language_hints: ['zh', 'en'] },
+      audio_url: audioUrl,
+      speech_models: ['universal-3-pro', 'universal-2'],
+      language_detection: true,
     }),
+    signal: AbortSignal.timeout(30_000),
   });
-  const json: unknown = await res.json().catch(() => null);
-  const taskId = field(field(json, 'output'), 'task_id');
-  if (!res.ok || typeof taskId !== 'string') {
-    throw new Error(`DashScope submit failed (${res.status}): ${String(field(json, 'message') ?? '')}`);
+  const data: unknown = await response.json().catch(() => null);
+  const id = field(data, 'id');
+  if (!response.ok || typeof id !== 'string' || !id) {
+    throw new Error(`AssemblyAI transcription submission failed (${response.status})`);
   }
-  return taskId;
+  return ASSEMBLY_TASK_PREFIX + id;
 }
 
 type TaskResult =
@@ -89,11 +83,11 @@ type TaskResult =
   | { state: 'running' }
   | { state: 'failed'; error: string }
   | { state: 'no_speech' }
-  | { state: 'succeeded'; transcriptionUrl: string };
+  | { state: 'succeeded'; loadSentences: () => Promise<TimedSentence[]>; words?: TimedWord[] };
 
-async function queryTask(taskId: string): Promise<TaskResult> {
+async function queryDashscopeTask(taskId: string): Promise<TaskResult> {
   const res = await fetch(`${DASHSCOPE_BASE}/tasks/${encodeURIComponent(taskId)}`, {
-    headers: { Authorization: `Bearer ${apiKey()}` },
+    headers: { Authorization: `Bearer ${dashscopeKey()}` },
   });
   const json: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new Error(`DashScope query failed (${res.status})`);
@@ -105,14 +99,14 @@ async function queryTask(taskId: string): Promise<TaskResult> {
   const first: unknown = Array.isArray(results) ? results[0] : undefined;
   const url = field(first, 'transcription_url');
   if (status === 'SUCCEEDED' && field(first, 'subtask_status') === 'SUCCEEDED' && typeof url === 'string') {
-    return { state: 'succeeded', transcriptionUrl: url };
+    return { state: 'succeeded', loadSentences: () => fetchDashscopeSentences(url) };
   }
   if (field(first, 'code') === NO_SPEECH || field(first, 'message') === NO_SPEECH) return { state: 'no_speech' };
   const message = field(first, 'message') ?? field(output, 'message') ?? status;
   return { state: 'failed', error: `DashScope task failed: ${String(message)}` };
 }
 
-async function fetchSentences(url: string): Promise<TimedSentence[]> {
+async function fetchDashscopeSentences(url: string): Promise<TimedSentence[]> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Failed to download transcription result (${res.status})`);
   const json: unknown = await res.json();
@@ -134,6 +128,68 @@ async function fetchSentences(url: string): Promise<TimedSentence[]> {
     .sort((a, b) => a.startMs - b.startMs);
 }
 
+async function assemblyRequest(path: string): Promise<Response> {
+  const credential = await assemblyAiKey({ existingJob: true });
+  if (!credential) throw new Error('AssemblyAI is not configured');
+  return fetch(`${ASSEMBLY_BASE}/${path}`, {
+    headers: { Authorization: credential },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15_000),
+  });
+}
+
+async function queryTask(taskId: string): Promise<TaskResult> {
+  if (!taskId.startsWith(ASSEMBLY_TASK_PREFIX)) return queryDashscopeTask(taskId);
+
+  const id = encodeURIComponent(taskId.slice(ASSEMBLY_TASK_PREFIX.length));
+  const response = await assemblyRequest(id);
+  if (response.status === 404) return { state: 'failed', error: 'AssemblyAI transcription could not be found' };
+  if (!response.ok) throw new Error(`AssemblyAI status check failed (${response.status})`);
+
+  const data: unknown = await response.json();
+  switch (field(data, 'status')) {
+    case 'queued': return { state: 'pending' };
+    case 'processing': return { state: 'running' };
+    case 'error': return { state: 'failed', error: String(field(data, 'error') || 'AssemblyAI transcription failed') };
+    case 'completed': {
+      const transcript = field(data, 'text');
+      if (typeof transcript !== 'string' || !transcript.trim()) return { state: 'no_speech' };
+      return {
+        state: 'succeeded',
+        loadSentences: () => fetchAssemblySentences(id),
+        words: readTimedWords(field(data, 'words')),
+      };
+    }
+    default: throw new Error('Unexpected AssemblyAI transcription status');
+  }
+}
+
+function readTimedWords(value: unknown): TimedWord[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((word: unknown): TimedWord[] => {
+    const startMs = field(word, 'start');
+    const endMs = field(word, 'end');
+    const text = field(word, 'text');
+    if (typeof startMs !== 'number' || typeof endMs !== 'number' || typeof text !== 'string') return [];
+    const trimmed = text.trim();
+    return trimmed ? [{ startMs, endMs, text: trimmed }] : [];
+  });
+}
+
+async function fetchAssemblySentences(id: string): Promise<TimedSentence[]> {
+  const response = await assemblyRequest(`${id}/sentences`);
+  if (!response.ok) throw new Error(`AssemblyAI sentence retrieval failed (${response.status})`);
+  const sentences = field(await response.json(), 'sentences');
+  if (!Array.isArray(sentences)) throw new Error('AssemblyAI returned invalid sentences');
+  return sentences.flatMap((sentence: unknown): TimedSentence[] => {
+    const startMs = field(sentence, 'start');
+    const endMs = field(sentence, 'end');
+    const text = field(sentence, 'text');
+    if (typeof startMs !== 'number' || typeof endMs !== 'number' || typeof text !== 'string') return [];
+    return text.trim() ? [{ startMs, endMs, text: text.trim() }] : [];
+  }).sort((a, b) => a.startMs - b.startMs);
+}
+
 async function speakWindows(recording: Recording): Promise<SpeakWindow[]> {
   // 缺少 egress 回调写入的文件起点时，用开始录制请求返回的时间近似（通常偏早 1–2 秒）
   const start = recording.mediaStartedAt ?? recording.createdAt;
@@ -152,20 +208,31 @@ async function speakWindows(recording: Recording): Promise<SpeakWindow[]> {
 }
 
 /** 识别结果对齐说话人后写入 MeetingTranscript；无采样数据时统一记为 Speaker 1 */
-async function saveTranscripts(recording: Recording, transcriptionUrl: string): Promise<void> {
-  const sentences = await fetchSentences(transcriptionUrl);
+async function saveTranscripts(
+  recording: Recording,
+  taskId: string,
+  sentences: TimedSentence[],
+  words: TimedWord[] = [],
+): Promise<void> {
   const windows = await speakWindows(recording);
   const aligned = windows.length
-    ? alignSpeakTranscript(sentences, windows)
+    ? alignSpeakTranscript(sentences, windows, words)
     : sentences.map((sentence) => ({ ...sentence, speakerName: 'Speaker 1' }));
   const origin = (recording.mediaStartedAt ?? recording.createdAt).getTime();
-  const prefix = `${SOURCE_PREFIX}-${recording.id}-`;
+  const source = taskId.startsWith(ASSEMBLY_TASK_PREFIX) ? 'assemblyai' : 'aliyun';
+  const prefix = `${source}-${recording.id}-`;
 
-  await prisma.$transaction([
-    prisma.meetingTranscript.deleteMany({
+  await prisma.$transaction(async (tx) => {
+    const completed = await tx.recording.updateMany({
+      where: { id: recording.id, sttTaskId: taskId, sttStatus: 'ALIGNING' },
+      data: { sttStatus: 'SUCCEEDED', sttError: null },
+    });
+    if (!completed.count) return;
+
+    await tx.meetingTranscript.deleteMany({
       where: { meetingId: recording.meetingId, sourceId: { startsWith: prefix } },
-    }),
-    prisma.meetingTranscript.createMany({
+    });
+    await tx.meetingTranscript.createMany({
       data: aligned.map((sentence, idx) => ({
         meetingId: recording.meetingId,
         speakerName: sentence.speakerName,
@@ -174,17 +241,13 @@ async function saveTranscripts(recording: Recording, transcriptionUrl: string): 
         offsetSeconds: Math.max(0, Math.floor(sentence.startMs / 1000)),
         sourceId: `${prefix}${idx}`,
       })),
-    }),
-    prisma.recording.update({
-      where: { id: recording.id },
-      data: { sttStatus: 'SUCCEEDED', sttError: null },
-    }),
-  ]);
+    });
+  });
 }
 
-async function markFailed(recordingId: number, err: unknown, clearTask = false): Promise<void> {
-  await prisma.recording.update({
-    where: { id: recordingId },
+async function markFailed(recordingId: number, taskId: string, err: unknown, clearTask = false): Promise<void> {
+  await prisma.recording.updateMany({
+    where: { id: recordingId, sttTaskId: taskId, sttStatus: { not: 'SUCCEEDED' } },
     data: {
       sttStatus: 'FAILED',
       sttError: (err instanceof Error ? err.message : String(err)).slice(0, 2000),
@@ -195,12 +258,16 @@ async function markFailed(recordingId: number, err: unknown, clearTask = false):
 
 /**
  * 识别中按录像时长估算。预计时间内从 5 走到 90；之后按同样时长缓慢趋近 99。
- * 匹配发言人停在 99，真正写完才是 100。排队不计入。
+ * 匹配发言人停在 99，真正写完才是 100。提交中从 10 缓慢上涨。排队不计入。
  */
 function progressOf(recording: Recording): number {
   const status = toSttStatus(recording.sttStatus);
   if (status === 'SUCCEEDED') return 100;
   if (status === 'ALIGNING') return 99;
+  if (status === 'SUBMITTING') {
+    if (!recording.sttStartedAt) return 10;
+    return submitProgress(Date.now() - recording.sttStartedAt.getTime());
+  }
   if (status !== 'RUNNING' || !recording.sttStartedAt) return 0;
   const expected = Math.max(60_000, (recording.durationSeconds ?? 600) * 200);
   const ratio = (Date.now() - recording.sttStartedAt.getTime()) / expected;
@@ -222,11 +289,14 @@ export function transcribeStateOf(recording: Recording): TranscribeState {
 }
 
 /**
- * claimAndSubmit — 抢占后向阿里云提交新任务。
+ * claimAndSubmit — 抢占后向 AssemblyAI 提交新任务。
  * 已有 taskId 的失败不走这里，避免丢掉可继续的识别结果。
  */
-async function claimAndSubmit(recording: Recording): Promise<TranscribeState> {
-  const staleBefore = new Date(Date.now() - SUBMIT_STALE_MS);
+async function claimAndSubmit(recording: Recording, regenerate = false): Promise<TranscribeState> {
+  // 抢占时间同时是本次提交的凭证：之后的写入只在凭证未被别的提交取代时生效
+  const claimedAt = new Date();
+  const staleBefore = new Date(claimedAt.getTime() - SUBMIT_STALE_MS);
+  const held = { id: recording.id, sttStatus: 'SUBMITTING', sttStartedAt: claimedAt };
   const claimed = await prisma.recording.updateMany({
     where: {
       id: recording.id,
@@ -234,21 +304,38 @@ async function claimAndSubmit(recording: Recording): Promise<TranscribeState> {
         { sttStatus: null },
         { sttStatus: 'FAILED', sttTaskId: null },
         { sttStatus: 'SUBMITTING', sttStartedAt: { lt: staleBefore } },
+        ...(regenerate && ['SUCCEEDED', 'FAILED'].includes(recording.sttStatus ?? '') ? [{
+          sttStatus: recording.sttStatus,
+          sttTaskId: recording.sttTaskId,
+          sttStartedAt: recording.sttStartedAt,
+        }] : []),
       ],
     },
-    data: { sttStatus: 'SUBMITTING', sttStartedAt: new Date(), sttError: null, sttTaskId: null },
+    data: { sttStatus: 'SUBMITTING', sttStartedAt: claimedAt, sttError: null, sttTaskId: null },
   });
 
   if (claimed.count > 0) {
     try {
-      const taskId = await submitTask(await fileUrl(recording));
-      await prisma.recording.update({
-        where: { id: recording.id },
+      const taskId = await submitTask(recording);
+      const saved = await prisma.recording.updateMany({
+        where: held,
         data: { sttStatus: 'RUNNING', sttTaskId: taskId },
       });
+      if (saved.count === 0) {
+        // 上传期间被另一次提交取代：不覆盖它的任务和状态
+        console.warn('[recordingTranscription] submit superseded, task dropped', recording.id, taskId);
+      }
     } catch (err) {
-      console.error('[aliyunRecordingTranscription] submit failed', err);
-      await markFailed(recording.id, err, true);
+      console.error('[recordingTranscription] submit failed', err);
+      // 同样只在仍持有凭证时记失败，避免把正在进行的另一次提交标成失败
+      await prisma.recording.updateMany({
+        where: held,
+        data: {
+          sttStatus: 'FAILED',
+          sttError: (err instanceof Error ? err.message : String(err)).slice(0, 2000),
+          sttTaskId: null,
+        },
+      });
     }
   }
 
@@ -257,7 +344,7 @@ async function claimAndSubmit(recording: Recording): Promise<TranscribeState> {
 }
 
 /**
- * continueTask — 用已有阿里云 taskId 接着查进度；识别完成后写入字幕。
+ * continueTask — 用已有供应商 taskId 接着查进度；识别完成后写入字幕。
  * 写入中断（ALIGNING / 带 taskId 的 FAILED）会再次拉取结果，不重新提交。
  */
 async function continueTask(recording: Recording): Promise<void> {
@@ -265,7 +352,7 @@ async function continueTask(recording: Recording): Promise<void> {
   if (!taskId) return;
 
   const result = await queryTask(taskId).catch((err: unknown) => {
-    console.error('[aliyunRecordingTranscription] query failed', err);
+    console.error('[recordingTranscription] query failed', err);
     return null;
   });
   if (!result) return;
@@ -305,14 +392,14 @@ async function continueTask(recording: Recording): Promise<void> {
   }
 
   if (result.state === 'failed') {
-    await markFailed(recording.id, new Error(result.error), true);
+    await markFailed(recording.id, taskId, new Error(result.error), true);
     return;
   }
 
   // Nobody spoke: the transcription is done and simply empty.
   if (result.state === 'no_speech') {
-    await prisma.recording.update({
-      where: { id: recording.id },
+    await prisma.recording.updateMany({
+      where: { id: recording.id, sttTaskId: taskId, sttStatus: { not: 'SUCCEEDED' } },
       data: { sttStatus: 'SUCCEEDED', sttError: null },
     });
     return;
@@ -324,8 +411,7 @@ async function continueTask(recording: Recording): Promise<void> {
       id: recording.id,
       sttTaskId: taskId,
       OR: [
-        { sttStatus: 'RUNNING' },
-        { sttStatus: 'FAILED' },
+        { sttStatus: { in: ['QUEUED', 'RUNNING', 'FAILED'] } },
         { sttStatus: 'ALIGNING', sttError: null },
         { sttStatus: 'ALIGNING', sttError: SAVE_LOCK, sttStartedAt: { lt: staleSave } },
       ],
@@ -335,39 +421,52 @@ async function continueTask(recording: Recording): Promise<void> {
   if (claimed.count === 0) return;
 
   try {
-    await saveTranscripts(recording, result.transcriptionUrl);
+    await saveTranscripts(recording, taskId, await result.loadSentences(), result.words);
   } catch (err) {
-    console.error('[aliyunRecordingTranscription] save failed', err);
-    await markFailed(recording.id, err);
+    console.error('[recordingTranscription] save failed', err);
+    await markFailed(recording.id, taskId, err);
   }
 }
 
 /**
- * startRecordingTranscription — 提交阿里云录音文件识别任务
+ * startRecordingTranscription — 提交录音文件识别任务
  *
  * 进行中或已有 taskId 的失败改为接着查，不重新提交。
  *
  * @param recording  已 READY 的录像
  * @returns 提交后的任务状态
  */
-export async function startRecordingTranscription(recording: Recording): Promise<TranscribeState> {
+export async function startRecordingTranscription(
+  recording: Recording,
+  { regenerate = false } = {},
+): Promise<TranscribeState> {
   const status = toSttStatus(recording.sttStatus);
   if (
     status === 'RUNNING' ||
     status === 'QUEUED' ||
     status === 'ALIGNING' ||
     status === 'SUBMITTING' ||
-    (status === 'FAILED' && recording.sttTaskId)
+    (!regenerate && status === 'FAILED' && recording.sttTaskId)
   ) {
     return advanceRecordingTranscription(recording);
   }
-  return claimAndSubmit(recording);
+  return claimAndSubmit(recording, regenerate);
+}
+
+/** File-backed AI Notes always transcribes the recorded audio, including speech outside live captions. */
+export async function startAutomaticRecordingTranscription(recording: Recording): Promise<void> {
+  if (recordingModeOf(recording.mode) !== 'ai_notes') {
+    if (!recording.syncTranscript) return;
+    const captionLines = await prisma.meetingTranscript.count({ where: recordingTranscriptWhere(recording) });
+    if (captionLines > 0) return;
+  }
+  await startRecordingTranscription(recording);
 }
 
 /**
  * advanceRecordingTranscription — 接着上次的解析往下走
  *
- * RUNNING 继续查阿里云；ALIGNING 或写入失败则重新拉取结果并写入。
+ * RUNNING 继续查供应商；ALIGNING 或写入失败则重新拉取结果并写入。
  * 提交阶段超时则重新提交。由打开回放页和前端轮询驱动。
  *
  * @param recording  录像（读取当前 stt 状态）

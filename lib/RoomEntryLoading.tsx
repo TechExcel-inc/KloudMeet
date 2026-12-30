@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import { SlowLoadHint } from '@/lib/SlowLoadHint';
+import { readStoredKloudUser } from '@/lib/kloudSession';
 import styles from '../styles/PreJoin.module.css';
 
 /**
@@ -16,6 +17,11 @@ export function RoomEntryLoading(props: {
 }) {
   const { t } = useI18n();
   const hasError = Boolean(props.error);
+  // Guests have no dashboard: they go back to the home page instead
+  const [signedIn, setSignedIn] = React.useState(false);
+  React.useEffect(() => {
+    setSignedIn(Boolean(readStoredKloudUser()));
+  }, []);
 
   // This screen can render before the room page has applied the saved theme
   // (Suspense fallback on a fresh load). Apply the stored choice so it doesn't flash.
@@ -50,7 +56,12 @@ export function RoomEntryLoading(props: {
             <p className={styles.stateText} style={{ color: 'var(--km-text)', fontWeight: 600 }}>
               {t('prejoin.entryLoadError')}
             </p>
-            {props.error ? <p className={styles.stateDetail}>{props.error}</p> : null}
+            {props.error ? (
+              <details className={styles.stateDetails}>
+                <summary>{t('livedoc.errorDetails')}</summary>
+                <p className={styles.stateDetail}>{props.error}</p>
+              </details>
+            ) : null}
             <div className={styles.stateActions}>
               {props.onRetry ? (
                 <button type="button" className={styles.primaryBtn} onClick={props.onRetry}>
@@ -58,7 +69,7 @@ export function RoomEntryLoading(props: {
                 </button>
               ) : null}
               <Link href="/" className={styles.outlineBtn}>
-                {t('prejoin.returnDashboard')}
+                {signedIn ? t('prejoin.returnDashboard') : t('access.backHome')}
               </Link>
             </div>
           </div>

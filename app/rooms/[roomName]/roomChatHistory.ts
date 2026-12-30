@@ -1,4 +1,12 @@
-import { isChatAttachment, type ChatAttachment, type ChatMsg } from '@/lib/chatProtocol';
+import {
+  isChatAttachment,
+  readChatMentions,
+  readChatQuote,
+  type ChatAttachment,
+  type ChatMention,
+  type ChatMsg,
+  type ChatQuote,
+} from '@/lib/chatProtocol';
 
 export interface PersistedChatMessage {
   clientMessageId: string;
@@ -8,10 +16,13 @@ export interface PersistedChatMessage {
   timestamp: number;
   kind?: ChatMsg['kind'];
   attachment?: ChatAttachment;
+  mentions?: ChatMention[];
+  quote?: ChatQuote;
 }
 
 export interface ChatHistoryResponse {
   messages?: unknown;
+  meetingStartedAt?: unknown;
 }
 
 /** isPersistedChatMessage — 校验 /chat-messages 返回的单条历史消息 */
@@ -35,6 +46,15 @@ export function isPersistedChatMessage(value: unknown): value is PersistedChatMe
     return false;
   }
   return true;
+}
+
+/** Sanitize mention and quote fields that rode along on a history row. */
+export function persistedChatExtras(message: PersistedChatMessage): Pick<ChatMsg, 'mentions' | 'quote'> {
+  const raw = message as PersistedChatMessage & { mentions?: unknown; quote?: unknown };
+  return {
+    mentions: readChatMentions(raw.mentions, message.message),
+    quote: readChatQuote(raw.quote),
+  };
 }
 
 /** mergeChatMessages — 按 clientMessageId 去重合并，结果按时间升序 */

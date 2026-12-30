@@ -80,6 +80,13 @@
   overflow: visible;
 }
 
+.pillFlush {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding-inline: 12px;
+}
+
 .stack {
   display: flex;
   align-items: center;
@@ -88,15 +95,15 @@
 
 .stack :global(.floating-avatar-shell),
 .stack .avatar {
-  margin-left: -8px;
+  margin-left: -7px;
 }
 
 .stack .pillPerson {
   position: relative;
   flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  margin-left: -8px;
+  width: 26px;
+  height: 26px;
+  margin-left: -7px;
   overflow: visible;
 }
 
@@ -109,11 +116,11 @@
   z-index: 7;
 }
 
-/* Screen share is the last circle in the pill, the same size as a person */
+/* Screen share is the last item in the pill: a rounded square, the same size as a person */
 .pillShareFace {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
   overflow: hidden;
   background: #0b0c0e;
   border: 2px solid #ea580c;
@@ -148,8 +155,8 @@
 }
 
 .stack :global(.floating-avatar-shell.lk-participant-tile) {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   border-radius: 50%;
   position: relative;
@@ -171,8 +178,8 @@
 
 .avatar,
 .stack :global(.floating-avatar) {
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
   /* The person's tone (.tone0–5 on .pillPerson) */
   background: var(--pip-avatar-bg, #353a65);
@@ -258,17 +265,37 @@
   position: relative;
   display: flex;
   align-items: center;
+  gap: 4px;
   flex-shrink: 0;
   margin-left: auto;
   z-index: 5;
+}
+
+.pillMic {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #fff;
+  background: transparent;
+}
+
+.pillMic:hover {
+  background: rgba(255, 255, 255, 0.12);
 }
 
 .chevron {
   flex-shrink: 0;
   position: relative;
   z-index: 5;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: none;
   border-radius: 8px;
   display: flex;
@@ -276,7 +303,7 @@
   justify-content: center;
   cursor: pointer;
   color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
 }
 
 .chevron:hover {
@@ -288,51 +315,11 @@
 .chevron:disabled {
   cursor: default;
   color: rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.04);
+  background: transparent;
 }
 
 .overflow:disabled {
   cursor: default;
-}
-
-.miniSettings {
-  position: absolute;
-  right: calc(100% + 4px);
-  z-index: 5;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.75);
-  background: rgba(255, 255, 255, 0.06);
-  cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.hoverCluster:hover .miniSettings {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.miniSettings:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.hoverHit {
-  position: absolute;
-  top: 0;
-  right: 100%;
-  bottom: 0;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
 }
 
 .miniControls {
@@ -659,6 +646,8 @@
   background: #1e293b;
   position: relative;
   display: block;
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow 0.28s ease;
 }
 
 .heroCell :global(.floating-grid-video) {
@@ -811,6 +800,61 @@
   display: none !important;
 }
 
+/* Expanded tiles: hovering the name in the middle shows the full name. The picture clips overflow,
+   so the hint is allowed out of the tile and above the neighbouring tiles. */
+.stage :global(.floating-grid-avatar-initials),
+.stage :global(.floating-grid-avatar-fullname) {
+  position: relative;
+  pointer-events: auto;
+}
+
+.stage :global(.floating-grid-avatar-initials)::after,
+.stage :global(.floating-grid-avatar-fullname)::after {
+  content: attr(title);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  z-index: 8;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 200px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(15, 16, 18, 0.94);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: center;
+  white-space: normal;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+
+.heroCell:has(:global(.floating-grid-avatar-initials:hover)),
+.heroCell:has(:global(.floating-grid-avatar-fullname:hover)),
+.compactCell:has(:global(.floating-grid-avatar-initials:hover)),
+.compactCell:has(:global(.floating-grid-avatar-fullname:hover)) {
+  z-index: 8;
+}
+
+.stage :global(.floating-grid-video:has(.floating-grid-avatar-initials:hover)),
+.stage :global(.floating-grid-video:has(.floating-grid-avatar-fullname:hover)) {
+  overflow: visible;
+  z-index: 5;
+}
+
+.stage :global(.floating-grid-avatar-initials[title]:not([title='']):hover)::after,
+.stage :global(.floating-grid-avatar-fullname[title]:not([title='']):hover)::after {
+  opacity: 1;
+  visibility: visible;
+}
+
 :is(.stage, .previewWrap) :global(.webcam-floating-participant-metadata) {
   position: absolute !important;
   left: 4px !important;
@@ -889,13 +933,14 @@
   background: rgba(255, 255, 255, 0.22);
 }
 
-.controlOff {
-  background: #fce8e6;
-  color: #c5221f;
+.offSlashGap {
+  stroke: #2c2e33;
+  stroke-width: 4.4;
 }
 
-.controlOff:hover {
-  background: #fad2cf;
+.offSlash {
+  stroke: #ef4444;
+  stroke-width: 2.35;
 }
 
 .leaveWrap {
@@ -1178,7 +1223,7 @@
   padding: 0 12px;
   border: 0;
   border-radius: 999px;
-  background: #5e5ce6;
+  background: #5552D9;
   color: #fff;
   font-family: inherit;
   font-size: 11.5px;
@@ -1187,5 +1232,5 @@
 }
 
 .aloneCta:hover {
-  background: #4f4dd8;
+  background: #4845C9;
 }

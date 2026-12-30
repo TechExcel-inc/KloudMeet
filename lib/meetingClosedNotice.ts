@@ -1,9 +1,8 @@
 import { authHeaders } from '@/lib/kloudSession';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 
 const MEETING_CLOSED_NOTICE_KEY = 'kloudMeetingClosedNotice';
 /** 断线后判断会议是否结束；弱网下请求挂住会阻塞重连，必须有上限 */
-const MEETING_STATUS_TIMEOUT_MS = 6_000;
+const MEETING_STATUS_TIMEOUT_MS = 2_500;
 
 /** Persist a short message shown on the home page after redirect. */
 export function setMeetingClosedNotice(message: string): void {
@@ -32,28 +31,32 @@ export function consumeMeetingClosedNotice(): string | null {
  * Pass the session's meetingId: once a personal ID's session ends, its room name already leads to
  * the next session (not ended), and a reconnect would bring the closed room back.
  */
-export async function isMeetingEnded(roomName: string, maxAttempts = 4, meetingId?: number): Promise<boolean> {
+export async function isMeetingEnded(
+  roomName: string,
+  meetingId?: number,
+  signal?: AbortSignal,
+): Promise<boolean | null> {
   const encoded = encodeURIComponent(roomName);
   const query = meetingId ? `?meetingId=${meetingId}` : '';
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      const res = await fetchWithTimeout(
-        `/api/meetings/${encoded}${query}`,
-        { cache: 'no-store', headers: authHeaders() },
-        MEETING_STATUS_TIMEOUT_MS,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data?.status === 'ENDED' || data?.status === 'CANCELED') {
-          return true;
-        }
-      }
-    } catch {
-      /* retry */
-    }
-    if (attempt < maxAttempts - 1) {
-      await new Promise((r) => setTimeout(r, 400));
-    }
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) return null;
+  signal?.addEventListener('abort', cancel);
+  const timeout = setTimeout(cancel, MEETING_STATUS_TIMEOUT_MS);
+  try {
+    const res = await fetch(`/api/meetings/${encoded}${query}`, {
+      cache: 'no-store',
+      headers: authHeaders(),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    if (!data?.status) return null;
+    return data.status === 'ENDED' || data.status === 'CANCELED';
+  } catch {
+    return null; // Unknown: require a fresh server authorization.
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', cancel);
   }
-  return false;
 }

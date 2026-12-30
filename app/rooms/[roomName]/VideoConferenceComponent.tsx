@@ -6,6 +6,7 @@ import { decodePassphrase } from '@/lib/client-utils';
 import { DebugMode } from '@/lib/Debug';
 import { initialBackgroundProcessor } from '@/lib/videoBackground';
 import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
+import { RecorderStage } from '@/lib/RecorderStage';
 import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { JoinRequestsPrompt } from '@/lib/JoinRequestsPrompt';
 import { MeetingTimeLimitBanner } from '@/lib/billing/MeetingTimeLimitBanner';
@@ -16,7 +17,9 @@ import { KloudMeetToolbar, ViewMode, WebcamLayoutMode } from '@/lib/KloudMeetToo
 import type { LiveDocDesignItem } from '@/lib/LiveDocAiPanel';
 import { KloudVideoConference } from '@/lib/KloudVideoConference';
 import { HelpModal } from '@/lib/HelpModal';
+import { getLiveDocIframe } from '@/lib/chatProtocol';
 import {
+  bindLivedocToMeeting,
   getLiveDocStageAccount,
   resolveJitsiInstanceId,
   resolveLiveDocEmbedRole,
@@ -30,6 +33,8 @@ import { peerStateOf } from '@/lib/RtasrHelper/captionPeers';
 import { SpeakWhileMutedPrompt } from '@/lib/SpeakWhileMutedPrompt';
 import { useSpeakWhileMutedPrompt } from '@/lib/useSpeakWhileMutedPrompt';
 import { useSpeakActivityRecorder } from '@/lib/useSpeakActivityRecorder';
+import { useLiveNotesStreamer } from '@/lib/useLiveNotesStreamer';
+import { useShareShots } from '@/lib/useShareShots';
 import { SPEAK_TOKEN_PARAM } from '@/lib/recordingSpeakActivity';
 import { useMeetingDocumentPip, type MeetingDocumentPipApi } from '@/lib/useMeetingDocumentPip';
 import {
@@ -39,10 +44,13 @@ import {
 } from '@/lib/documentPipSupport';
 import { useIsDesktop } from '@/lib/useIsDesktop';
 import { MeetingPipSuggestPrompt } from '@/lib/MeetingPipSuggestPrompt';
+import { useReplayOpenInMeeting } from '@/lib/replayInMeeting';
 import {
   canControlRecording,
+  coerceRecordingState,
   IDLE_RECORDING_STATE,
   RECORDING_STATE_MSG,
+  takesNotesOnly,
   type RecordingMode,
   type RecordingState,
 } from '@/lib/recordingControls';
@@ -60,7 +68,6 @@ import {
   useIsLandscape,
   useToolbarIsMobile,
 } from '@/lib/useToolbarIsMobile';
-import { unlockMobileRoomAudio } from '@/lib/mobileAudioUnlock';
 import { ConnectionDetails } from '@/lib/types';
 import { parseMeetingRoomView } from '@/lib/meetingRoomViewShared';
 import { persistMeetingRoomView } from '@/lib/meetingRoomViewClient';
@@ -82,6 +89,7 @@ import {
   DeviceUnsupportedError,
   RoomConnectOptions,
   RoomEvent,
+  ConnectionQuality,
   ConnectionState,
   RemoteParticipant,
   Participant,
@@ -89,12 +97,15 @@ import {
   VideoCaptureOptions,
   Track,
   DefaultReconnectPolicy,
+  type LocalVideoTrack,
+  VideoQuality,
 } from 'livekit-client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSetupE2EE } from '@/lib/useSetupE2EE';
 import { useLowCPUOptimizer } from '@/lib/usePerfomanceOptimiser';
 import { AttendeePanel } from '@/lib/ChatAndAttendeePanel';
 import { useLivedocRecordingBridge } from '@/lib/useLivedocRecordingBridge';
+import { useLivedocPresence } from '@/lib/useLivedocPresence';
 import {
   ParticipantRoleMenuProvider,
   type ParticipantRoleActionsConfig,
@@ -151,12 +162,15 @@ import {
   HostEndedOverlay,
   RecorderPausedSlate,
   RecordingSaveOverlay,
+  StopRecordingDialog,
   RemoteControlApprovalDialog,
   RemovedFromMeetingOverlay,
   ShareTakeoverDialog,
 } from './roomOverlays';
 import { useInlineVideoElements } from './useInlineVideoElements';
 import { useMeetingAudioKeepAlive } from './useMeetingAudioKeepAlive';
+import { protectRemoteSpeech } from './remoteSpeech';
+import { qualityStreak, fallbackDevice } from './roomMedia';
 import { useMicWatchdog } from './useMicWatchdog';
 import { useTileIndicators, useTileNameSync } from './useTileIndicators';
 import { useMeetingConnection } from './useMeetingConnection';
@@ -284,20 +298,32 @@ export function VideoConferenceComponent(props: {
   // Recording state everyone in the meeting shares (server is the source of truth; whoever
   // changes it broadcasts RECORDING_STATE). Before, only the person recording knew.
   const [recordingState, setRecordingState] = React.useState<RecordingState>(IDLE_RECORDING_STATE);
+  const activeRecordingIdRef = React.useRef(recordingState.recordingId);
+  activeRecordingIdRef.current = recordingState.active ? recordingState.recordingId : undefined;
+  const [livedocRequestedFor, setLivedocRequestedFor] = React.useState<number>();
   const isRecording = recordingState.active;
-  const setIsRecording = React.useCallback(
-    (on: boolean) =>
-      setRecordingState((s) => ({ ...s, active: on, paused: on ? s.paused : false })),
-    [],
-  );
+  /** Bumped on recording changes so an older status fetch cannot overwrite them. */
+  const recordingEpochRef = React.useRef(0);
+  const recordingTransitionRef = React.useRef(false);
+  const [confirmStopId, setConfirmStopId] = React.useState<number>();
+  const [savingNotice, setSavingNotice] = React.useState(false);
+  React.useEffect(() => {
+    if (!savingNotice) return;
+    const timeout = setTimeout(() => setSavingNotice(false), 3200);
+    return () => clearTimeout(timeout);
+  }, [savingNotice]);
   /** True on the client that started the recording: leaving from here stops it, as before. */
   const startedRecordingHereRef = React.useRef(false);
+  const announcedLivedocRecordingRef = React.useRef<number | null>(null);
   const broadcastRecordingStateRef = React.useRef<(state: RecordingState) => void>(() => {});
   const applyRecordingState = React.useCallback(
     (state: RecordingState | undefined | null, broadcast: boolean) => {
       if (!state) return;
-      setRecordingState(state);
-      if (broadcast) broadcastRecordingStateRef.current(state);
+      recordingEpochRef.current += 1;
+      const next = coerceRecordingState(state);
+      if (!next.active || next.recordingId !== activeRecordingIdRef.current) startedRecordingHereRef.current = false;
+      setRecordingState(next);
+      if (broadcast) broadcastRecordingStateRef.current(next);
     },
     [],
   );
@@ -309,7 +335,7 @@ export function VideoConferenceComponent(props: {
   // Screen-share takeover dialog
   const [showShareTakeoverDialog, setShowShareTakeoverDialog] = React.useState(false);
 
-  const handleToggleRecording = async (action: 'start' | 'stop') => {
+  const handleToggleRecording = async (action: 'start' | 'stop', mode?: RecordingMode) => {
     // Get user from localStorage → fallback sessionStorage → fallback cookie
     let dbUser: { id?: string } = {};
     try {
@@ -341,38 +367,38 @@ export function VideoConferenceComponent(props: {
       return;
     }
 
+    if (recordingTransitionRef.current) return;
+    const previous = recordingState;
+    const chosen = mode ?? previous.mode;
+    recordingTransitionRef.current = true;
+    recordingEpochRef.current += 1;
     try {
-      setIsRecording(action === 'start');
+      if (action === 'start') {
+        setRecordingState((s) => ({ ...s, active: true, paused: false, mode: chosen }));
+        setSavingNotice(false);
+      }
       const pageUrlStr = window.location.href;
       const roomSeg = window.location.pathname.split('/').filter(Boolean).pop();
-
-      // LiveDoc Full Recording: Kloud starts / ends its recording with this user's LiveDoc login
-      // (the server records LiveDoc Full whenever the meeting has its LiveDoc).
-      const livedocToken = await getLiveDocStageAccount(
-        props.userChoices.username,
-        props.connectionDetails.roomName,
-      )
-        .then((account) => account.token)
-        .catch(() => null);
 
       const res = await fetch(`/api/meetings/${roomSeg}/record`, {
         method: 'POST',
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           action,
+          recordingId: action === 'stop' ? previous.recordingId : undefined,
           pageUrl: pageUrlStr,
-          mode: recordingState.mode,
-          livedocToken,
+          mode: chosen,
         }),
       });
 
       const data = await res.json();
       if (res.ok) {
-        startedRecordingHereRef.current = action === 'start';
         applyRecordingState(data.state, true);
+        if (action === 'stop' || !data.alreadyActive) startedRecordingHereRef.current = action === 'start';
+        if (action === 'stop' && !data.alreadyStopped) setSavingNotice(true);
       }
       if (!res.ok) {
-        setIsRecording(action === 'stop'); // revert
+        applyRecordingState(previous, false);
         const toastEl = document.createElement('div');
         // Billing: plan limit reached (402 BILLING_LIMIT) — explain why instead of a raw error.
         toastEl.textContent =
@@ -390,7 +416,7 @@ export function VideoConferenceComponent(props: {
       }
     } catch (e) {
       console.error(e);
-      setIsRecording(action === 'stop');
+      applyRecordingState(previous, false);
       const toastEl = document.createElement('div');
       toastEl.textContent =
         t('toolbar.recordNetworkError') || 'Network error while toggling recording';
@@ -398,6 +424,8 @@ export function VideoConferenceComponent(props: {
         'position:fixed;bottom:100px;left:50%;transform:translateX(-50%);background:rgba(239,68,68,0.95);color:#fff;padding:10px 20px;border-radius:8px;font-size:14px;z-index:99999;pointer-events:none;';
       document.body.appendChild(toastEl);
       setTimeout(() => toastEl.remove(), 3000);
+    } finally {
+      recordingTransitionRef.current = false;
     }
   };
 
@@ -413,6 +441,8 @@ export function VideoConferenceComponent(props: {
             syncTranscript?: boolean;
           },
     ) => {
+      if (recordingTransitionRef.current) return;
+      const epoch = recordingEpochRef.current;
       const roomSeg = window.location.pathname.split('/').filter(Boolean).pop();
       const showError = (text: string) => {
         const toastEl = document.createElement('div');
@@ -426,7 +456,7 @@ export function VideoConferenceComponent(props: {
         const res = await fetch(`/api/meetings/${roomSeg}/record`, {
           method: 'POST',
           headers: authHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, recordingId: activeRecordingIdRef.current }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -439,7 +469,9 @@ export function VideoConferenceComponent(props: {
           );
           return;
         }
-        applyRecordingState(data.state, true);
+        if (!recordingTransitionRef.current && recordingEpochRef.current === epoch) {
+          applyRecordingState(data.state, true);
+        }
       } catch {
         showError(t('toolbar.recordNetworkError') || 'Network error while toggling recording');
       }
@@ -516,7 +548,15 @@ export function VideoConferenceComponent(props: {
       // 单 PC 模式在断网后 full reconnect 重新发布麦克风时易出现对方听不到，沿用双 PC
       singlePeerConnection: false,
     };
-  }, [props.userChoices, props.options.hq, props.options.codec, e2eeEnabled, keyProvider, worker]);
+  }, [
+    props.userChoices.audioDeviceId,
+    props.userChoices.videoDeviceId,
+    props.options.hq,
+    props.options.codec,
+    e2eeEnabled,
+    keyProvider,
+    worker,
+  ]);
 
   const room = React.useMemo(() => new Room(roomOptions), [roomOptions]);
 
@@ -527,10 +567,16 @@ export function VideoConferenceComponent(props: {
 
   useLivedocRecordingBridge({
     state: recordingState,
-    startedHereRef: startedRecordingHereRef,
+    announceRecordingIdRef: announcedLivedocRecordingRef,
     screenShareOn: activeView === 'shareScreen',
     room,
   });
+  useLivedocPresence(
+    room,
+    recordingState,
+    props.connectionDetails.roomName,
+    props.connectionDetails.participantToken,
+  );
 
   // LiveDoc Full: the page that started the recording reports each screen share that starts, so it is
   // recorded even when LiveKit's webhook doesn't reach the server.
@@ -542,6 +588,7 @@ export function VideoConferenceComponent(props: {
   React.useEffect(() => {
     if (
       !recordingState.active ||
+      recordingState.mode === 'ai_notes' ||
       recordingState.option !== 'livedoc_full' ||
       !startedRecordingHereRef.current
     )
@@ -555,10 +602,20 @@ export function VideoConferenceComponent(props: {
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ action: 'screen' }),
     }).catch(() => fresh.forEach((sid) => reportedSidsRef.current.delete(sid)));
-  }, [screenSids, recordingState.active, recordingState.option]);
+  }, [screenSids, recordingState.active, recordingState.mode, recordingState.option]);
   // Whether the local participant is the one sharing their screen (derived from tracks, not state)
   const isLocalScreenShare = screenShareTracks.some(
     (t) => t.participant?.identity === room.localParticipant.identity,
+  );
+  useShareShots(
+    room,
+    recordingState.active &&
+      !recordingState.paused &&
+      recordingState.mode === 'ai_notes' &&
+      isLocalScreenShare &&
+      !isRecorderBot,
+    props.connectionDetails.participantToken,
+    props.connectionDetails.roomName,
   );
 
   // 屏幕共享时默认收起左侧参会者列表，优先展示共享画面
@@ -697,7 +754,7 @@ export function VideoConferenceComponent(props: {
     setSurfaceDetected(false);
     setActiveView((prev) => {
       // Only skip end while disconnected / reconnecting AND a restore will run afterwards
-      // (restoreScreenShareAfterReconnect ends the session itself if restore fails).
+      // checkShare will close a lost sharing session once connected.
       if (
         localShareViewSessionRef.current &&
         screenShareRestorePendingRef.current &&
@@ -730,7 +787,7 @@ export function VideoConferenceComponent(props: {
       if (view !== 'shareScreen') {
         setIsDrawingMode(false);
         setIsRemoteControlMode(false);
-        if (screenShareActive && view !== 'liveDoc') {
+        if (screenShareActive) {
           setScreenShareActive(false);
           // User chose a new mode — do not restore the pre-share mode on track end
           localShareViewSessionRef.current = null;
@@ -757,6 +814,8 @@ export function VideoConferenceComponent(props: {
   }, []);
 
   const {
+    shareInterrupted,
+    dismissShareInterrupted,
     connectError,
     setConnectError,
     meetingEndedByHost,
@@ -792,16 +851,20 @@ export function VideoConferenceComponent(props: {
     desiredCamRef,
     localMicRestrictedRef,
     localCamRestrictedRef,
-    beginLocalScreenShareView,
     endLocalScreenShareView,
     setActiveView,
     setScreenShareActive,
     setMicEnabled,
-    setCanPlaybackAudio,
     setShowMeetingReadyModal,
   });
   const takeoverTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const lowPowerMode = useLowCPUOptimizer(room);
+  const cpuLimited = React.useRef(lowPowerMode);
+  cpuLimited.current = lowPowerMode;
+  React.useEffect(() => {
+    if (isRecorderBot) return;
+    return protectRemoteSpeech(room, () => cpuLimited.current);
+  }, [room, isRecorderBot]);
 
   React.useEffect(() => {
     if (!e2eeEnabled) {
@@ -836,11 +899,132 @@ export function VideoConferenceComponent(props: {
     };
   }, [e2eeEnabled, room, e2eePassphrase, keyProvider]);
 
+  React.useEffect(() => {
+    if (isRecorderBot) return;
+    const lp = room.localParticipant;
+    let disposed = false;
+    const active = () => !disposed && !intentionalDisconnectRef.current && room.state === ConnectionState.Connected;
+    let lowTrack: LocalVideoTrack | undefined;
+    let recoveryPending = false;
+    let recoverUntil = 0;
+    let joined = room.state === ConnectionState.Connected;
+    const onConnection = (state: ConnectionState) => {
+      streak = badCamera = 0;
+      if (state === ConnectionState.Connected) {
+        joined = true;
+        if (recoveryPending) {
+          recoverUntil = Date.now() + 10000;
+          recoveryPending = false;
+        }
+      } else if (joined && (state === ConnectionState.Reconnecting || state === ConnectionState.Disconnected)) {
+        recoveryPending = true;
+        // A full reconnect can replace the sender while retaining the LocalVideoTrack.
+        lowTrack = undefined;
+      }
+    };
+    let streak = 0,
+      badCamera = 0;
+    let nextCameraTry = 0,
+      cameraBusy = false;
+    const check = () => {
+      if (!active()) {
+        streak = badCamera = 0;
+        return;
+      }
+      const camera = lp.getTrackPublication(Track.Source.Camera)?.videoTrack;
+      streak = qualityStreak(streak, lp.connectionQuality);
+      if (lowTrack && (lowTrack !== camera || (streak >= 8 && !cpuLimited.current))) {
+        if (lowTrack === camera) lowTrack.setPublishingQuality(VideoQuality.HIGH);
+        lowTrack = undefined;
+      }
+      const recovering = Date.now() < recoverUntil;
+      if ((recovering || streak <= -3) && camera && !lowTrack && !camera.isMuted) {
+        camera.setPublishingQuality(VideoQuality.LOW);
+        lowTrack = camera;
+      }
+
+      const wanted = () => active() && desiredCamRef.current && !localCamRestrictedRef.current;
+      if (
+        !wanted() ||
+        recovering ||
+        lp.connectionQuality === ConnectionQuality.Lost ||
+        document.hidden ||
+        (camera &&
+          !camera.isMuted &&
+          camera.mediaStreamTrack.readyState === 'live' &&
+          !camera.mediaStreamTrack.muted)
+      ) {
+        badCamera = 0;
+        return;
+      }
+      if (++badCamera < 3) return;
+      if (cameraBusy || Date.now() < nextCameraTry) return;
+      cameraBusy = true;
+      nextCameraTry = Date.now() + 30000;
+      const repair = camera && !camera.isMuted ? camera.restartTrack() : lp.setCameraEnabled(true);
+      void repair
+        .then(async () => {
+          if (active() && !wanted()) await lp.setCameraEnabled(false);
+        })
+        .catch(console.warn)
+        .finally(() => {
+          cameraBusy = false;
+        });
+    };
+
+    // Let the SDK handle output routing and hot-plug first. Never switch a live input
+    // because a transient device list or a focus event omitted its ID.
+    let debounce = 0;
+    let checkingDevices = false;
+    const afterDeviceChange = () => {
+      clearTimeout(debounce);
+      debounce = window.setTimeout(async () => {
+        if (!active() || checkingDevices || document.hidden) return;
+        checkingDevices = true;
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          for (const kind of ['audioinput', 'videoinput'] as const) {
+            if (!active()) return;
+            const audio = kind === 'audioinput';
+            const wanted = audio
+              ? desiredMicRef.current && !localMicRestrictedRef.current
+              : desiredCamRef.current && !localCamRestrictedRef.current;
+            if (!wanted) continue;
+            const pub = lp.getTrackPublication(audio ? Track.Source.Microphone : Track.Source.Camera);
+            const media = pub?.track?.mediaStreamTrack;
+            if (pub?.isMuted || (media?.readyState === 'live' && !media.muted)) continue;
+            const fallback = fallbackDevice(devices, kind, room.getActiveDevice(kind));
+            if (fallback) await room.switchActiveDevice(kind, fallback, false);
+          }
+        } catch (e) {
+          console.warn('Media devices unavailable', e);
+        } finally {
+          checkingDevices = false;
+        }
+      }, 1500);
+    };
+    const timer = window.setInterval(check, 2000);
+    room.on(RoomEvent.ConnectionStateChanged, onConnection);
+    room.on(RoomEvent.MediaDevicesChanged, afterDeviceChange);
+    room.on(RoomEvent.Reconnected, afterDeviceChange);
+    window.addEventListener('pageshow', afterDeviceChange);
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+      clearTimeout(debounce);
+      room.off(RoomEvent.ConnectionStateChanged, onConnection);
+      room.off(RoomEvent.MediaDevicesChanged, afterDeviceChange);
+      room.off(RoomEvent.Reconnected, afterDeviceChange);
+      window.removeEventListener('pageshow', afterDeviceChange);
+    };
+  }, [room, isRecorderBot, intentionalDisconnectRef]);
+
   useMicWatchdog({
     room,
     desiredMicRef,
     localMicRestrictedRef,
     reconnectInFlightRef,
+    intentionalDisconnectRef,
     setMicEnabled,
   });
 
@@ -850,7 +1034,7 @@ export function VideoConferenceComponent(props: {
     }
   }, [lowPowerMode]);
 
-  useMeetingAudioKeepAlive(room, setCanPlaybackAudio);
+  const resumeAudio = useMeetingAudioKeepAlive(room, setCanPlaybackAudio, isRecorderBot);
 
   useInlineVideoElements();
 
@@ -876,6 +1060,8 @@ export function VideoConferenceComponent(props: {
       return;
     }
     const next = !micEnabled;
+    // An explicit choice supersedes the snapshot taken before host mute-all.
+    preMuteAllMicRef.current = null;
     // 被主持人静音后本人仍可自行开麦：开麦的同时解除自己的禁麦标记，
     // 否则红色禁麦角标会与实际发声状态不符，且会被 enforceHostMute 立刻重新静音。
     if (next && localMicRestrictedRef.current) {
@@ -886,9 +1072,14 @@ export function VideoConferenceComponent(props: {
     void room.localParticipant
       .setMicrophoneEnabled(next)
       .then(() => {
+        if (desiredMicRef.current !== next) {
+          if (next) void room.localParticipant.setMicrophoneEnabled(false).catch(handleError);
+          return;
+        }
         patchStoredUserMediaChoices({ audioEnabled: next });
       })
       .catch((error: Error) => {
+        if (desiredMicRef.current !== next || localMicRestrictedRef.current) return;
         setMicEnabled(!next);
         desiredMicRef.current = !next;
         handleError(error);
@@ -911,9 +1102,14 @@ export function VideoConferenceComponent(props: {
     void room.localParticipant
       .setCameraEnabled(next)
       .then(() => {
+        if (desiredCamRef.current !== next) {
+          if (next) void room.localParticipant.setCameraEnabled(false).catch(handleError);
+          return;
+        }
         patchStoredUserMediaChoices({ videoEnabled: next });
       })
       .catch((error: Error) => {
+        if (desiredCamRef.current !== next || localCamRestrictedRef.current) return;
         setCamEnabled(!next);
         desiredCamRef.current = !next;
         handleError(error);
@@ -995,6 +1191,7 @@ export function VideoConferenceComponent(props: {
   /** documentPip 在本回调之后才创建，用 ref 转接 */
   const documentPipOpenRef = React.useRef<MeetingDocumentPipApi['open'] | null>(null);
 
+  const shareBusy = React.useRef(false);
   const handleShareScreen = React.useCallback(() => {
     // Mobile browsers can't do screen share — show a warning toast
     if (isToolbarMobile) {
@@ -1013,6 +1210,8 @@ export function VideoConferenceComponent(props: {
       return;
     }
 
+    if (shareBusy.current || intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
+    shareBusy.current = true;
     const next = !screenShareActive;
     setScreenShareActive(next);
     if (!next) {
@@ -1025,6 +1224,12 @@ export function VideoConferenceComponent(props: {
 
     room.localParticipant
       .setScreenShareEnabled(next, next ? screenShareCaptureOptions() : undefined)
+      .then(async () => {
+        if (next && (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected)) {
+          await room.localParticipant.setScreenShareEnabled(false);
+        }
+      })
+      .finally(() => { shareBusy.current = false; })
       .catch((e: unknown) => {
         setScreenShareActive(false);
         screenShareRestorePendingRef.current = false;
@@ -1087,46 +1292,29 @@ export function VideoConferenceComponent(props: {
    * If not recording, calls afterFn immediately.
    */
   const stopRecordingAndThen = React.useCallback(
-    async (afterFn: () => void) => {
-      if (!isRecording || !startedRecordingHereRef.current) {
+    async (afterFn: () => void, endingForAll = false) => {
+      if (!isRecording || (!endingForAll && !startedRecordingHereRef.current)) {
         afterFn();
         return;
       }
-      startedRecordingHereRef.current = false;
-      broadcastRecordingStateRef.current({ ...recordingState, active: false, paused: false });
-
       setRecordSavePhase('saving');
-
-      // Call the stop-recording API
       try {
-        let dbUser: { id?: string } = {};
-        try {
-          dbUser = JSON.parse(localStorage.getItem('kloudUser') || '{}');
-        } catch {}
-        if (!dbUser.id) {
-          try {
-            dbUser = JSON.parse(sessionStorage.getItem('kloudUser') || '{}');
-          } catch {}
-        }
-
         const roomSeg = window.location.pathname.split('/').filter(Boolean).pop();
-        if (dbUser.id && roomSeg) {
-          const pageUrlStr = window.location.href;
-          await fetch(`/api/meetings/${roomSeg}/record`, {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ action: 'stop', pageUrl: pageUrlStr }),
-          }).catch(() => {
-            /* best effort */
-          });
-        }
-      } catch {
-        /* best effort */
+        const response = await fetch(`/api/meetings/${roomSeg}/record`, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify({ action: 'stop', recordingId: recordingState.recordingId }),
+        });
+        if (!response.ok) throw new Error('Could not stop recording');
+        const { state } = await response.json();
+        startedRecordingHereRef.current = false;
+        broadcastRecordingStateRef.current(state);
+        setRecordSavePhase('saved');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+      } catch (error) {
+        console.error('[recording] stop on exit failed', error);
+        setRecordSavePhase(null);
       }
-
-      // Show success for 1.5s then exit
-      setRecordSavePhase('saved');
-      await new Promise((r) => setTimeout(r, 1500));
       afterFn();
     },
     [isRecording, recordingState],
@@ -1211,11 +1399,13 @@ export function VideoConferenceComponent(props: {
     room.on(RoomEvent.Connected, recompute);
     room.on(RoomEvent.ParticipantConnected, recompute);
     room.on(RoomEvent.ParticipantDisconnected, recompute);
+    room.on(RoomEvent.ParticipantMetadataChanged, recompute);
     return () => {
       clearTimeout(timer);
       room.off(RoomEvent.Connected, recompute);
       room.off(RoomEvent.ParticipantConnected, recompute);
       room.off(RoomEvent.ParticipantDisconnected, recompute);
+      room.off(RoomEvent.ParticipantMetadataChanged, recompute);
     };
   }, [room, props.meetingOwnerMemberId]);
 
@@ -1419,10 +1609,10 @@ export function VideoConferenceComponent(props: {
 
     const enforceHostMute = () => {
       if (!localMicRestrictedRef.current) return;
+      desiredMicRef.current = false;
       const micPub = room.localParticipant.getTrackPublication(Track.Source.Microphone);
       const micIsLive = !!micPub?.track && !micPub.isMuted;
       if (micEnabled || micIsLive) {
-        desiredMicRef.current = false;
         setMicEnabled(false);
         room.localParticipant.setMicrophoneEnabled(false).catch(handleError);
       }
@@ -1444,6 +1634,7 @@ export function VideoConferenceComponent(props: {
 
     const enforceHostCameraDisable = () => {
       if (!localCamRestrictedRef.current) return;
+      desiredCamRef.current = false;
       const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
       const camIsLive = !!camPub?.track && !camPub.isMuted;
       if (camEnabled || camIsLive) {
@@ -1592,6 +1783,13 @@ export function VideoConferenceComponent(props: {
 
   const speakActivityToken = searchParams?.get(SPEAK_TOKEN_PARAM) ?? null;
   useSpeakActivityRecorder(room, isRecorderBot && livekitConnected ? speakActivityToken : null);
+  // AI Taking Notes: the recorder sends the room's audio to the recognizer as the meeting runs,
+  // so no audio file is kept. It turns itself off for a recording that keeps a media file.
+  useLiveNotesStreamer(
+    room,
+    isRecorderBot && livekitConnected ? speakActivityToken : null,
+    recordingState.paused,
+  );
 
   const speakWhileMutedMonitoring =
     livekitConnected &&
@@ -1617,6 +1815,8 @@ export function VideoConferenceComponent(props: {
       turnOnCam: t('toolbar.turnOnCam'),
       leave: t('toolbar.leaveTheMeeting'),
       endForEveryone: t('toolbar.endForEveryone'),
+      leaveFolded: t('toolbar.smartCamLeave'),
+      endFolded: t('toolbar.smartCamEnd'),
       meeting: t('meeting.documentPipTitle'),
       you: t('toolbar.you'),
       minimize: t('meeting.documentPipMinimize'),
@@ -1813,7 +2013,7 @@ export function VideoConferenceComponent(props: {
     sendMeetingMsg({ type: RECORDING_STATE_MSG, state });
   };
 
-  useLiveDocSession({
+  const { retryLivedocInit } = useLiveDocSession({
     room,
     livekitConnected,
     meetingEndedByHost,
@@ -2072,10 +2272,18 @@ export function VideoConferenceComponent(props: {
 
     const startLocalShare = () => {
       takeoverTimerRef.current = null;
+      if (shareBusy.current || intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
+      shareBusy.current = true;
       setScreenShareActive(true);
       beginLocalScreenShareView();
       room.localParticipant
         .setScreenShareEnabled(true, screenShareCaptureOptions())
+        .then(async () => {
+          if (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) {
+            await room.localParticipant.setScreenShareEnabled(false);
+          }
+        })
+        .finally(() => { shareBusy.current = false; })
         .catch((e: unknown) => {
           setScreenShareActive(false);
           void window.electronAPI?.clearShareTarget?.();
@@ -2094,6 +2302,7 @@ export function VideoConferenceComponent(props: {
 
     const deadline = Date.now() + 4000;
     const poll = () => {
+      if (intentionalDisconnectRef.current || room.state !== ConnectionState.Connected) return;
       if (!remoteStillSharing() || Date.now() >= deadline) {
         startLocalShare();
         return;
@@ -2145,7 +2354,7 @@ export function VideoConferenceComponent(props: {
       await new Promise((r) => setTimeout(r, 300));
       room.disconnect();
       router.push('/');
-    });
+    }, true);
   }, [
     markIntentionalDisconnect,
     clearActiveKloudRoom,
@@ -2295,33 +2504,48 @@ export function VideoConferenceComponent(props: {
   // Listen for incoming DataChannel messages
   React.useEffect(() => {
     const handleData = (payload: Uint8Array, participant?: any, kind?: any, topic?: string) => {
+      // 字幕和设计同步各自有监听，会议控制不读这些高频包
+      if (
+        topic === 'kloud-caption' ||
+        topic === 'kloud-caption-lang' ||
+        topic === 'kloud-caption-status' ||
+        topic === DESIGN_TOPIC
+      ) {
+        return;
+      }
+      let msg: ReturnType<typeof JSON.parse>;
       try {
-        const msg = JSON.parse(decoder.decode(payload));
-        // 服务端踢人通知（可能来自 meeting-control 或 kloud-session）
-        if (msg.type === 'SESSION_EVICTED') {
-          // Self token renew / voluntary leave must not show "Session Moved"
-          if (intentionalDisconnectRef.current) {
-            return;
-          }
-          duplicateSessionHandledRef.current = true;
-          intentionalDisconnectRef.current = true;
-          setEvictedByDuplicateSession(true);
+        const parsed: unknown = JSON.parse(decoder.decode(payload));
+        if (!parsed || typeof parsed !== 'object') {
+          if (topic === TOPIC) console.error('Meeting control message error:', parsed);
           return;
         }
-        if (msg.type === 'REMOVED_FROM_MEETING') {
-          const target =
-            typeof msg.identity === 'string' ? msg.identity : room.localParticipant.identity;
-          if (target === room.localParticipant.identity) {
-            handleRemovedFromMeeting();
-          }
+        msg = parsed;
+      } catch (e) {
+        if (topic === TOPIC) console.error('Meeting control message error:', e);
+        return;
+      }
+      // 服务端踢人通知（可能来自 meeting-control 或 kloud-session）
+      if (msg.type === 'SESSION_EVICTED') {
+        // Self token renew / voluntary leave must not show "Session Moved"
+        if (intentionalDisconnectRef.current) {
           return;
         }
-      } catch {
-        /* fall through to topic-gated handler */
+        duplicateSessionHandledRef.current = true;
+        intentionalDisconnectRef.current = true;
+        setEvictedByDuplicateSession(true);
+        return;
+      }
+      if (msg.type === 'REMOVED_FROM_MEETING') {
+        const target =
+          typeof msg.identity === 'string' ? msg.identity : room.localParticipant.identity;
+        if (target === room.localParticipant.identity) {
+          handleRemovedFromMeeting();
+        }
+        return;
       }
       if (topic !== TOPIC) return;
       try {
-        const msg = JSON.parse(decoder.decode(payload));
         const senderIdentity = participant?.identity;
 
         if (msg.type === 'VIEW_CHANGE') {
@@ -2511,6 +2735,7 @@ export function VideoConferenceComponent(props: {
               : Date.now() + HOST_MIC_LOCK_MS;
           // If this is the targeted participant, mute their mic
           if (msg.targetIdentity === room.localParticipant.identity) {
+            preMuteAllMicRef.current = null;
             desiredMicRef.current = false;
             room.localParticipant.setMicrophoneEnabled(false).catch(console.error);
             setMicEnabled(false);
@@ -2547,6 +2772,7 @@ export function VideoConferenceComponent(props: {
               ? msg.lockUntil
               : Date.now() + HOST_MIC_LOCK_MS;
           if (msg.targetIdentity === room.localParticipant.identity) {
+            desiredCamRef.current = false;
             room.localParticipant.setCameraEnabled(false).catch(console.error);
             setCamEnabled(false);
           }
@@ -2802,9 +3028,14 @@ export function VideoConferenceComponent(props: {
           ) {
             sendMeetingMsg(buildCorrection(), [senderIdentity]);
           }
+        } else if (msg.type === 'RECORDING_LIVEDOC_REQUEST') {
+          if (participant && !isRecorderParticipant(participant) && typeof msg.recordingId === 'number'
+            && msg.recordingId === activeRecordingIdRef.current) setLivedocRequestedFor(msg.recordingId);
         } else if (msg.type === RECORDING_STATE_MSG && msg.state) {
           // Someone started / stopped / paused recording or changed its settings
-          setRecordingState({ ...IDLE_RECORDING_STATE, ...(msg.state as RecordingState) });
+          if (!recordingTransitionRef.current) {
+            applyRecordingState({ ...IDLE_RECORDING_STATE, ...(msg.state as RecordingState) }, false);
+          }
         } else if (msg.type === 'CAPTIONS_ON') {
           // Host/Co-host 开启了全局字幕 — 本地启动识别
           setCaptionsOpenRef.current?.(true);
@@ -2839,6 +3070,7 @@ export function VideoConferenceComponent(props: {
     isLocalScreenShare,
     isLocalControlOperator,
     applyHostHands,
+    applyRecordingState,
     buildCorrection,
     t,
   ]);
@@ -2953,50 +3185,13 @@ export function VideoConferenceComponent(props: {
     };
   }, [room, isHost, applyHostHands]);
 
-  // All participants: send heartbeat every 5s to the authoritative host identity.
-  // Protected meetings also refresh the waiting list on this clock (host / co-host only).
-  React.useEffect(() => {
-    if (!room.localParticipant.identity) return;
-
-    const interval = setInterval(() => {
-      if (acceptsKnocks && (isHost || isCohost)) {
-        joinRequestsRefreshRef.current?.();
-      }
-      if (hostIdentity === room.localParticipant.identity) return;
-      sendMeetingMsg(
-        {
-          type: 'HEARTBEAT',
-          // An attendee looking at their own choice reports the room view, so the host doesn't pull them back
-          view: localViewChoiceRef.current
-            ? roomViewRef.current
-            : activeView === 'liveDoc' && isLocalScreenShare
-              ? 'shareScreen'
-              : activeView,
-          presenter: copresenterIdentities,
-          identity: room.localParticipant.identity,
-          livedocInstanceId,
-          muteAllActive,
-          muteAllLockUntil,
-          hostMutedIdentities,
-          hostMutedUntilByIdentity,
-          exemptFromMuteAllIdentities,
-          hostDisabledVideoIdentities,
-          hostDisabledVideoUntilByIdentity,
-          captionsOn: captionsRunningRef.current,
-          // 自己的举手态 + 举手时刻：主持人据此重建权威队列（举手持久化）
-          handRaised: handRaisedRef.current,
-          handRaisedAt: handRaisedAtRef.current,
-          // 本地举手队列镜像，供主持人检测不一致后下发 CORRECTION
-          raisedHands: raisedHandsRef.current,
-        },
-        [hostIdentity],
-      );
-    }, 5000);
-
-    return () => clearInterval(interval);
-  }, [
-    room,
+  // 心跳报文随渲染更新；定时器只跟「本地 identity 有了没有」走，避免视图/禁麦一变就把 5s 周期拆掉重排。
+  const heartbeatRef = React.useRef({
+    acceptsKnocks,
+    isHost,
+    isCohost,
     hostIdentity,
+    sendMeetingMsg,
     activeView,
     isLocalScreenShare,
     copresenterIdentities,
@@ -3008,11 +3203,69 @@ export function VideoConferenceComponent(props: {
     exemptFromMuteAllIdentities,
     hostDisabledVideoIdentities,
     hostDisabledVideoUntilByIdentity,
-    sendMeetingMsg,
+  });
+  heartbeatRef.current = {
     acceptsKnocks,
     isHost,
     isCohost,
-  ]);
+    hostIdentity,
+    sendMeetingMsg,
+    activeView,
+    isLocalScreenShare,
+    copresenterIdentities,
+    livedocInstanceId,
+    muteAllActive,
+    muteAllLockUntil,
+    hostMutedIdentities,
+    hostMutedUntilByIdentity,
+    exemptFromMuteAllIdentities,
+    hostDisabledVideoIdentities,
+    hostDisabledVideoUntilByIdentity,
+  };
+
+  // All participants: send heartbeat every 5s to the authoritative host identity.
+  // Protected meetings also refresh the waiting list on this clock (host / co-host only).
+  React.useEffect(() => {
+    if (!localIdentity) return;
+
+    const interval = setInterval(() => {
+      const snap = heartbeatRef.current;
+      if (snap.acceptsKnocks && (snap.isHost || snap.isCohost)) {
+        joinRequestsRefreshRef.current?.();
+      }
+      if (snap.hostIdentity === localIdentity) return;
+      snap.sendMeetingMsg(
+        {
+          type: 'HEARTBEAT',
+          // An attendee looking at their own choice reports the room view, so the host doesn't pull them back
+          view: localViewChoiceRef.current
+            ? roomViewRef.current
+            : snap.activeView === 'liveDoc' && snap.isLocalScreenShare
+              ? 'shareScreen'
+              : snap.activeView,
+          presenter: snap.copresenterIdentities,
+          identity: localIdentity,
+          livedocInstanceId: snap.livedocInstanceId,
+          muteAllActive: snap.muteAllActive,
+          muteAllLockUntil: snap.muteAllLockUntil,
+          hostMutedIdentities: snap.hostMutedIdentities,
+          hostMutedUntilByIdentity: snap.hostMutedUntilByIdentity,
+          exemptFromMuteAllIdentities: snap.exemptFromMuteAllIdentities,
+          hostDisabledVideoIdentities: snap.hostDisabledVideoIdentities,
+          hostDisabledVideoUntilByIdentity: snap.hostDisabledVideoUntilByIdentity,
+          captionsOn: captionsRunningRef.current,
+          // 自己的举手态 + 举手时刻：主持人据此重建权威队列（举手持久化）
+          handRaised: handRaisedRef.current,
+          handRaisedAt: handRaisedAtRef.current,
+          // 本地举手队列镜像，供主持人检测不一致后下发 CORRECTION
+          raisedHands: raisedHandsRef.current,
+        },
+        [snap.hostIdentity],
+      );
+    }, 5000);
+
+    return () => clearInterval(interval);
+  }, [localIdentity]);
 
   // ═══ Grid tile click-to-mute (host / co-host only) ═══
   // Event delegation on document (capture phase) so it fires before LiveKit's own handlers.
@@ -3137,6 +3390,47 @@ export function VideoConferenceComponent(props: {
   React.useEffect(() => {
     updateCustomMicsRef.current?.();
   }, [hostMutedIdentities, hostDisabledVideoIdentities, muteAllActive, hasScreenShare, activeView]);
+
+  // Desktop share bar uses the same stop / mic / annotate actions as the toolbar.
+  const shareBarHandlers = React.useRef({
+    stop: handleShareScreen,
+    mic: handleToggleMic,
+    sharing: screenShareActive,
+  });
+  shareBarHandlers.current.stop = handleShareScreen;
+  shareBarHandlers.current.mic = handleToggleMic;
+  shareBarHandlers.current.sharing = screenShareActive;
+
+  React.useEffect(() => {
+    if (!screenShareActive) return;
+    window.electronAPI?.setShareBarState?.({ micOn: micEnabled, annotating: isDrawingMode });
+  }, [screenShareActive, micEnabled, isDrawingMode]);
+
+  React.useEffect(() => {
+    const api = window.electronAPI;
+    if (!api?.onShareBarAction) return;
+    return api.onShareBarAction((action) => {
+      if (!shareBarHandlers.current.sharing) return;
+      if (action === 'stop') {
+        shareBarHandlers.current.stop();
+        return;
+      }
+      if (action === 'mic') {
+        shareBarHandlers.current.mic();
+        return;
+      }
+      if (action !== 'annotate') return;
+      setIsDrawingMode((prev) => {
+        const next = !prev;
+        if (next) {
+          setIsRemoteControlMode(false);
+          // Drawing happens on the meeting stage, so bring that window forward.
+          window.electronAPI?.miniWindow?.focusMain?.();
+        }
+        return next;
+      });
+    });
+  }, []);
 
   // Our own share ended while someone else's goes on: the desktop app stops floating its overlay.
   const prevScreenShareActiveRef = React.useRef(false);
@@ -3449,10 +3743,13 @@ export function VideoConferenceComponent(props: {
     const token = connectionDetailsRef.current?.participantToken;
     if (!roomSeg || !token) return;
     let cancelled = false;
+    const epoch = recordingEpochRef.current;
     fetch(`/api/meetings/${roomSeg}/record`, { headers: { Authorization: `Bearer ${token}` } })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (!cancelled && data?.state) setRecordingState(data.state as RecordingState);
+        if (cancelled || recordingTransitionRef.current || recordingEpochRef.current !== epoch || !data?.state) return;
+        const next = coerceRecordingState(data.state as RecordingState);
+        setRecordingState(next);
       })
       .catch(() => undefined);
     return () => {
@@ -3486,38 +3783,6 @@ export function VideoConferenceComponent(props: {
     return () => window.clearTimeout(id);
   }, [livekitConnected, isHost, isRecorderBot, meetingRolesKey]);
 
-  // Recorder bot: the cloud recording mode decides what it shows.
-  //   follow  — whatever the meeting shows (as before)
-  //   gallery — everyone's video in a grid, even while someone shares
-  //   speaker — whoever is talking; the shared content while someone shares / presents LiveDoc
-  // The meeting's own view is kept in meetingViewRef so "follow" and "speaker" can return to it.
-  const meetingViewRef = React.useRef<ViewMode>(activeView);
-  const botForcingViewRef = React.useRef(false);
-  const botMode = isRecorderBot ? recordingState.mode : 'follow';
-  React.useEffect(() => {
-    if (!isRecorderBot) return;
-    if (botForcingViewRef.current) {
-      botForcingViewRef.current = false;
-    } else {
-      meetingViewRef.current = activeView;
-    }
-    const meetingView = meetingViewRef.current;
-    let wantView: ViewMode = meetingView;
-    if (botMode === 'gallery') wantView = 'webcam';
-    if (botMode === 'speaker') {
-      wantView =
-        hasScreenShare || meetingView === 'liveDoc' || meetingView === 'design'
-          ? meetingView
-          : 'webcam';
-    }
-    if (wantView !== activeView) {
-      botForcingViewRef.current = true;
-      setActiveView(wantView);
-    }
-    if (botMode === 'gallery' && webcamLayoutMode !== 'tile') setWebcamLayoutMode('tile');
-    if (botMode === 'speaker' && webcamLayoutMode !== 'spotlight') setWebcamLayoutMode('spotlight');
-  }, [isRecorderBot, botMode, activeView, hasScreenShare, webcamLayoutMode]);
-
   /** Who may start / stop / pause recording here (the server checks the same rule) */
   const canRecordHere = canControlRecording({
     isHost,
@@ -3526,7 +3791,81 @@ export function VideoConferenceComponent(props: {
     hostOnly: recordingState.hostOnly,
   });
 
+  const pendingLivedocRecordingId = recordingState.active && !recordingState.paused
+    && (recordingState.mode === 'ai_notes' || !hasScreenShare)
+    && !recordingState.livedocRecordingId ? recordingState.recordingId : undefined;
+  const recordingUsername = props.userChoices.username;
+
+  React.useEffect(() => {
+    if (!pendingLivedocRecordingId || !showLiveDocStage || !livekitConnected || isRecorderBot) return;
+    if (canRecordHere) setLivedocRequestedFor(pendingLivedocRecordingId);
+    else sendMeetingMsg({ type: 'RECORDING_LIVEDOC_REQUEST', recordingId: pendingLivedocRecordingId });
+  }, [canRecordHere, isRecorderBot, livekitConnected, pendingLivedocRecordingId, sendMeetingMsg, showLiveDocStage]);
+
+  const shouldAttachLivedoc = showLiveDocStage || livedocRequestedFor === pendingLivedocRecordingId;
+  React.useEffect(() => {
+    if (!pendingLivedocRecordingId || !shouldAttachLivedoc || !livedocInstanceId || !livekitConnected
+      || !canRecordHere || isRecorderBot || meetingEndedByHost) return;
+
+    let cancelled = false;
+    let timer: number;
+    const attach = async () => {
+      const epoch = recordingEpochRef.current;
+      if (!recordingTransitionRef.current && getLiveDocIframe()?.dataset.livedocReady === 'true') {
+        try {
+          const { token } = await getLiveDocStageAccount(recordingUsername, meetingRoomName);
+          if (cancelled) return;
+          if (recordingEpochRef.current !== epoch || recordingTransitionRef.current) {
+            timer = window.setTimeout(attach, 3000);
+            return;
+          }
+          const res = await fetch(`/api/meetings/${encodeURIComponent(meetingRoomName)}/record`, {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({
+              action: 'attach-livedoc',
+              recordingId: pendingLivedocRecordingId,
+              livedocInstanceId,
+              livedocToken: token,
+            }),
+          });
+          if (res.ok) {
+            const result = await res.json() as { attached?: boolean; needsBinding?: boolean; state?: RecordingState };
+            const state = result.state;
+            if (result.attached && state?.livedocRecordingId) {
+              announcedLivedocRecordingRef.current = state.livedocRecordingId;
+            }
+            if (state && recordingEpochRef.current === epoch && !recordingTransitionRef.current) {
+              applyRecordingState(state, !!result.attached);
+              return;
+            }
+            if (result.needsBinding && !cancelled && isHost) {
+              await bindLivedocToMeeting({
+                roomName: meetingRoomName,
+                livedocInstanceId,
+                livekitToken: connectionDetailsRef.current.participantToken,
+              });
+            }
+          } else if (res.status === 401 || res.status === 403) {
+            return;
+          }
+        } catch {
+          // LiveDoc can become available later in the same recording.
+        }
+      }
+      if (!cancelled) timer = window.setTimeout(attach, 3000);
+    };
+    void attach();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [applyRecordingState, canRecordHere, connectionDetailsRef, isHost, isRecorderBot, livedocInstanceId, livekitConnected,
+    meetingEndedByHost, meetingRoomName, pendingLivedocRecordingId, recordingUsername, shouldAttachLivedoc]);
+
   const [showPipSuggest, setShowPipSuggest] = React.useState(false);
+  // A replay open in this tab keeps the SmartCam suggestion out of its way until it closes.
+  const replayOpen = useReplayOpenInMeeting();
 
   React.useEffect(() => {
     if (!livekitConnected || isDesktop || isToolbarMobile || isRecorderBot || meetingEndedByHost) {
@@ -3596,7 +3935,7 @@ export function VideoConferenceComponent(props: {
     setCaptionsOpen(newState);
   }, [captionsRunning, setCaptionsOpen, sendMeetingMsg]);
 
-  const { chatPanelNode, chatUnread } = useMeetingChat({
+  const { chatPanelNode, chatUnread, chatMentioned } = useMeetingChat({
     room,
     meetingRoomName,
     livedocInstanceId,
@@ -3604,6 +3943,7 @@ export function VideoConferenceComponent(props: {
     setLivedocHasBeenActivated,
     setActiveView,
     chatOpen,
+    canMentionAll: isHost || isCohost,
   });
 
   return (
@@ -3621,7 +3961,15 @@ export function VideoConferenceComponent(props: {
           {isRecorderBot && recordingState.paused && <RecorderPausedSlate />}
           {/* The recorder bot goes silent while recording is paused, so the pause isn't in the file */}
           {!isToolbarMobile && <RoomAudioRenderer muted={isRecorderBot && recordingState.paused} />}
-          <KeyboardShortcuts />
+          <KeyboardShortcuts onMic={handleToggleMic} onCamera={handleToggleCam} />
+          {!isRecorderBot && shareInterrupted && !intentionalDisconnectRef.current && (
+            <div role="status" style={{ position: 'fixed', top: 56, left: '50%', transform: 'translateX(-50%)', zIndex: 3000 }}>
+              <button onClick={() => { dismissShareInterrupted(); handleShareScreen(); }}>
+                {locale === 'zh' ? '重新共享屏幕' : 'Share screen again'}
+              </button>
+              <button onClick={dismissShareInterrupted}>{locale === 'zh' ? '取消' : 'Dismiss'}</button>
+            </div>
+          )}
 
           {/* ── Host ended meeting (remote end or END_MEETING) ── */}
           {meetingEndedByHost && (
@@ -3666,7 +4014,9 @@ export function VideoConferenceComponent(props: {
           )}
 
           {/* ── Recording Save Overlay ── */}
-          {recordSavePhase !== null && <RecordingSaveOverlay phase={recordSavePhase} />}
+          {recordSavePhase !== null && (
+            <RecordingSaveOverlay phase={recordSavePhase} notes={takesNotesOnly(recordingState)} />
+          )}
 
           {/* Remote Control approval dialog — rendered at top level to avoid overflow clipping */}
           {remoteControlRequest && screenShareActive && (
@@ -3703,7 +4053,8 @@ export function VideoConferenceComponent(props: {
               position: 'absolute',
               top: 0,
               left: 0,
-              right: 0,
+              // Desktop: narrows beside the Doc AI / Chat / People side panel (set by KloudMeetToolbar)
+              right: isToolbarMobile ? 0 : 'var(--km-dock-w, 0px)',
               bottom:
                 isToolbarMobile &&
                 ((activeView === 'webcam' && !hasScreenShare) ||
@@ -3713,7 +4064,7 @@ export function VideoConferenceComponent(props: {
                   : 0,
               overflow: 'hidden',
               display: 'flex',
-              background: 'var(--km-stage)',
+              background: 'var(--km-night-stage)',
             }}
           >
             {/* Standalone LiveDoc mounts only after first activation, then stays mounted to avoid iframe reloads. */}
@@ -3744,6 +4095,7 @@ export function VideoConferenceComponent(props: {
                     livedocInstanceId={livedocInstanceId}
                     hostInitError={livedocInitError}
                     hostInitInProgress={livedocInitInProgress}
+                    onRetryHostInit={retryLivedocInit}
                     isHost={isHost}
                     livedocRole={livedocEmbedRole}
                   />
@@ -3890,6 +4242,9 @@ export function VideoConferenceComponent(props: {
                 })()}
             </div>
 
+            {/* The webcam stage hides while LiveDoc or Design is up, and the toast lives inside it. */}
+            {(showLiveDocStage || shouldDisplayDesign) && <KloudConnectionStateToast />}
+
             {/* VideoConference: always visible when not in pure LiveDoc mode */}
             <div
               className={`sky-meet-video-wrapper ${hasScreenShare ? 'has-screen-share' : ''} ${isWebcamSidebarCollapsed ? 'sidebar-collapsed' : ''} ${screenShareActive ? 'presenter-sharing' : ''} ${isMirrorBlocked ? 'mirror-blocked' : ''} ${isRecorderBot ? 'recorder-bot-view' : ''} ${!hasScreenShare && activeView === 'webcam' && webcamLayoutMode === 'spotlight' ? 'webcam-spotlight' : ''}`}
@@ -3903,7 +4258,12 @@ export function VideoConferenceComponent(props: {
                 overflow: 'hidden',
               }}
             >
-              {isToolbarMobile &&
+              {isRecorderBot && <RecorderStage token={livekitConnected ? speakActivityToken : null}
+                title={props.meetingTitle} paused={recordingState.paused}
+                captureSpeaker={recordingState.active && recordingState.mode === 'full' &&
+                  !!recordingState.livedocRecordingId && showLiveDocStage && !hasScreenShare}
+                surface={showLiveDocStage ? 'document' : hasScreenShare || shouldDisplayDesign ? 'screen' : 'webcam'} />}
+              {isRecorderBot && !hasScreenShare ? null : isToolbarMobile &&
               activeView === 'webcam' &&
               !hasScreenShare &&
               webcamLayoutMode === 'tile' ? (
@@ -3914,7 +4274,6 @@ export function VideoConferenceComponent(props: {
                 <VideoConferenceErrorBoundary>
                   <KloudVideoConference
                     webcamLayoutMode={hasScreenShare ? 'tile' : webcamLayoutMode}
-                    ignoreScreenShare={botMode === 'gallery'}
                     galleryPrefs={galleryPrefs}
                     chatMessageFormatter={formatChatMessageLinks}
                     SettingsComponent={SHOW_SETTINGS_MENU ? SettingsMenu : undefined}
@@ -3971,7 +4330,7 @@ export function VideoConferenceComponent(props: {
                       document.querySelectorAll('video').forEach((v) => {
                         v.play().catch(() => null);
                       });
-                      void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
+                      resumeAudio();
                       setNeedsPlayTap(false);
                     }}
                     style={{
@@ -4218,7 +4577,7 @@ export function VideoConferenceComponent(props: {
               <button
                 type="button"
                 onClick={() => {
-                  void unlockMobileRoomAudio(room).then((ok) => setCanPlaybackAudio(ok));
+                  resumeAudio();
                 }}
                 style={{
                   display: 'flex',
@@ -4370,7 +4729,7 @@ export function VideoConferenceComponent(props: {
               if (canRecordHere) setShowRecordPopup(true);
             }}
             onStopRecording={() => {
-              if (canRecordHere) handleToggleRecording('stop');
+              if (canRecordHere && !recordingTransitionRef.current) setConfirmStopId(recordingState.recordingId);
             }}
             recordingState={recordingState}
             showCornerStatus={!isRecorderBot}
@@ -4412,6 +4771,7 @@ export function VideoConferenceComponent(props: {
             livekitToken={props.connectionDetails.participantToken}
             chatOpen={chatOpen}
             chatBadgeCount={chatUnread}
+            chatMentioned={chatMentioned}
             onToggleChat={() => {
               setChatOpen((prev) => !prev);
               setAttendeeOpen(false);
@@ -4453,9 +4813,9 @@ export function VideoConferenceComponent(props: {
           />
 
           {/* --- MODALS --- */}
-          {/* Not over the LiveDoc view: its own page is the first thing people see */}
+          {/* Also over LiveDoc: the suggestion is how people open SmartCam from that view */}
           <MeetingPipSuggestPrompt
-            visible={showPipSuggest && activeView !== 'liveDoc'}
+            visible={showPipSuggest && !replayOpen}
             attendeeCount={1 + shownRemoteParticipants(room.remoteParticipants.values()).length}
             onEnable={() => {
               void documentPip.open({ sticky: true });
@@ -4469,20 +4829,32 @@ export function VideoConferenceComponent(props: {
           )}
 
           {/* Recording: unified consent dialog — no intermediate page — host/co-host only */}
+          {savingNotice && !isRecording && (
+            <div role="status" style={{ position: 'fixed', top: 72, left: '50%', transform: 'translateX(-50%)',
+              zIndex: 9999, padding: '10px 18px', background: '#192534', color: '#fff', borderRadius: 10 }}>
+              {t('toolbar.segmentSaving')}
+            </div>
+          )}
+          {canRecordHere && isRecording && confirmStopId !== undefined && confirmStopId === recordingState.recordingId && (
+            <StopRecordingDialog state={recordingState} onCancel={() => setConfirmStopId(undefined)}
+              onConfirm={() => {
+                setConfirmStopId(undefined);
+                void handleToggleRecording('stop');
+              }} />
+          )}
           {showRecordPopup && canRecordHere && (
             <RecordConsentModal
-              mode={recordingState.mode}
-              onModeChange={(m) => setRecordingState((st) => ({ ...st, mode: m }))}
+              notesLive={recordingState.notesLive === true} suggestDesktop={!isDesktop && !isToolbarMobile}
               onClose={() => setShowRecordPopup(false)}
-              onStart={() => {
+              onStart={(mode) => {
                 setShowRecordPopup(false);
-                handleToggleRecording('start');
+                void handleToggleRecording('start', mode);
               }}
             />
           )}
 
           {process.env.NODE_ENV === 'development' ? <DebugMode /> : null}
-          <RecordingIndicator />
+          <RecordingIndicator notes={takesNotesOnly(recordingState)} />
           {!isRecorderBot && acceptsKnocks && (isHost || isCohost) && (
             <JoinRequestsPrompt
               room={room}

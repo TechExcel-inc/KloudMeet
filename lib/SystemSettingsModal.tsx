@@ -1,10 +1,12 @@
+import { TeamSettingsPanel } from './settings/TeamSettingsPanel';
 import React, { useState, useEffect } from 'react';
 import styles from '../styles/SystemSettingsModal.module.css';
 import { useI18n } from './i18n';
 import { authFetch, authHeaders } from '@/lib/kloudSession';
+import { SpeechSettingsPanel } from './settings/SpeechSettingsPanel';
 import { KloudIntegrationPanel } from './settings/KloudIntegrationPanel';
 
-export type AccountSettingsTab = 'general' | 'kloud' | 'aws' | 'livekit' | 'telnyx';
+export type AccountSettingsTab = 'team' | 'general' | 'kloud' | 'aws' | 'livekit' | 'telnyx' | 'speech';
 
 interface SystemSettingsModalProps {
   onClose: () => void;
@@ -15,6 +17,7 @@ interface SystemSettingsModalProps {
   onNotice?: (message: string) => void;
   /** Opened inside a meeting: connecting Kloud would leave the meeting, so it is offered from the home page. */
   inMeeting?: boolean;
+  onOpenCompany?: () => void;
 }
 
 type TabType = AccountSettingsTab;
@@ -24,8 +27,8 @@ type TabType = AccountSettingsTab;
  * owner/admin checks). General, AWS S3, LiveKit and Telnyx are the site's own keys: the server lets
  * only SiMeet staff read or change them, until per-account System Admins exist.
  */
-export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inMeeting }: SystemSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? 'general');
+export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inMeeting, onOpenCompany }: SystemSettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? (inMeeting ? 'team' : 'general'));
   /** null while loading; false when the server says these settings are staff-only. */
   const [canEditPlatform, setCanEditPlatform] = useState<boolean | null>(null);
   const { t } = useI18n();
@@ -33,6 +36,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
   const [isLoading, setIsLoading] = useState(true);
 
   // General Settings
+  const [notesTranscript, setNotesTranscript] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [liveDocDebugEnabled, setLiveDocDebugEnabled] = useState(false);
   const [liveDocDebugUrl, setLiveDocDebugUrl] = useState('');
@@ -60,13 +64,14 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         setCanEditPlatform(allowed);
         if (!allowed) {
           // Not staff: open on the tab this person can use.
-          if (!initialTab) setActiveTab('kloud');
+          if (inMeeting && initialTab && !['team', 'kloud'].includes(initialTab)) setActiveTab('team');
           return null;
         }
         return res.json();
       })
       .then((data) => {
         if (data && typeof data === 'object' && !data.error) {
+          setNotesTranscript(data.notes_transcript_default === '1');
           setOrgName(data.org_name || '');
           if (process.env.NODE_ENV === 'development') {
             const debugRaw = data.livedoc_debug_enabled;
@@ -93,7 +98,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         setCanEditPlatform(false);
       })
       .finally(() => setIsLoading(false));
-  }, [initialTab]);
+  }, [initialTab, inMeeting]);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -103,6 +108,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           org_name: orgName,
+          notes_transcript_default: notesTranscript ? '1' : '0',
           ...(process.env.NODE_ENV === 'development'
             ? {
                 livedoc_debug_enabled: liveDocDebugEnabled ? '1' : '0',
@@ -144,10 +150,10 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         {/* Header */}
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>{t('settings.title')}</h2>
-            <p className={styles.subtitle}>{t('settings.subtitle')}</p>
+            <h2 className={styles.title}>{t(inMeeting ? 'settings.title' : 'team.system')}</h2>
+            {inMeeting && <p className={styles.subtitle}>{t('settings.subtitle')}</p>}
           </div>
-          <button className={styles.closeBtn} onClick={onClose}>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -158,17 +164,19 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         <div className={styles.layout}>
           {/* Sidebar Tabs */}
           <div className={styles.sidebar}>
+            {inMeeting && <>
+              <button className={activeTab === 'team' ? styles.tabActive : styles.tab}
+                onClick={() => setActiveTab('team')}>{t('team.title')}</button>
+              <button className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
+                onClick={() => setActiveTab('kloud')}>{t('settings.kloudIntegration')}</button>
+            </>}
+            {canEditPlatform && <>
+            {inMeeting && <span className={styles.systemLabel}>{t('team.system')}</span>}
             <button 
               className={activeTab === 'general' ? styles.tabActive : styles.tab} 
               onClick={() => setActiveTab('general')}
             >
               {t('settings.general')}
-            </button>
-            <button
-              className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
-              onClick={() => setActiveTab('kloud')}
-            >
-              {t('settings.kloudIntegration')}
             </button>
             <button 
               className={activeTab === 'aws' ? styles.tabActive : styles.tab} 
@@ -188,20 +196,29 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
             >
               {t('settings.telnyxMessaging')}
             </button>
+            <button
+              className={activeTab === 'speech' ? styles.tabActive : styles.tab}
+              onClick={() => setActiveTab('speech')}
+            >
+              {t('settings.speech')}
+            </button>
+            </>}
           </div>
 
           {/* Main Content Area */}
           <div className={styles.contentArea}>
-            {activeTab === 'kloud' ? (
+            {activeTab === 'team' ? <TeamSettingsPanel onOpenCompany={onOpenCompany} /> : activeTab === 'kloud' ? (
               <KloudIntegrationPanel onNotice={onNotice} inMeeting={inMeeting} />
             ) : isLoading ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: '#9ca3af' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: 'var(--km-text-muted)' }}>
                 {t('settings.loadingSettings')}
               </div>
             ) : canEditPlatform === false ? (
               <div className={styles.staffNote}>{t('settings.staffOnly')}</div>
             ) : (
               <>
+                {activeTab === 'speech' && <SpeechSettingsPanel />}
+
                 {activeTab === 'general' && (
                   <div className={styles.formGroup}>
                     <h3 className={styles.sectionTitle}>{t('settings.generalSettings')}</h3>
@@ -216,6 +233,14 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
                         placeholder={t('settings.orgNamePlaceholder')} 
                       />
                       <p className={styles.helperText}>{t('settings.orgNameHelper')}</p>
+                    </div>
+                    <div className={styles.inputRow}>
+                      <label className={styles.checkboxRow}>
+                        <input type="checkbox" checked={notesTranscript}
+                          onChange={e => setNotesTranscript(e.target.checked)} />
+                        <span>{t('settings.notesTranscript')}</span>
+                      </label>
+                      <p className={styles.helperText}>{t('settings.notesTranscriptHint')}</p>
                     </div>
                     {process.env.NODE_ENV === 'development' && (
                       <>
@@ -376,8 +401,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
 
         {/* Footer */}
         <div className={styles.footer}>
-          {activeTab === 'kloud' || canEditPlatform === false ? (
-            // Kloud Integration acts at once; there is nothing to save here.
+          {activeTab === 'team' || activeTab === 'kloud' || activeTab === 'speech' || canEditPlatform === false ? (
             <button className={styles.btnOutline} onClick={onClose}>
               {t('settings.close')}
             </button>

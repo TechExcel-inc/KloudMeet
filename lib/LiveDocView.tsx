@@ -4,9 +4,13 @@ import React from 'react';
 import {
   buildLiveDocIframeSrc,
   getLiveDocStageAccount,
+  LIVEDOC_STAGE_ACCOUNT_EVENT,
+  liveDocStageAccountEpoch,
   resolveLiveDocBaseUrl,
   type LiveDocEmbedRole,
   type LiveDocRuntimeSettings,
+  type LiveDocStageAccount,
+  type LiveDocStageAccountDetail,
 } from '@/lib/livedoc/client';
 import { useI18n } from '@/lib/i18n';
 import { authFetch } from '@/lib/kloudSession';
@@ -14,10 +18,12 @@ import {
   isToolbarMobileUserAgent,
   postLivedocRoleToIframe,
 } from '@/lib/useToolbarIsMobile';
+import {
+  LIVEDOC_IFRAME_RELOAD_EVENT,
+  LIVEDOC_IFRAME_SLOW_MS,
+  requestLiveDocIframeReload,
+} from '@/lib/livedoc/iframeReload';
 import styles from '@/styles/LiveDocView.module.css';
-
-/** After this long without onkloudloaded, the loading screen says so and offers a reload. */
-const IFRAME_SLOW_LOAD_MS = 60_000;
 
 /* In-meeting surfaces are always dark (2026-10 redesign); the document itself stays white. */
 const darkStageStyle: React.CSSProperties = {
@@ -52,6 +58,8 @@ interface LiveDocViewProps {
   participantName?: string;
   livedocInstanceId: string | null;
   hostInitError: string | null;
+  /** Host only: start creating the document session again after it failed */
+  onRetryHostInit?: () => void;
   hostInitInProgress: boolean;
   isHost: boolean;
   /** SkyMeet 实时身份：host / colhost / presenter / participant */
@@ -63,6 +71,7 @@ export function LiveDocView({
   participantName,
   livedocInstanceId,
   hostInitError,
+  onRetryHostInit,
   hostInitInProgress,
   isHost,
   livedocRole,
@@ -118,14 +127,23 @@ export function LiveDocView({
   React.useEffect(() => {
     const name = participantName?.trim() || 'Guest';
     let cancelled = false;
+    const epoch = liveDocStageAccountEpoch(meetingRoomName);
+    const applyAccount = (account: LiveDocStageAccount) => {
+      setUserToken(account.token);
+      setIsKloudLogin(account.isKloudLogin);
+      setTokenError(null);
+    };
+    const onReplace = (event: Event) => {
+      const detail = (event as CustomEvent<LiveDocStageAccountDetail>).detail;
+      if (cancelled || detail?.roomName !== meetingRoomName || !detail.account) return;
+      applyAccount(detail.account);
+    };
+    window.addEventListener(LIVEDOC_STAGE_ACCOUNT_EVENT, onReplace);
     setTokenLoading(true);
     setTokenError(null);
     getLiveDocStageAccount(name, meetingRoomName)
       .then((account) => {
-        if (!cancelled) {
-          setUserToken(account.token);
-          setIsKloudLogin(account.isKloudLogin);
-        }
+        if (!cancelled && liveDocStageAccountEpoch(meetingRoomName) === epoch) applyAccount(account);
       })
       .catch((e) => {
         if (!cancelled) {
@@ -140,6 +158,7 @@ export function LiveDocView({
       });
     return () => {
       cancelled = true;
+      window.removeEventListener(LIVEDOC_STAGE_ACCOUNT_EVENT, onReplace);
     };
   }, [participantName, meetingRoomName]);
 
@@ -175,7 +194,7 @@ export function LiveDocView({
     if (!livedocInstanceId || !userToken || tokenLoading || settingsLoading || pluginLoaded || loadSlow) {
       return;
     }
-    const timer = window.setTimeout(() => setLoadSlow(true), IFRAME_SLOW_LOAD_MS);
+    const timer = window.setTimeout(() => setLoadSlow(true), LIVEDOC_IFRAME_SLOW_MS);
     return () => window.clearTimeout(timer);
   }, [livedocInstanceId, userToken, tokenLoading, settingsLoading, pluginLoaded, iframeReloadKey, loadSlow]);
 
@@ -204,12 +223,32 @@ export function LiveDocView({
     setIframeReloadKey((key) => key + 1);
   }, []);
 
+  // 视图遮罩和 Doc AI 弹窗的「重新加载」走同一条：重挂 iframe，再等 60s。
+  React.useEffect(() => {
+    window.addEventListener(LIVEDOC_IFRAME_RELOAD_EVENT, handleManualReload);
+    return () => window.removeEventListener(LIVEDOC_IFRAME_RELOAD_EVENT, handleManualReload);
+  }, [handleManualReload]);
+
   if (isHost && hostInitError) {
     return (
       <div className={styles.container} style={darkStageStyle}>
         <div className={styles.message} role="alert">
-          <p className={styles.messageTitle} style={darkTitleStyle}>{t('livedoc.errorTitle')}</p>
-          <p className={styles.messageDetail} style={darkDetailStyle}>{hostInitError}</p>
+          <p className={styles.messageTitle} style={darkTitleStyle}>{t('livedoc.errorFriendly')}</p>
+          {onRetryHostInit && (
+            <button
+              type="button"
+              className={styles.retryButton}
+              style={retryButtonStyle}
+              onClick={onRetryHostInit}
+            >
+              {t('livedoc.tryAgain')}
+            </button>
+          )}
+          {/* Raw server reply stays available for support, folded away */}
+          <details className={styles.errorDetails}>
+            <summary style={darkDetailStyle}>{t('livedoc.errorDetails')}</summary>
+            <p className={styles.messageDetail} style={darkDetailStyle}>{hostInitError}</p>
+          </details>
         </div>
       </div>
     );
@@ -282,6 +321,7 @@ export function LiveDocView({
         key={`${livedocInstanceId}-${baseUrl}-${iframeReloadKey}`}
         id="sharedIframePlayer"
         title="LiveDoc"
+        data-livedoc-ready={pluginLoaded ? 'true' : undefined}
         src={src}
         className={styles.iframe}
         allow="clipboard-read; clipboard-write;fullscreen *; autoplay *"
@@ -302,7 +342,7 @@ export function LiveDocView({
                   type="button"
                   className={styles.retryButton}
                   style={retryButtonStyle}
-                  onClick={handleManualReload}
+                  onClick={requestLiveDocIframeReload}
                 >
                   {t('livedoc.retry')}
                 </button>

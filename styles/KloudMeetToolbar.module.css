@@ -128,6 +128,9 @@
   row-gap: 8px;
   flex-wrap: wrap;            /* never push Exit off-screen: right zone wraps to a 2nd row */
   justify-content: center;
+  background:
+    radial-gradient(60% 120% at 50% 160%, rgba(70, 76, 246, 0.34), transparent 76%),
+    linear-gradient(180deg, #0b0e28, #05061a);
   box-shadow: 0 -1px 0 var(--km-stage-border, rgba(255, 255, 255, 0.08));
 }
 
@@ -163,7 +166,7 @@
 .zoneDivider {
   width: 1px;
   height: 18px;
-  background: #5f6368;
+  background: #4a5190;
   flex-shrink: 0;
 }
 
@@ -207,8 +210,9 @@
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border-radius: 999px;
-  background: #1c1d22;
+  border-radius: 14px;
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px rgba(136, 146, 255, 0.15), inset 0 1px 0 rgba(172, 184, 255, 0.22);
 }
 
 .actionGroup {
@@ -257,18 +261,50 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font: 500 11px/1.2 var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
-  color: #bdc1c6;
+  color: #bdc3e0;
 }
 
 .actBtnActive,
 .actBtnActive:hover {
-  background: rgba(124, 121, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
 .actBtnActive .actLabel {
   color: var(--km-on-dark-accent, #c9c8ff);
   font-weight: 600;
+}
+
+.actBtnRecording {
+  min-width: 60px;
+}
+
+.actBtnRecording .actLabel {
+  color: #ffb3ad;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* While recording, the Record button's icon is a red stop square */
+.recordStop {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 3px;
+  border-radius: 3px;
+  background: #ff5449;
+}
+
+.recordStopNotes {
+  background: #a8a6ff;
+}
+
+.actBtnRecording:has(.recordStopNotes) .actLabel {
+  color: var(--km-on-dark-accent, #c9c8ff);
+}
+
+.recordStopPaused {
+  background: var(--km-stage-muted, #9aa0a6);
 }
 
 .actBtnHand,
@@ -284,6 +320,39 @@
 .actIcon .countBadge {
   top: -7px;
   right: -12px;
+}
+
+/* WeChat-style unread: red pill with the count, @ when someone mentioned you */
+.chatUnreadBadge {
+  position: absolute;
+  top: -8px;
+  right: -14px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #fa5151;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 0 0 2px var(--km-stage, #17181c);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+
+.chatUnreadAt {
+  font-weight: 800;
+}
+
+.actBtnUnread .actLabel {
+  color: #fa5151;
+  font-weight: 700;
 }
 
 /* Own captions reconnecting (amber) / unavailable (red), on the CC icon */
@@ -374,11 +443,13 @@
   flex-shrink: 0;
 }
 
-/* On: neutral grey, clearly lighter than the track */
+/* On: neutral grey, clearly lighter than the track. Rounded rectangles nested in the
+   14px track (Kloud Glass: controls are rounded rectangles, only avatars are round). */
 .split .roundBtn {
   width: 36px;
   height: 36px;
-  background: #3c4043;
+  border-radius: 11px;
+  background: #2a3064;
   color: #fff;
 }
 
@@ -388,7 +459,7 @@
 }
 
 .split .roundBtn:hover {
-  background: #4a4e53;
+  background: #353d7c;
   color: #fff;
 }
 
@@ -483,7 +554,7 @@
 
 .roundBtnActive,
 .split .roundBtnActive {
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -508,7 +579,7 @@
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: #bdc1c6;
+  color: #bdc3e0;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 0.15s ease, color 0.15s ease;
@@ -561,7 +632,7 @@
   50% { opacity: 0.35; }
 }
 
-/* Exit: red pill with phone icon, separated from the other controls */
+/* Exit: red rounded rectangle with the leave icon, separated from the other controls */
 .exitPill {
   position: relative;
   display: inline-flex;
@@ -572,8 +643,9 @@
   margin-left: 6px;
   padding: 0 20px 0 16px;
   border: 0;
-  border-radius: 999px;
-  background: var(--km-danger, #dc362e);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #e9565b, #dc3f45);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   color: #fff;
   cursor: pointer;
   flex-shrink: 0;
@@ -581,7 +653,7 @@
 }
 
 .exitPill:hover {
-  background: #c5302a;
+  background: linear-gradient(180deg, #dd4a4f, #c9353b);
 }
 
 .exitPill svg {
@@ -602,8 +674,8 @@
   gap: 2px;
   padding: 3px;
   border-radius: 14px;
-  background: #26272d;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px rgba(136, 146, 255, 0.15), inset 0 1px 0 rgba(172, 184, 255, 0.22);
   flex-shrink: 0;
 }
 
@@ -620,7 +692,7 @@
   border: 0;
   border-radius: 11px;
   background: transparent;
-  color: #c4c7cc;
+  color: #c2c7e2;
   font: 600 11px/1.2 var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   white-space: nowrap;
   cursor: pointer;
@@ -641,12 +713,13 @@
 /* The mode everyone is seeing: solid, bright, unmistakable */
 .segActive,
 .seg.segActive {
-  background: #7c79ff;
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
   color: #fff;
 }
 
 .seg.segActive:hover {
-  background: #8b87ff;
+  background: var(--km-night-primary-hover);
 }
 
 /* Attendees see the same switch; modes only the host can pick are greyed out */
@@ -668,8 +741,8 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  border-radius: 13px;
-  color: #c4c7cc;
+  border-radius: 11px;
+  color: #c2c7e2;
 }
 
 .segSplit .segMain {
@@ -769,13 +842,13 @@
   height: 7px;
   border-radius: 50%;
   background: #a5a3ff;
-  box-shadow: 0 0 0 2px #26272d;
+  box-shadow: 0 0 0 2px #1f2026;
   pointer-events: none;
 }
 
 .segActive .segToolDot {
   background: #fff;
-  box-shadow: 0 0 0 2px #7c79ff;
+  box-shadow: 0 0 0 2px #5552d9;
 }
 
 .viewModeMenu.shareToolsMenu {
@@ -786,7 +859,7 @@
   padding: 10px 18px 8px;
   font-size: 12px;
   line-height: 1.45;
-  color: #9aa0a6;
+  color: #9aa1c6;
 }
 
 .viewModeMenuItem:disabled,
@@ -803,7 +876,7 @@
 .viewModeMenuItemHint {
   margin-left: auto;
   font-size: 12px;
-  color: #9aa0a6;
+  color: #9aa1c6;
 }
 
 .spin {
@@ -843,7 +916,7 @@
 
 .iconBtnActive,
 .iconBtnActive:hover {
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -856,7 +929,7 @@
   padding: 0 5px;
   box-sizing: border-box;
   border-radius: 999px;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   color: #fff;
   font-size: 11px;
   font-weight: 800;
@@ -883,11 +956,11 @@
 }
 
 .annotationToggleOn {
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
 }
 
 .annotationToggleOff {
-  background: #80868b;
+  background: #8c92b8;
 }
 
 .annotationToggle svg {
@@ -970,6 +1043,20 @@
   }
 }
 
+/* Tablets (~768–860px): the LiveDoc / WebCam / Screen share switcher goes icon-only like the
+   other actions (each keeps its tooltip and label for screen readers), so Leave stays on the
+   same row instead of wrapping under the bar */
+@media (max-width: 860px) {
+  .segLabel {
+    display: none;
+  }
+
+  .seg {
+    min-width: 40px;
+    height: 40px;
+  }
+}
+
 @media (max-width: 900px) {
   .desktopBar {
     padding: 8px 10px;
@@ -1037,7 +1124,7 @@
 }
 
 .tabBtnActive {
-  background: rgba(94, 92, 230, 0.28) !important;
+  background: rgba(85, 82, 217, 0.28) !important;
   color: var(--km-on-dark-accent, #c9c8ff) !important;
 }
 
@@ -1089,7 +1176,7 @@
 }
 
 .toolbar :global(.lk-device-menu) :global(.lk-media-device-select) [data-lk-active='true'] > :global(.lk-button) {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -1298,7 +1385,7 @@
   bottom: -3px;
   padding: 1px 3px;
   border-radius: 3px;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   color: #fff;
   font-size: 7px;
   font-weight: 700;
@@ -1336,7 +1423,7 @@
 }
 
 .liveDocMenuBadgeOn {
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
 }
 
 .liveDocMenuBadgeOff {
@@ -1377,7 +1464,7 @@
 
 .mobileBtn.active {
   color: var(--km-on-dark-accent, #c9c8ff);
-  background: rgba(94, 92, 230, 0.28);
+  background: rgba(85, 82, 217, 0.28);
 }
 
 /* 移动端：活文档 / Webcam / 屏幕共享合并按钮 */
@@ -1404,7 +1491,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--km-primary, #5e5ce6);
+  background: var(--km-primary, #5552D9);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1478,7 +1565,7 @@
 
 .gallerySegmentOn,
 .gallerySegmentOn:hover {
-  background: #7c79ff;
+  background: #5552d9;
   color: #fff;
 }
 
@@ -1514,7 +1601,7 @@
   width: 34px;
   height: 20px;
   border-radius: 999px;
-  background: #5f6368;
+  background: #4a5190;
   transition: background 0.15s ease;
 }
 
@@ -1531,7 +1618,7 @@
 }
 
 .switchOn {
-  background: #7c79ff;
+  background: #5552d9;
 }
 
 .switchOn::after {
@@ -1581,7 +1668,7 @@
 }
 
 .viewModeMenuItemActive {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -1634,7 +1721,7 @@
 }
 
 .viewModeShareActiveRow {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: var(--km-on-dark-accent, #c9c8ff);
   cursor: default;
   pointer-events: auto;
@@ -1737,13 +1824,14 @@
   position: relative;
 }
 
-.mobileTopBtnBadged .countBadge {
+.mobileTopBtnBadged .countBadge,
+.mobileTopBtnBadged .chatUnreadBadge {
   top: -2px;
   right: -2px;
 }
 
 .mobileTopBtn {
-  background: rgba(46, 48, 54, 0.88);
+  background: rgba(26, 32, 80, 0.88);
   backdrop-filter: blur(10px);
   color: #fff;
   border: none;
@@ -1769,7 +1857,7 @@
 }
 
 .mobileTopBtnChatActive {
-  background: rgba(94, 92, 230, 0.9);
+  background: rgba(85, 82, 217, 0.9);
 }
 
 .mobileTopBtnExit {
@@ -1783,7 +1871,7 @@
 }
 
 .mobileTopBtnInviteActive {
-  background: rgba(94, 92, 230, 0.9);
+  background: rgba(85, 82, 217, 0.9);
 }
 
 /* Bottom Sheet */
@@ -1809,7 +1897,9 @@
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--km-panel, #202126);
+  /* Same card as the desktop toolbar menus: a hint of blue, not the panel's indigo glow */
+  background: var(--km-menu-card);
+  border-top: 1px solid var(--km-menu-border);
   color: var(--km-stage-text, #e8eaed);
   font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
   border-top-left-radius: 20px;
@@ -1830,7 +1920,7 @@
   justify-content: space-between;
   margin-bottom: 12px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--km-menu-line, rgba(255, 255, 255, 0.08));
 }
 .actionSheetTitle {
   font-size: 16px;
@@ -1858,6 +1948,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   min-height: 0;
+  overflow-anchor: none;
 }
 .actionSheetItem {
   display: flex;
@@ -1897,11 +1988,15 @@
   outline-offset: -2px;
 }
 .actionSheetItem.active {
-  background: rgba(139, 135, 255, 0.16);
+  background: rgba(139, 137, 242, 0.16);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 .actionSheetItem.active svg {
   opacity: 1;
+}
+
+.actionSheetItem[data-recording-mode] {
+  width: 100%;
 }
 
 /* Destructive rows (End meeting for everyone / Stop recording) */
@@ -1978,8 +2073,8 @@
 }
 
 .actionSheetItem.active .langBadge {
-  background: rgba(139, 135, 255, 0.2);
-  border-color: rgba(139, 135, 255, 0.35);
+  background: rgba(139, 137, 242, 0.2);
+  border-color: rgba(139, 137, 242, 0.35);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -2041,7 +2136,7 @@
 }
 
 .langFlyoutItemActive {
-  background: rgba(139, 135, 255, 0.2);
+  background: rgba(139, 137, 242, 0.2);
   color: #fff;
 }
 
@@ -2053,8 +2148,8 @@
 }
 
 .langFlyoutItemActive .langBadge {
-  background: rgba(139, 135, 255, 0.22);
-  border-color: rgba(139, 135, 255, 0.4);
+  background: rgba(139, 137, 242, 0.22);
+  border-color: rgba(139, 137, 242, 0.4);
   color: var(--km-on-dark-accent, #c9c8ff);
 }
 
@@ -2091,7 +2186,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  color: #bdc1c6;
+  color: #bdc3e0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2114,6 +2209,85 @@
 .desktopPopupMenuList .actionSheetItem svg {
   width: 20px;
   height: 20px;
+}
+
+/* ============================================
+   Desktop side panel (Chat / People; Doc AI uses the same look in its own module).
+   The stage narrows beside it via --km-dock-w on <html>.
+   ============================================ */
+.dockPanel {
+  position: fixed;
+  right: 16px;
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding: 12px 12px 14px;
+  background: var(--km-panel-surface);
+  color: var(--km-stage-text, #e8eaed);
+  font-family: var(--km-font, 'Plus Jakarta Sans', system-ui, sans-serif);
+  border: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-top-color: rgba(255, 255, 255, 0.13);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 24px 60px -34px rgba(0, 0, 0, 0.8);
+  animation: kmDockIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes kmDockIn {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dockHeader {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 0 0 8px 4px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+}
+
+.dockTitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--km-stage-text, #e8eaed);
+}
+
+.dockHeader .toolbarBubbleClose {
+  margin-left: 0;
+}
+
+.dockBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Popped-out chat: the dock button sits just before the close button */
+.toolbarBubbleClose.dockToggleBtn {
+  margin-left: auto;
+}
+
+.toolbarBubbleClose.toolbarBubbleCloseAfterTool {
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dockPanel {
+    animation: none;
+  }
 }
 
 /* ============================================
@@ -2149,7 +2323,8 @@
 /* Chat / Attendees panels: panel surface, larger radius */
 .toolbarBubblePanel {
   max-height: min(78vh, 520px);
-  background: var(--km-panel, #202126);
+  background: var(--km-panel-surface);
+  border-top-color: rgba(255, 255, 255, 0.13);
   border-radius: 16px;
   padding: 12px 12px 14px;
 }
@@ -2241,14 +2416,16 @@
 }
 
 .toolbarBubbleClose {
+  position: relative;
+  z-index: 4;
   flex-shrink: 0;
   margin-left: auto;
   background: transparent;
   border: none;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
-  color: #bdc1c6;
+  border-radius: 8px;
+  color: #bdc3e0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2266,32 +2443,77 @@
   outline-offset: 1px;
 }
 
-.toolbarBubbleResizeHandle {
+.toolbarBubbleEdge {
   position: absolute;
-  right: 4px;
-  bottom: 4px;
-  width: 18px;
-  height: 18px;
-  border: none;
-  background: transparent;
-  cursor: nwse-resize;
+  z-index: 5;
+  border: 0;
   padding: 0;
+  background: transparent;
+  touch-action: none;
 }
 
-.toolbarBubbleResizeHandle::before {
-  content: "";
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 10px;
-  height: 10px;
-  border-right: 2px solid rgba(255, 255, 255, 0.35);
-  border-bottom: 2px solid rgba(255, 255, 255, 0.35);
-  border-radius: 1px;
+.toolbarBubbleEdgeN {
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
 }
 
-.toolbarBubbleResizeHandle:hover::before {
-  border-color: rgba(255, 255, 255, 0.75);
+.toolbarBubbleEdgeS {
+  bottom: 0;
+  left: 12px;
+  right: 12px;
+  height: 8px;
+  cursor: ns-resize;
+}
+
+.toolbarBubbleEdgeW {
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.toolbarBubbleEdgeE {
+  right: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 8px;
+  cursor: ew-resize;
+}
+
+.toolbarBubbleEdgeNw,
+.toolbarBubbleEdgeNe,
+.toolbarBubbleEdgeSw,
+.toolbarBubbleEdgeSe {
+  width: 14px;
+  height: 14px;
+}
+
+.toolbarBubbleEdgeNw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.toolbarBubbleEdgeNe {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.toolbarBubbleEdgeSw {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.toolbarBubbleEdgeSe {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
 }
 
 .toolbarBubbleList {
@@ -2302,9 +2524,62 @@
   overflow-x: hidden;
   min-height: 0;
   scrollbar-gutter: auto;
+  /* Opening the menu must not anchor the scroll on the last mode (Full Recording). */
+  overflow-anchor: none;
 }
 
 /* Menu rows: 44px, flush, hover tint */
+.moreAccount {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  color: #fff;
+  font-weight: 650;
+  font-size: 16px;
+}
+
+.moreAccountMark {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(139, 137, 242, 0.32);
+  font-size: 13px;
+}
+
+.moreAccountName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.moreAccountBtn {
+  border-bottom: 1px solid var(--km-stage-border, rgba(255, 255, 255, 0.08));
+  border-radius: 0;
+}
+
+/* Phone More sheet: the account row's line spans the sheet; when the list
+   below would open with its own divider (guest menu), drop that one */
+.actionSheet > .moreAccountBtn {
+  width: 100%;
+}
+.actionSheet > .moreAccount + .actionSheetList > .menuDivider:first-child,
+.actionSheet > .moreAccountBtn + .actionSheetList > .menuDivider:first-child {
+  display: none;
+}
+
+.toolbarBubble .moreAccount,
+.toolbarBubble .moreAccountBtn {
+  min-height: 48px;
+  padding: 8px 18px;
+  font-size: 14px;
+}
+
 .toolbarBubbleList .actionSheetItem {
   min-height: 44px;
   padding: 0 18px;
@@ -2320,6 +2595,46 @@
 .toolbarBubbleList .actionSheetItem svg {
   width: 20px;
   height: 20px;
+}
+
+/* Toolbar menus (More, mic, camera, views): a dark card with only a hint of the toolbar's
+   blue, not a saturated navy one. Hover and selected rows stay neutral; selection shows in the text. */
+.toolbarBubble:not(.toolbarBubblePanel),
+.desktopPopupMenu {
+  background: var(--km-menu-card);
+  border: 1px solid var(--km-menu-border);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 16px 40px -12px rgba(0, 0, 0, 0.7);
+}
+.toolbarBubble:not(.toolbarBubblePanel) .menuDivider,
+.desktopPopupMenu .menuDivider {
+  background: var(--km-menu-line);
+}
+.toolbarBubble:not(.toolbarBubblePanel) .moreAccountBtn {
+  border-bottom-color: var(--km-menu-line);
+}
+.actionSheet .menuDivider,
+.actionSheet > .moreAccountBtn {
+  border-color: var(--km-menu-line);
+}
+.actionSheet .menuDivider {
+  background: var(--km-menu-line);
+}
+.actionSheetList .actionSheetItem.active {
+  background: rgba(255, 255, 255, 0.07);
+}
+.toolbarBubbleList .actionSheetItem:hover,
+.desktopPopupMenuList .actionSheetItem:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+.toolbarBubbleList .actionSheetItem.active,
+.desktopPopupMenuList .actionSheetItem.active {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--km-on-dark-accent, #c9c8ff);
+}
+.toolbarBubbleList .actionSheetItem.active .langBadge,
+.desktopPopupMenuList .actionSheetItem.active .langBadge {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 @media (max-width: 768px) {
@@ -2380,6 +2695,7 @@
 .inviteDropdownItem {
   display: flex;
   align-items: center;
+  gap: 14px;
   width: 100%;
   min-height: 44px;
   padding: 0 18px;
@@ -2395,6 +2711,14 @@
   transition: background 0.15s;
   white-space: nowrap;
   box-sizing: border-box;
+}
+
+.inviteDropdownItem svg {
+  /* Same icon size and weight as the More menu rows */
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  opacity: 0.85;
 }
 
 .inviteDropdownItem:hover {
@@ -2424,4 +2748,14 @@
   .controlBtnMutedByHost {
     animation: none;
   }
+}
+
+.desktopBar .viewSwitch .seg[data-share-hint][data-tip]:is(:hover, :focus-visible)::after {
+  display: block;
+  width: min(260px, 40vw);
+  white-space: normal;
+  text-align: start;
+  text-wrap: pretty;
+  line-height: 1.45;
+  padding: 10px 12px;
 }

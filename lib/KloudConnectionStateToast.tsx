@@ -15,7 +15,7 @@ export function KloudConnectionStateToast() {
         : null;
   if (!label) return null;
   return (
-    <Toast className="lk-toast-connection-state">
+    <Toast className="lk-toast-connection-state" style={{ zIndex: 60 }}>
       <SpinnerIcon className="lk-spinner" /> {label}
     </Toast>
   );

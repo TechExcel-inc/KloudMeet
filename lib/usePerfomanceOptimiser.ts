@@ -1,5 +1,6 @@
 import {
   Room,
+  Track,
   ParticipantEvent,
   RoomEvent,
   RemoteTrack,
@@ -42,7 +43,9 @@ export function useLowCPUOptimizer(room: Room, options: Partial<LowCPUOptimizerO
       if (opts.reduceSubscriberVideoQuality) {
         room.remoteParticipants.forEach((participant) => {
           participant.videoTrackPublications.forEach((publication) => {
-            publication.setVideoQuality(VideoQuality.LOW);
+            if (publication.source === Track.Source.Camera && publication.isSubscribed) {
+              publication.setVideoQuality(VideoQuality.LOW);
+            }
           });
         });
       }
@@ -56,7 +59,7 @@ export function useLowCPUOptimizer(room: Room, options: Partial<LowCPUOptimizerO
 
   React.useEffect(() => {
     const lowerQuality = (_: RemoteTrack, publication: RemoteTrackPublication) => {
-      publication.setVideoQuality(VideoQuality.LOW);
+      if (publication.source === Track.Source.Camera) publication.setVideoQuality(VideoQuality.LOW);
     };
     if (lowPowerMode && opts.reduceSubscriberVideoQuality) {
       room.on(RoomEvent.TrackSubscribed, lowerQuality);

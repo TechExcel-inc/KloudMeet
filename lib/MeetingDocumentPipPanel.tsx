@@ -8,6 +8,7 @@ import type { KloudTileMediaRestrictionProps } from '@/app/rooms/[roomName]/room
 import { getDesktopMiniWindow } from '@/lib/documentPipSupport';
 import { getInitials } from '@/lib/getInitials';
 import { shownRemoteParticipants } from '@/lib/participantReady';
+import { orderSmartCam } from '@/lib/smartCamOrder';
 import styles from '@/styles/MeetingDocumentPip.module.css';
 
 export interface MeetingDocumentPipLabels {
@@ -17,6 +18,9 @@ export interface MeetingDocumentPipLabels {
   turnOnCam: string;
   leave: string;
   endForEveryone: string;
+  /** Folded Smart Webcam menu only */
+  leaveFolded: string;
+  endFolded: string;
   meeting: string;
   you: string;
   minimize: string;
@@ -77,7 +81,8 @@ export interface MeetingDocumentPipPanelProps {
 
 export const PIP_EXPANDED_W = 240;
 export const PIP_EXPANDED_H = 420;
-export const PIP_MINIMIZED_H = 59.2;
+/** Chrome's smallest PiP content height (requests below are raised to 52) */
+export const PIP_MINIMIZED_H = 52;
 const HERO_ROWS = 2;
 const HERO_GAP = 6;
 const HERO_MIN = 64;
@@ -90,17 +95,58 @@ const COMPACT_MIN = 48;
 const COMPACT_COLS_MIN = 4;
 const COMPACT_COLS_MAX = 8;
 const COLLAPSED_MAX = 5;
+/** Quiet this long before a speaker leaves the spot behind the host. */
+const SPEAK_HOLD_MS = 1600;
 /** Avatar tones in the pill (.tone0–5), the same calm set as the replay page */
 const AVATAR_TONES = 6;
-const AVATAR_SIZE = 30;
-const AVATAR_STEP = 22;
+const AVATAR_SIZE = 26;
+const AVATAR_STEP = 19;
 const PILL_PAD_X = 8;
 const PILL_PAD_Y = 6;
 const PILL_GAP = 6;
 const CHEVRON_SIZE = 24;
 const PREVIEW_GAP = 8;
 const PREVIEW_PAD = 6;
-const MINI_HOVER_W = 60;
+
+const pipStroke = {
+  fill: 'none' as const,
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true as const,
+};
+
+/** 关闭：保留开启图标，斜线先压一条底色缝，再画红色 */
+function PipOffSlash() {
+  return (
+    <>
+      <path className={styles.offSlashGap} d="M4.5 4.5 19.5 19.5" />
+      <path className={styles.offSlash} d="M4.5 4.5 19.5 19.5" />
+    </>
+  );
+}
+
+function PipMicIcon({ off, size }: { off: boolean; size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...pipStroke}>
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <path d="M12 18v3" />
+      {off ? <PipOffSlash /> : null}
+    </svg>
+  );
+}
+
+function PipCamIcon({ off, size }: { off: boolean; size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} {...pipStroke}>
+      <rect x="3" y="6" width="12" height="12" rx="3" />
+      <path d="M15 10.2 21 7v10l-6-3.2z" />
+      {off ? <PipOffSlash /> : null}
+    </svg>
+  );
+}
 
 type RosterRow = {
   id: string;
@@ -285,78 +331,25 @@ function pillEntries(
   return [...shown.slice(0, max - 1), sharer];
 }
 
+/** Keeps the roster order: the first rows stay large, the rest go to the small grid. */
 function splitRoster(
   room: Room,
   entries: { id: string; name: string }[],
-  hostIdentity: string,
-  cohostIdentities: string[],
   heroCap: number,
 ): { heroes: RosterRow[]; rest: RosterRow[] } {
   const resolve = (id: string): Participant | undefined =>
     id === 'local' ? room.localParticipant : room.remoteParticipants.get(id);
 
-  const identityFor = (id: string) => (id === 'local' ? room.localParticipant.identity : id);
-
-  const hasVideo = (p: Participant) => {
-    const camPub = p.getTrackPublication(Track.Source.Camera);
-    return !!(camPub?.track && !camPub.isMuted);
-  };
-
-  const micLive = (p: Participant) => {
-    const micPub = p.getTrackPublication(Track.Source.Microphone);
-    return !!(micPub?.track && !micPub.isMuted);
-  };
-
-  const roleRank = (identity: string) => {
-    if (identity === hostIdentity) return 0;
-    if (cohostIdentities.includes(identity)) return 1;
-    return 2;
-  };
-
   const rows = entries
     .map((e) => {
       const participant = resolve(e.id);
       if (!participant) return null;
-      return {
-        id: e.id,
-        name: e.name,
-        participant,
-        identity: identityFor(e.id),
-        joinedAt: participant.joinedAt?.getTime() ?? 0,
-        hasVideo: hasVideo(participant),
-        micLive: micLive(participant),
-      };
+      return { id: e.id, name: e.name, participant };
     })
-    .filter((r): r is NonNullable<typeof r> => r !== null);
+    .filter((r): r is RosterRow => r !== null);
 
-  const byJoin = (a: (typeof rows)[0], b: (typeof rows)[0]) => a.joinedAt - b.joinedAt;
-
-  const heroTier = (r: (typeof rows)[0]): number => {
-    if (r.micLive && r.hasVideo) return 0;
-    if (r.hasVideo && !r.micLive) return 1;
-    if (r.micLive && !r.hasVideo) return 2;
-    return 3;
-  };
-
-  const sortedForHero = [...rows].sort((a, b) => {
-    const ta = heroTier(a);
-    const tb = heroTier(b);
-    if (ta !== tb) return ta - tb;
-    const poolSize = rows.filter((x) => heroTier(x) === ta).length;
-    if (poolSize > heroCap) {
-      const rr = roleRank(a.identity) - roleRank(b.identity);
-      if (rr !== 0) return rr;
-    }
-    return byJoin(a, b);
-  });
-
-  const hero = sortedForHero.slice(0, Math.max(1, heroCap));
-  const used = new Set(hero.map((r) => r.id));
-  const rest = rows.filter((r) => !used.has(r.id)).sort(byJoin);
-  return {
-    heroes: hero.map(({ id, name, participant }) => ({ id, name, participant })),
-    rest: rest.map(({ id, name, participant }) => ({ id, name, participant })),
-  };
+  const hero = rows.slice(0, Math.max(1, heroCap));
+  return { heroes: hero, rest: rows.slice(hero.length) };
 }
 
 export function MeetingDocumentPipPanel({
@@ -433,6 +426,66 @@ export function MeetingDocumentPipPanel({
       }
     };
   }, [room]);
+
+  // Move up the moment someone speaks. LiveKit's speaking flag flickers, so they stay behind
+  // the host until 1.6 seconds of silence, then go back.
+  const [forwardIds, setForwardIds] = React.useState<ReadonlySet<string>>(() => new Set());
+  const forwardRef = React.useRef(forwardIds);
+  forwardRef.current = forwardIds;
+  const quietTimers = React.useRef<Map<string, number>>(new Map());
+
+  React.useEffect(() => {
+    const liveIds = () => {
+      const ids = new Set<string>();
+      if (room.localParticipant.isSpeaking) ids.add('local');
+      for (const p of shownRemoteParticipants(room.remoteParticipants.values())) {
+        if (p.isSpeaking) ids.add(p.identity);
+      }
+      return ids;
+    };
+    const stillSpeaking = (id: string) =>
+      id === 'local' ? room.localParticipant.isSpeaking : room.remoteParticipants.get(id)?.isSpeaking === true;
+    const release = (id: string) => {
+      quietTimers.current.delete(id);
+      if (stillSpeaking(id)) return;
+      const cur = forwardRef.current;
+      if (!cur.has(id)) return;
+      const copy = new Set(cur);
+      copy.delete(id);
+      forwardRef.current = copy;
+      setForwardIds(copy);
+    };
+    const sync = () => {
+      const live = liveIds();
+      const timers = quietTimers.current;
+      const prev = forwardRef.current;
+      const next = new Set(prev);
+      for (const id of live) {
+        const timer = timers.get(id);
+        if (timer !== undefined) {
+          pipWindow.clearTimeout(timer);
+          timers.delete(id);
+        }
+        next.add(id);
+      }
+      const changed = next.size !== prev.size || [...next].some((id) => !prev.has(id));
+      if (changed) {
+        forwardRef.current = next;
+        setForwardIds(next);
+      }
+      for (const id of next) {
+        if (live.has(id) || timers.has(id)) continue;
+        timers.set(id, pipWindow.setTimeout(() => release(id), SPEAK_HOLD_MS));
+      }
+    };
+    sync();
+    room.on(RoomEvent.ActiveSpeakersChanged, sync);
+    return () => {
+      room.off(RoomEvent.ActiveSpeakersChanged, sync);
+      for (const timer of quietTimers.current.values()) pipWindow.clearTimeout(timer);
+      quietTimers.current.clear();
+    };
+  }, [room, pipWindow]);
 
   React.useEffect(() => {
     if (minimized) return;
@@ -535,14 +588,35 @@ export function MeetingDocumentPipPanel({
   };
 
   const sortedEntries = React.useMemo(() => {
-    return [
-      { id: 'local', name: room.localParticipant.name || localName || labels.you },
+    const local = room.localParticipant;
+    const seats = [
+      {
+        id: 'local',
+        name: local.name || localName || labels.you,
+        identity: local.identity,
+        joinedAt: local.joinedAt?.getTime() ?? 0,
+        speaking: forwardIds.has('local'),
+      },
       ...shownRemoteParticipants(room.remoteParticipants.values()).map((p) => ({
         id: p.identity,
         name: p.name || p.identity || labels.you,
+        identity: p.identity,
+        joinedAt: p.joinedAt?.getTime() ?? 0,
+        speaking: forwardIds.has(p.identity),
       })),
     ];
-  }, [room, localName, labels.you, rosterTick]);
+    return orderSmartCam(seats, mediaRestrictions.hostIdentity, mediaRestrictions.cohostIdentities).map(
+      ({ id, name }) => ({ id, name }),
+    );
+  }, [
+    room,
+    localName,
+    labels.you,
+    rosterTick,
+    forwardIds,
+    mediaRestrictions.hostIdentity,
+    mediaRestrictions.cohostIdentities,
+  ]);
 
   const share = React.useMemo(() => findShare(room), [room, rosterTick]);
   const alone = sortedEntries.length === 1 && !share;
@@ -581,14 +655,8 @@ export function MeetingDocumentPipPanel({
 
   const { heroes, rest } = React.useMemo(
     () =>
-      splitRoster(
-        room,
-        sortedEntries,
-        mediaRestrictions.hostIdentity,
-        mediaRestrictions.cohostIdentities,
-        heroCap,
-      ),
-    [room, sortedEntries, mediaRestrictions.hostIdentity, mediaRestrictions.cohostIdentities, heroCap],
+      splitRoster(room, sortedEntries, heroCap),
+    [room, sortedEntries, heroCap],
   );
 
   const handleMinimize = () => {
@@ -668,12 +736,16 @@ export function MeetingDocumentPipPanel({
   const previewOpen = Boolean(previewRow && previewParticipant);
   const isSharer = (id: string) => Boolean(share && share.rosterId === id);
   const collapsed = pillEntries(sortedEntries, share ? share.rosterId : null, COLLAPSED_MAX);
-  // A tone per person in join order, as on the replay page: neighbours differ, and nobody's tone
-  // changes when the sharer moves to the front
-  const avatarToneById = React.useMemo(
-    () => new Map(sortedEntries.map((e, i) => [e.id, i % AVATAR_TONES])),
-    [sortedEntries],
-  );
+  // A tone per person in join order, so a speaker moving up does not recolor anyone
+  const avatarToneById = React.useMemo(() => {
+    const byJoin = sortedEntries
+      .map((e) => {
+        const p = e.id === 'local' ? room.localParticipant : room.remoteParticipants.get(e.id);
+        return { id: e.id, joinedAt: p?.joinedAt?.getTime() ?? 0 };
+      })
+      .sort((a, b) => a.joinedAt - b.joinedAt);
+    return new Map(byJoin.map((e, i) => [e.id, i % AVATAR_TONES]));
+  }, [room, sortedEntries]);
   const backToTab = (e?: React.SyntheticEvent) => {
     e?.stopPropagation();
     focusOpener(pipWindow);
@@ -728,39 +800,21 @@ export function MeetingDocumentPipPanel({
       <>
         <button
           type="button"
-          className={`${styles.controlBtn} ${micEnabled ? '' : styles.controlOff}`}
+          className={styles.controlBtn}
           onClick={onToggleMic}
           aria-label={micEnabled ? labels.muteMic : labels.unmuteMic}
           title={micEnabled ? labels.muteMic : labels.unmuteMic}
         >
-          {micEnabled ? (
-            <svg viewBox="0 0 24 24" width={icon} height={icon} fill="currentColor">
-              <path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 0014 0h-2z" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" width={icon} height={icon} fill="currentColor">
-              <path d="M12 14a3 3 0 003-3V5a3 3 0 00-6 0v6a3 3 0 003 3zm5-3a5 5 0 01-10 0H5a7 7 0 0014 0h-2z" />
-              <path d="M4 4l16 16" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
-            </svg>
-          )}
+          <PipMicIcon off={!micEnabled} size={icon} />
         </button>
         <button
           type="button"
-          className={`${styles.controlBtn} ${camEnabled ? '' : styles.controlOff}`}
+          className={styles.controlBtn}
           onClick={onToggleCam}
           aria-label={camEnabled ? labels.turnOffCam : labels.turnOnCam}
           title={camEnabled ? labels.turnOffCam : labels.turnOnCam}
         >
-          {camEnabled ? (
-            <svg viewBox="0 0 24 24" width={icon} height={icon} fill="currentColor">
-              <path d="M17 10.5V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-3.5l4 4v-11l-4 4z" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" width={icon} height={icon} fill="currentColor">
-              <path d="M17 10.5V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-3.5l4 4v-11l-4 4z" />
-              <path d="M3 3l18 18" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" />
-            </svg>
-          )}
+          <PipCamIcon off={!camEnabled} size={icon} />
         </button>
         <button
           type="button"
@@ -773,24 +827,22 @@ export function MeetingDocumentPipPanel({
             <path d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" />
           </svg>
         </button>
-        {compact ? null : (
-          <div ref={shareWrapRef} className={styles.shareWrap}>
-            <button
-              type="button"
-              className={`${styles.controlBtn}${
-                shareActive ? ` ${styles.shareBtnOn}` : shareConflict ? ` ${styles.shareBtnConflict}` : ''
-              }`}
-              onClick={handleShareClick}
-              aria-label={shareLabel}
-              title={shareLabel}
-            >
-              {shareConflict ? <span className={styles.shareConflictDot} /> : null}
-              <svg viewBox="0 0 24 24" width={icon} height={icon} fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-              </svg>
-            </button>
-          </div>
-        )}
+        <div ref={shareWrapRef} className={styles.shareWrap}>
+          <button
+            type="button"
+            className={`${styles.controlBtn}${
+              shareActive ? ` ${styles.shareBtnOn}` : shareConflict ? ` ${styles.shareBtnConflict}` : ''
+            }`}
+            onClick={handleShareClick}
+            aria-label={shareLabel}
+            title={shareLabel}
+          >
+            {shareConflict ? <span className={styles.shareConflictDot} /> : null}
+            <svg viewBox="0 0 24 24" width={icon} height={icon} fill="none" stroke="currentColor" strokeWidth="1.5">
+              <path d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+            </svg>
+          </button>
+        </div>
         <button
           type="button"
           className={styles.controlBtn}
@@ -859,7 +911,7 @@ export function MeetingDocumentPipPanel({
           {exitMenuOpen && canEndForAll ? (
             <div ref={leaveMenuInlineRef} className={styles.leaveMenuInline} role="menu">
               <button type="button" className={styles.exitMenuItem} role="menuitem" onClick={onLeave}>
-                {labels.leave}
+                {labels.leaveFolded}
               </button>
               <button
                 type="button"
@@ -867,11 +919,12 @@ export function MeetingDocumentPipPanel({
                 role="menuitem"
                 onClick={() => onEndForAll?.()}
               >
-                {labels.endForEveryone}
+                {labels.endFolded}
               </button>
             </div>
           ) : null}
-          <div className={styles.pill}>
+          {/* In the browser's mini window the window is the frame; only the desktop app's see-through window needs the pill's own. */}
+          <div className={`${styles.pill}${getDesktopMiniWindow() ? '' : ` ${styles.pillFlush}`}`}>
             {showMiniControls ? (
               renderControls(true)
             ) : (
@@ -881,7 +934,8 @@ export function MeetingDocumentPipPanel({
                     e.id === 'local' ? room.localParticipant : room.remoteParticipants.get(e.id);
                   const z = { zIndex: COLLAPSED_MAX - i + 1 };
                   const personClass = `${styles.pillPerson} ${styles[`tone${avatarToneById.get(e.id) ?? 0}`]}`;
-                  const mark = isSharer(e.id);
+                  // The share thumbnail already says who is sharing; the avatar badge only shows without it.
+                  const mark = isSharer(e.id) && !shareVideo;
                   if (!participant) {
                     return (
                       <div key={e.id} className={personClass} style={z}>
@@ -955,38 +1009,26 @@ export function MeetingDocumentPipPanel({
               />
             ) : null}
             <div className={styles.hoverCluster}>
-              {/* The controls are out already: no hover area or settings button over them */}
-              {minimizeLocked ? null : (
-                <>
-                  <div
-                    className={styles.hoverHit}
-                    style={{ width: MINI_HOVER_W }}
-                    onClick={hidePreview}
-                  />
-                  <button
-                    type="button"
-                    className={styles.miniSettings}
-                    onMouseEnter={() => setMiniControls(true)}
-                    aria-label={labels.settings}
-                    title={labels.settings}
-                  >
-                    <svg
-                      viewBox="0 0 24 24"
-                      width="14"
-                      height="14"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <circle cx="12" cy="12" r="3" />
-                      <path d="M19.4 15a1.7 1.7 0 00.34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 00-1.88-.34 1.7 1.7 0 00-1.04 1.56V20.3h-3v-.08a1.7 1.7 0 00-1.04-1.56 1.7 1.7 0 00-1.88.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 007 15a1.7 1.7 0 00-1.56-1.04H5.3v-3h.14A1.7 1.7 0 007 9a1.7 1.7 0 00-.34-1.88l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0010.66 5a1.7 1.7 0 001.04-1.56V3.3h3v.14A1.7 1.7 0 0015.74 5a1.7 1.7 0 001.88-.34l.06-.06 2.12 2.12-.06.06A1.7 1.7 0 0019.4 9a1.7 1.7 0 001.56 1.04h.04v3h-.04A1.7 1.7 0 0019.4 15z" />
-                    </svg>
-                  </button>
-                </>
+              {showMiniControls ? null : (
+                <button
+                  type="button"
+                  className={styles.pillMic}
+                  onMouseEnter={() => {
+                    if (!minimizeLocked) setMiniControls(true);
+                  }}
+                  onClick={onToggleMic}
+                  aria-label={micEnabled ? labels.muteMic : labels.unmuteMic}
+                  title={micEnabled ? labels.muteMic : labels.unmuteMic}
+                >
+                  <PipMicIcon off={!micEnabled} size={14} />
+                </button>
               )}
               <button
                 type="button"
                 className={styles.chevron}
+                onMouseEnter={() => {
+                  if (!minimizeLocked) setMiniControls(true);
+                }}
                 onClick={handleMinimize}
                 disabled={minimizeLocked}
                 aria-label={minimizeLocked ? labels.restoreLocked : labels.restore}

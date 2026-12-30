@@ -1,10 +1,11 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { resolvePersonalRoomIdForSave } from '@/lib/personalRoom';
 import { parseAccessLevel } from '@/lib/meetingAccess';
-import { resolveMemberAccountId } from '@/lib/peerTimeCompany';
+import { meetingTeamId } from '@/lib/meetingTeam.server';
 import { normalizeEmail } from '@/lib/authPolicy';
 import { signInMethodsOf } from '@/lib/accountLinking';
+import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
 async function getAuthMember(request: NextRequest) {
   const authHeader = request.headers.get('authorization');
@@ -18,26 +19,36 @@ async function getAuthMember(request: NextRequest) {
   return session.teamMember;
 }
 
+/** A job title as kept: one line, at most 40 characters; empty means none. */
+function cleanJobTitle(value: string): string | null {
+  const title = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+  return title || null;
+}
+
 export async function GET(request: NextRequest) {
+  return runWithLocale(request, async () => {
   try {
     const member = await getAuthMember(request);
-    if (!member) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!member) return apiJson({ error: 'Unauthorized' }, { status: 401 });
     
     const { passwordHash, calendarFeedToken, googleId, kloudUserId, ...safeMember } = member;
-    return NextResponse.json({ ...safeMember, signInMethods: signInMethodsOf(member) });
+    return apiJson({ ...safeMember, signInMethods: signInMethodsOf(member) });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiJson({ error: 'Internal Server Error' }, { status: 500 });
   }
+
+  });
 }
 
 export async function PUT(request: NextRequest) {
+  return runWithLocale(request, async () => {
   try {
     const member = await getAuthMember(request);
-    if (!member) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!member) return apiJson({ error: 'Unauthorized' }, { status: 401 });
 
     const body = await request.json();
-    const { firstName, middleName, lastName, biography, personalRoomId, phone, email, avatarUrl } = body;
+    const { firstName, middleName, lastName, biography, jobTitle, personalRoomId, phone, email, avatarUrl } = body;
 
     // Meeting settings → default access for new meetings; null clears it (= Public)
     let defaultMeetingAccessToSave: string | null | undefined = undefined;
@@ -47,10 +58,10 @@ export async function PUT(request: NextRequest) {
       } else {
         const level = parseAccessLevel(body.defaultMeetingAccess);
         if (!level) {
-          return NextResponse.json({ error: 'Invalid access level', code: 'ACCESS_LEVEL_INVALID' }, { status: 400 });
+          return apiJson({ error: 'Invalid access level', code: 'ACCESS_LEVEL_INVALID' }, { status: 400 });
         }
-        if (level === 'PRIVATE' && !(await resolveMemberAccountId(member.id))) {
-          return NextResponse.json(
+        if (level === 'PRIVATE' && !(await meetingTeamId(member.id))) {
+          return apiJson(
             { error: 'Private meetings need a company account', code: 'NEEDS_COMPANY' },
             { status: 400 },
           );
@@ -61,7 +72,7 @@ export async function PUT(request: NextRequest) {
 
     // Meeting settings → design links (Figma) in the meetings this person hosts
     if (body.designLinksEnabled !== undefined && typeof body.designLinksEnabled !== 'boolean') {
-      return NextResponse.json({ error: 'Invalid design links setting', code: 'DESIGN_LINKS_INVALID' }, { status: 400 });
+      return apiJson({ error: 'Invalid design links setting', code: 'DESIGN_LINKS_INVALID' }, { status: 400 });
     }
     const designLinksEnabledToSave: boolean | undefined = body.designLinksEnabled;
 
@@ -72,14 +83,14 @@ export async function PUT(request: NextRequest) {
         personalRoomIdToSave = null;
       } else {
         if (!/^(?=.*[a-zA-Z])[a-zA-Z0-9]{3,12}$/.test(personalRoomId)) {
-          return NextResponse.json(
+          return apiJson(
             { error: 'Room ID must be 3-12 letters and digits with at least one letter', code: 'PERSONAL_ROOM_ID_INVALID' },
             { status: 400 },
           );
         }
         const resolved = await resolvePersonalRoomIdForSave(personalRoomId, member.id);
         if (!resolved.ok) {
-          return NextResponse.json(
+          return apiJson(
             { error: 'This Room ID is already taken.', code: 'PERSONAL_ROOM_ID_TAKEN' },
             { status: 400 },
           );
@@ -93,13 +104,13 @@ export async function PUT(request: NextRequest) {
     if (email !== undefined && email !== null && email !== '') {
       const normalized = normalizeEmail(email);
       if (!normalized) {
-        return NextResponse.json(
+        return apiJson(
           { error: 'Invalid email format', code: 'EMAIL_INVALID' },
           { status: 400 },
         );
       }
       if (normalized !== (member.email ?? '').toLowerCase()) {
-        return NextResponse.json(
+        return apiJson(
           { error: 'Confirm the new email with a code first.', code: 'EMAIL_NEEDS_CODE' },
           { status: 400 },
         );
@@ -109,7 +120,7 @@ export async function PUT(request: NextRequest) {
     // Validate phone if provided
     if (phone !== undefined && phone !== '') {
       if (!/^[+]?[\d\s()-]{6,20}$/.test(phone)) {
-        return NextResponse.json(
+        return apiJson(
           { error: 'Invalid phone format', code: 'PHONE_INVALID' },
           { status: 400 },
         );
@@ -128,6 +139,7 @@ export async function PUT(request: NextRequest) {
         lastName: lastName !== undefined ? lastName : undefined,
         fullName,
         biography: biography !== undefined ? biography : undefined,
+        jobTitle: typeof jobTitle === 'string' ? cleanJobTitle(jobTitle) : jobTitle === null ? null : undefined,
         personalRoomId: personalRoomIdToSave,
         phone: phone !== undefined ? (phone || null) : undefined,
         avatarUrl: avatarUrl !== undefined ? (avatarUrl || null) : undefined,
@@ -138,9 +150,11 @@ export async function PUT(request: NextRequest) {
     });
 
     const { passwordHash, calendarFeedToken, googleId, kloudUserId, ...safeMember } = updated;
-    return NextResponse.json({ ...safeMember, signInMethods: signInMethodsOf(updated) });
+    return apiJson({ ...safeMember, signInMethods: signInMethodsOf(updated) });
   } catch (error) {
     console.error(error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return apiJson({ error: 'Internal Server Error' }, { status: 500 });
   }
+
+  });
 }

@@ -1,17 +1,18 @@
 'use client';
 
-/**
- * Company settings, for a company's owners and admins. First section, Camera backgrounds: images
- * everyone in the company can use (shown first in their background picker), the background members
- * start with, and whether they may also use the built-in scenes and their own images. Every change
- * saves at once; the server checks who may make it.
- */
+/** Team and Kloud are available to members. Backgrounds and AI Play require company admin access. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { X } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { authFetch, getKloudSessionBearer } from '@/lib/kloudSession';
 import { AddBackgroundError, prepareBackgroundImage, type AddBackgroundProblem } from '@/lib/customBackgrounds';
 import { refreshCompanyBackgrounds } from '@/lib/companyBackgrounds';
+import { TeamSettingsPanel } from '@/lib/settings/TeamSettingsPanel';
+import { KloudIntegrationPanel } from '@/lib/settings/KloudIntegrationPanel';
+import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
+import { useIsInternalStaff } from '@/lib/useIsAccountAdmin';
+import { CompanyPlaySection } from './CompanyPlaySection';
 import css from '@/styles/Billing.module.css';
 import cs from '@/styles/CompanySettings.module.css';
 
@@ -45,6 +46,16 @@ type State =
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null;
 
+const companySections = [
+  { id: 'backgrounds', label: 'company.nav.backgrounds' },
+  { id: 'ai-play', label: 'company.nav.play' },
+] as const;
+const memberSections = [
+  { id: 'team', label: 'team.title' },
+  { id: 'kloud', label: 'settings.kloudIntegration' },
+] as const;
+const sections = [...companySections, ...memberSections];
+
 const API = '/api/account/company/backgrounds';
 
 const UPLOAD_PROBLEM_KEY: Record<AddBackgroundProblem | 'server', string> = {
@@ -57,8 +68,9 @@ const UPLOAD_PROBLEM_KEY: Record<AddBackgroundProblem | 'server', string> = {
 };
 
 /* Follow the theme chosen on the home page (pre-meeting pages share html[data-theme]). */
-function useStoredTheme() {
+function useStoredTheme(standalone: boolean) {
   useEffect(() => {
+    if (!standalone) return;
     const root = document.documentElement;
     if (root.hasAttribute('data-theme')) return;
     try {
@@ -67,7 +79,7 @@ function useStoredTheme() {
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [standalone]);
 }
 
 function fileTitle(file: File): string {
@@ -94,6 +106,7 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') {
+          e.preventDefault();
           setDraft(value);
           requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
         }
@@ -102,7 +115,19 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
   );
 }
 
-export function CompanyPageClient() {
+export function CompanyPageClient({ onClose, initialTab, inMeeting = false }: {
+  onClose?: () => void;
+  initialTab?: (typeof sections)[number]['id'];
+  inMeeting?: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const modal = !!onClose;
+  useEffect(() => {
+    const el = dialog.current;
+    if (!el) return;
+    el.showModal();
+    return () => el.close();
+  }, []);
   const { t } = useI18n();
   const [state, setState] = useState<State>({ status: 'loading' });
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -111,8 +136,21 @@ export function CompanyPageClient() {
   const [notice, setNotice] = useState<Notice>(null);
   const [confirm, setConfirm] = useState<Background | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [selected, setSelected] = useState<string>(initialTab ?? '');
+  const [systemOpen, setSystemOpen] = useState(false);
+  const staff = useIsInternalStaff();
+  const memberOnly = state.status === 'forbidden';
+  const tab = sections.find(section => section.id === selected)?.id ?? (memberOnly ? 'team' : 'backgrounds');
 
-  useStoredTheme();
+  useStoredTheme(!modal);
+
+  useEffect(() => {
+    if (modal) return;
+    const read = () => setSelected(window.location.hash.slice(1));
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, [modal]);
 
   const load = useCallback(async (id: number | null) => {
     if (!getKloudSessionBearer()) {
@@ -199,27 +237,67 @@ export function CompanyPageClient() {
     }
   };
 
-  const shell = (content: React.ReactNode) => (
-    <div className={css.page}>
-      <header className={css.header}>
-        <Link href="/" className={css.iconBtn} aria-label={t('billing.back')} title={t('billing.back')}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </Link>
-        <h1 className={css.headerTitle}>{t('company.pageTitle')}</h1>
-        <span className={css.spacer} />
-      </header>
-      <div className={css.layout}>
-        <nav className={css.sideNav} aria-label={t('company.pageTitle')}>
-          <span className={`${css.navItem} ${css.navItemActive}`} aria-current="page">
-            {t('company.nav.backgrounds')}
-          </span>
-        </nav>
-        <main className={css.main}>{content}</main>
+  const navLink = ({ id, label }: (typeof sections)[number]) => {
+    const className = `${css.navItem} ${tab === id ? css.navItemActive : ''}`;
+    return modal ? (
+      <button key={id} type="button" className={className} aria-pressed={tab === id}
+        onClick={() => { setSelected(id); setNotice(null); }}>
+        {t(label)}
+      </button>
+    ) : (
+      <a key={id} href={`#${id}`} className={className} aria-current={tab === id ? 'page' : undefined}>
+        {t(label)}
+      </a>
+    );
+  };
+
+  const shell = (content: React.ReactNode) => {
+    const frame = (
+      <div className={modal ? `${css.page} ${cs.modalPage}` : css.page}>
+        <header className={css.header}>
+          {!modal && <Link href="/" className={css.iconBtn} aria-label={t('billing.back')} title={t('billing.back')}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </Link>}
+          <h1 className={css.headerTitle}>{t('company.pageTitle')}</h1>
+          <span className={css.spacer} />
+          {onClose && <button type="button" className={css.iconBtn} aria-label={t('common.close')} onClick={onClose}>
+            <X size={22} />
+          </button>}
+        </header>
+        <div className={`${css.layout} ${cs.companyLayout}`}>
+          <nav className={`${css.sideNav} ${cs.companyNav}`} aria-label={t('company.pageTitle')}>
+            {state.status === 'ready' && companySections.map(navLink)}
+            {staff && <button type="button" className={`${css.navItem} ${cs.systemButton}`}
+              onClick={() => setSystemOpen(true)}>{t('team.system')}</button>}
+            {memberSections.map(navLink)}
+          </nav>
+          <main key={tab} className={css.main}>{content}</main>
+          {staff && systemOpen && <SystemSettingsModal initialTab="general"
+            onClose={() => setSystemOpen(false)}
+            onSave={() => {
+              setSystemOpen(false);
+              setNotice({ kind: 'ok', text: t('dash.settingsSaved') });
+            }} />}
+        </div>
       </div>
-    </div>
-  );
+    );
+    if (!onClose) return frame;
+    return (
+      <dialog ref={dialog} className={cs.companyDialog} aria-label={t('company.pageTitle')}
+        onKeyDown={event => event.stopPropagation()}
+        onCancel={event => {
+          event.preventDefault();
+          if (confirm) {
+            if (!busy) setConfirm(null);
+          } else if (systemOpen) setSystemOpen(false);
+          else onClose();
+        }}>
+        {frame}
+      </dialog>
+    );
+  };
 
   if (state.status === 'loading') {
     return shell(<div className={css.center}><span className={css.muted}>{t('company.loading')}</span></div>);
@@ -230,6 +308,23 @@ export function CompanyPageClient() {
         <span className={css.muted}>{t('company.signedOut')}</span>
         <Link href="/" className={`${css.btn} ${css.btnFill}`}>{t('billing.signIn')}</Link>
       </div>,
+    );
+  }
+  const noticeBar = notice && (
+    <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+      <span>{notice.text}</span>
+    </div>
+  );
+  if (tab === 'team' || tab === 'kloud') {
+    return shell(
+      <>
+        {noticeBar}
+        <div className={`${css.card} ${cs.memberPanel}`}>
+          {tab === 'team' ? <TeamSettingsPanel /> : (
+            <KloudIntegrationPanel inMeeting={inMeeting} onNotice={text => setNotice({kind: 'ok', text})} />
+          )}
+        </div>
+      </>,
     );
   }
   if (state.status === 'forbidden') {
@@ -247,16 +342,25 @@ export function CompanyPageClient() {
   }
 
   const { companies, company } = state.data;
+  const pickCompany = (id: number) => {
+    setAccountId(id);
+    setState({ status: 'loading' });
+    void load(id);
+  };
+  if (tab === 'ai-play') {
+    return shell(
+      <>
+        {noticeBar}
+        <CompanyPlaySection key={company.id} accountId={company.id} onPickCompany={pickCompany} notify={setNotice} />
+      </>,
+    );
+  }
   const full = company.backgrounds.length >= company.max;
   const none = company.backgrounds.length === 0;
 
   return shell(
     <>
-      {notice && (
-        <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          <span>{notice.text}</span>
-        </div>
-      )}
+      {noticeBar}
 
       <section className={css.card} aria-labelledby="company-backgrounds-title">
         <div className={css.row}>
@@ -270,12 +374,7 @@ export function CompanyPageClient() {
               <select
                 className={cs.select}
                 value={company.id}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  setAccountId(id);
-                  setState({ status: 'loading' });
-                  void load(id);
-                }}
+                onChange={(e) => pickCompany(Number(e.target.value))}
               >
                 {companies.map((c) => (
                   <option key={c.id} value={c.id}>{c.name}</option>
@@ -408,7 +507,7 @@ export function CompanyPageClient() {
             className={css.dialog}
             style={{ maxWidth: 460 }}
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.key === 'Escape' && !busy && setConfirm(null)}
+            onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.preventDefault(); setConfirm(null); } }}
           >
             <h2 id="company-remove-title" className={css.dialogTitle}>{t('company.bg.removeTitle')}</h2>
             <div className={cs.confirmThumb}>

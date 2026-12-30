@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   canControlRecording,
   closePause,
+  recordingModeOf,
+  visibleRecordingMode,
   memberMayRecord,
   memberMayReportRoles,
   parseMeetingRoles,
@@ -10,6 +12,27 @@ import {
   pausedSeconds,
   skipPaused,
 } from './recordingControls';
+
+describe('recordingModeOf', () => {
+  it('keeps the two modes and folds the old ones', () => {
+    expect(recordingModeOf('ai_notes')).toBe('ai_notes');
+    expect(recordingModeOf('full')).toBe('full');
+    expect(recordingModeOf('audio')).toBe('ai_notes');
+    expect(recordingModeOf('gallery')).toBe('full');
+    expect(recordingModeOf('speaker')).toBe('full');
+    expect(recordingModeOf('follow')).toBe('full');
+    expect(recordingModeOf(null)).toBe('full');
+  });
+});
+
+describe('visibleRecordingMode', () => {
+  it('shows AI Notes Only for a live notes session whose stored mode is still full', () => {
+    expect(visibleRecordingMode({ active: true, mode: 'full', notesLive: true })).toBe('ai_notes');
+    expect(visibleRecordingMode({ active: true, mode: 'ai_notes', notesLive: false })).toBe('ai_notes');
+    expect(visibleRecordingMode({ active: true, mode: 'full', notesLive: false })).toBe('full');
+    expect(visibleRecordingMode(undefined)).toBe('full');
+  });
+});
 
 describe('canControlRecording', () => {
   it('lets host and co-host record; presenters only when not host-only', () => {

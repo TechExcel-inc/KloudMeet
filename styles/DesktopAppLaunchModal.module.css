@@ -1,131 +1,115 @@
+/* Open in desktop app: same surface, type and buttons as the Schedule dialog; follows the light/dark theme. */
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
   z-index: 9999;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 16px;
+  background: var(--km-scrim);
 }
 
 .modal {
   width: min(460px, 100%);
-  background: #ffffff;
-  border-radius: 16px;
-  border: 1px solid #e2e8f0;
-  box-shadow: 0 16px 48px rgba(15, 23, 42, 0.25);
-  padding: 20px;
-  color: #0f172a;
+  padding: 22px 24px 20px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-xl);
+  background: var(--km-surface);
+  color: var(--km-text);
+  box-shadow: var(--km-shadow);
+  font-family: var(--km-font);
+  color-scheme: light;
+}
+
+:global(html[data-theme='dark']) .modal {
+  color-scheme: dark;
 }
 
 .title {
-  margin: 0 0 8px;
-  font-size: 1.1rem;
-  font-weight: 700;
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .subtitle {
   margin: 0;
-  color: #475569;
-  font-size: 0.92rem;
-  line-height: 1.45;
+  color: var(--km-text-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
 }
 
 .statusBox {
   margin-top: 14px;
   padding: 10px 12px;
-  border-radius: 10px;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
-  color: #334155;
-  font-size: 0.88rem;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  background: var(--km-bg-subtle);
+  color: var(--km-text);
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .actions {
-  margin-top: 18px;
   display: flex;
-  gap: 10px;
   flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
 }
 
 .btn {
-  border: 1px solid #cbd5e1;
-  background: #ffffff;
-  color: #0f172a;
-  border-radius: 10px;
-  padding: 10px 14px;
-  font-size: 0.9rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  background: var(--km-surface);
+  color: var(--km-text);
+  font: 600 13.5px/1 var(--km-font);
+  white-space: nowrap;
   cursor: pointer;
-  transition:
-    border-color 0.18s ease,
-    box-shadow 0.18s ease,
-    background-color 0.18s ease,
-    color 0.18s ease,
-    transform 0.18s ease;
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s;
 }
 
-/* 次要按钮：悬停几乎不改填充色，用边框加深 + 极轻阴影表示可点 */
+/* Secondary buttons: a light hover fill */
 .btn:hover {
-  background: #ffffff;
-  border-color: #94a3b8;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+  background: var(--km-hover);
 }
 
 .btn:focus-visible {
   outline: none;
-  border-color: #64748b;
-  box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.22);
-}
-
-.btn:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  box-shadow: var(--km-focus-ring);
 }
 
 .btnPrimary {
-  border-color: #5b21b6;
-  background: linear-gradient(135deg, #6d28d9, #7c3aed);
-  color: #ffffff;
+  border-color: transparent;
+  background: var(--km-primary-fill);
+  color: var(--km-on-primary);
 }
 
-/* 主按钮：不用 brightness 滤镜，避免渐变发污；略压深 + 投影 */
 .btnPrimary:hover {
-  border-color: #4c1d95;
-  background: linear-gradient(135deg, #5b21b6, #6d28d9);
-  box-shadow: 0 4px 16px rgba(91, 33, 182, 0.32);
-}
-
-.btnPrimary:focus-visible {
-  box-shadow:
-    0 0 0 3px rgba(124, 58, 237, 0.35),
-    0 4px 16px rgba(91, 33, 182, 0.22);
-}
-
-.btnPrimary:active {
-  transform: translateY(1px);
-  box-shadow: 0 2px 8px rgba(91, 33, 182, 0.28);
+  background: var(--km-primary-fill-hover);
 }
 
 .btnDanger {
-  border-color: #fecaca;
-  background: #ffffff;
-  color: #b91c1c;
+  border-color: transparent;
+  background: transparent;
+  color: var(--km-danger-text);
 }
 
 .btnDanger:hover {
-  background: #ffffff;
-  border-color: #f87171;
-  color: #991b1b;
-  box-shadow: 0 1px 3px rgba(185, 28, 28, 0.1);
-}
-
-.btnDanger:focus-visible {
-  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.35);
+  background: var(--km-danger-bg);
 }
 
 .close {
   margin-left: auto;
+  border-color: transparent;
+  background: transparent;
+}
+
+.close:hover {
+  background: var(--km-hover);
 }

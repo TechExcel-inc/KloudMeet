@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { AvatarLanguageMenu } from './AvatarLanguageMenu';
 import Image from 'next/image';
 import Link from 'next/link';
+import { ArrowUpRight, Settings2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { CalendarSubscribeModal } from '@/lib/CalendarSubscribeModal';
@@ -18,19 +20,34 @@ export interface UserAvatarMenuUser {
 export interface UserAvatarMenuProps {
   user?: UserAvatarMenuUser | null;
   onSignIn?: () => void;
+  onMeetingInfo?: () => void;
+  onEditMeeting?: () => void;
+  onOpenCompanySettings?: () => void;
+  onOpenMySettings?: () => void;
   onOpenProfile?: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (tab?: 'team' | 'general') => void;
   onOpenDesktopApp?: () => void;
   onSignOut?: () => void;
+  showLanguage?: boolean;
+  onOpenPilotSetup?: () => void;
+  /** Open the EAD Pilot plugin running on this computer */
+  onOpenPilot?: () => void;
 }
 
 export function UserAvatarMenu({
   user,
   onSignIn,
+  onMeetingInfo,
+  onEditMeeting,
+  onOpenCompanySettings,
+  onOpenMySettings,
   onOpenProfile,
   onOpenSettings,
   onOpenDesktopApp,
   onSignOut,
+  showLanguage,
+  onOpenPilotSetup,
+  onOpenPilot,
 }: UserAvatarMenuProps) {
   const { t } = useI18n();
   const isAccountAdmin = useIsAccountAdmin();
@@ -41,10 +58,13 @@ export function UserAvatarMenu({
   const [avatarFailed, setAvatarFailed] = useState(false);
   useEffect(() => setAvatarFailed(false), [user?.avatarUrl]);
   const menuRef = useRef<HTMLDivElement>(null);
+  const langFlyoutRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (langFlyoutRef.current?.contains(target)) return;
+      if (menuRef.current && !menuRef.current.contains(target)) {
         setMenuOpen(false);
       }
     }
@@ -69,13 +89,16 @@ export function UserAvatarMenu({
     );
   }
 
-  const closeMenu = () => setMenuOpen(false);
+  const closeMenu = () => {
+    setMenuOpen(false);
+  };
 
   return (
     <div style={{ position: 'relative' }} ref={menuRef}>
       <button
         className={styles.avatarBtn}
-        onClick={() => setMenuOpen(!menuOpen)}
+        onClick={() => { setMenuOpen(!menuOpen); }}
+        aria-expanded={menuOpen}
         aria-label={t('nav.userMenu')}
         title={t('nav.userMenu')}
         style={{ overflow: 'hidden' }}
@@ -101,7 +124,7 @@ export function UserAvatarMenu({
           {/* Who is signed in. (Account switching isn't built yet, so no switcher is shown.) */}
           <div className={styles.orgDropdownSection}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 10px' }}>
-              <div style={{ width: '28px', height: '28px', flex: 'none', borderRadius: '50%', background: 'var(--km-primary, #5E5CE6)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>
+              <div style={{ width: '28px', height: '28px', flex: 'none', borderRadius: '50%', background: 'var(--km-primary, #5552D9)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '13px', fontWeight: 700 }}>
                 {user.displayName.charAt(0).toUpperCase()}
               </div>
               <div style={{ minWidth: 0 }}>
@@ -113,23 +136,23 @@ export function UserAvatarMenu({
             </div>
           </div>
           <div className={styles.orgDropdownSection}>
+            {onMeetingInfo && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onMeetingInfo(); }}>
+              {t('replay.meetingInfo')}
+            </button>}
+            {onEditMeeting && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onEditMeeting(); }}>
+              {t('dash.editMeeting')}
+            </button>}
             <button
               className={styles.orgDropdownItem}
+              aria-haspopup="dialog"
               onClick={() => {
                 closeMenu();
-                onOpenProfile?.();
+                (onOpenMySettings ?? onOpenProfile)?.();
               }}
             >
-              {t('nav.myProfile')}
-            </button>
-            <button
-              className={styles.orgDropdownItem}
-              onClick={() => {
-                closeMenu();
-                setShowCalendarSubscribe(true);
-              }}
-            >
-              {t('calendar.subscribe.menuItem')}
+              {t(onOpenMySettings ? 'nav.mySettings' : 'nav.myProfile')}
             </button>
             {/* Hidden while BILLING_ENABLED is off (summary answers { enabled: false }). */}
             {billingEnabled && (
@@ -142,23 +165,23 @@ export function UserAvatarMenu({
                 {t('nav.planBilling')}
               </Link>
             )}
-            {isAccountAdmin && (
-              <Link
-                className={styles.orgDropdownItem}
-                href="/account/company"
-                onClick={closeMenu}
-                style={{ textDecoration: 'none', boxSizing: 'border-box' }}
-              >
+            {onOpenSettings && <button className={styles.orgDropdownItem} onClick={() => {
+              closeMenu();
+              onOpenSettings('team');
+            }}>{t('team.title')}</button>}
+            {onOpenCompanySettings && (onOpenMySettings || isAccountAdmin) && (
+              <button type="button" className={styles.orgDropdownItem} aria-haspopup="dialog"
+                onClick={() => { closeMenu(); onOpenCompanySettings(); }}>
                 {t('nav.companySettings')}
-              </Link>
+              </button>
             )}
             {/* Account Settings: Kloud Integration for everyone; the site's keys inside stay staff-only (server-enforced). */}
-            {onOpenSettings && (
+            {!onOpenMySettings && onOpenSettings && (
               <button
                 className={styles.orgDropdownItem}
                 onClick={() => {
                   closeMenu();
-                  onOpenSettings();
+                  onOpenSettings('general');
                 }}
               >
                 {t('nav.systemSettings')}
@@ -168,11 +191,29 @@ export function UserAvatarMenu({
               className={styles.orgDropdownItem}
               onClick={() => {
                 closeMenu();
+                setShowCalendarSubscribe(true);
+              }}
+            >
+              {t('calendar.subscribe.menuItem')}
+            </button>
+            <button
+              className={styles.orgDropdownItem}
+              onClick={() => {
+                closeMenu();
                 onOpenDesktopApp?.();
               }}
             >
               {t('toolbar.openDesktop.menuItem')}
             </button>
+            {onOpenPilotSetup && <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+              onClick={() => { closeMenu(); onOpenPilotSetup(); }}>
+              {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
+            </button>}
+            {onOpenPilot && <button type="button" className={`${styles.orgDropdownItem} ${styles.avatarMenuRow}`}
+              onClick={() => { closeMenu(); onOpenPilot(); }}>
+              {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
+            </button>}
+            {showLanguage && <AvatarLanguageMenu flyoutRef={langFlyoutRef} closeMenu={closeMenu} />}
             <button
               className={styles.orgDropdownItem}
               onClick={() => {

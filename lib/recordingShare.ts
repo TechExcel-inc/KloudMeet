@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import type { Recording } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { shortRecordingKey } from './recordingShortKey';
 import {
   canManageRecording,
   forbidden,
@@ -11,8 +12,7 @@ import {
 } from '@/lib/apiAuth';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
 import { evaluateRecordingView } from '@/lib/meetingAccess.server';
-
-export type RecordingVisibility = 'PRIVATE' | 'PUBLIC';
+import { apiJson } from '@/lib/apiMsg';
 
 const NUMERIC_KEY = /^\d+$/;
 
@@ -20,17 +20,17 @@ export function newShareKey(): string {
   return crypto.randomBytes(32).toString('base64url');
 }
 
-export function isRecordingVisibility(value: unknown): value is RecordingVisibility {
-  return value === 'PRIVATE' || value === 'PUBLIC';
-}
-
-export function readVisibility(body: unknown): RecordingVisibility | null {
-  if (typeof body !== 'object' || body === null) return null;
-  const value = Reflect.get(body, 'visibility');
-  return isRecordingVisibility(value) ? value : null;
-}
-
 export async function findRecordingByKey(key: string): Promise<Recording | null> {
+  if (shortRecordingKey.test(key)) {
+    // MySQL LIKE treats _ as a wildcard. Also verify case independently of collation.
+    const matches = await prisma.recording.findMany({
+      where: { shareKey: { startsWith: key.replace(/_/g, '\\_') } },
+      take: 2,
+    });
+    const candidate = matches[0];
+    if (matches.length !== 1 || !candidate?.shareKey?.startsWith(key)) return null;
+    return candidate;
+  }
   if (NUMERIC_KEY.test(key)) {
     const id = Number(key);
     if (!Number.isSafeInteger(id) || id <= 0) return null;
@@ -69,17 +69,9 @@ export async function fillShareKeys<T extends { id: number; shareKey: string | n
   });
 }
 
-export function recordingSharePayload(recording: { shareKey: string; visibility: string }) {
-  return {
-    shareKey: recording.shareKey,
-    visibility: recording.visibility,
-    sharePath: `/recordings/${recording.shareKey}`,
-  };
-}
-
 /**
  * Who may watch follows the meeting's access level (lib/meetingAccess.ts → decideRecordingView):
- * PUBLIC recordings (the host's "Anyone with the link") and Public meetings: anyone.
+ * Public meetings: anyone.
  * Otherwise sign in; then attendees, the recorder and host; for Protected meetings also the
  * company and invitees; everyone else asks the host (Private: attendees only).
  * 403 bodies carry `code` (REQUEST_ACCESS | ATTENDEES_ONLY) for the replay page.
@@ -89,7 +81,7 @@ export async function authorizeRecordingView(
   recording: Recording,
 ): Promise<NextResponse | { memberId: number | null }> {
   if (recording.deletedAt) {
-    return NextResponse.json({ error: 'Recording not found' }, { status: 404 });
+    return apiJson({ error: 'Recording not found' }, { status: 404 });
   }
 
   const member = await getSessionTeamMember(req);
@@ -122,7 +114,7 @@ export async function authorizeRecordingView(
           select: { status: true },
         })
       : null;
-    return NextResponse.json(
+    return apiJson(
       {
         error: 'You do not have access to this recording',
         code: 'REQUEST_ACCESS',
@@ -133,10 +125,38 @@ export async function authorizeRecordingView(
       { status: 403 },
     );
   }
-  return NextResponse.json(
+  return apiJson(
     { error: 'Only people who attended this meeting can watch it', code: 'ATTENDEES_ONLY', meeting: card, signedInAs },
     { status: 403 },
   );
+}
+
+/** Call only after the viewer has passed the recording's normal access checks. */
+export async function writingPermissionsForViewer(memberId: number | null, recording: Recording) {
+  if (memberId === null) return { canManage: false, canEditWriting: false };
+  if (await canManageRecording(memberId, recording)) return { canManage: true, canEditWriting: true };
+
+  const meeting = await prisma.meeting.findUnique({
+    where: { id: recording.meetingId },
+    select: { accountId: true },
+  });
+  const admin = meeting?.accountId && await prisma.accountOwnerAndAdmin.findFirst({
+    where: { accountId: meeting.accountId, teamMemberId: memberId, status: 'ACTIVE', account: { status: 1 } },
+    select: { id: true },
+  });
+  return { canManage: false, canEditWriting: Boolean(admin) };
+}
+
+/** AI Write only. Deletion, sharing and recording controls still require loadManagedRecording. */
+export async function loadWritingEditor(req: NextRequest, key: string) {
+  const recording = await findRecordingByKey(key);
+  if (!recording) return apiJson({ error: 'Recording not found' }, { status: 404 });
+  const access = await authorizeRecordingView(req, recording);
+  if (isRecordingResponse(access)) return access;
+  if (access.memberId === null) return unauthorized();
+  const permissions = await writingPermissionsForViewer(access.memberId, recording);
+  if (!permissions.canEditWriting) return forbidden('You cannot edit this AI Write');
+  return { recording, shareKey: await ensureShareKey(recording), memberId: access.memberId, canManage: permissions.canManage };
 }
 
 export async function loadManagedRecording(
@@ -148,7 +168,7 @@ export async function loadManagedRecording(
 
   const recording = await findRecordingByKey(key);
   if (!recording || recording.deletedAt) {
-    return NextResponse.json({ error: 'Recording not found' }, { status: 404 });
+    return apiJson({ error: 'Recording not found' }, { status: 404 });
   }
 
   const allowed = await canManageRecording(member.id, recording);
@@ -171,7 +191,7 @@ export async function loadAccessibleRecording(
 
   const recording = await findRecordingByKey(key);
   if (!recording || recording.deletedAt) {
-    return NextResponse.json({ error: 'Recording not found' }, { status: 404 });
+    return apiJson({ error: 'Recording not found' }, { status: 404 });
   }
 
   const access = await authorizeRecordingView(req, recording);

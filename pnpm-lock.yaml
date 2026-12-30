@@ -74,6 +74,9 @@ importers:
       react-hot-toast:
         specifier: ^2.5.2
         version: 2.5.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      sharp:
+        specifier: 0.33.5
+        version: 0.33.5
       tinykeys:
         specifier: ^3.0.0
         version: 3.0.0

@@ -1,39 +1,31 @@
 import type { Room } from 'livekit-client';
 
-/**
- * 在用户手势或可见性恢复时解锁远程音频。
- * 移动端浏览器（Safari / Chrome / 各类 WebView）常在他人入会、切后台后
- * 拦截 programmatic play，需同时 startAudio + 强制 play 所有 <audio>。
- */
-export async function unlockMobileRoomAudio(room: Room): Promise<boolean> {
-  try {
-    await room.startAudio();
-  } catch {
-    // 继续走元素级 fallback
+/** Only touch audio belonging to this room. Normal playback never needs another play(). */
+export async function resumeRoomAudio(room: Room): Promise<boolean> {
+  if (!room.canPlaybackAudio) {
+    // Resume the SDK audio context inside the gesture that unlocks autoplay.
+    try {
+      await room.startAudio();
+    } catch {
+      return false;
+    }
+    return room.canPlaybackAudio;
   }
 
-  if (typeof document !== 'undefined') {
-    document.querySelectorAll('audio').forEach((el) => {
-      const audio = el;
-      audio.muted = false;
-      void audio.play().catch(() => null);
-    });
+  const paused: HTMLMediaElement[] = [];
+  for (const participant of room.remoteParticipants.values()) {
+    for (const pub of participant.audioTrackPublications.values()) {
+      if (!pub.isSubscribed || pub.isMuted || !pub.track) continue;
+      for (const element of pub.track.attachedElements) {
+        if (element.paused && !element.muted && element.srcObject) paused.push(element);
+      }
+    }
   }
-
-  return room.canPlaybackAudio;
-}
-
-let lastGestureUnlockAt = 0;
-
-/** 手势触发解锁（节流，避免每次 touch 都打满 startAudio）。 */
-export function unlockMobileRoomAudioOnGesture(
-  room: Room,
-  onResult?: (ok: boolean) => void,
-): void {
-  const now = Date.now();
-  if (now - lastGestureUnlockAt < 250) return;
-  lastGestureUnlockAt = now;
-  void unlockMobileRoomAudio(room).then((ok) => {
-    onResult?.(ok);
-  });
+  const results = await Promise.allSettled(paused.map((el) => el.play()));
+  return (
+    room.canPlaybackAudio &&
+    !results.some(
+      (result) => result.status === 'rejected' && result.reason?.name === 'NotAllowedError',
+    )
+  );
 }

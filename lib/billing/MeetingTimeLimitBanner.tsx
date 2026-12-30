@@ -97,7 +97,7 @@ export function MeetingTimeLimitBanner(props: {
             height: 32,
             padding: '0 14px',
             borderRadius: 999,
-            background: 'var(--km-primary-grad, #5e5ce6)',
+            background: 'var(--km-primary-grad, #5552D9)',
             color: '#fff',
             textDecoration: 'none',
             fontWeight: 700,

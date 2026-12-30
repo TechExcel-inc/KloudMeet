@@ -32,7 +32,7 @@
 }
 
 :global(html[data-theme='dark']) .main {
-  --hm-outline: #8e918f;
+  --hm-outline: #6b73ab;
   --hm-field: var(--km-bg-subtle);
   --hm-chip-neutral-bg: rgba(255, 255, 255, 0.08);
   --hm-chip-neutral-fg: #9aa0a6;
@@ -98,7 +98,7 @@
   gap: 8px;
   height: 48px;
   padding: 0 24px;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   border: 0;
   font: 700 15px/1 var(--km-font);
   white-space: nowrap;
@@ -158,7 +158,7 @@
 }
 
 .btnFill:hover:not(:disabled) {
-  box-shadow: 0 8px 24px rgba(94, 92, 230, 0.5);
+  background: var(--km-primary-fill-hover);
 }
 
 .btnFlat {
@@ -166,7 +166,7 @@
 }
 
 .btnFlat:hover:not(:disabled) {
-  box-shadow: 0 4px 14px rgba(94, 92, 230, 0.45);
+  box-shadow: none;
 }
 
 .btnTonal {
@@ -409,7 +409,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: linear-gradient(135deg, #8b87ff, #4d6cf5);
+  background: linear-gradient(135deg, #9D9BF5, #5552D9);
   color: #fff;
   font: 800 15px/1 var(--km-font);
   cursor: pointer;
@@ -450,6 +450,16 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* Meeting-row menu: icon + label, like the meeting's own menus */
+.dropdownItemIcon {
+  justify-content: flex-start;
+}
+
+.dropdownItemIcon > svg {
+  flex: none;
+  opacity: 0.8;
 }
 
 .dropdownItem:hover {
@@ -649,7 +659,7 @@ a.dropdownItem:focus-visible {
   font-weight: 700;
 }
 
-/* ── Anonymous home (Meet-style landing) ───────────────────────────────── */
+/* ── Anonymous home: one centered column (name, tagline, join) ─────────── */
 .anonContainer {
   flex: 1;
   width: 100%;
@@ -657,45 +667,112 @@ a.dropdownItem:focus-visible {
   margin: 0 auto;
   padding: 32px 56px 56px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  align-content: center;
-  gap: 64px;
+  justify-content: center;
 }
 
 .anonHero {
-  flex: 1 1 520px;
+  width: 100%;
   min-width: 0;
-  max-width: 600px;
+  max-width: 560px;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 16px;
+  text-align: center;
 }
 
 .anonTitle {
   margin: 0;
-  font-size: 40px;
-  line-height: 1.15;
+  font-size: 64px;
+  line-height: 1.05;
   font-weight: 700;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   color: var(--km-text);
 }
 
+/* Dark: white easing into the violet of the light behind it */
+:global(html[data-theme='dark']) .anonTitle {
+  background: linear-gradient(105deg, #fff 18%, #c9ceff 58%, #8e97ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Participant network and brand glow behind the join card. Sits under the content
+   (z-index -1 inside .anonWrapper's stacking context) and ignores the pointer. */
+.anonBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Live participant network (lib/ParticipantNetwork) over the brand glow */
+.anonNetwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+:global(html:not([data-theme='dark'])) .anonBackdrop::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 760px;
+  height: 300px;
+  margin-left: -380px;
+  border-radius: 50%;
+  background: #5552D9;
+  opacity: 0.1;
+  filter: blur(110px);
+}
+/* Dark: drifting beams light the page instead (.km-night-drift in globals.css) */
+:global(html[data-theme='dark']) .anonBackdrop {
+  background: var(--km-night-ground);
+}
+
 .anonSubtitle {
-  margin: 0;
-  max-width: 480px;
-  font-size: 16px;
-  line-height: 1.55;
+  margin: 0 0 8px;
+  max-width: 500px;
+  font-size: 18px;
+  line-height: 1.6;
+  color: var(--km-text-muted);
+  text-wrap: balance;
+}
+
+.anonJoinHint {
+  margin: 12px 0 2px;
+  font-size: 13px;
+  line-height: 1.5;
   color: var(--km-text-muted);
 }
 
+/* The one focus of the page: a frosted card holding the code field, Join and its hint */
 .anonJoin {
-  margin-top: 8px;
+  width: 100%;
+  margin-top: 20px;
   padding: 14px;
-  border-radius: 16px;
-  background: var(--km-surface);
-  border: 1px solid var(--km-border);
-  box-shadow: var(--km-shadow);
+  box-sizing: border-box;
+  border-radius: 20px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.78));
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid rgba(21, 23, 43, 0.08);
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(21, 23, 43, 0.05), 0 24px 60px -28px rgba(21, 23, 43, 0.22);
+}
+
+:global(html[data-theme='dark']) .anonJoin {
+  background:
+    radial-gradient(110% 80% at 50% 122%, rgba(70, 76, 246, 0.36), transparent 72%),
+    linear-gradient(180deg, rgba(17, 22, 56, 0.62), rgba(6, 8, 26, 0.78));
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  box-shadow: var(--km-night-panel-shadow);
 }
 
 .anonJoinGroup {
@@ -711,11 +788,12 @@ a.dropdownItem:focus-visible {
   gap: 10px;
   flex: 1;
   min-width: 0;
-  height: 56px;
+  height: 52px;
   padding: 0 16px;
   border-radius: 12px;
-  border: 2px solid var(--hm-outline, var(--km-border));
+  border: 1px solid var(--km-border);
   background: var(--km-bg-subtle);
+  box-shadow: inset 0 1px 2px rgba(21, 23, 43, 0.06);
   color: var(--km-text-muted);
   cursor: text;
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
@@ -758,7 +836,7 @@ a.dropdownItem:focus-visible {
 }
 
 .anonJoinBtn {
-  height: 56px;
+  height: 52px;
   min-width: 148px;
   flex: none;
 }
@@ -878,15 +956,30 @@ a.dropdownItem:focus-visible {
   line-height: 1.1;
 }
 
-.anonDivider {
-  height: 1px;
-  margin: 14px 0 2px;
-  background: var(--km-border);
+.anonFootFirst {
+  margin-top: 20px;
+}
+
+/* Desktop downloads sit at the foot of the page, out of the hero */
+.anonDownloads {
+  justify-content: center;
+  padding: 0 20px 32px;
+  font-size: 13px;
+}
+
+.anonDownloads .anonFootText {
+  font-size: 13px;
+  margin-right: 6px;
+}
+
+.anonHero .downloadRow {
+  justify-content: center;
+  margin-top: 8px;
 }
 
 .anonFootText {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.6;
   color: var(--km-text-muted);
 }
@@ -942,9 +1035,9 @@ a.dropdownItem:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--km-radius-pill);
+  height: 38px;
+  padding: 0 14px;
+  border-radius: var(--km-radius-btn);
   border: 1px solid var(--km-border);
   background: transparent;
   color: var(--km-text);
@@ -971,510 +1064,6 @@ a.dropdownItem:focus-visible {
   opacity: 0.6;
 }
 
-/* Carousel */
-.carousel {
-  flex: 1 1 440px;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 22px;
-}
-
-.carouselStage {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.carouselArrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--km-text-muted);
-  cursor: pointer;
-}
-
-.carouselArrow:hover {
-  background: var(--km-hover);
-  color: var(--km-text);
-}
-
-.carouselCircle {
-  position: relative;
-  flex: none;
-  width: 340px;
-  height: 340px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 30% 25%, #dcd9ff, #b9c6ff 55%, #a49bff);
-  box-shadow: inset 0 0 0 1px rgba(94, 92, 230, 0.15);
-  overflow: hidden;
-}
-
-:global(html[data-theme='dark']) .carouselCircle {
-  background: radial-gradient(circle at 30% 25%, #3a3780, #2b3270 55%, #2a2466);
-  box-shadow: inset 0 0 0 1px rgba(139, 135, 255, 0.25);
-}
-
-.carouselSlide {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation: slideRise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@keyframes slideRise {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-.carouselCaption {
-  max-width: 380px;
-  text-align: center;
-}
-
-.carouselTitle {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.carouselDesc {
-  margin: 8px 0 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--km-text-muted);
-}
-
-.carouselDots {
-  display: flex;
-  gap: 8px;
-}
-
-.carouselDot {
-  width: 8px;
-  height: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--km-border);
-  cursor: pointer;
-  transition: width 0.25s ease, background-color 0.25s ease;
-}
-
-.carouselDotActive {
-  width: 24px;
-  border-radius: 4px;
-  background: var(--km-primary);
-}
-
-/* Carousel product scenes (decorative; images are generated portraits) */
-.artDoc,
-.artReplay,
-.artCaption {
-  position: relative;
-}
-
-.artDoc img,
-.artReplay img,
-.artCaption img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-/* 1 · Meet on the document */
-.artDoc {
-  width: 288px;
-  height: 214px;
-}
-
-.docCard {
-  position: absolute;
-  left: 0;
-  top: 22px;
-  width: 214px;
-  height: 168px;
-  box-sizing: border-box;
-  padding: 14px 16px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 20px 44px rgba(40, 30, 140, 0.32);
-}
-
-.docTop {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.docDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #e3e2f5;
-}
-
-.docPage {
-  width: 30px;
-  height: 8px;
-  margin-left: auto;
-  border-radius: 4px;
-  background: #eceafd;
-}
-
-.docTitle {
-  width: 62%;
-  height: 9px;
-  margin-top: 12px;
-  border-radius: 5px;
-  background: #1f1d3a;
-}
-
-.docSub {
-  width: 40%;
-  height: 6px;
-  margin-top: 7px;
-  border-radius: 3px;
-  background: #d9d8ee;
-}
-
-.docChart {
-  display: flex;
-  align-items: flex-end;
-  gap: 9px;
-  height: 70px;
-  margin-top: 14px;
-  padding-bottom: 2px;
-  border-bottom: 2px solid #eceafd;
-}
-
-.docChart > span {
-  flex: 1;
-  border-radius: 5px 5px 2px 2px;
-  background: linear-gradient(180deg, #a5a2ff, #6a5cf4);
-  opacity: 0.55;
-}
-
-.docChart > .docBarHot {
-  opacity: 1;
-  background: linear-gradient(180deg, #8b87ff, #4d6cf5);
-}
-
-.docInk {
-  position: absolute;
-  left: 16px;
-  top: 64px;
-  width: 182px;
-  height: 92px;
-  overflow: visible;
-  pointer-events: none;
-}
-
-.docInk path {
-  fill: none;
-  stroke: #ec4899;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-dasharray: 260;
-  stroke-dashoffset: 260;
-  animation: inkDraw 1.1s 0.35s cubic-bezier(0.4, 0, 0.2, 1) forwards;
-}
-
-.docInk .docInkSoft {
-  stroke: rgba(236, 72, 153, 0.35);
-  stroke-width: 6;
-}
-
-@keyframes inkDraw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.docCursor {
-  position: absolute;
-  left: 150px;
-  top: 58px;
-  display: flex;
-  align-items: flex-start;
-  animation: cursorBob 3s ease-in-out infinite;
-}
-
-.docCursorTag {
-  margin: 12px 0 0 -3px;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: #5e5ce6;
-  color: #fff;
-  font: 700 10px/1.4 var(--km-font);
-}
-
-@keyframes cursorBob {
-  0%, 100% { transform: translate(0, 0); }
-  50% { transform: translate(-6px, 4px); }
-}
-
-.camStack {
-  position: absolute;
-  right: 0;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.cam {
-  display: block;
-  width: 72px;
-  height: 56px;
-  overflow: hidden;
-  border-radius: 12px;
-  border: 2px solid #fff;
-  box-shadow: 0 10px 24px rgba(30, 20, 110, 0.35);
-}
-
-.camSpeaking {
-  border-color: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.35), 0 10px 24px rgba(30, 20, 110, 0.35);
-}
-
-/* 2 · Replays with a timeline */
-.artReplay {
-  width: 240px;
-}
-
-.replayVideo {
-  position: relative;
-  height: 132px;
-  overflow: hidden;
-  border-radius: 14px;
-  box-shadow: 0 18px 40px rgba(40, 30, 140, 0.32);
-}
-
-.replayVideo::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 55%, rgba(10, 8, 30, 0.55));
-}
-
-.replayPlay {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  transform: translate(-50%, -50%);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
-}
-
-.replayBar {
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 10px;
-  z-index: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(255, 255, 255, 0.35);
-}
-
-.replayFill {
-  display: block;
-  width: 42%;
-  height: 100%;
-  border-radius: 2px;
-  background: #fff;
-  animation: replayProgress 5s linear infinite;
-}
-
-@keyframes replayProgress {
-  from { width: 18%; }
-  to { width: 82%; }
-}
-
-.replayPanel {
-  margin-top: 8px;
-  padding: 11px 12px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 14px 32px rgba(40, 30, 140, 0.26);
-}
-
-.replayRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.replayRow + .replayRow {
-  margin-top: 7px;
-}
-
-.replayRow img {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-}
-
-.replayTrack {
-  position: relative;
-  flex: 1;
-  height: 8px;
-  border-radius: 4px;
-  background: #f0effb;
-}
-
-.replayTrack > span {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  border-radius: 4px;
-}
-
-.replayAi {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 7px 9px;
-  border-radius: 9px;
-  background: #f3f2ff;
-}
-
-.replaySpark {
-  flex: none;
-  color: #6a5cf4;
-  font-size: 13px;
-  line-height: 1;
-}
-
-.replayLines {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.replayLines > span {
-  height: 5px;
-  border-radius: 3px;
-  background: #c9c6fb;
-}
-
-.replayLines > span + span {
-  width: 70%;
-  background: #dedcfd;
-}
-
-/* 3 · Captions that translate */
-.artCaption {
-  width: 264px;
-}
-
-.capTile {
-  position: relative;
-  height: 150px;
-  overflow: hidden;
-  border-radius: 14px;
-  border: 2px solid #34d399;
-  box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.25), 0 18px 40px rgba(40, 30, 140, 0.32);
-}
-
-.capName {
-  position: absolute;
-  left: 8px;
-  top: 8px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
-  border-radius: 7px;
-  background: rgba(10, 8, 30, 0.6);
-  color: #fff;
-  font: 700 10.5px/1.3 var(--km-font);
-}
-
-.capMic {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #34d399;
-  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.3);
-}
-
-.capBubble {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: -26px 8px 0;
-  padding: 12px 14px 11px;
-  border-radius: 12px;
-  background: rgba(22, 20, 48, 0.92);
-  box-shadow: 0 14px 30px rgba(10, 8, 40, 0.35);
-  font-family: var(--km-font);
-}
-
-.capLang {
-  position: absolute;
-  right: 10px;
-  top: -10px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: #fff;
-  color: #5e5ce6;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.5;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-}
-
-.capSrc {
-  color: #fff;
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.35;
-}
-
-.capDst {
-  color: #c7c4ff;
-  font-size: 12px;
-  line-height: 1.4;
-  animation: capIn 0.6s 0.5s both;
-}
-
-@keyframes capIn {
-  from { opacity: 0; transform: translateY(3px); }
-  to { opacity: 1; transform: none; }
-}
-
 /* ── Auth pages (sign in / sign up / forgot password) ──────────────────── */
 .authPage {
   background: var(--km-bg-subtle);
@@ -1496,13 +1085,42 @@ a.dropdownItem:focus-visible {
   width: 100%;
   max-width: 1040px;
   min-height: 380px;
-  border-radius: var(--km-radius-xl);
-  background: var(--km-surface);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(21, 23, 43, 0.07);
+  box-shadow: 0 1px 2px rgba(21, 23, 43, 0.04), 0 30px 70px -32px rgba(21, 23, 43, 0.22);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
   overflow: hidden;
 }
 
+/* Dark: a near-solid frosted panel over the participant network (so the field labels' cut-outs match),
+   with a hairline lit along the top edge */
 :global(html[data-theme='dark']) .authCard {
-  background: var(--km-bg-subtle);
+  background:
+    radial-gradient(90% 46% at 50% 118%, rgba(70, 76, 246, 0.3), transparent 72%),
+    rgba(10, 13, 34, 0.94);
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  box-shadow: var(--km-night-panel-shadow);
+}
+
+/* Auth fields: softer corners and a Kloud-purple halo on focus */
+.authPage .authCard .fieldInput,
+.authPage .authCard .fieldInputError,
+.authPage .authCard .verifyCodeInput {
+  border-radius: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.authPage .authCard .fieldInput:focus,
+.authPage .authCard .verifyCodeInput:focus {
+  box-shadow: 0 0 0 4px rgba(85, 82, 217, 0.14);
+}
+
+:global(html[data-theme='dark']) .authPage .authCard .fieldInput:focus,
+:global(html[data-theme='dark']) .authPage .authCard .verifyCodeInput:focus {
+  box-shadow: 0 0 0 4px rgba(139, 137, 242, 0.16);
 }
 
 .authProgress {
@@ -1834,7 +1452,8 @@ a.dropdownItem:focus-visible {
 
 .actionBtnPrimary {
   border-color: transparent;
-  background: var(--km-primary);
+  background: var(--km-primary-grad);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 24px -10px rgba(85, 82, 217, 0.7);
   color: var(--km-on-primary);
 }
 
@@ -1843,7 +1462,7 @@ a.dropdownItem:focus-visible {
 }
 
 .actionBtnPrimary:hover:not(:disabled) {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .actionBtnPrimary:disabled {
@@ -1927,14 +1546,14 @@ a.dropdownItem:focus-visible {
 }
 
 .joinTextBtnReady {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
   opacity: 1;
   cursor: pointer;
 }
 
 .joinTextBtnReady:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .joinTextBtn:focus-visible {
@@ -1968,6 +1587,23 @@ a.dropdownItem:focus-visible {
     flex: 1 1 100%;
   }
 
+  /* Phones: New meeting is a frosted Kloud-purple pane with a lit top edge */
+  .actionBtnPrimary {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 55%),
+      rgba(85, 82, 217, 0.86);
+    -webkit-backdrop-filter: blur(24px) saturate(160%);
+    backdrop-filter: blur(24px) saturate(160%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 -1px 0 rgba(0, 0, 0, 0.12);
+  }
+
+  .actionBtnPrimary:hover:not(:disabled) {
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0) 55%),
+      var(--km-primary-fill-hover);
+  }
+
   .joinGroup {
     flex: 1 1 100%;
   }
@@ -1995,20 +1631,35 @@ a.dropdownItem:focus-visible {
 }
 
 :global(html[data-theme='dark']) .dashPage {
-  --dash-canvas: #0f1115;
-  --dash-surface: #171a21;
-  --dash-ink: #f2f4f7;
-  --dash-ink-2: #d0d5dd;
-  --dash-muted: #98a2b3;
-  --dash-faint: #667085;
-  --dash-line: #262a33;
-  --dash-line-2: #323743;
-  --dash-band: #14171d;
-  --dash-hover: #1c2029;
+  --dash-canvas: #04050f;
+  --dash-surface: #0a0d24;
+  --dash-ink: #eef0fc;
+  --dash-ink-2: #d0d5ee;
+  --dash-muted: #959bc0;
+  --dash-faint: #7c82ab;
+  --dash-line: #1b2048;
+  --dash-line-2: #2a3064;
+  --dash-band: #0d1130;
+  --dash-hover: #141940;
   --dash-mint: #3ccb97;
   --dash-mint-soft: rgba(60, 203, 151, 0.12);
   --dash-mint-ink: #6ee0b5;
-  --dash-shadow: none;
+  --dash-shadow: var(--km-night-panel-shadow);
+}
+
+/* Quiet participant network and brand glow behind the greeting, gone by the meeting list */
+.dashBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  max-height: 100vh;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(55% 40% at 50% 0%, rgba(85, 82, 217, 0.1), transparent 75%);
+}
+
+:global(html[data-theme='dark']) .dashBackdrop {
+  background: var(--km-night-ground);
 }
 
 .dashPage .topNav {
@@ -2029,6 +1680,24 @@ a.dropdownItem:focus-visible {
   letter-spacing: -0.02em;
 }
 
+.dashTitleName {
+  background: linear-gradient(90deg, #5552d9, #2480d0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+:global(html[data-theme='dark']) .dashTitleName {
+  background-image: linear-gradient(90deg, #b9b7ff, #6fc8ff);
+}
+
+@media (forced-colors: active) {
+  .dashTitleName {
+    background: none;
+    color: inherit;
+  }
+}
+
 .dashSummary {
   margin: 6px 0 0;
   color: var(--dash-muted);
@@ -2042,6 +1711,19 @@ a.dropdownItem:focus-visible {
 .dashSummaryLive {
   color: var(--dash-mint-ink);
   font-weight: 600;
+}
+
+/* Phones: the meeting-room picker gets its own line instead of wrapping
+   under the date with a dangling separator. */
+@media (max-width: 520px) {
+  .dashSummary > .dashSummaryDot:nth-last-child(2) {
+    display: none;
+  }
+  .dashSummary > :last-child {
+    display: flex;
+    width: fit-content;
+    margin-top: 10px;
+  }
 }
 
 /* Personal meeting ID: a copy chip in the summary line once it is set */
@@ -2083,8 +1765,7 @@ a.dropdownItem:focus-visible {
   gap: 14px;
   padding: 12px 12px 12px 16px;
   border: 1px solid var(--dash-line);
-  border-left: 3px solid var(--km-primary);
-  border-radius: var(--km-radius-md);
+  border-radius: 14px;
   background: var(--dash-surface);
   box-shadow: var(--dash-shadow);
 }
@@ -2125,6 +1806,16 @@ a.dropdownItem:focus-visible {
   flex: none;
   align-items: center;
   gap: 4px;
+}
+
+/* Dashboard buttons are rounded rectangles (Join, New Meeting, Schedule, Edit, Open); the pill
+   shape stays for the landing and sign-in pages. */
+.personalIdPromptActions .btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: var(--km-radius-sm);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 @media (max-width: 640px) {
@@ -2195,13 +1886,9 @@ a.dropdownItem:focus-visible {
 }
 
 .scopeTabActive {
-  background: var(--dash-surface);
-  color: var(--dash-ink);
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
   box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
-}
-
-:global(html[data-theme='dark']) .scopeTabActive {
-  background: var(--dash-line-2);
 }
 
 .scopeTab:focus-visible {
@@ -2542,7 +2229,7 @@ a.dropdownItem:focus-visible {
 
 .datePickerDaySelected,
 .datePickerDaySelected:hover:not(:disabled) {
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   box-shadow: none;
   color: var(--km-on-primary);
   font-weight: 600;
@@ -2557,7 +2244,7 @@ a.dropdownItem:focus-visible {
   height: 4px;
   margin-left: -2px;
   border-radius: 50%;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
 }
 
 .datePickerDaySelected .datePickerDot {
@@ -2602,13 +2289,21 @@ a.dropdownItem:focus-visible {
 }
 
 /* Desktop: the page stays put; only the meeting list scrolls, inside its card.
-   The card hugs a short list and stops at the window's foot for a long one. */
-@media (min-width: 641px) and (min-height: 621px) {
+   The card hugs a short list and stops at the window's foot for a long one.
+   Only from 801px tall: below that the hero and personal-ID card leave the list a sliver,
+   so the page scrolls instead. */
+@media (min-width: 641px) and (min-height: 801px) {
   .dashPage {
     height: 100vh;
     height: 100dvh;
     min-height: 0;
     overflow: hidden;
+  }
+
+  /* Nothing scrolls under the bar here, so the backdrop shows through it */
+  .dashPage .topNav {
+    background: transparent;
+    border-bottom-color: transparent;
   }
 
   .dashPage .dashMain {
@@ -2637,7 +2332,7 @@ a.dropdownItem:focus-visible {
 
 /* Phones and short windows: the page scrolls as before; the day label sticks under
    the sticky top bar (.navInner height + its 1px border) */
-@media (max-width: 640px), (max-height: 620px) {
+@media (max-width: 640px), (max-height: 800px) {
   /* As tall as its content (not stretched to one screen), so the sticky top bar
      and day labels hold all the way down the page */
   .dashPage {
@@ -2699,6 +2394,49 @@ a.dropdownItem:focus-visible {
   padding: 8px 12px 8px 20px;
   border-bottom: 1px solid var(--dash-line);
   transition: background-color 0.15s ease;
+}
+
+.recordingList {
+  grid-column: 1 / -1;
+  margin: 8px 0 2px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: var(--dash-hover);
+}
+
+.recordingRow {
+  display: grid;
+  grid-template-columns: 2ch minmax(0, 1fr) 5ch 8ch minmax(72px, auto);
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recordingLabel { min-width: 0; }
+.recordingLabel strong { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.recordingLabel > span { font-size: 12px; color: var(--dash-muted, inherit); }
+.recordingRow + .recordingRow { border-top: 1px solid var(--dash-line); }
+.recordingRow:enabled:hover { background: var(--dash-hover); }
+.recordingRow:disabled { cursor: default; opacity: .72; }
+.recordingRow > :nth-last-child(-n+2) { text-align: right; }
+.recordingRow:enabled > :last-child { color: var(--dash-primary, #367ae4); }
+@media (max-width: 600px) {
+  .recordingRow { grid-template-columns: 2ch minmax(0, 1fr) auto auto; gap: 4px 8px; padding: 10px 0; font-size: 12px; }
+  .recordingLabel { grid-column: 2 / 4; overflow-wrap: anywhere; }
+  .recordingLabel strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 14px; }
+  .recordingRow time { grid-column: 2; grid-row: 2; }
+  .recordingRow > :nth-last-child(2) { grid-column: 3; grid-row: 2; }
+  .recordingRow > :last-child { grid-column: 4; grid-row: 1 / 3; max-width: 7em; overflow-wrap: anywhere; }
 }
 
 .meetingCardsGroup > :last-child {
@@ -2766,8 +2504,9 @@ a.dropdownItem:focus-visible {
 .meetingCardTitleRow {
   grid-area: title;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 8px;
   min-width: 0;
 }
 
@@ -2865,6 +2604,36 @@ a.dropdownItem:focus-visible {
   color: var(--dash-muted);
 }
 
+/* Host and access tags after the title */
+.rowTag {
+  flex: none;
+  max-width: 100%;
+  border: 1px solid var(--dash-line);
+  color: var(--dash-muted);
+}
+
+.rowTag > svg {
+  flex: none;
+}
+
+.rowTagText,
+.attendeeNames {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.attendeeNames {
+  max-width: 220px;
+}
+
+.attendeeMore {
+  flex: none;
+  color: var(--dash-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .statusPastDue {
   background: var(--km-warning-bg);
   color: var(--km-warning);
@@ -2890,7 +2659,7 @@ a.dropdownItem:focus-visible {
   100% { box-shadow: 0 0 0 0 rgba(15, 166, 116, 0); }
 }
 
-/* One main action per row, always the same size; the rest live in the ⋯ menu */
+/* Keep the primary action aligned; the optional Edit action sits before it. */
 .rowAction {
   display: inline-flex;
   align-items: center;
@@ -2924,7 +2693,7 @@ a.dropdownItem:focus-visible {
 
 .rowActionPrimary {
   border-color: transparent;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   color: var(--km-on-primary);
 }
 
@@ -2933,7 +2702,7 @@ a.dropdownItem:focus-visible {
 }
 
 .rowActionPrimary:hover {
-  background: var(--km-primary-hover);
+  background: var(--km-primary-fill-hover);
 }
 
 .meetingCardActions {
@@ -2949,6 +2718,15 @@ a.dropdownItem:focus-visible {
   width: 88px;
   min-width: 0;
   padding: 0 10px;
+}
+
+.meetingCardActions > .rowAction[aria-expanded] {
+  width: auto;
+  white-space: nowrap;
+}
+
+.meetingCardActions > .rowEditAction {
+  width: auto;
 }
 
 .rowActionSpacer {
@@ -3274,7 +3052,7 @@ a.dropdownItem:focus-visible {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--km-primary);
+  background: var(--km-primary-fill);
   animation: livePulse 1.8s infinite;
   flex: none;
 }
@@ -3314,7 +3092,7 @@ a.dropdownItem:focus-visible {
   justify-content: center;
   height: 40px;
   padding: 0 16px;
-  border-radius: var(--km-radius-pill);
+  border-radius: var(--km-radius-btn);
   font: 700 14px/1 var(--km-font);
   white-space: nowrap;
   cursor: pointer;
@@ -3338,7 +3116,7 @@ a.dropdownItem:focus-visible {
 }
 
 .conflictBtnPrimary:first-child:hover:not(:disabled) {
-  box-shadow: 0 4px 14px rgba(94, 92, 230, 0.45);
+  box-shadow: 0 4px 14px rgba(85, 82, 217, 0.45);
 }
 
 .conflictBtnCancel {
@@ -3422,11 +3200,7 @@ a.dropdownItem:focus-visible {
   }
 
   .anonTitle {
-    font-size: 34px;
-  }
-
-  .carousel {
-    flex-basis: 100%;
+    font-size: 46px;
   }
 }
 
@@ -3493,11 +3267,11 @@ a.dropdownItem:focus-visible {
   }
 
   .anonTitle {
-    font-size: 30px;
+    font-size: 38px;
   }
 
   .anonSubtitle {
-    font-size: 15px;
+    font-size: 17px;
   }
 
   .anonJoin {
@@ -3518,26 +3292,6 @@ a.dropdownItem:focus-visible {
 
   .mobileHidden {
     display: none;
-  }
-
-  .carouselStage {
-    gap: 4px;
-  }
-
-  .carouselCircle {
-    width: 240px;
-    height: 240px;
-  }
-
-  .carouselArrow {
-    width: 40px;
-    height: 40px;
-  }
-
-  .artDoc,
-  .artReplay,
-  .artCaption {
-    transform: scale(0.7);
   }
 
   .authContainer {
@@ -3570,13 +3324,31 @@ a.dropdownItem:focus-visible {
 
   /* Tabs and Schedule share the first line; search takes the next */
   .meetingListHeader {
+    gap: 10px 8px;
     padding: 12px;
+  }
+
+  .scopeTabs {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .scopeTab {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 32px;
+    height: auto;
+    padding: 4px;
+    gap: 4px;
+    white-space: normal;
+    text-wrap: balance;
   }
 
   /* Phones: Schedule shrinks to its icon so it stays beside the tabs */
   .scheduleBtn {
     order: 1;
-    width: 36px;
+    width: 40px;
+    height: 40px;
     padding: 0;
     justify-content: center;
   }
@@ -3589,6 +3361,7 @@ a.dropdownItem:focus-visible {
     order: 2;
     flex: 1 1 100%;
     width: auto;
+    height: 40px;
   }
 
   .dateJumpChip {
@@ -3599,28 +3372,90 @@ a.dropdownItem:focus-visible {
     padding-left: 14px;
   }
 
-  /* Phones: info drops under the title; the actions stay on the right */
+  /* Share the full line for details. Time and actions form the footer. */
   .meetingCard,
   .meetingCardLive {
-    grid-template-columns: 56px minmax(0, 1fr) auto;
+    grid-template-columns: fit-content(30%) minmax(0, 1fr);
     grid-template-areas:
-      'time title actions'
-      'time meta actions';
-    column-gap: 10px;
-    row-gap: 2px;
-    padding: 10px 8px 10px 14px;
+      'title title'
+      'meta meta'
+      'time actions';
+    column-gap: 8px;
+    padding: 14px;
   }
 
-  /* The title gets the full width; the status chip drops to its own line when it doesn't fit */
   .meetingCardTitleRow {
+    gap: 6px;
+  }
+
+  .meetingCardTitle {
+    flex-basis: 100%;
+    font-size: 16px;
+    line-height: 1.4;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+
+  .statusBadge {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .rowTag:has(.rowTagText) {
+    max-width: 42%;
+  }
+
+  .meetingCardMeta:not(:empty) {
+    margin-top: 6px;
+    min-height: 22px;
+  }
+
+  .meetingCardMetaItem {
+    min-width: 0;
+  }
+
+  .meetingCardMetaItem > svg,
+  .main .meetingCodeBtn {
+    flex: none;
+  }
+
+  .meetingCardTime,
+  .meetingCardActions {
+    margin-top: 10px;
+  }
+
+  .meetingCardTime {
+    overflow-wrap: anywhere;
+  }
+
+  .meetingCardActions {
     flex-wrap: wrap;
-    row-gap: 4px;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  .meetingCardActions > .rowAction {
+    width: auto;
+    min-height: 38px;
+    height: auto;
+    padding: 6px 10px;
+    gap: 4px;
   }
 
   .meetingCardActions > .rowAction,
+  .meetingCardActions > .rowAction[aria-expanded] {
+    white-space: normal;
+  }
+
+  .meetingCardActions .iconBtn {
+    width: 38px;
+    height: 38px;
+  }
+
   .rowActionSpacer {
-    width: 72px;
-    padding: 0 8px;
+    width: 0;
+    padding: 0;
   }
 
   .toast {
@@ -3631,9 +3466,31 @@ a.dropdownItem:focus-visible {
   }
 }
 
+/* Leave a full line for Edit, segments, Join and the menu on small phones. */
+@media (max-width: 374px) {
+  .meetingCardLive:has(.meetingCardActions > .rowAction:nth-child(3)) {
+    grid-template-areas: 'title title' 'meta meta' 'time time' 'actions actions';
+  }
+
+  .meetingCardLive:has(.meetingCardActions > .rowAction:nth-child(3)) .meetingCardTime {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .meetingCardLive .meetingCardActions > .rowAction {
+    padding-inline: 6px;
+  }
+}
+
 /* Narrow phones: the hero already offers "Sign In Here" below the join box. */
 @media (max-width: 480px) {
   .navAuthBtns .btnTonal {
+    display: none;
+  }
+
+  /* The plan name needs the room more than the decorative layers icon does */
+  .navEadPlanBtn > svg:first-child {
     display: none;
   }
 
@@ -3649,15 +3506,6 @@ a.dropdownItem:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .docInk path {
-    animation: none;
-    stroke-dashoffset: 0;
-  }
-
-  .carouselSlide,
-  .docCursor,
-  .replayFill,
-  .capDst,
   .liveDot,
   .conflictStatusText::before,
   .dashModalContent,
@@ -3665,8 +3513,244 @@ a.dropdownItem:focus-visible {
     animation: none;
   }
 
-  .carouselDot,
   .authProgressBar {
     transition: none;
   }
+}
+
+.topNavIconBtn.navEadPlanBtn {
+  width: auto;
+  max-width: clamp(95px, 26vw, 190px);
+  gap: 6px;
+  padding-inline: 9px;
+  border: 1px solid var(--km-border);
+  color: var(--km-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.navEadPlanBtn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.navEadPlanBtn svg {
+  flex: none;
+}
+
+.orgDropdownItem.avatarMenuRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-decoration: none;
+  box-sizing: border-box;
+}
+
+.langMenuAnchor {
+  display: block;
+  width: 100%;
+}
+
+.langMenuAnchor .orgDropdownItemActive,
+.langMenuAnchor .orgDropdownItemActive:hover {
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
+}
+
+.langRowMeta {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  color: var(--km-text-muted);
+}
+
+.langChevron {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.langBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--km-hover);
+  border: 1px solid var(--km-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--km-text-muted);
+}
+
+.orgDropdownItemActive .langBadge,
+.langFlyoutItemOn .langBadge {
+  background: color-mix(in srgb, var(--km-primary) 18%, transparent);
+  border-color: color-mix(in srgb, var(--km-primary) 35%, transparent);
+  color: var(--km-on-tonal);
+}
+
+.langFlyout {
+  width: max-content;
+  min-width: 168px;
+  padding: 8px 0;
+  border-radius: 12px;
+  background: var(--km-surface);
+  border: 1px solid var(--km-border);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--km-font);
+}
+
+.langFlyoutItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  background: transparent;
+  color: var(--km-text);
+  font: 500 14px/1.3 var(--km-font);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.langFlyoutItem:hover {
+  background: var(--km-hover);
+}
+
+.langFlyoutItem:focus-visible {
+  outline: 2px solid var(--km-primary);
+  outline-offset: -2px;
+}
+
+.langFlyoutItemOn,
+.langFlyoutItemOn:hover {
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
+}
+
+.langFlyoutMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--km-text-muted);
+}
+
+.langFlyoutItemOn .langFlyoutMeta {
+  color: var(--km-on-tonal);
+}
+
+/* ── Kloud Night: dark surfaces lit from beneath, with a brighter top edge ─────── */
+:global(html[data-theme='dark']) .personalIdPrompt,
+:global(html[data-theme='dark']) .meetingListSection,
+:global(html[data-theme='dark']) .joinField {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+}
+
+:global(html[data-theme='dark']) .joinField:focus-within {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .actionBtn:not(.actionBtnPrimary),
+:global(html[data-theme='dark']) .scheduleBtn,
+:global(html[data-theme='dark']) .rowAction:not(.rowActionPrimary),
+:global(html[data-theme='dark']) .meetingSearchWrapper,
+:global(html[data-theme='dark']) .personalIdPill {
+  border-color: var(--km-night-edge);
+  border-top-color: rgba(172, 184, 255, 0.26);
+  background: var(--km-night-chip);
+}
+
+:global(html[data-theme='dark']) .meetingSearchWrapper:focus-within {
+  border-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .actionBtn:not(.actionBtnPrimary):hover:not(:disabled),
+:global(html[data-theme='dark']) .scheduleBtn:hover,
+:global(html[data-theme='dark']) .rowAction:not(.rowActionPrimary):hover,
+:global(html[data-theme='dark']) .personalIdPill:hover {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .actionBtnPrimary,
+:global(html[data-theme='dark']) .rowActionPrimary,
+:global(html[data-theme='dark']) .joinTextBtnReady {
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .btnFill:hover:not(:disabled),
+:global(html[data-theme='dark']) .actionBtnPrimary:hover:not(:disabled),
+:global(html[data-theme='dark']) .rowActionPrimary:hover,
+:global(html[data-theme='dark']) .joinTextBtnReady:hover {
+  background: var(--km-night-primary-hover);
+}
+
+:global(html[data-theme='dark']) .actionBtnPrimary:focus-visible,
+:global(html[data-theme='dark']) .rowActionPrimary:focus-visible,
+:global(html[data-theme='dark']) .joinTextBtnReady:focus-visible {
+  box-shadow: var(--km-focus-ring);
+}
+
+/* Signed-out pages: the bar lets the beams through. Short or narrow windows can scroll,
+   so there it blurs what passes under it. */
+:global(html[data-theme='dark']) .anonWrapper:not(.dashPage) .topNav {
+  background: transparent;
+}
+
+@media (max-width: 640px), (max-height: 720px) {
+  /* On a layer of its own: a filter on the bar itself would trap the dialogs it opens */
+  :global(html[data-theme='dark']) .anonWrapper .topNav::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 -14px;
+    z-index: -1;
+    pointer-events: none;
+    background: rgba(4, 5, 15, 0.4);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent);
+    mask-image: linear-gradient(180deg, #000 55%, transparent);
+  }
+
+  /* The day labels stick right under the home bar, so there it ends with the bar */
+  :global(html[data-theme='dark']) .dashPage .topNav {
+    background: transparent;
+    border-bottom-color: rgba(136, 146, 255, 0.12);
+  }
+
+  :global(html[data-theme='dark']) .dashPage .topNav::before {
+    inset: 0;
+    background: rgba(6, 8, 26, 0.72);
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+:global(html[data-theme='dark']) .btnTonal {
+  background: var(--km-night-chip);
+  box-shadow: inset 0 0 0 1px var(--km-night-edge), inset 0 1px 0 rgba(172, 184, 255, 0.22);
+  color: var(--km-text);
+}
+
+:global(html[data-theme='dark']) .btnTonal:hover:not(:disabled) {
+  background: var(--km-night-chip-hover);
+  filter: none;
+}
+
+:global(html[data-theme='dark']) .btnTonal:focus-visible {
+  box-shadow: var(--km-focus-ring);
 }

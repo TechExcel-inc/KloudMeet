@@ -26,8 +26,21 @@ export const LOCALE_OPTIONS: LocaleOption[] = [
 /* ────────── Dictionary map ────────── */
 const dictionaries: Record<Locale, Record<string, string>> = { en, zh, ja, ko };
 
+/** The video follows the spoken language even when the player controls use another locale. */
+export function presentationLabel(language: string, key: string) {
+  const lang = language.toLowerCase().split(/[-_]/)[0];
+  const locale = lang === 'zh' || lang === 'ja' || lang === 'ko' ? lang : 'en';
+  return dictionaries[locale][key] || dictionaries.en[key] || key;
+}
+
 /* ────────── Storage key ────────── */
 const STORAGE_KEY = 'kloud-locale';
+
+/** 与 localStorage 同步，供 API 按当前界面语言返回提示。 */
+function writeLocaleCookie(locale: Locale): void {
+  if (typeof document === 'undefined') return;
+  document.cookie = `${STORAGE_KEY}=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`;
+}
 
 /* ────────── Detect browser language ────────── */
 function detectBrowserLocale(): Locale {
@@ -74,6 +87,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   const setLocale = useCallback((l: Locale) => {
     setLocaleState(l);
     try { localStorage.setItem(STORAGE_KEY, l); } catch {}
+    writeLocaleCookie(l);
     // Also update the <html lang> attribute
     if (typeof document !== 'undefined') {
       document.documentElement.lang = l === 'zh' ? 'zh-CN' : l;
@@ -83,6 +97,7 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
   // On mount, apply the real locale from localStorage / browser detection
   useEffect(() => {
     const real = getInitialLocale();
+    writeLocaleCookie(real);
     setLocaleState(real);
     if (typeof document !== 'undefined') {
       document.documentElement.lang = real === 'zh' ? 'zh-CN' : real;

@@ -1,10 +1,27 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { useRoomContext, useParticipants } from '@livekit/components-react';
 import { RoomEvent, Track } from 'livekit-client';
 import { useI18n } from './i18n';
 import { getInitials } from './getInitials';
 import { ParticipantAttendeeRowMoreMenu } from './ParticipantRoleMenu';
-import type { ChatMsg, ChatUploadState } from './chatProtocol';
+import {
+  CHAT_ALL_IDENTITY,
+  formatChatTime,
+  shouldShowChatTime,
+  insertMention,
+  mentionBeforeCaret,
+  mentionTrigger,
+  chatLinkParts,
+  messageSegments,
+  quoteFromMessage,
+  syncMentions,
+  trimChatDraft,
+  type ChatMention,
+  type ChatMsg,
+  type ChatQuote,
+  type ChatUploadState,
+} from './chatProtocol';
 import { isRecorderParticipant } from './recorderParticipant';
 import { isParticipantReady, useParticipantActiveTick } from './participantReady';
 
@@ -13,9 +30,14 @@ export type { ChatMsg } from './chatProtocol';
 // ════════════════════════════════════
 // Custom Chat Panel (uses publishData directly)
 // ════════════════════════════════════
+export interface ChatPeer {
+  identity: string;
+  name: string;
+}
+
 export interface ChatPanelProps {
   messages: ChatMsg[];
-  onSend: (message: string) => void;
+  onSend: (message: string, extra?: { mentions?: ChatMention[]; quote?: ChatQuote }) => void;
   /** Selected local file to upload into LiveDoc (picker opens in chat, keeps user gesture) */
   onAttachFile?: (file: File) => void;
   /** Open a livedoc attachment on the meeting stage */
@@ -28,6 +50,11 @@ export interface ChatPanelProps {
   upload?: ChatUploadState | null;
   onRetryUpload?: () => void;
   onDismissUpload?: () => void;
+  /** People who can be @ mentioned */
+  peers?: ChatPeer[];
+  localIdentity?: string;
+  /** Host and co-host may mention everyone */
+  canMentionAll?: boolean;
 }
 
 export function ChatPanel({
@@ -41,13 +68,29 @@ export function ChatPanel({
   upload = null,
   onRetryUpload,
   onDismissUpload,
+  peers = [],
+  localIdentity = '',
+  canMentionAll = false,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('');
+  const [mentions, setMentions] = useState<ChatMention[]>([]);
+  const [quote, setQuote] = useState<ChatQuote | null>(null);
+  const [caret, setCaret] = useState(0);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [mentionMenuOn, setMentionMenuOn] = useState(true);
   const [showUploadConsent, setShowUploadConsent] = useState(false);
+  const [flashId, setFlashId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const { t } = useI18n();
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; msg: ChatMsg } | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdOriginRef = useRef({ x: 0, y: 0 });
+  const flashTimerRef = useRef<number | null>(null);
+  const menuStampRef = useRef(0);
+  const { t, locale } = useI18n();
+  const trigger = mentionTrigger(draft, caret);
+  const triggerKey = trigger ? `${trigger.start}:${trigger.query}` : '';
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -60,12 +103,119 @@ export function ChatPanel({
     textarea.style.height = `${Math.min(textarea.scrollHeight, 132)}px`;
   }, [draft]);
 
-  const sendDraft = useCallback(() => {
-    if (!draft.trim()) return;
+  useEffect(() => {
+    setMentionMenuOn(true);
+    setMentionIndex(0);
+  }, [triggerKey]);
 
-    onSend(draft.trim());
+  useEffect(() => () => {
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.kloud-chat-context')) return;
+      setContextMenu(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [contextMenu]);
+
+  const openContextMenu = useCallback((msg: ChatMsg, clientX: number, clientY: number) => {
+    const width = 168;
+    const height = 92;
+    menuStampRef.current = Date.now();
+    setContextMenu({
+      msg,
+      x: Math.max(8, Math.min(clientX, window.innerWidth - width - 8)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - height - 8)),
+    });
+  }, []);
+
+  const copyMessage = useCallback((msg: ChatMsg) => {
+    const text = msg.kind === 'livedoc' ? msg.attachment?.fileName || msg.message : msg.message;
+    void navigator.clipboard?.writeText(text);
+    setContextMenu(null);
+  }, []);
+
+  const mentionItems = useMemo(() => {
+    if (!trigger || !mentionMenuOn) return [];
+    const query = trigger.query.trim().toLowerCase();
+    const allName = t('chat.mentionAll');
+    const others = peers.filter((peer) => peer.identity !== localIdentity);
+    const hit = (name: string) => !query || name.toLowerCase().includes(query);
+    const take = (narrow: boolean): ChatPeer[] => {
+      const rows: ChatPeer[] = [];
+      if (canMentionAll && (!narrow || hit(allName))) {
+        rows.push({ identity: CHAT_ALL_IDENTITY, name: allName });
+      }
+      for (const peer of others) {
+        if (narrow && !hit(peer.name)) continue;
+        rows.push(peer);
+        if (rows.length >= 8) break;
+      }
+      return rows;
+    };
+    const matched = take(true);
+    // 打的字对不上任何人时，仍列出在会的人，避免列表被滤空。
+    if (query && matched.length === 0) return take(false);
+    return matched;
+  }, [trigger, mentionMenuOn, peers, localIdentity, canMentionAll, t]);
+
+  const activeMention = mentionItems.length === 0 ? 0 : mentionIndex % mentionItems.length;
+
+  const rememberCaret = useCallback((el: HTMLTextAreaElement) => {
+    setCaret(el.selectionStart ?? 0);
+  }, []);
+
+  const pickMention = useCallback((peer: ChatPeer) => {
+    if (!trigger) return;
+    const next = insertMention(draft, caret, trigger.start, peer, mentions);
+    setDraft(next.text);
+    setMentions(next.mentions);
+    setCaret(next.caret);
+    const el = textareaRef.current;
+    if (!el) return;
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
+  }, [caret, draft, mentions, trigger]);
+
+  const jumpToQuote = useCallback((id: string) => {
+    if (!id) return;
+    const node = document.getElementById(`chat-msg-${id}`);
+    if (!node) return;
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFlashId(id);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => setFlashId(null), 1400);
+  }, []);
+
+  const sendDraft = useCallback(() => {
+    const packed = trimChatDraft(draft, mentions);
+    if (!packed.text) return;
+    onSend(packed.text, {
+      mentions: packed.mentions,
+      quote: quote ?? undefined,
+    });
     setDraft('');
-  }, [draft, onSend]);
+    setMentions([]);
+    setQuote(null);
+    setCaret(0);
+  }, [draft, mentions, onSend, quote]);
 
   const handleSend = useCallback((e: React.FormEvent) => {
     e.preventDefault();
@@ -73,12 +223,44 @@ export function ChatPanel({
   }, [sendDraft]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter that confirms a Chinese / Japanese / Korean word is the input method's, not a send
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (mentionItems.length > 0 && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Enter' || e.key === 'Escape')) {
+      if (e.key === 'Enter' && e.shiftKey) return;
+      e.preventDefault();
+      if (e.key === 'Escape') {
+        setMentionMenuOn(false);
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        setMentionIndex((index) => index + 1);
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        setMentionIndex((index) => index + mentionItems.length - 1);
+        return;
+      }
+      const picked = mentionItems[activeMention];
+      if (picked) pickMention(picked);
+      return;
+    }
+    if (e.key === 'Backspace' && e.currentTarget.selectionStart === e.currentTarget.selectionEnd) {
+      const hit = mentionBeforeCaret(draft, e.currentTarget.selectionStart ?? 0, mentions);
+      if (hit) {
+        e.preventDefault();
+        const next = draft.slice(0, hit.start) + draft.slice(hit.end);
+        const caretNext = hit.start;
+        setDraft(next);
+        setMentions(syncMentions(next, mentions.filter((item) => item.start !== hit.start)));
+        setCaret(caretNext);
+        const el = e.currentTarget;
+        window.requestAnimationFrame(() => el.setSelectionRange(caretNext, caretNext));
+        return;
+      }
+    }
     if (e.key !== 'Enter' || e.shiftKey) return;
     e.preventDefault();
     sendDraft();
-  }, [sendDraft]);
+  }, [activeMention, draft, mentionItems, mentions, pickMention, sendDraft]);
 
   const handleAttachClick = useCallback(() => {
     if (attachDisabled || attachBusy || !onAttachFile) return;
@@ -107,9 +289,12 @@ export function ChatPanel({
     <div className="kloud-chat-panel">
       <div className="kloud-chat-messages">
         {messages.length === 0 && (
-          <div className="kloud-chat-empty">{t('chat.noMessages') || 'No messages yet. Say hello! 👋'}</div>
+          <div className="kloud-chat-empty">
+            {t('chat.noMessages') || 'No messages yet. Say hello! 👋'}
+            <span className="kloud-chat-empty-note">{t('chat.visibleToAll')}</span>
+          </div>
         )}
-        {messages.map((msg) => {
+        {messages.map((msg, index) => {
           const isLivedoc = msg.kind === 'livedoc' && msg.attachment;
           const status = msg.attachment?.status;
           const canOpen =
@@ -117,12 +302,57 @@ export function ChatPanel({
             status === 'ready' &&
             typeof msg.attachment?.itemId === 'number' &&
             msg.attachment.itemId > 0;
+          const segments = messageSegments(msg.message, msg.mentions);
+          const prevTs = index > 0 ? messages[index - 1].timestamp : null;
+          const showClock = shouldShowChatTime(prevTs, msg.timestamp);
+          // A run of messages from one person (no time stamp between) shows the name once and
+          // sits closer together, as in Meet / Zoom.
+          const prev = index > 0 ? messages[index - 1] : null;
+          const continued =
+            !showClock && !!prev && prev.isLocal === msg.isLocal && prev.senderIdentity === msg.senderIdentity;
+          const clock = formatChatTime(msg.timestamp, Date.now(), locale);
           return (
-            <div key={msg.clientMessageId} className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}`}>
-              <div className="kloud-chat-meta">
-                <span className="kloud-chat-sender">{msg.isLocal ? (t('chat.you') || 'You') : msg.senderName}</span>
-                <span className="kloud-chat-time">{new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-              </div>
+            <div
+              key={msg.clientMessageId}
+              id={`chat-msg-${msg.clientMessageId}`}
+              className={`kloud-chat-entry ${msg.isLocal ? 'local' : 'remote'}${continued ? ' continued' : ''}${flashId === msg.clientMessageId ? ' flash' : ''}`}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                if (Date.now() - menuStampRef.current < 400) return;
+                openContextMenu(msg, event.clientX, event.clientY);
+              }}
+              onPointerDown={(event) => {
+                if (event.pointerType === 'mouse') return;
+                holdOriginRef.current = { x: event.clientX, y: event.clientY };
+                if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = window.setTimeout(() => {
+                  openContextMenu(msg, holdOriginRef.current.x, holdOriginRef.current.y);
+                }, 450);
+              }}
+              onPointerMove={(event) => {
+                if (!holdTimerRef.current || event.pointerType === 'mouse') return;
+                const dx = event.clientX - holdOriginRef.current.x;
+                const dy = event.clientY - holdOriginRef.current.y;
+                if (dx * dx + dy * dy > 64) {
+                  window.clearTimeout(holdTimerRef.current);
+                  holdTimerRef.current = null;
+                }
+              }}
+              onPointerUp={() => {
+                if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = null;
+              }}
+              onPointerLeave={() => {
+                if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+                holdTimerRef.current = null;
+              }}
+            >
+              {showClock ? (
+                <div className="kloud-chat-time" title={new Date(msg.timestamp).toLocaleString()}>
+                  {clock}
+                </div>
+              ) : null}
+              {!msg.isLocal && !continued ? <div className="kloud-chat-sender">{msg.senderName}</div> : null}
               {isLivedoc ? (
                 <button
                   type="button"
@@ -153,8 +383,51 @@ export function ChatPanel({
                   </span>
                 </button>
               ) : (
-                <div className="kloud-chat-text">{msg.message}</div>
+                <div className="kloud-chat-text">
+                  {segments.map((segment, index) =>
+                    segment.identity ? (
+                      <span
+                        key={`${segment.identity}-${index}`}
+                        className={`kloud-chat-mention${
+                          segment.identity === localIdentity || segment.identity === CHAT_ALL_IDENTITY ? ' me' : ''
+                        }`}
+                      >
+                        {segment.text}
+                      </span>
+                    ) : (
+                      <span key={index}>
+                        {chatLinkParts(segment.text).map((part, partIndex) =>
+                          part.href ? (
+                            <a
+                              key={partIndex}
+                              href={part.href}
+                              target="_blank"
+                              rel="noopener noreferrer nofollow"
+                              className="kloud-chat-link"
+                            >
+                              {part.text}
+                            </a>
+                          ) : (
+                            part.text
+                          ),
+                        )}
+                      </span>
+                    ),
+                  )}
+                </div>
               )}
+              {msg.quote ? (
+                <button
+                  type="button"
+                  className="kloud-chat-quote"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    jumpToQuote(msg.quote?.clientMessageId ?? '');
+                  }}
+                >
+                  {msg.quote.senderName}: {msg.quote.preview}
+                </button>
+              ) : null}
               {msg.isLocal && msg.sendFailed ? (
                 <div className="kloud-chat-failed" role="status">
                   <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
@@ -209,8 +482,27 @@ export function ChatPanel({
         ) : null}
         <div ref={messagesEndRef} />
       </div>
+      {mentionItems.length > 0 ? (
+        <div className="kloud-chat-mention-menu" role="listbox">
+          {mentionItems.map((peer, index) => (
+            <button
+              key={peer.identity}
+              type="button"
+              role="option"
+              aria-selected={index === activeMention}
+              className={`kloud-chat-mention-option${index === activeMention ? ' active' : ''}`}
+              onMouseDown={(event) => {
+                event.preventDefault();
+                pickMention(peer);
+              }}
+            >
+              @{peer.name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       <form className="kloud-chat-form" onSubmit={handleSend}>
-        <div className="kloud-chat-input-shell">
+        <div className={`kloud-chat-input-shell${quote ? ' kloud-chat-input-quoting' : ''}`}>
           {onAttachFile && (
             <>
               <input
@@ -241,13 +533,32 @@ export function ChatPanel({
           <textarea
             ref={textareaRef}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              setDraft(value);
+              setMentions((current) => syncMentions(value, current));
+              setCaret(e.target.selectionStart ?? value.length);
+            }}
+            onSelect={(e) => rememberCaret(e.currentTarget)}
             onKeyDown={handleKeyDown}
             maxLength={4000}
             rows={1}
             placeholder={t('chat.typeMessage') || 'Type a message...'}
             className="kloud-chat-input"
           />
+          {quote ? (
+            <div className="kloud-chat-quote-draft">
+              <span className="kloud-chat-quote-draft-text">{quote.senderName}: {quote.preview}</span>
+              <button
+                type="button"
+                className="kloud-chat-quote-cancel"
+                aria-label={t('chat.quoteCancel')}
+                onClick={() => setQuote(null)}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
           <button type="submit" className="kloud-chat-send" disabled={!draft.trim()}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ width: 16, height: 16 }}>
               <path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z" />
@@ -282,6 +593,40 @@ export function ChatPanel({
           </div>
         </div>
       )}
+      {contextMenu && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="kloud-chat-context"
+              role="menu"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (Date.now() - menuStampRef.current < 350) return;
+                  copyMessage(contextMenu.msg);
+                }}
+              >
+                {t('chat.copy')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  if (Date.now() - menuStampRef.current < 350) return;
+                  setQuote(quoteFromMessage(contextMenu.msg));
+                  setContextMenu(null);
+                  window.requestAnimationFrame(() => textareaRef.current?.focus());
+                }}
+              >
+                {t('chat.quote')}
+              </button>
+            </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
@@ -710,7 +1055,7 @@ export const chatAndAttendeeStyles = `
     max-width: 92%;
     padding: 10px 12px;
     border-radius: 12px;
-    border: 1px dashed rgba(139, 135, 255, 0.35);
+    border: 1px dashed rgba(139, 137, 242, 0.35);
     color: var(--km-stage-text, #e8eaed);
     font-size: 13px;
     line-height: 1.45;
@@ -743,7 +1088,7 @@ export const chatAndAttendeeStyles = `
     to { opacity: 1; transform: none; }
   }
   .kloud-chat-entry.local .kloud-chat-text {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     border: 1px solid transparent;
     border-radius: 16px 4px 16px 16px;
     align-self: flex-end;
@@ -797,8 +1142,8 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-entry.local .kloud-chat-doc-card {
     align-self: flex-end;
-    background: rgba(139, 135, 255, 0.16);
-    border-color: rgba(139, 135, 255, 0.24);
+    background: rgba(139, 137, 242, 0.16);
+    border-color: rgba(139, 137, 242, 0.24);
   }
   .kloud-chat-entry.remote .kloud-chat-doc-card {
     align-self: flex-start;
@@ -808,7 +1153,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-doc-card.clickable:hover {
     border-color: rgba(201, 200, 255, 0.5);
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
   }
   .kloud-chat-doc-card:focus-visible {
     outline: 2px solid var(--km-on-dark-accent, #c9c8ff);
@@ -825,7 +1170,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 10px;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     flex-shrink: 0;
   }
@@ -875,7 +1220,7 @@ export const chatAndAttendeeStyles = `
     border: none;
     border-radius: 50%;
     background: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -907,7 +1252,7 @@ export const chatAndAttendeeStyles = `
   .kloud-chat-input-shell:focus-within {
     background: var(--km-control-hover, #3a3c43);
     border-color: rgba(201, 200, 255, 0.55);
-    box-shadow: 0 0 0 3px rgba(139, 135, 255, 0.16);
+    box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
   }
   .kloud-chat-input {
     flex: 1;
@@ -927,7 +1272,7 @@ export const chatAndAttendeeStyles = `
     scrollbar-color: rgba(255,255,255,0.22) transparent;
   }
   .kloud-chat-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-chat-send {
     position: absolute;
@@ -953,7 +1298,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-chat-send:disabled {
     background: rgba(255,255,255,0.08);
-    color: #9aa0a6;
+    color: #9aa1c6;
     opacity: 1;
     cursor: not-allowed;
   }
@@ -999,7 +1344,7 @@ export const chatAndAttendeeStyles = `
     height: 36px;
     padding: 0 16px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1011,16 +1356,16 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-mute-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
   .kloud-mute-all-btn--active {
-    background: rgba(139, 135, 255, 0.2) !important;
+    background: rgba(139, 137, 242, 0.2) !important;
     border-color: transparent !important;
     color: var(--km-on-dark-accent, #c9c8ff) !important;
   }
   .kloud-mute-all-btn--active:hover {
-    background: rgba(139, 135, 255, 0.3) !important;
+    background: rgba(139, 137, 242, 0.3) !important;
   }
   .kloud-attendee-list {
     flex: 1;
@@ -1049,7 +1394,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: rgba(139, 135, 255, 0.22);
+    background: rgba(139, 137, 242, 0.22);
     color: var(--km-on-dark-accent, #c9c8ff);
     font-size: 14px;
     font-weight: 700;
@@ -1125,15 +1470,15 @@ export const chatAndAttendeeStyles = `
     margin: 0 12px 12px;
     padding: 8px 8px 8px 16px;
     border-radius: 12px;
-    border: 1px solid #3c4043;
-    background: #2a2b31;
+    border: 1px solid #2a3064;
+    background: #12163a;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
   }
   .kloud-hand-queue-title {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     font-weight: 700;
   }
@@ -1141,7 +1486,7 @@ export const chatAndAttendeeStyles = `
     height: 32px;
     padding: 0 14px;
     border-radius: 999px;
-    border: 1px solid #3c4043;
+    border: 1px solid #2a3064;
     background: transparent;
     color: var(--km-on-dark-accent, #c9c8ff);
     font-family: inherit;
@@ -1154,7 +1499,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-lower-all-btn:hover {
     background: rgba(201, 200, 255, 0.08);
-    border-color: #5f6368;
+    border-color: #4a5190;
     color: #fff;
   }
 
@@ -1197,7 +1542,7 @@ export const chatAndAttendeeStyles = `
   /* Voluntary mute — gray (not host-restricted) */
   .kloud-participant-mic-btn.muted:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1214,7 +1559,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-mic-btn.clickable.muted:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1269,7 +1614,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-participant-cam-btn.disabled:not(.host-restricted) {
     opacity: 1;
-    color: #9aa0a6;
+    color: #9aa1c6;
     background: transparent;
     border-color: transparent;
   }
@@ -1293,7 +1638,7 @@ export const chatAndAttendeeStyles = `
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted) {
     background: transparent;
     border-color: transparent;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
   .kloud-participant-cam-btn.clickable.disabled:not(.host-restricted):hover {
     background: rgba(255, 255, 255, 0.08);
@@ -1344,7 +1689,7 @@ export const chatAndAttendeeStyles = `
     align-items: center;
     justify-content: center;
     transition: background 0.15s, color 0.15s;
-    color: #bdc1c6;
+    color: #bdc3e0;
     box-sizing: border-box;
   }
   .kloud-role-icon-btn:hover {
@@ -1352,11 +1697,11 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-role-icon-btn.checked {
-    background: rgba(139, 135, 255, 0.2);
+    background: rgba(139, 137, 242, 0.2);
     color: var(--km-on-dark-accent, #c9c8ff);
   }
   .kloud-role-icon-btn.checked:hover {
-    background: rgba(139, 135, 255, 0.3);
+    background: rgba(139, 137, 242, 0.3);
   }
   .kloud-check-badge {
     position: absolute;
@@ -1434,7 +1779,7 @@ export const chatAndAttendeeStyles = `
   }
   .kloud-more-dropdown-item svg {
     flex-shrink: 0;
-    color: #bdc1c6;
+    color: #bdc3e0;
   }
 
   /* Confirmation dialog */
@@ -1479,7 +1824,7 @@ export const chatAndAttendeeStyles = `
     margin: 0 0 8px;
   }
   .kloud-confirm-text {
-    color: #bdc1c6;
+    color: #bdc3e0;
     font-size: 13px;
     line-height: 1.55;
     margin: 0 0 20px;
@@ -1540,7 +1885,7 @@ export const chatAndAttendeeStyles = `
     background: var(--km-control, #2e3036);
     border: 1px solid transparent;
     border-radius: 999px;
-    color: #9aa0a6;
+    color: #9aa1c6;
     transition: border-color 0.15s;
   }
   .kloud-attendee-search:focus-within {
@@ -1557,12 +1902,12 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-attendee-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-attendee-search-clear {
     background: transparent;
     border: none;
-    color: #9aa0a6;
+    color: #9aa1c6;
     cursor: pointer;
     font-size: 12px;
     width: 24px;
@@ -1616,7 +1961,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1634,7 +1979,7 @@ export const chatAndAttendeeStyles = `
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    color: #bdc1c6;
+    color: #bdc3e0;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1646,7 +1991,7 @@ export const chatAndAttendeeStyles = `
     color: #fff;
   }
   .kloud-host-picker-desc {
-    color: #9aa0a6;
+    color: #9aa1c6;
     font-size: 13px;
     line-height: 1.5;
     margin: 0 0 12px;
@@ -1661,7 +2006,7 @@ export const chatAndAttendeeStyles = `
     border: 1px solid transparent;
     border-radius: 999px;
     margin-bottom: 8px;
-    color: #9aa0a6;
+    color: #9aa1c6;
   }
   .kloud-host-picker-search:focus-within {
     border-color: rgba(201, 200, 255, 0.55);
@@ -1677,7 +2022,7 @@ export const chatAndAttendeeStyles = `
     outline: none;
   }
   .kloud-host-picker-search-input::placeholder {
-    color: #80868b;
+    color: #8c92b8;
   }
   .kloud-host-picker-list {
     flex: 1;
