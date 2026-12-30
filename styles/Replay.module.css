@@ -4318,6 +4318,29 @@
   gap: 8px;
 }
 
+/* Board 29: opens How to open Kloud Pilot in the dialog */
+.eadPilotHowToLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  margin: -2px 0 10px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--km-primary, #5552d9);
+  font: 600 13px/1.4 var(--km-font, inherit);
+  cursor: pointer;
+}
+.eadPilotHowToLink:hover {
+  text-decoration: underline;
+}
+.eadPilotHowToLink:focus-visible {
+  outline: 2px solid var(--km-primary, #5552d9);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Kloud Pilot Setup reads as one calm summary: a soft details card with hairline rows,
    the connection as a status pill, and the actions without a rule above them. */
 .eadPilotDialog .writingChooser {
@@ -5014,10 +5037,24 @@
   animation: doc-mark-label 250ms cubic-bezier(0.34, 1.56, 0.64, 1) var(--delay) forwards;
 }
 
-.docMarkLabel > span {
+.docMarkLabelText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.docMarkLabelText > span,
+.docMarkLabelText > small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Board 30: one short line under the label */
+.docMarkLabelText > small {
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1.3;
+  opacity: 0.78;
 }
 
 .docMarkLabel::before {
@@ -6554,6 +6591,37 @@
   gap: 8px;
   min-width: 0;
   max-width: 100%;
+}
+.titleMetaBtn {
+  /* Board 31: the summary line opens Meeting info. */
+  margin: 0;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.titleMetaBtn:disabled {
+  cursor: default;
+}
+.titleMetaInfo {
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.titleMetaBtn:not(:disabled):hover .titleMetaInfo,
+.titleMetaBtn:focus-visible .titleMetaInfo {
+  opacity: 0.8;
+}
+.titleMetaBtn:not(:disabled):hover .recordingMeta {
+  color: var(--replay-text, currentColor);
+}
+.titleMetaBtn:focus-visible {
+  outline: 2px solid var(--km-primary, #5552d9);
+  outline-offset: 2px;
 }
 .titleMeta .recordingType {
   padding: 2px 6px;
