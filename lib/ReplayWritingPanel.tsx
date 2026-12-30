@@ -35,6 +35,7 @@ import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
+import { LipSyncLine, useLipSync } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
@@ -361,6 +362,8 @@ export function ReplayWritingPanel({
   }, [transcriptEnabled, hasTranscript]);
   const current = showingTranscript ? undefined : writings.find(item => item.id === selected);
   const video = useVideoExport(recordingKey, current?.presentation ? current.id : undefined);
+  // Board 28: lip sync for the write's narrator, only for who manages it and only with a portrait
+  const lipSync = useLipSync(recordingKey, canManage && current?.presentation && current.portraitRef ? current.id : undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -1545,6 +1548,7 @@ export function ReplayWritingPanel({
           <span className={s.visuallyHidden} role="status">{copiedLink ? t('replay.write.linkCopied') : ''}</span>
         </div>
       </dialog>}
+      {current && lipSync.status && <LipSyncLine status={lipSync.status} onRetry={() => void lipSync.retry()} onToggle={enabled => void lipSync.toggle(enabled)} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}

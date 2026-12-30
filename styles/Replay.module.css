@@ -6491,6 +6491,17 @@
   object-position: 50% 22%;
   background: #1c1f48;
 }
+/* Board 28: the talking video lies over the photo; the photo shows again if it fails. */
+.avatarTalk {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  background: #1c1f48;
+}
 .avatarRing {
   position: absolute;
   inset: 0;
@@ -6955,3 +6966,14 @@
   pointer-events: none;
 }
 .transportSeekRow > :not(input) button { pointer-events: auto; }
+
+/* Board 28: the Lip sync line beside the write's narrator, for who manages it */
+.lipSyncLine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--km-border); border-radius: var(--km-radius-sm); background: var(--km-surface); font-size: 13px; color: var(--km-text); }
+.lipSyncLine small { flex-basis: 100%; color: var(--km-text-muted); font-size: 12px; }
+.lipSyncSwitch { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+.lipSyncMaking, .lipSyncReady, .lipSyncFailed { display: inline-flex; align-items: center; gap: 6px; color: var(--km-text-muted); }
+.lipSyncReady { color: var(--km-success-text, #1f7a4d); }
+.lipSyncReady svg { width: 14px; height: 14px; }
+.lipSyncFailed { color: var(--km-danger-text); }
+.lipSyncMaking .writingProgressOrb { width: 10px; height: 10px; }
+.lipSyncRetry { padding: 0; border: 0; background: none; color: var(--km-primary); font: inherit; font-weight: 600; cursor: pointer; }
