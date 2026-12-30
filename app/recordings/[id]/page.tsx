@@ -2,16 +2,19 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, X, ArrowUpRight, ChevronDown, Globe, Settings2, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
+import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
+import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
+import { MyProfileModal } from '@/lib/MyProfileModal';
+import { PortraitLibrary } from '@/lib/PortraitLibrary';
+import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useAnnounceReplayInMeeting } from '@/lib/replayInMeeting';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
-import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer, KLOUD_AUTH_CHANGED } from '@/lib/kloudSession';
@@ -1011,12 +1014,16 @@ export default function ReplayPage() {
   const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
-  const isAccountAdmin = useIsAccountAdmin();
   const [accountSettingsOpen, setAccountSettingsOpen] = useState<'team' | 'general'>();
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
-  const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string } | null>(
+  const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string; email?: string } | null>(
     null,
   );
+  /** The signed-in account as stored, for My Profile (it needs the token and id). */
+  const [accountUser, setAccountUser] = useState<{ id: string; username: string; displayName: string; email?: string; avatarUrl?: string; token: string } | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [portraitsOpen, setPortraitsOpen] = useState(false);
+  const { openDesktopEntry, desktopLaunchModal } = useDesktopAppLaunch();
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const restoreMedia = useRef<{ url: string; seconds: number; rate: number; playing: boolean }>();
@@ -1036,7 +1043,8 @@ export default function ReplayPage() {
       if (stored) {
         const u = JSON.parse(stored);
         if (u?.displayName || u?.username) {
-          setUserInfo({ displayName: u.displayName || u.username, avatarUrl: u.avatarUrl });
+          setUserInfo({ displayName: u.displayName || u.username, avatarUrl: u.avatarUrl, email: u.email });
+          if (u.token && u.id != null) setAccountUser({ ...u, id: String(u.id), displayName: u.displayName || u.username });
         }
       }
     } catch {
@@ -1527,13 +1535,16 @@ export default function ReplayPage() {
         </Link>
         <div className={s.titleBlock}>
           <h1 className={s.title} title={playbackTitle} lang={smartPlay && editionTitle ? smartPlay.presentation.language : undefined}>{playbackTitle}</h1>
-          <div className={s.titleMeta}>
+          {/* The summary line opens Meeting info (board 31); it used to be only in the avatar menu. */}
+          <button type="button" className={`${s.titleMeta} ${s.titleMetaBtn}`} disabled={!meeting}
+            onClick={() => setInfoView('info')} title={t('replay.meetingInfo')} aria-label={t('replay.meetingInfo')}>
             <span className={s.recordingType}>{recordingType}</span>
             {(metaWhen || metaLength || participants.length > 0) && (
               <span className={s.recordingMeta}>{[metaWhen, metaLength,
                 participants.length > 0 ? t('replay.peopleCount', { n: participants.length }) : ''].filter(Boolean).join(' · ')}</span>
             )}
-          </div>
+            {meeting && <Info size={13} className={s.titleMetaInfo} aria-hidden="true" />}
+          </button>
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
         <div className={s.headerRight}>
@@ -1562,92 +1573,46 @@ export default function ReplayPage() {
           </button>}
 
           {!sessionOn && <button type="button" className={s.primaryBtn} onClick={signIn}>{t('nav.signIn')}</button>}
-          {/* Avatar menu */}
-          <div className={s.menuAnchor} ref={avatarMenuRef}>
+          {/* Avatar menu: the same account menu as the home page (board 31); signed out, language and sign-in only. */}
+          {sessionOn ? <UserAvatarMenu
+            user={userInfo ?? { displayName: '' }}
+            onOpenProfile={accountUser ? () => setProfileOpen(true) : undefined}
+            onOpenPortraits={accountUser ? () => setPortraitsOpen(true) : undefined}
+            onOpenSettings={tab => setAccountSettingsOpen(tab ?? 'general')}
+            onOpenDesktopApp={() => openDesktopEntry('outsideMeeting')}
+            showLanguage
+            onOpenPilotSetup={() => setPilotSetupOpen(true)}
+            onOpenPilot={() => { setPilotAutoOpen(true); setPilotSetupOpen(true); }}
+            onSignOut={() => {
+              try {
+                localStorage.removeItem('kloudUser');
+                sessionStorage.removeItem('kloudUser');
+              } catch {
+                /* ignore */
+              }
+              window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
+            }}
+          /> : <div className={s.menuAnchor} ref={avatarMenuRef}>
             <button
               type="button"
-              className={sessionOn ? s.avatarBtn : s.iconBtn}
-              onClick={() => {
-                setAvatarMenuOpen(!avatarMenuOpen);
-              }}
+              className={s.iconBtn}
+              onClick={() => setAvatarMenuOpen(!avatarMenuOpen)}
               aria-haspopup="menu"
               aria-expanded={avatarMenuOpen}
               aria-label={t('nav.userMenu')}
               title={t('nav.userMenu')}
             >
-              {!sessionOn ? <Globe size={16} aria-hidden="true" /> : userInfo?.avatarUrl ? (
-                <img src={userInfo.avatarUrl} alt="" />
-              ) : (
-                <span>{userInfo?.displayName?.charAt(0).toUpperCase() || <Settings2 size={16} />}</span>
-              )}
+              <Globe size={16} aria-hidden="true" />
             </button>
             {avatarMenuOpen && (
               <div className={s.menu} role="menu">
-                {userInfo && <div className={s.menuUser}>{userInfo.displayName}</div>}
-                {meeting && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setInfoView('info'); }}>
-                  {t('replay.meetingInfo')}
-                </button>}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={s.menuItem}
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    window.location.href = '/';
-                  }}
-                >
-                  {t('replay.back')}
-                </button>
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen('team'); }}>
-                  {t('team.title')}
-                </button>}
-                {sessionOn && isAccountAdmin && <a role="menuitem" className={s.menuItem}
-                  href="/account/company" onClick={() => setAvatarMenuOpen(false)}>
-                  {t('nav.companySettings')}
-                </a>}
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setAccountSettingsOpen('general'); }}>
-                  {t('nav.systemSettings')} <Settings2 size={15} aria-hidden="true" />
-                </button>}
-                {canManage && meeting && (
-                  <button type="button" role="menuitem" className={s.menuItem} onClick={() => {
-                    setAvatarMenuOpen(false);
-                    setMeetingDialog('edit');
-                  }}>{t('common.edit')}</button>
-                )}
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setPilotSetupOpen(true); }}>
-                  {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
-                </button>}
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setPilotAutoOpen(true); setPilotSetupOpen(true); }}>
-                  {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
-                </button>}
                 <AvatarLanguageMenu menuStyles={s} flyoutRef={langFlyoutRef} closeMenu={() => setAvatarMenuOpen(false)} />
-                {!sessionOn ? <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
+                <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
                   {t('nav.signIn')}
-                </button> : <button
-                  type="button"
-                  role="menuitem"
-                  className={s.menuItemDanger}
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    try {
-                      localStorage.removeItem('kloudUser');
-                      sessionStorage.removeItem('kloudUser');
-                    } catch {
-                      /* ignore */
-                    }
-                    window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
-                  }}
-                >
-                  {t('nav.signOut')}
-                </button>}
+                </button>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </header>
 
@@ -1895,6 +1860,7 @@ export default function ReplayPage() {
           {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
         </>} actions={<>
           <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}><Link2 size={16} aria-hidden /><span>{t('replay.accessUrl')}</span></button>
+          {canManage && <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('edit'); }}><Pencil size={16} aria-hidden /><span>{t('common.edit')}</span></button>}
           {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
             onClick={() => setInfoView('notes')}><NotebookText size={16} aria-hidden /><span>{t('replay.structuredNotes')}</span></button>}
           {regenerateAction}
@@ -1921,6 +1887,16 @@ export default function ReplayPage() {
         />
       )}
 
+      {profileOpen && accountUser && <MyProfileModal user={accountUser} onClose={() => setProfileOpen(false)}
+        onSave={({ avatarUrl, displayName }) => {
+          if (!avatarUrl && !displayName) return;
+          const updated = { ...accountUser, ...(avatarUrl ? { avatarUrl } : {}), ...(displayName ? { displayName } : {}) };
+          setAccountUser(updated);
+          setUserInfo(info => ({ ...info, displayName: updated.displayName, avatarUrl: updated.avatarUrl, email: updated.email }));
+          try { localStorage.setItem('kloudUser', JSON.stringify(updated)); } catch { /* ignore */ }
+        }} />}
+      {portraitsOpen && accountUser && <PortraitLibrary key={accountUser.token} token={accountUser.token} onClose={() => setPortraitsOpen(false)} />}
+      {desktopLaunchModal}
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
