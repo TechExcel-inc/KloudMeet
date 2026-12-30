@@ -256,6 +256,36 @@ export function readStoredVideo(content: unknown): StoredVideo | null {
   };
 }
 
+/**
+ * The copy of the video saved in the meeting's LiveDoc (board 27). Kept apart from `video`, so a new
+ * export leaves it in place and the card can offer to save the new version.
+ */
+export type VideoLiveDocCopy = { attachmentId: number; name: string; videoCreatedAt: string };
+
+export function readVideoLiveDoc(content: unknown): VideoLiveDocCopy | null {
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return null;
+  const copy = (content as { videoLiveDoc?: unknown }).videoLiveDoc as Partial<VideoLiveDocCopy> | undefined;
+  if (!copy || !Number.isSafeInteger(copy.attachmentId) || copy.attachmentId! < 1) return null;
+  return {
+    attachmentId: copy.attachmentId!,
+    name: typeof copy.name === 'string' ? copy.name : '',
+    videoCreatedAt: typeof copy.videoCreatedAt === 'string' ? copy.videoCreatedAt : '',
+  };
+}
+
+export type LiveDocSaveFailure = 'signIn' | 'tooLarge' | 'network' | 'unsupported' | 'timeout' | 'unknown';
+
+/** Which failure to name, from what the LiveDoc save threw. */
+export function liveDocSaveFailure(error: unknown): LiveDocSaveFailure {
+  const text = error instanceof Error ? error.message : String(error ?? '');
+  if (/sign-in|Could not open LiveDoc/i.test(text)) return 'signIn';
+  if (/tooLarge/.test(text)) return 'tooLarge';
+  if (/timed out/i.test(text)) return 'timeout';
+  if (/unsupported|PDF or Markdown|file type/i.test(text)) return 'unsupported';
+  if (/network|Failed to fetch/i.test(text)) return 'network';
+  return 'unknown';
+}
+
 /** A safe file name for the download, from the write's title. */
 export function videoFileName(title: string, extension: 'mp4' | 'srt') {
   return (title.replace(/[\x00-\x1f\\/:*?"<>|]/g, '').slice(0, 160).trim() || 'AI Play') + '.' + extension;

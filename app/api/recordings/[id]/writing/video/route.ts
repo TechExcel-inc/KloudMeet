@@ -7,7 +7,7 @@ import { storeClient } from '@/lib/objectStore';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingRevision, writingState } from '@/lib/replayWriting.server';
-import { readStoredVideo, highlightSections, readVideoOptions, videoFileName } from '@/lib/videoExport';
+import { readStoredVideo, readVideoLiveDoc, highlightSections, readVideoOptions, videoFileName } from '@/lib/videoExport';
 import { cancelVideo, clearVideoFailure, deleteVideo, startVideo, videoFailure, videoJob } from '@/lib/videoExport.server';
 
 export const runtime = 'nodejs';
@@ -51,8 +51,12 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (req.nextUrl.searchParams.get('link') === '1') return apiJson({ url }, { headers });
     return Response.redirect(url, 302);
   }
+  const copy = readVideoLiveDoc(found.row.content);
+  const meeting = video ? await prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { kloudMeetingId: true } }) : null;
   return apiJson({
     job: videoJob(recording.id, id),
+    // Board 27: whether the meeting has a LiveDoc to save into, and the copy saved there, if any
+    liveDoc: { available: !!meeting?.kloudMeetingId, copy: copy && { attachmentId: copy.attachmentId, current: !!video && copy.videoCreatedAt === video.createdAt } },
     failure: videoFailure(recording.id, id),
     video: video && {
       bytes: video.bytes, seconds: video.seconds, options: video.options, createdAt: video.createdAt, srt: !!video.srtKey, poster: !!video.posterKey,

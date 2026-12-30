@@ -1,16 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Clapperboard, Download, Link2, MoreHorizontal, Play, X } from 'lucide-react';
+import { ArrowUpRight, Check, Clapperboard, Download, FileUp, Link2, MoreHorizontal, Play, X } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
+import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
+import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { AVATAR_PLACES, pickLook, resolveLook, type CompanyPlayLook, usePlayMotionSettings, type AvatarPlace } from '@/lib/playMotionSettings';
 import { recordingReplayPath } from '@/lib/recordingReplayPath';
 import { TopicIllustration } from '@/lib/TopicIllustration';
 import { writingDocument } from '@/lib/writingDocument';
 import {
-  DEFAULT_VIDEO_OPTIONS, VIDEO_ASPECTS, VIDEO_QUALITIES, highlightSections,
+  DEFAULT_VIDEO_OPTIONS, VIDEO_ASPECTS, VIDEO_QUALITIES, highlightSections, liveDocSaveFailure, type LiveDocSaveFailure,
   type VideoAspect, type VideoCaptions, type VideoLength, type VideoFailure, type VideoJobState, type VideoOptions,
 } from '@/lib/videoExport';
 import rs from '@/styles/Replay.module.css';
@@ -20,7 +22,15 @@ export type VideoStatus = {
   job: VideoJobState | null;
   failure: VideoFailure | null;
   video: { bytes: number; seconds: number; options: VideoOptions; createdAt: string; srt: boolean; poster?: boolean; stale: boolean } | null;
+  /** Board 27: the meeting's LiveDoc and the copy of this video saved there (older servers leave it out) */
+  liveDoc?: { available: boolean; copy: { attachmentId: number; current: boolean } | null };
 };
+
+/**
+ * Save to LiveDoc on the finished video (board 27). Off until the meeting's LiveDoc accepts MP4
+ * (Kloud-Web, board 27a); set NEXT_PUBLIC_LIVEDOC_VIDEO=1 to show it.
+ */
+export const LIVEDOC_VIDEO = process.env.NEXT_PUBLIC_LIVEDOC_VIDEO === '1';
 
 const endpoint = (recordingKey: string, writingId: string) =>
   `/api/recordings/${encodeURIComponent(recordingKey)}/writing/video?write=${encodeURIComponent(writingId)}`;
@@ -80,7 +90,40 @@ export function useVideoExport(recordingKey: string, writingId: string | undefin
     const body = await response.json().catch(() => null) as { url?: string } | null;
     return typeof body?.url === 'string' ? body.url : null;
   }, [recordingKey, writingId]);
-  return { status, start, remove, fileUrl, requestFailed, lastOptions, refresh: load };
+  /** Hands the finished MP4 to the meeting's LiveDoc and records the attachment. `onProgress` gets 0 to 1. */
+  const saveToLiveDoc = useCallback(async (onProgress: (fraction: number) => void) => {
+    if (!writingId) throw new Error('No AI Write');
+    const url = `/api/recordings/${encodeURIComponent(recordingKey)}/writing/video/livedoc?write=${encodeURIComponent(writingId)}`;
+    const response = await authFetch(url, { cache: 'no-store' });
+    if (!response.ok || !response.body) throw new Error('network: could not read the video');
+    const meetingId = Number(response.headers.get('X-LiveDoc-Meeting'));
+    const name = decodeURIComponent(response.headers.get('X-Video-Name') ?? 'AI Play.mp4');
+    const videoCreatedAt = response.headers.get('X-Video-Created') ?? '';
+    // Reading the file is the first 40%, LiveDoc's upload the rest.
+    const total = Number(response.headers.get('Content-Length')) || 0;
+    const reader = response.body.getReader();
+    const parts: Uint8Array[] = [];
+    let loaded = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      loaded += value.length;
+      if (total) onProgress(0.4 * Math.min(1, loaded / total));
+    }
+    const buffer = new Uint8Array(loaded);
+    let offset = 0;
+    for (const part of parts) { buffer.set(part, offset); offset += part.length; }
+    onProgress(0.4);
+    const attachmentId = await saveWritingPdf(meetingId, name, buffer.buffer, 'video/mp4', fraction => onProgress(0.4 + 0.6 * fraction));
+    const linked = await authFetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachmentId, videoCreatedAt }),
+    });
+    if (!linked.ok) throw new Error('Could not record the LiveDoc attachment');
+    onProgress(1);
+    await load();
+  }, [recordingKey, writingId, load]);
+  return { status, start, remove, fileUrl, saveToLiveDoc, requestFailed, lastOptions, refresh: load };
 }
 
 /** Puts a mark in front of the tab's title until the tab is looked at again. */
@@ -105,12 +148,16 @@ function minutes(seconds: number) {
 }
 
 /** Progress, result or failure of the video export, shown in the AI Write panel. */
-export function VideoExportCard({ status, canManage, title, shareKey, writingId, onRestart, onRemove, fileUrl }: {
+export function VideoExportCard({ status, canManage, title, shareKey, writingId, onRestart, onRemove, fileUrl, saveToLiveDoc }: {
   status: VideoStatus; canManage: boolean; title: string; shareKey: string; writingId: string;
   onRestart: () => void; onRemove: (what: 'cancel' | 'failure' | 'video') => void;
   fileUrl: (file: 'mp4' | 'srt' | 'poster') => Promise<string | null>;
+  saveToLiveDoc?: (onProgress: (fraction: number) => void) => Promise<void>;
 }) {
   const { t } = useI18n();
+  /** Board 27: saving to LiveDoc, as a fraction while it runs */
+  const [saving, setSaving] = useState<{ fraction: number } | { failure: LiveDocSaveFailure } | null>(null);
+  const savingNow = !!saving && 'fraction' in saving;
   const [more, setMore] = useState(false);
   const [poster, setPoster] = useState<string | null>(null);
   const posterOf = status.video?.poster ? status.video.createdAt : '';
@@ -175,6 +222,18 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
     else setNotice('downloadFailed');
   };
   const watchUrl = recordingReplayPath(shareKey, writingId) + '&view=video';
+  const liveDocCopy = LIVEDOC_VIDEO ? status.liveDoc?.copy ?? null : null;
+  const canSaveLiveDoc = LIVEDOC_VIDEO && canManage && !!saveToLiveDoc && !!status.liveDoc?.available;
+  const saveLiveDoc = async () => {
+    if (!saveToLiveDoc || savingNow) return;
+    setSaving({ fraction: 0 });
+    try {
+      await saveToLiveDoc(fraction => setSaving({ fraction }));
+      setSaving(null);
+    } catch (error) {
+      setSaving({ failure: liveDocSaveFailure(error) });
+    }
+  };
   const copyLink = async () => {
     const url = window.location.origin + watchUrl;
     await navigator.clipboard.writeText(url).catch(() => undefined);
@@ -197,6 +256,11 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
         <button type="button" className={rs.primaryBtn} onClick={() => void download('mp4')}><Download aria-hidden="true" />{t('replay.video.download')}</button>
         {video.srt && <button type="button" className={s.ghost} onClick={() => void download('srt')}>{t('replay.video.downloadSrt')}</button>}
         <button type="button" className={s.ghost} onClick={() => void copyLink()}><Link2 aria-hidden="true" />{t('replay.video.copyLink')}</button>
+        {liveDocCopy?.current
+          ? <a className={s.ghost} href={`${resolveLiveDocBaseUrl()}/attachment/${liveDocCopy.attachmentId}`} target="_blank" rel="noopener noreferrer">
+            <ArrowUpRight aria-hidden="true" />{t('replay.video.liveDoc.open')}</a>
+          : canSaveLiveDoc && !saving && <button type="button" className={s.ghost} onClick={() => void saveLiveDoc()}>
+            <FileUp aria-hidden="true" />{t(liveDocCopy ? 'replay.video.liveDoc.saveNew' : 'replay.video.liveDoc.save')}</button>}
         {canManage && <span className={s.moreWrap}>
           <button type="button" className={s.ghost} aria-expanded={more} aria-label={t('replay.video.more')} title={t('replay.video.more')}
             onClick={() => setMore(open => !open)}><MoreHorizontal aria-hidden="true" /></button>
@@ -212,6 +276,25 @@ export function VideoExportCard({ status, canManage, title, shareKey, writingId,
         <button type="button" className={s.ghost} onClick={() => setConfirmDelete(false)}>{t('replay.write.cancel')}</button>
       </div>}
       {notice && <p className={s.hint} role="status">{t(notice === 'copied' ? 'replay.write.linkCopied' : 'replay.video.downloadFailed')}</p>}
+      {saving && 'fraction' in saving && <div className={s.liveDocSave} role="status">
+        <div className={rs.writingProgressHead}>
+          <span className={rs.writingProgressOrb} aria-hidden="true" />
+          <div><strong>{t('replay.video.liveDoc.saving')}</strong><p>{t('replay.video.liveDoc.keepOpen')}</p></div>
+          <span className={rs.writingProgressPct}>{Math.round(saving.fraction * 100)}%</span>
+        </div>
+        <div className={rs.writingProgressTrack} role="progressbar" aria-valuemin={0} aria-valuemax={100}
+          aria-valuenow={Math.round(saving.fraction * 100)} aria-label={t('replay.video.liveDoc.saving')}>
+          <span style={{ width: `${Math.round(saving.fraction * 100)}%` }} /></div>
+      </div>}
+      {saving && 'failure' in saving && <div className={`${s.liveDocSave} ${s.failed}`} role="alert">
+        <strong>{t('replay.video.liveDoc.failed')}</strong>
+        <p>{t('replay.video.liveDoc.reason.' + saving.failure)}</p>
+        <span className={s.row}>
+          <button type="button" className={rs.primaryBtn} onClick={() => void saveLiveDoc()}>{t('replay.write.retry')}</button>
+          <button type="button" className={s.ghost} onClick={() => setSaving(null)}>{t('replay.write.close')}</button>
+        </span>
+      </div>}
+      {!saving && liveDocCopy && !liveDocCopy.current && canSaveLiveDoc && <p className={s.hint}>{t('replay.video.liveDoc.older')}</p>}
     </div>
   </div>;
 }

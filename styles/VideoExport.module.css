@@ -231,3 +231,7 @@
 .thumb[data-poster]:hover i { transform: scale(1.08); }
 .thumb[data-poster] small { z-index: 1; color: #fff; }
 .thumb[data-poster]:focus-visible { outline: 2px solid var(--km-primary); outline-offset: 2px; }
+
+/* Board 27: saving the video to LiveDoc, under the finished card's buttons */
+.liveDocSave { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--km-border); }
+.liveDocSave.failed { border: 0; border-top: 1px solid var(--km-border); }
