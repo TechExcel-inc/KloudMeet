@@ -1,3 +1,10 @@
+/** A cited line: a number, or a label such as "L12" from a transcript written with `lineLabels`. */
+export function lineRef(value: unknown): number | undefined {
+  if (Number.isSafeInteger(value)) return value as number;
+  const match = typeof value === 'string' ? /^\s*L(\d{1,9})\s*$/i.exec(value) : null;
+  return match ? Number(match[1]) : undefined;
+}
+
 export const assistantNames = {
   pilot: 'Kloud Pilot for Codex', claude: 'Kloud Pilot for Claude Code',
   cursor: 'Kloud Pilot for Cursor', copilot: 'Kloud Pilot for GitHub Copilot',
@@ -101,11 +108,11 @@ export function applySpokenHints(
     if (
       typeof hint?.spoken !== 'string' ||
       !/^[\p{L}\p{M}][\p{L}\p{M} .’'-]{0,47}$/u.test(hint.spoken) ||
-      !Number.isSafeInteger(hint.line) ||
+      lineRef(hint.line) === undefined ||
       !lines.some(
         (l) =>
           l.verifiedAttendee &&
-          l.id === hint.line &&
+          l.id === lineRef(hint.line) &&
           l.speakerKey === hint.key &&
           l.content.includes(hint.spoken),
       )
