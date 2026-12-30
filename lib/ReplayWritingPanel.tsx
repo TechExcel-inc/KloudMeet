@@ -1546,7 +1546,7 @@ export function ReplayWritingPanel({
         </div>
       </dialog>}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
-        shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl}
+        shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
       {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!current.portraitRef} company={companyLook}
         initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}

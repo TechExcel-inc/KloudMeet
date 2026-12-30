@@ -164,10 +164,19 @@ export interface LiveDocAiUploadResultMessage extends LiveDocAiEnvelope {
   reason: LiveDocAiUploadFailReason | '';
 }
 
+/** Optional, from LiveDoc versions that report it: how far a standalone upload has got (board 27a) */
+export interface LiveDocAiUploadProgressMessage extends LiveDocAiEnvelope {
+  type: 'Kloud-LiveDocAiUploadProgress';
+  uploadId: string;
+  loaded: number;
+  total: number;
+}
+
 export type LiveDocAiInboundMessage =
   | LiveDocAiSnapshotMessage
   | LiveDocAiActionResultMessage
-  | LiveDocAiUploadResultMessage;
+  | LiveDocAiUploadResultMessage
+  | LiveDocAiUploadProgressMessage;
 
 export type LiveDocAiOutboundMessage =
   | LiveDocAiSubscribeMessage
@@ -183,6 +192,7 @@ export function isLiveDocAiInboundMessage(value: unknown): value is LiveDocAiInb
     typeof message.sessionId === 'string' &&
     (message.type === 'Kloud-LiveDocAiSnapshot' ||
       message.type === 'Kloud-LiveDocAiActionResult' ||
-      message.type === 'Kloud-LiveDocAiUploadResult')
+      message.type === 'Kloud-LiveDocAiUploadResult' ||
+      message.type === 'Kloud-LiveDocAiUploadProgress')
   );
 }

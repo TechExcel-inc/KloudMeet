@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_VIDEO_OPTIONS, captionsSrt, frameTimeline, highlightSections, keptStarts, narrationAt, readRenderQuery, readStoredVideo, readVideoOptions,
-  renderQuery, videoFileName, videoViewport, wavBytes,
+  liveDocSaveFailure, readVideoLiveDoc, renderQuery, videoFileName, videoViewport, wavBytes,
 } from '@/lib/videoExport';
 
 describe('readVideoOptions', () => {
@@ -133,5 +133,27 @@ describe('digital avatar in exports', () => {
     const off = renderQuery({ ...DEFAULT_VIDEO_OPTIONS, avatar: 'off' });
     expect(readRenderQuery('?' + off.toString())?.avatar).toBe('off');
     expect(readRenderQuery('?render=16:9')?.avatar).toBe('corner');
+  });
+});
+
+describe('saving the video to LiveDoc (board 27)', () => {
+  it('reads the saved copy and ignores bad ones', () => {
+    expect(readVideoLiveDoc({ videoLiveDoc: { attachmentId: 42, name: 'AI Play · Weekly.mp4', videoCreatedAt: '2026-12-30T01:00:00Z' } }))
+      .toEqual({ attachmentId: 42, name: 'AI Play · Weekly.mp4', videoCreatedAt: '2026-12-30T01:00:00Z' });
+    expect(readVideoLiveDoc({ videoLiveDoc: { attachmentId: 0 } })).toBeNull();
+    expect(readVideoLiveDoc({ videoLiveDoc: { attachmentId: '42' } })).toBeNull();
+    expect(readVideoLiveDoc({})).toBeNull();
+    expect(readVideoLiveDoc(null)).toBeNull();
+  });
+
+  it('names why a save failed', () => {
+    expect(liveDocSaveFailure(new Error('LiveDoc sign-in required'))).toBe('signIn');
+    expect(liveDocSaveFailure(new Error('Could not open LiveDoc'))).toBe('signIn');
+    expect(liveDocSaveFailure(new Error('LiveDoc did not save the document: tooLarge'))).toBe('tooLarge');
+    expect(liveDocSaveFailure(new Error('LiveDoc did not save the document: unsupported'))).toBe('unsupported');
+    expect(liveDocSaveFailure(new Error('LiveDoc did not save the document: network'))).toBe('network');
+    expect(liveDocSaveFailure(new Error('LiveDoc upload timed out'))).toBe('timeout');
+    expect(liveDocSaveFailure(new TypeError('Failed to fetch'))).toBe('network');
+    expect(liveDocSaveFailure(new Error('LiveDoc did not save the document: notSaved'))).toBe('unknown');
   });
 });
