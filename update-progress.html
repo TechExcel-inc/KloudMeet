@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>更新进度</title>
+    <title>Update progress</title>
     <style>
       html,
       body {
@@ -56,9 +56,9 @@
     </style>
   </head>
   <body>
-    <div class="card" title="可拖动">
+    <div class="card" title="Drag to move">
       <div class="row">
-        <span id="label">正在下载新版本</span>
+        <span id="label">Downloading update</span>
         <span id="pct">0%</span>
       </div>
       <div class="bar-outer"><div id="fill" class="bar-inner"></div></div>
@@ -76,14 +76,7 @@
             var label = document.getElementById('label');
             if (!label) return;
             var version = p && p.version ? String(p.version) : '';
-            var zh = !p || p.zh !== false;
-            label.textContent = zh
-              ? version
-                ? '正在下载 ' + version
-                : '正在下载新版本'
-              : version
-                ? 'Downloading ' + version
-                : 'Downloading update';
+            label.textContent = version ? 'Downloading ' + version : 'Downloading update';
           });
         }
       })();
