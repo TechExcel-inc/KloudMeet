@@ -1148,6 +1148,26 @@
 
             }
 
+            /* A phone on its side is only ~360px tall, so half the screen left the chat a
+               two-line strip with its empty-state hint scrolled away. There, the panel docks
+               on the right like a side panel: below the corner buttons, down to the bottom
+               of the stage (which already stops above the toolbar). */
+            @media (orientation: landscape) and (max-height: 500px) {
+               .kloud-mobile-meeting .chat-overlay-panel {
+                  left: auto;
+                  right: max(16px, env(safe-area-inset-right, 0px));
+                  width: min(360px, calc(100% - 32px));
+                  top: 64px;
+                  bottom: 8px;
+                  height: auto;
+               }
+               /* Its 40px top and bottom padding is taller than the space, scrolling the first line away */
+               .kloud-mobile-meeting .chat-overlay-panel .kloud-chat-empty {
+                  padding-top: 12px;
+                  padding-bottom: 12px;
+               }
+            }
+
 
             
   /* ════════════════════════════════════════════════════════════
