@@ -98,6 +98,63 @@
   font: 600 12.5px/1.4 ui-monospace, Menlo, monospace;
 }
 
+/* Board 29b: a command to type, with Copy */
+.command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font: 500 12px/1.5 ui-monospace, Menlo, monospace;
+}
+
+.command em {
+  font-style: normal;
+  color: #c98a10;
+}
+
+:global([data-theme='dark']) .command em,
+:global(.dark) .command em {
+  color: #f5c060;
+}
+
+.command button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font: 600 11px/1.4 var(--km-font, inherit);
+  cursor: pointer;
+}
+
+.command button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.command button:focus-visible {
+  outline: 2px solid var(--km-primary, #5552d9);
+  outline-offset: 1px;
+}
+
+.steps p + p {
+  margin-top: 4px;
+}
+
 .foot {
   display: flex;
   flex-wrap: wrap;
