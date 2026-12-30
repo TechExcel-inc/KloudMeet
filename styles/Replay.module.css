@@ -6985,3 +6985,62 @@
 }
 .laneSource:hover { background: rgba(245, 181, 68, 0.26); }
 .laneSource:focus-visible { outline: 2px solid #f5b544; outline-offset: 2px; }
+
+/* Board 34: the panel's tabs. The meeting summary comes first; other writes sit under "More writing". */
+.writeTabs {
+  flex: 1;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: var(--km-radius-sm, 8px);
+  background: var(--km-bg-subtle);
+}
+.writeTabs button {
+  flex: 1;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--km-text-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.writeTabs button:hover { color: var(--km-text); }
+.writeTabs button[aria-selected='true'] {
+  background: var(--km-surface, #fff);
+  color: var(--km-text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.writeTabs button:focus-visible { outline: 2px solid var(--km-primary, #5552d9); outline-offset: 1px; }
+.writeMoreHeader {
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 12px 0;
+}
+.writeMoreHeader .primaryBtn {
+  height: 30px;
+  padding: 6px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+/* Board 34: a meeting summary written by older rules, with Regenerate right on the card. */
+.writingOutdated {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--km-primary, #5552d9) 40%, transparent);
+  border-radius: var(--km-radius-sm, 8px);
+  background: color-mix(in srgb, var(--km-primary, #5552d9) 10%, transparent);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.writingOutdated > svg { width: 16px; height: 16px; flex-shrink: 0; color: var(--km-primary, #5552d9); }
+.writingOutdated > span { flex: 1; min-width: 0; }
+.writingOutdated .primaryBtn { height: 28px; padding: 4px 12px; font-size: 12.5px; white-space: nowrap; }
+.writingOutdated .iconBtn { width: 28px; height: 28px; flex-shrink: 0; }
