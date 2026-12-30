@@ -152,7 +152,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
             <h2 className={styles.title}>{t('settings.title')}</h2>
             <p className={styles.subtitle}>{t('settings.subtitle')}</p>
           </div>
-          <button className={styles.closeBtn} onClick={onClose}>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
               <line x1="18" y1="6" x2="6" y2="18"></line>
               <line x1="6" y1="6" x2="18" y2="18"></line>
@@ -207,7 +207,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
             {activeTab === 'team' ? <TeamSettingsPanel /> : activeTab === 'kloud' ? (
               <KloudIntegrationPanel onNotice={onNotice} inMeeting={inMeeting} />
             ) : isLoading ? (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: '#9ca3af' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: 'var(--km-text-muted)' }}>
                 {t('settings.loadingSettings')}
               </div>
             ) : canEditPlatform === false ? (
