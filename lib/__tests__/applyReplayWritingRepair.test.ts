@@ -142,6 +142,31 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(rows.size).toBe(3);
   });
 
+  it('keeps lip sync off when the write is written again or repaired', async () => {
+    const row = rows.get(originalId)!;
+    row.content = { ...(row.content as object), lipSyncOff: true };
+    const source = writingState(row)!;
+    expect(source.lipSyncOff).toBe(true);
+    expect(writingRevision(source)).toBe(writingRevision(writingState({ ...row, content: { ...(row.content as object), lipSyncOff: false } })!));
+    const copy = rows.get(repairId)!;
+    copy.status = 'GENERATING';
+    await generateReplayWriting({ id: 1, meetingId: 5 },
+      { id: repairId, name: 'Copy', description: 'Write again', minutes: 5, voice: 'marin' },
+      copy.startedAt, 7, lines, { auto:false, fromPrompt:true, lipSyncOff: source.lipSyncOff,
+        pilotDraft:{ sections:[{title:'Confirm', text:'guifu confirms the shutdown.',sourceLineIds:[2]}] } });
+    expect(writingState(rows.get(repairId)!)?.lipSyncOff).toBe(true);
+    expect(writingState(rows.get(originalId)!)?.lipSyncOff).toBe(true);
+  });
+
+  it('carries lip sync off onto a repaired original', async () => {
+    const row = rows.get(originalId)!;
+    row.content = { ...(row.content as object), lipSyncOff: true };
+    const repair = rows.get(repairId)!;
+    repair.content = { ...(repair.content as object), sourceRevision: writingRevision(writingState(row)!) };
+    expect((await apply()).status).toBe(200);
+    expect(writingState(rows.get(originalId)!)?.lipSyncOff).toBe(true);
+  });
+
   it('leaves a newer original alone', async () => {
     rows.get(originalId)!.name = 'Updated original';
     expect((await apply()).status).toBe(409);

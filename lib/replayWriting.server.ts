@@ -1,3 +1,4 @@
+import { lipSyncEnabled } from './lipSync';
 import { pageDirection } from './topicPage';
 import { draftAssistant } from './writingImprovements';
 import { summaryDirection } from './replayScenes';
@@ -91,6 +92,7 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
       typeof row.content.portraitRef === 'string' ? row.content.portraitRef : undefined,
     portraitOwner: row.content && typeof row.content === 'object' && 'portraitOwner' in row.content &&
       Number.isSafeInteger(row.content.portraitOwner) ? row.content.portraitOwner as number : undefined,
+    ...(lipSyncEnabled(row.content) ? {} : { lipSyncOff: true }),
     editionOf: row.content && typeof row.content === 'object' && 'editionOf' in row.content &&
       isWritingId(row.content.editionOf) ? row.content.editionOf : undefined,
     sourceId: isWritingId(sourceId) ? sourceId : undefined,
@@ -281,6 +283,8 @@ export async function generateReplayWriting(
     editionOf?: string;
     portraitRef?: string;
     portraitOwner?: number;
+    /** The manager turned lip sync off for this write: writing it again keeps it off. */
+    lipSyncOff?: boolean;
     disableAfterSuccess?: string[];
     productContext?: string;
     pilotDraft?: unknown;
@@ -407,6 +411,7 @@ export async function generateReplayWriting(
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
     const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
+      ...(options.lipSyncOff ? { lipSyncOff: true } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
       ...(options.suggestedTopic ? { suggestedTopic: true } : {}),
