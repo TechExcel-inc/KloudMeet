@@ -1,5 +1,6 @@
 'use client';
 
+import { CompanySettingsModal } from '@/lib/CompanySettingsModal';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
@@ -8,14 +9,12 @@ import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
-import { MyProfileModal } from '@/lib/MyProfileModal';
-import { PortraitLibrary } from '@/lib/PortraitLibrary';
+import { MySettingsModal } from '@/lib/MySettingsModal';
 import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
 import { useAnnounceReplayInMeeting } from '@/lib/replayInMeeting';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
-import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer, KLOUD_AUTH_CHANGED } from '@/lib/kloudSession';
 import { meetingLengthSeconds } from '@/lib/replayWriting';
@@ -1014,15 +1013,13 @@ export default function ReplayPage() {
   const [pilotAutoOpen, setPilotAutoOpen] = useState(false);
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
-  const [accountSettingsOpen, setAccountSettingsOpen] = useState<'team' | 'general'>();
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string; email?: string } | null>(
     null,
   );
-  /** The signed-in account as stored, for My Profile (it needs the token and id). */
-  const [accountUser, setAccountUser] = useState<{ id: string; username: string; displayName: string; email?: string; avatarUrl?: string; token: string } | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [portraitsOpen, setPortraitsOpen] = useState(false);
+  const [mySettingsOpen, setMySettingsOpen] = useState(false);
+  const settingsToken = sessionOn && mySettingsOpen ? getKloudSessionBearer() : null;
+  const [companyOpen, setCompanyOpen] = useState(false);
   const { openDesktopEntry, desktopLaunchModal } = useDesktopAppLaunch();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1044,7 +1041,6 @@ export default function ReplayPage() {
         const u = JSON.parse(stored);
         if (u?.displayName || u?.username) {
           setUserInfo({ displayName: u.displayName || u.username, avatarUrl: u.avatarUrl, email: u.email });
-          if (u.token && u.id != null) setAccountUser({ ...u, id: String(u.id), displayName: u.displayName || u.username });
         }
       }
     } catch {
@@ -1576,9 +1572,10 @@ export default function ReplayPage() {
           {/* Avatar menu: the same account menu as the home page (board 31); signed out, language and sign-in only. */}
           {sessionOn ? <UserAvatarMenu
             user={userInfo ?? { displayName: '' }}
-            onOpenProfile={accountUser ? () => setProfileOpen(true) : undefined}
-            onOpenPortraits={accountUser ? () => setPortraitsOpen(true) : undefined}
-            onOpenSettings={tab => setAccountSettingsOpen(tab ?? 'general')}
+            onMeetingInfo={meeting ? () => setInfoView('info') : undefined}
+            onEditMeeting={canManage && meeting ? () => setMeetingDialog('edit') : undefined}
+            onOpenMySettings={() => setMySettingsOpen(true)}
+            onOpenCompanySettings={() => setCompanyOpen(true)}
             onOpenDesktopApp={() => openDesktopEntry('outsideMeeting')}
             showLanguage
             onOpenPilotSetup={() => setPilotSetupOpen(true)}
@@ -1887,21 +1884,22 @@ export default function ReplayPage() {
         />
       )}
 
-      {profileOpen && accountUser && <MyProfileModal user={accountUser} onClose={() => setProfileOpen(false)}
-        onSave={({ avatarUrl, displayName }) => {
-          if (!avatarUrl && !displayName) return;
-          const updated = { ...accountUser, ...(avatarUrl ? { avatarUrl } : {}), ...(displayName ? { displayName } : {}) };
-          setAccountUser(updated);
-          setUserInfo(info => ({ ...info, displayName: updated.displayName, avatarUrl: updated.avatarUrl, email: updated.email }));
-          try { localStorage.setItem('kloudUser', JSON.stringify(updated)); } catch { /* ignore */ }
-        }} />}
-      {portraitsOpen && accountUser && <PortraitLibrary key={accountUser.token} token={accountUser.token} onClose={() => setPortraitsOpen(false)} />}
       {desktopLaunchModal}
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
-      {sessionOn && accountSettingsOpen && <SystemSettingsModal initialTab={accountSettingsOpen}
-        onClose={() => setAccountSettingsOpen(undefined)} onSave={() => setAccountSettingsOpen(undefined)} />}
+      {sessionOn && companyOpen && <CompanySettingsModal onClose={() => setCompanyOpen(false)} />}
+      {settingsToken && (
+        <MySettingsModal
+          token={settingsToken}
+          onClose={() => setMySettingsOpen(false)}
+          onSave={({ displayName, avatarUrl }) => setUserInfo(previous => ({
+            ...previous,
+            displayName: displayName || previous?.displayName || '',
+            avatarUrl: avatarUrl || previous?.avatarUrl,
+          }))}
+        />
+      )}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </AvatarContext.Provider>

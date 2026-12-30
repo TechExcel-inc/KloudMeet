@@ -2259,10 +2259,13 @@
   align-self: flex-end;
 }
 
+.writingActionPicker > summary.writingIconLabel {
+  display: flex;
+}
+
 .writingActionMenu {
-  position: fixed;
   z-index: 100;
-  inset: auto;
+  inset: calc(100% + 4px) 0 auto auto;
   width: 248px;
   max-height: calc(100vh - 16px);
   max-height: calc(100dvh - 16px);
@@ -2298,16 +2301,6 @@
 }
 
 .writingActionMenu button.writingSignIn { color: var(--accent); }
-
-/* Group headings: Play / Change / Share and save */
-.writingActionMenu p.writingMenuGroup {
-  margin: 0;
-  padding: 6px 12px 2px;
-  color: var(--km-text-muted);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
 
 /* AI Play's motion level and sound effects (lib/PlayMotionMenu.tsx) */
 .motionMenu {

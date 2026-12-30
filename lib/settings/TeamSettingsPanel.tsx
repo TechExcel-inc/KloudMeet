@@ -32,7 +32,7 @@ type Command = {
   companyId?: string;
 };
 
-export function TeamSettingsPanel() {
+export function TeamSettingsPanel({ onOpenCompany }: { onOpenCompany?: () => void }) {
   const { t } = useI18n();
   const billing = useBillingEnabled();
   const [data, setData] = useState<Overview>();
@@ -194,7 +194,9 @@ export function TeamSettingsPanel() {
               <details>
                 <summary>{t('team.permissions')}</summary>
                 <p>{t('team.rules')}</p>
-                {manager && <a href="/account/company">{t('nav.companySettings')}</a>}
+                {manager && onOpenCompany && (
+                  <button type="button" onClick={onOpenCompany}>{t('nav.companySettings')}</button>
+                )}
                 {billing && manager && <a href="/account/billing">{t('nav.planBilling')}</a>}
               </details>
               <details>

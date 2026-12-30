@@ -4,7 +4,7 @@ import { useI18n } from '../i18n';
 import { getKloudSessionBearer } from '../kloudSession';
 import { useKloudCompany } from '../profile/useKloudCompany';
 
-/** Set before the Kloud sign-in round trip so the home page reopens Account Settings on this tab. */
+/** Set before the Kloud sign-in round trip so the home page reopens Company settings on this tab. */
 export const REOPEN_ACCOUNT_SETTINGS_KEY = 'simeet.reopenAccountSettings';
 
 type Methods = { kloud: { connected: boolean } };
@@ -14,7 +14,7 @@ type SubsystemStatus =
   | { enabled: true; subsystemId: number; joined: boolean; isAdmin: boolean; kloudUserId: string | null };
 
 /**
- * Account Settings → Kloud Integration.
+ * Company settings → Kloud Integration.
  * 1. Connect Kloud with a login that is owner or admin of the Kloud company.
  * 2. Choose that company and link it: SiMeet becomes a subsystem of it (today: a SiMeet team
  *    linked to the company, whose members join it from Kloud).
@@ -85,7 +85,7 @@ export function KloudIntegrationPanel({
       try {
         sessionStorage.setItem(REOPEN_ACCOUNT_SETTINGS_KEY, 'kloud');
       } catch {
-        // Without storage the person reopens Account Settings themselves.
+        // Without storage the person reopens Company settings themselves.
       }
       window.location.href = data.url;
     } catch {

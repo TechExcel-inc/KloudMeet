@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ImagePlus, ScanFace, Trash2, X } from 'lucide-react';
+import { PortraitCrop } from './PortraitCrop';
+import { Crop, ImagePlus, UserRound, ScanFace, Trash2, X } from 'lucide-react';
 import { useI18n } from './i18n';
 import {
   Portrait,
+  CropRect,
   portraitLimits as limits,
   portraitTypes,
   portraitMaxSide,
@@ -22,6 +24,9 @@ interface Draft {
   url: string;
   name: string;
   error?: string;
+  crop?: CropRect;
+  preview?: string;
+  cropped?: File;
 }
 
 async function check(file: File) {
@@ -40,37 +45,62 @@ async function check(file: File) {
 /** Re-encodes a photo for upload without losing clarity: same pixels (only past the size the server
  * keeps anyway), near-lossless WebP, or JPEG where the browser cannot write WebP. The smaller of
  * that and the original is sent, so a photo that is already compact goes as it is. */
-async function compress(file: File): Promise<File> {
+async function compress(file: File, crop?: CropRect): Promise<File> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     try {
-      const { width, height } = shrinkSize(bitmap.width, bitmap.height, portraitMaxSide);
+      const { width, height } = shrinkSize(
+        crop?.width ?? bitmap.width,
+        crop?.height ?? bitmap.height,
+        portraitMaxSide,
+      );
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext('2d');
-      if (!context) return file;
+      if (!context) throw new Error();
       context.fillStyle = '#fff';
       context.fillRect(0, 0, width, height);
-      context.drawImage(bitmap, 0, 0, width, height);
+      context.drawImage(
+        bitmap,
+        crop?.left ?? 0,
+        crop?.top ?? 0,
+        crop?.width ?? bitmap.width,
+        crop?.height ?? bitmap.height,
+        0,
+        0,
+        width,
+        height,
+      );
       const encode = (type: string) =>
         new Promise<Blob | null>((done) => canvas.toBlob(done, type, portraitUploadQuality));
       let blob = await encode('image/webp');
       if (blob?.type !== 'image/webp') blob = await encode('image/jpeg');
-      if (!blob || blob.size >= file.size) return file;
+      if (!blob) throw new Error();
+      if (!crop && blob.size >= file.size) return file;
       const ext = blob.type === 'image/webp' ? '.webp' : '.jpg';
       return new File([blob], file.name.replace(/\.[^.]+$/, '') + ext, { type: blob.type });
     } finally {
       bitmap.close();
     }
   } catch {
+    if (crop) throw new Error();
     return file;
   }
 }
 
-export function PortraitLibrary({ token, onClose }: { token: string; onClose: () => void }) {
+export function PortraitLibrary({
+  token,
+  onClose,
+  embedded = false,
+}: {
+  token: string;
+  onClose: () => void;
+  embedded?: boolean;
+}) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
+  const header = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
   const [items, setItems] = useState<Portrait[]>([]);
@@ -79,14 +109,55 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
-  const [selected, setSelected] = useState<Portrait>();
+  const [selected, setSelected] = useState<Portrait | Draft>();
+  const [crop, setCrop] = useState<CropRect>();
+  function edit(item: Portrait | Draft) {
+    setMessage('');
+    setSelected(item);
+    setCrop('file' in item ? item.crop : undefined);
+  }
+  async function applyCrop() {
+    if (!selected) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      if ('file' in selected) {
+        const cropped = crop ? await compress(selected.file, crop) : undefined;
+        if (cropped && portraitSizeError(cropped.size)) {
+          setMessage('size');
+          return;
+        }
+        if (!header.current) return;
+        const preview = cropped ? URL.createObjectURL(cropped) : undefined;
+        if (preview) urls.current.add(preview);
+        if (selected.preview) release(selected.preview);
+        setDrafts((prev) =>
+          prev.map((d) => (d === selected ? { ...d, crop, cropped, preview } : d)),
+        );
+      } else {
+        const res = await fetch(endpoint, {
+          method: 'PATCH',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: selected.id, crop }),
+        });
+        if (!res.ok) throw new Error();
+        const updated = await res.json();
+        setItems((prev) => prev.map((p) => (p.id === selected.id ? updated : p)));
+      }
+      back();
+    } catch {
+      setMessage('failed');
+    } finally {
+      setBusy(false);
+    }
+  }
   const [confirming, setConfirming] = useState(false);
   const [dragging, setDragging] = useState(false);
   const headers = { Authorization: `Bearer ${token}` };
 
   useEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
+    const el = dialog.current;
+    el?.showModal();
     const previews = urls.current;
     const controller = new AbortController();
     fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
@@ -104,13 +175,18 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     return () => {
       controller.abort();
       previews.forEach((url) => URL.revokeObjectURL(url));
-      el.close();
+      el?.close();
     };
   }, [token]);
 
-  function remove(url: string) {
+  function release(url: string) {
     URL.revokeObjectURL(url);
     urls.current.delete(url);
+  }
+  function remove(url: string) {
+    release(url);
+    const preview = drafts.find((d) => d.url === url)?.preview;
+    if (preview) release(preview);
     setDrafts((prev) => prev.filter((d) => d.url !== url));
   }
 
@@ -124,7 +200,7 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     setBusy(true);
     for (const file of files) {
       const error = await check(file);
-      if (!dialog.current) return;
+      if (!header.current) return;
       const url = URL.createObjectURL(file);
       urls.current.add(url);
       const name = file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
@@ -139,7 +215,7 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     setMessage('');
     for (const draft of ready) {
       const body = new FormData();
-      body.set('file', await compress(draft.file));
+      body.set('file', draft.cropped ?? (await compress(draft.file)));
       body.set('name', draft.name.trim());
       try {
         const res = await fetch(endpoint, { method: 'POST', headers, body });
@@ -186,32 +262,34 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
     }
   }
 
-  const saving = busy && Boolean(drafts.length || selected);
+  const saving = busy;
   const close = selected ? back : onClose;
-  return (
-    <dialog
-      ref={dialog}
-      className={s.panel}
-      aria-labelledby="portrait-title"
-      onCancel={(e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        if (!saving) close();
-      }}
-    >
-      <header>
+  const content = (
+    <>
+      <header ref={header}>
         <ScanFace size={24} />
-        <h2 id="portrait-title">{selected?.name ?? t('portraits.title')}</h2>
-        <button disabled={saving} onClick={close} aria-label={t('common.close')}>
-          <X size={20} />
-        </button>
+        <h2 id="portrait-title">
+          {selected ? t('portraits.crop') + ' · ' + selected.name : t('portraits.title')}
+        </h2>
+        {(!embedded || selected) && (
+          <button disabled={saving} onClick={close} aria-label={t('common.close')}>
+            <X size={20} />
+          </button>
+        )}
       </header>
-      <div className={s.body}>
+      <div key={selected ? 'editor' : 'gallery'} className={s.body}>
         {selected ? (
-          <img className={s.preview} src={selected.url} alt={selected.name} />
+          <PortraitCrop
+            url={selected.url}
+            name={selected.name}
+            initial={'file' in selected ? selected.crop : undefined}
+            saved={'id' in selected}
+            onChange={setCrop}
+            disabled={busy}
+          />
         ) : (
           <>
-            <p>{t('portraits.intro')}</p>
+            <p className={s.intro}>{t('portraits.intro')}</p>
             <input
               ref={picker}
               hidden
@@ -240,6 +318,9 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
                 void add(Array.from(e.dataTransfer.files));
               }}
             >
+              <span className={s.stack} aria-hidden="true">
+                <UserRound size={34} />
+              </span>
               <strong>
                 <ImagePlus size={18} />
                 {t('portraits.add')}
@@ -250,7 +331,7 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
             <p className={s.tip}>{t('portraits.tip')}</p>
             {drafts.map((d) => (
               <div className={s.row} key={d.url}>
-                {!d.error && <img src={d.url} alt="" />}
+                {!d.error && <img src={d.preview ?? d.url} alt="" />}
                 {d.error ? (
                   <span role="alert">
                     {d.file.name} · {t('portraits.' + d.error, limits)}
@@ -267,6 +348,12 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
                     }
                   />
                 )}
+                {!d.error && (
+                  <button type="button" className={s.crop} disabled={busy} onClick={() => edit(d)}>
+                    <Crop size={16} />
+                    {t('portraits.crop')}
+                  </button>
+                )}
                 <button
                   disabled={busy}
                   aria-label={t('common.delete') + ' ' + d.name}
@@ -277,7 +364,10 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
               </div>
             ))}
             <h3>
-              {t('portraits.saved')} · {items.length}/{limits.count}
+              {t('portraits.saved')}{' '}
+              <small>
+                {items.length} / {limits.count}
+              </small>
             </h3>
             {loading && <p role="status">{t('common.loading')}…</p>}
             {loadFailed && <p role="alert">{t('portraits.loadFailed')}</p>}
@@ -286,16 +376,12 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
             )}
             <div className={s.grid}>
               {items.map((p) => (
-                <button
-                  disabled={busy}
-                  key={p.id}
-                  onClick={() => {
-                    setMessage('');
-                    setSelected(p);
-                  }}
-                >
+                <button disabled={busy} key={p.id} onClick={() => edit(p)}>
                   <img src={p.url} loading="lazy" alt="" />
-                  <strong title={p.name}>{p.name}</strong>
+                  <span>
+                    <strong title={p.name}>{p.name}</strong>
+                    <Crop size={16} aria-label={t('portraits.crop')} />
+                  </span>
                 </button>
               ))}
             </div>
@@ -312,7 +398,7 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
           {busy ? (
             <span role="status">{t('common.loading')}…</span>
           ) : selected ? (
-            confirming ? (
+            confirming && 'id' in selected ? (
               <>
                 <span>{t('portraits.confirm')}</span>
                 <button onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
@@ -321,10 +407,25 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
                 </button>
               </>
             ) : (
-              <button className={s.danger} onClick={() => setConfirming(true)}>
-                <Trash2 size={16} />
-                {t('common.delete')}
-              </button>
+              <>
+                {'id' in selected && (
+                  <button
+                    className={s.remove}
+                    onClick={() => setConfirming(true)}
+                    aria-label={t('common.delete')}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                )}
+                <button onClick={back}>{t('common.cancel')}</button>
+                <button
+                  className={s.primary}
+                  disabled={'id' in selected && !crop}
+                  onClick={applyCrop}
+                >
+                  {t('portraits.apply')}
+                </button>
+              </>
             )
           ) : (
             <button className={s.primary} disabled={loading || !ready.length} onClick={save}>
@@ -333,6 +434,37 @@ export function PortraitLibrary({ token, onClose }: { token: string; onClose: ()
           )}
         </footer>
       )}
+    </>
+  );
+  if (embedded)
+    return (
+      <section
+        className={`${s.panel} ${s.embedded}`}
+        aria-busy={busy}
+        aria-labelledby="portrait-title"
+        onKeyDown={(e) => {
+          if (e.key === 'Escape' && selected) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!busy) back();
+          }
+        }}
+      >
+        {content}
+      </section>
+    );
+  return (
+    <dialog
+      ref={dialog}
+      className={s.panel}
+      aria-labelledby="portrait-title"
+      onCancel={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        if (!saving) close();
+      }}
+    >
+      {content}
     </dialog>
   );
 }

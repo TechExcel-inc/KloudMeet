@@ -17,6 +17,7 @@ interface SystemSettingsModalProps {
   onNotice?: (message: string) => void;
   /** Opened inside a meeting: connecting Kloud would leave the meeting, so it is offered from the home page. */
   inMeeting?: boolean;
+  onOpenCompany?: () => void;
 }
 
 type TabType = AccountSettingsTab;
@@ -26,8 +27,8 @@ type TabType = AccountSettingsTab;
  * owner/admin checks). General, AWS S3, LiveKit and Telnyx are the site's own keys: the server lets
  * only SiMeet staff read or change them, until per-account System Admins exist.
  */
-export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inMeeting }: SystemSettingsModalProps) {
-  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? 'team');
+export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inMeeting, onOpenCompany }: SystemSettingsModalProps) {
+  const [activeTab, setActiveTab] = useState<TabType>(initialTab ?? (inMeeting ? 'team' : 'general'));
   /** null while loading; false when the server says these settings are staff-only. */
   const [canEditPlatform, setCanEditPlatform] = useState<boolean | null>(null);
   const { t } = useI18n();
@@ -63,7 +64,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         setCanEditPlatform(allowed);
         if (!allowed) {
           // Not staff: open on the tab this person can use.
-          if (initialTab && !['team', 'kloud'].includes(initialTab)) setActiveTab('team');
+          if (inMeeting && initialTab && !['team', 'kloud'].includes(initialTab)) setActiveTab('team');
           return null;
         }
         return res.json();
@@ -97,7 +98,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         setCanEditPlatform(false);
       })
       .finally(() => setIsLoading(false));
-  }, [initialTab]);
+  }, [initialTab, inMeeting]);
 
   const handleSave = async () => {
     setIsSaving(true);
@@ -149,8 +150,8 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         {/* Header */}
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>{t('settings.title')}</h2>
-            <p className={styles.subtitle}>{t('settings.subtitle')}</p>
+            <h2 className={styles.title}>{t(inMeeting ? 'settings.title' : 'team.system')}</h2>
+            {inMeeting && <p className={styles.subtitle}>{t('settings.subtitle')}</p>}
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label={t('common.close')} title={t('common.close')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="20" height="20">
@@ -163,12 +164,14 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
         <div className={styles.layout}>
           {/* Sidebar Tabs */}
           <div className={styles.sidebar}>
-            <button className={activeTab === 'team' ? styles.tabActive : styles.tab}
-              onClick={() => setActiveTab('team')}>{t('team.title')}</button>
-            <button className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
-              onClick={() => setActiveTab('kloud')}>{t('settings.kloudIntegration')}</button>
+            {inMeeting && <>
+              <button className={activeTab === 'team' ? styles.tabActive : styles.tab}
+                onClick={() => setActiveTab('team')}>{t('team.title')}</button>
+              <button className={activeTab === 'kloud' ? styles.tabActive : styles.tab}
+                onClick={() => setActiveTab('kloud')}>{t('settings.kloudIntegration')}</button>
+            </>}
             {canEditPlatform && <>
-            <span className={styles.systemLabel}>{t('team.system')}</span>
+            {inMeeting && <span className={styles.systemLabel}>{t('team.system')}</span>}
             <button 
               className={activeTab === 'general' ? styles.tabActive : styles.tab} 
               onClick={() => setActiveTab('general')}
@@ -204,7 +207,7 @@ export function SystemSettingsModal({ onClose, onSave, initialTab, onNotice, inM
 
           {/* Main Content Area */}
           <div className={styles.contentArea}>
-            {activeTab === 'team' ? <TeamSettingsPanel /> : activeTab === 'kloud' ? (
+            {activeTab === 'team' ? <TeamSettingsPanel onOpenCompany={onOpenCompany} /> : activeTab === 'kloud' ? (
               <KloudIntegrationPanel onNotice={onNotice} inMeeting={inMeeting} />
             ) : isLoading ? (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '3rem', color: 'var(--km-text-muted)' }}>

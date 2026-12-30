@@ -28,3 +28,21 @@ export function shrinkSize(width: number, height: number, maxSide: number) {
   const scale = Math.min(1, maxSide / Math.max(width, height));
   return { width: Math.round(width * scale), height: Math.round(height * scale) };
 }
+
+export interface CropRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function validCrop(rect: CropRect, width: number, height: number) {
+  return (
+    [rect.left, rect.top, rect.width, rect.height].every(Number.isSafeInteger) &&
+    rect.left >= 0 &&
+    rect.top >= 0 &&
+    validPortraitDimensions(rect.width, rect.height) &&
+    rect.left + rect.width <= width &&
+    rect.top + rect.height <= height
+  );
+}

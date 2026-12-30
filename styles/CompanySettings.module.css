@@ -460,3 +460,123 @@
     animation-duration: 2s;
   }
 }
+
+.companyNav .systemButton {
+  border: 0;
+  background-color: transparent;
+  cursor: pointer;
+  text-align: start;
+}
+.companyNav .systemButton:hover {
+  background-color: var(--km-hover);
+}
+.companyLayout .memberPanel {
+  color-scheme: light;
+  color: #17233d;
+  background: white;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 900px) {
+  .companyLayout.companyLayout {
+    flex-direction: column;
+    padding: 0 14px;
+  }
+  .companyLayout .companyNav {
+    display: flex;
+    flex-flow: row wrap;
+    flex-basis: auto;
+    padding: 14px 0 0;
+    gap: 4px;
+  }
+  .companyNav > a, .companyNav > button {
+    width: auto;
+    padding: 0 10px;
+  }
+  .companyLayout .memberPanel {
+    padding: 16px;
+  }
+}
+
+.companyDialog {
+  width: min(1240px, 95vw);
+  height: min(860px, 90dvh);
+  max-width: 95vw;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: var(--km-bg);
+  color: var(--km-text);
+  box-shadow: 0 24px 90px #10162940;
+  overflow: hidden;
+}
+.companyDialog::backdrop {
+  background: #10162970;
+  backdrop-filter: blur(5px);
+}
+.companyDialog .modalPage {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modalPage > header {
+  flex: none;
+  padding: 0 24px;
+  background: var(--km-surface);
+  border-bottom: 1px solid var(--km-border);
+}
+.modalPage .companyLayout {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+}
+.modalPage .companyNav {
+  background: var(--km-surface);
+  padding: 20px 14px;
+  border-right: 1px solid var(--km-border);
+  overflow-y: auto;
+}
+.modalPage .companyNav button {
+  border: 0;
+  cursor: pointer;
+  text-align: start;
+  flex-shrink: 0;
+}
+.modalPage .companyNav button:not([aria-pressed='true']):not(:hover) {
+  background: transparent;
+}
+.modalPage main {
+  padding: 24px;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.modalPage main > * {
+  flex-shrink: 0;
+}
+@media (max-width: 900px) {
+  .companyDialog {
+    border-radius: 14px;
+    height: 94dvh;
+  }
+  .modalPage > header {
+    height: 54px;
+    padding: 0 14px;
+  }
+  .modalPage .companyNav {
+    flex: none;
+    flex-wrap: nowrap;
+    padding: 8px;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--km-border);
+  }
+  .modalPage main {
+    padding: 12px;
+  }
+}

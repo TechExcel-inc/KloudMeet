@@ -298,28 +298,29 @@ export function ReplayWritingPanel({
   const actionMenu = useRef<HTMLDivElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   useLayoutEffect(() => {
-    const trigger = actions.current?.querySelector('summary');
     const menu = actionMenu.current;
-    if (!actionsOpen || !trigger || !menu) return;
-    function position() {
-      if (!trigger || !menu) return;
-      const rect = trigger.getBoundingClientRect();
+    if (!actionsOpen || !menu) return;
+    const panel = menu.closest('.' + s.panel);
+    // CSS anchors the dropdown to the trigger. Only constrain it to the visible panel.
+    const fitMenu = () => {
+      const rect = menu.getBoundingClientRect();
+      const bounds = panel?.getBoundingClientRect();
       const { clientWidth, clientHeight } = document.documentElement;
-      const right = Math.max(8, clientWidth - rect.left + 6);
-      menu.style.right = right + 'px';
-      menu.style.maxWidth = Math.max(0, clientWidth - right - 8) + 'px';
-      menu.style.top = Math.max(8, Math.min(rect.top, clientHeight - menu.offsetHeight - 8)) + 'px';
-    }
-    position();
-    const observer = new ResizeObserver(position);
+      const left = Math.max(0, bounds?.left ?? 0);
+      const bottom = Math.min(clientHeight, bounds?.bottom ?? clientHeight);
+      menu.style.maxWidth = Math.max(0, Math.min(rect.right, clientWidth) - left - 8) + 'px';
+      menu.style.maxHeight = Math.max(0, bottom - rect.top - 8) + 'px';
+    };
+    fitMenu();
+    const observer = new ResizeObserver(fitMenu);
     observer.observe(menu);
-    observer.observe(trigger);
-    window.addEventListener('resize', position);
-    window.addEventListener('scroll', position, true);
+    if (panel) observer.observe(panel);
+    window.addEventListener('resize', fitMenu);
+    window.addEventListener('scroll', fitMenu, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', position);
-      window.removeEventListener('scroll', position, true);
+      window.removeEventListener('resize', fitMenu);
+      window.removeEventListener('scroll', fitMenu, true);
     };
   }, [actionsOpen]);
   const dialogMode = draft?.mode ?? (chooser ? 'chooser' : null);
@@ -1424,9 +1425,24 @@ export function ReplayWritingPanel({
                 <Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span>
               </button>
             )}
+            {canEditWriting && <>
+              {!hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
+              {canManage && usedPilot && <>
+                {restoreError && <p role="alert">{restoreError}</p>}
+                <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void restorePilot(file);
+                }} />
+                <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
+                  <FileDown aria-hidden="true" /><span>{t('replay.write.restoreSpec')}</span>
+                </button>
+              </>}
+              <button type="button" disabled={!current?.presentation}
+                onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
+            </>}
             {current?.presentation && <>
               <hr />
-              <p className={s.writingMenuGroup}>{t('replay.write.menu.play')}</p>
               <button type="button" onClick={() => {
                 closeActions();
                 playDocument(current, 'md');
@@ -1447,31 +1463,12 @@ export function ReplayWritingPanel({
               }} title={t('replay.video.menuHint')}>
                 <Clapperboard aria-hidden="true" /><span>{t(canManage ? 'replay.video.menu' : 'replay.video.download')}</span>
               </button>}
-              <PlayMotionMenu avatar={!!current?.portraitRef} company={companyLook} />
-            </>}
-            {canEditWriting && <>
-              <hr />
-              <p className={s.writingMenuGroup}>{t('replay.write.menu.changeSave')}</p>
-              {!hasTranscript && <p className={s.muted}>{t('replay.write.noTranscript')}</p>}
-              {canManage && usedPilot && <>
-                {restoreError && <p role="alert">{restoreError}</p>}
-                <input ref={pilotFile} hidden type="file" accept=".json" onChange={event => {
-                  const file = event.currentTarget.files?.[0];
-                  event.currentTarget.value = '';
-                  if (file) void restorePilot(file);
-                }} />
-                <button type="button" disabled={restoring} onClick={() => pilotFile.current?.click()}>
-                  <FileDown aria-hidden="true" /><span>{t('replay.write.restoreSpec')}</span>
-                </button>
-              </>}
-              <button type="button" disabled={!current?.presentation}
-                onClick={() => current && openDraft(current, current, 'edit')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>
-              {canManage && <button type="button" disabled={!current?.presentation || pdfBusy} onClick={() => {
-                if (!current) return;
+              {canEditWriting && canManage && <button type="button" disabled={pdfBusy} onClick={() => {
                 closeActions();
                 if (current.markdownDoc) setPdfViewer({ name: current.markdownDoc.name, url: markdownDocUrl(current.markdownDoc.attachmentId) });
                 else void saveMarkdownDoc(current);
-              }}><FileDown aria-hidden="true" /><span>{t(current?.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>}
+              }}><FileDown aria-hidden="true" /><span>{t(current.markdownDoc ? 'replay.write.openMarkdownDoc' : 'replay.write.saveMarkdownDoc')}</span></button>}
+              <PlayMotionMenu avatar={!!current?.portraitRef} company={companyLook} />
             </>}
             {!canManage && !signedIn && <><hr /><button type="button" className={s.writingSignIn}
               onClick={onSignIn}>

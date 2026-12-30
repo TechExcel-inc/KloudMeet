@@ -3,8 +3,13 @@ import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
 import { ownsWritingPortrait } from './writingPortrait.server';
-import { GET, POST, DELETE } from '@/app/api/account/portraits/route';
-import { portraitMaxSide, portraitSizeError, shrinkSize, validPortraitDimensions } from './portraits';
+import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
+import {
+  portraitMaxSide,
+  portraitSizeError,
+  shrinkSize,
+  validPortraitDimensions,
+} from './portraits';
 
 const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
@@ -69,6 +74,37 @@ describe('portrait library', () => {
     const del = send.mock.calls[send.mock.calls.length - 1][0];
     expect(del).toBeInstanceOf(DeleteObjectCommand);
     expect(del.input.Key).toBe('portraits/8/' + item.id);
+  });
+
+  it('crops only the selected portrait and keeps the writing reference', async () => {
+    const item = await (await upload(await png())).json();
+    const Key = 'portraits/7/' + item.id;
+    const original = send.mock.calls[1][0].input.Body;
+    const crop = (left: number) =>
+      PATCH(
+        new NextRequest(url, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            id: item.id,
+            crop: { left, top: 25, width: 320, height: 400 },
+          }),
+        }),
+      );
+    expect((await crop(10)).status).toBe(400);
+    send.mockResolvedValue({
+      Contents: [{ Key }],
+      Body: { transformToByteArray: async () => original },
+      ETag: 'original',
+    });
+    expect((await crop(281)).status).toBe(400);
+    expect((await crop(-1)).status).toBe(400);
+    expect((await crop(1.2)).status).toBe(400);
+    expect(await (await crop(10)).json()).toEqual(item);
+    const writes = send.mock.calls.filter(([command]) => command instanceof PutObjectCommand);
+    expect(writes).toHaveLength(2);
+    const put = writes[1][0].input;
+    expect(put).toMatchObject({ Key, IfMatch: 'original' });
+    expect(await sharp(put.Body).metadata()).toMatchObject({ width: 320, height: 400 });
   });
 
   it('rejects path injection without accessing storage', async () => {

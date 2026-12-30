@@ -20,7 +20,10 @@ export interface UserAvatarMenuUser {
 export interface UserAvatarMenuProps {
   user?: UserAvatarMenuUser | null;
   onSignIn?: () => void;
-  onOpenPortraits?: () => void;
+  onMeetingInfo?: () => void;
+  onEditMeeting?: () => void;
+  onOpenCompanySettings?: () => void;
+  onOpenMySettings?: () => void;
   onOpenProfile?: () => void;
   onOpenSettings?: (tab?: 'team' | 'general') => void;
   onOpenDesktopApp?: () => void;
@@ -34,7 +37,10 @@ export interface UserAvatarMenuProps {
 export function UserAvatarMenu({
   user,
   onSignIn,
-  onOpenPortraits,
+  onMeetingInfo,
+  onEditMeeting,
+  onOpenCompanySettings,
+  onOpenMySettings,
   onOpenProfile,
   onOpenSettings,
   onOpenDesktopApp,
@@ -130,28 +136,23 @@ export function UserAvatarMenu({
             </div>
           </div>
           <div className={styles.orgDropdownSection}>
+            {onMeetingInfo && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onMeetingInfo(); }}>
+              {t('replay.meetingInfo')}
+            </button>}
+            {onEditMeeting && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onEditMeeting(); }}>
+              {t('dash.editMeeting')}
+            </button>}
             <button
               className={styles.orgDropdownItem}
+              aria-haspopup="dialog"
               onClick={() => {
                 closeMenu();
-                onOpenProfile?.();
+                (onOpenMySettings ?? onOpenProfile)?.();
               }}
             >
-              {t('nav.myProfile')}
-            </button>
-            {onOpenPortraits && (
-              <button className={styles.orgDropdownItem} onClick={() => { closeMenu(); onOpenPortraits(); }}>
-                {t('portraits.title')}
-              </button>
-            )}
-            <button
-              className={styles.orgDropdownItem}
-              onClick={() => {
-                closeMenu();
-                setShowCalendarSubscribe(true);
-              }}
-            >
-              {t('calendar.subscribe.menuItem')}
+              {t(onOpenMySettings ? 'nav.mySettings' : 'nav.myProfile')}
             </button>
             {/* Hidden while BILLING_ENABLED is off (summary answers { enabled: false }). */}
             {billingEnabled && (
@@ -168,18 +169,14 @@ export function UserAvatarMenu({
               closeMenu();
               onOpenSettings('team');
             }}>{t('team.title')}</button>}
-            {isAccountAdmin && (
-              <Link
-                className={styles.orgDropdownItem}
-                href="/account/company"
-                onClick={closeMenu}
-                style={{ textDecoration: 'none', boxSizing: 'border-box' }}
-              >
+            {onOpenCompanySettings && (onOpenMySettings || isAccountAdmin) && (
+              <button type="button" className={styles.orgDropdownItem} aria-haspopup="dialog"
+                onClick={() => { closeMenu(); onOpenCompanySettings(); }}>
                 {t('nav.companySettings')}
-              </Link>
+              </button>
             )}
             {/* Account Settings: Kloud Integration for everyone; the site's keys inside stay staff-only (server-enforced). */}
-            {onOpenSettings && (
+            {!onOpenMySettings && onOpenSettings && (
               <button
                 className={styles.orgDropdownItem}
                 onClick={() => {
@@ -190,6 +187,15 @@ export function UserAvatarMenu({
                 {t('nav.systemSettings')}
               </button>
             )}
+            <button
+              className={styles.orgDropdownItem}
+              onClick={() => {
+                closeMenu();
+                setShowCalendarSubscribe(true);
+              }}
+            >
+              {t('calendar.subscribe.menuItem')}
+            </button>
             <button
               className={styles.orgDropdownItem}
               onClick={() => {

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { CompanySettingsModal } from '@/lib/CompanySettingsModal';
 import { decodePassphrase } from '@/lib/client-utils';
 import { DebugMode } from '@/lib/Debug';
 import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
@@ -254,6 +255,7 @@ export function PageClientImpl(props: {
   const [showLangMenu, setShowLangMenu] = React.useState(false);
   const [showHelp, setShowHelp] = React.useState(false);
   const [settingsTab, setSettingsTab] = React.useState<'team' | 'general'>();
+  const [companyOpen, setCompanyOpen] = React.useState(false);
   const [showSettingsModal, setShowSettingsModal] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
   const [personalRoomUrlEnabled, setPersonalRoomUrlEnabled] = React.useState(() =>
@@ -1455,6 +1457,7 @@ export function PageClientImpl(props: {
                       avatarUrl: currentUser.avatarUrl,
                       email: currentUser.email,
                     }}
+                    onOpenCompanySettings={() => setCompanyOpen(true)}
                     onOpenProfile={() => setShowProfileModal(true)}
                     onOpenSettings={tab => { setSettingsTab(tab); setShowSettingsModal(true); }}
                     onOpenDesktopApp={() => openDesktopEntry('prejoin')}
@@ -1608,8 +1611,10 @@ export function PageClientImpl(props: {
         </div>
       )}
 
+      {companyOpen && <CompanySettingsModal inMeeting onClose={() => setCompanyOpen(false)} />}
       {showSettingsModal && (
         <SystemSettingsModal initialTab={settingsTab}
+          onOpenCompany={() => { setShowSettingsModal(false); setCompanyOpen(true); }}
           onClose={() => setShowSettingsModal(false)}
           onSave={() => setShowSettingsModal(false)}
           inMeeting

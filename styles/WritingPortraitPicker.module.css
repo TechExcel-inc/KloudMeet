@@ -55,7 +55,7 @@
 }
 .choices {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
   gap: 8px;
   max-height: 212px;
   overflow-y: auto;
@@ -65,7 +65,7 @@
   min-width: 0;
   position: relative;
   border: 2px solid transparent;
-  border-radius: 10px;
+  border-radius: 14px;
   padding: 5px;
   color: var(--km-text);
   background: var(--km-bg-subtle);
@@ -79,6 +79,19 @@
   height: 54px;
   border-radius: 50%;
   object-fit: cover;
+  object-position: 50% 22%;
+  margin: 4px auto 8px;
+  display: block;
+}
+.choices button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--km-primary) 9%, var(--km-surface));
+  color: var(--km-primary);
+  font-weight: 600;
+}
+.info button {
+  padding: 6px 10px;
+  background: color-mix(in srgb, var(--km-primary) 9%, transparent);
+  border-radius: 8px;
 }
 .choices span {
   display: block;

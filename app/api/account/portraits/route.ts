@@ -14,6 +14,7 @@ import {
   portraitLimits as limits,
   portraitMaxSide,
   portraitTypes,
+  validCrop,
   portraitSizeError,
   validPortraitDimensions,
 } from '@/lib/portraits';
@@ -74,6 +75,34 @@ async function handle(request: NextRequest) {
         headers: { 'Cache-Control': 'private, no-store' },
       });
     }
+    if (request.method === 'PATCH') {
+      const data = await request.json().catch(() => null);
+      if (!data || !idPattern.test(data.id) || !ids.includes(data.id)) return error('invalid');
+      const Key = Prefix + data.id;
+      const source = await store.send(new GetObjectCommand({ Bucket, Key }));
+      if (!source.Body) return error('missing', 404);
+      const image = sharp(await source.Body.transformToByteArray());
+      const meta = await image.metadata();
+      if (!data.crop || !validCrop(data.crop, meta.width ?? 0, meta.height ?? 0))
+        return error('dimensions');
+      const { left, top, width, height } = data.crop;
+      const Body = await image
+        .extract({ left, top, width, height })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer();
+      if (portraitSizeError(Body.length)) return error('size', 413);
+      await store.send(
+        new PutObjectCommand({
+          Bucket,
+          Key,
+          Body,
+          ContentType: 'image/jpeg',
+          CacheControl: 'private, no-store',
+          IfMatch: source.ETag,
+        }),
+      );
+      return NextResponse.json(await item(data.id));
+    }
     if (ids.length >= limits.count) return error('full', 409);
     if (Number(request.headers.get('content-length')) > limits.mb * 1024 * 1024 + 65536)
       return error('size', 413);
@@ -105,4 +134,4 @@ async function handle(request: NextRequest) {
   }
 }
 
-export { handle as GET, handle as POST, handle as DELETE };
+export { handle as GET, handle as POST, handle as PATCH, handle as DELETE };
