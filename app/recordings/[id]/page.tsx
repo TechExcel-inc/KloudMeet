@@ -1519,7 +1519,7 @@ export default function ReplayPage() {
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
-      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting}
+      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting} members={meeting?.participants}
       scenes={recording.scenes} visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
   }
 
