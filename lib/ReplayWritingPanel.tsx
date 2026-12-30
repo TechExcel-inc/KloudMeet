@@ -364,7 +364,7 @@ export function ReplayWritingPanel({
   const current = showingTranscript ? undefined : writings.find(item => item.id === selected);
   const video = useVideoExport(recordingKey, current?.presentation ? current.id : undefined);
   // Board 28: lip sync for the write's narrator, only for who manages it and only with a portrait
-  const lipSync = useLipSync(recordingKey, canManage && current?.presentation && current.portraitRef ? current.id : undefined);
+  const lipSync = useLipSync(recordingKey, canManage && current?.presentation && current.portraitRef ? current.id : undefined, current?.portraitRef ?? undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -1545,7 +1545,8 @@ export function ReplayWritingPanel({
           <span className={s.visuallyHidden} role="status">{copiedLink ? t('replay.write.linkCopied') : ''}</span>
         </div>
       </dialog>}
-      {current && lipSync.status && <LipSyncLine status={lipSync.status} onRetry={() => void lipSync.retry()} onToggle={enabled => void lipSync.toggle(enabled)} />}
+      {current && lipSync.status && <LipSyncLine status={lipSync.status} onRetry={() => void lipSync.retry()} onToggle={enabled => void lipSync.toggle(enabled)}
+        onChangePhoto={() => openDraft(current, current, 'edit')} onForce={() => void lipSync.force()} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}

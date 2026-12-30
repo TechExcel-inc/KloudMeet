@@ -4,7 +4,8 @@ import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
 import { isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
-import { lipSyncConfigured, lipSyncStatus, queueLipSync, stopLipSync } from '@/lib/lipSync.server';
+import { lipSyncConfigured, lipSyncStatus, queueLipSync, savePortraitFace, stopLipSync } from '@/lib/lipSync.server';
+import { isFaceVerdict } from '@/lib/portraitFace';
 
 export const runtime = 'nodejs';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -12,7 +13,8 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * Lip sync for a write's narrator (board 28), for who manages the recording:
- * GET its state (and starts what is missing), POST tries failed sections again,
+ * GET its state (and starts what is missing; `face` is the browser's check of the portrait, board 28C),
+ * POST tries failed sections again, or with { force: true } makes a portrait that failed the check anyway,
  * PATCH { enabled } is the write's switch.
  */
 async function load(req: NextRequest, params: Params['params']) {
@@ -26,15 +28,22 @@ async function load(req: NextRequest, params: Params['params']) {
 export async function GET(req: NextRequest, { params }: Params) {
   const found = await load(req, params);
   if ('error' in found) return found.error;
+  const face = req.nextUrl.searchParams.get('face');
+  if (isFaceVerdict(face) && lipSyncConfigured()) await savePortraitFace(found.recordingId, found.id, face);
   const status = await lipSyncStatus(found.recordingId, found.id);
-  if (status.enabled && status.total && status.done + status.failed.length < status.total) queueLipSync(found.recordingId, found.id);
-  return apiJson({ ...status, running: status.running || (status.enabled && status.done + status.failed.length < status.total) }, { headers });
+  if (status.enabled && !status.blocked && status.total && status.done + status.failed.length < status.total) queueLipSync(found.recordingId, found.id);
+  return apiJson({ ...status, running: status.running || (status.enabled && !status.blocked && status.done + status.failed.length < status.total) }, { headers });
 }
 
 export async function POST(req: NextRequest, { params }: Params) {
   const found = await load(req, params);
   if ('error' in found) return found.error;
   if (!lipSyncConfigured()) return apiJson({ error: 'Lip sync is not set up' }, { status: 409, headers });
+  const body = await req.json().catch(() => null) as { force?: unknown } | null;
+  if (body?.force === true) {
+    const current = await lipSyncStatus(found.recordingId, found.id);
+    await savePortraitFace(found.recordingId, found.id, current.face?.verdict ?? 'ok', true);
+  }
   queueLipSync(found.recordingId, found.id, true);
   return apiJson(await lipSyncStatus(found.recordingId, found.id), { status: 202, headers });
 }

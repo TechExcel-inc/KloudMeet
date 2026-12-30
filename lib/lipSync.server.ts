@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { prisma } from '@/lib/db';
-import { lipSyncEnabled, type LipSyncStatus } from '@/lib/lipSync';
+import type { Prisma } from '@prisma/client';
+import { lipSyncBlocked, lipSyncEnabled, readPortraitFace, type LipSyncStatus } from '@/lib/lipSync';
+import type { FaceVerdict } from '@/lib/portraitFace';
 import { readPresentation } from '@/lib/meetingPresentation';
 import { storeClient } from '@/lib/objectStore';
 import { DEFAULT_WRITING_VOICE, isWritingVoice } from '@/lib/replayWriting';
@@ -115,7 +117,7 @@ async function sectionsOf(recordingId: number, writingId: string) {
     return { index, audio, lip: lipObject(recordingId, audio.Key, portraitRef) };
   }).filter(section => section !== null);
   return {
-    enabled: lipSyncEnabled(row.content), sections, language: presentation.language, portraitRef,
+    enabled: lipSyncEnabled(row.content), face: readPortraitFace(row.content), blocked: lipSyncBlocked(row.content), sections, language: presentation.language, portraitRef,
     portraitOwners: [Number.isSafeInteger(content.portraitOwner) ? content.portraitOwner as number : null, (await prisma.meeting.findUnique({
       where: { id: recording.meetingId }, select: { createdByMemberId: true } }))?.createdByMemberId],
   };
@@ -151,7 +153,7 @@ export function queueLipSync(recordingId: number, writingId: string, retry = fal
   runs.set(id, run);
   void (async () => {
     const write = await sectionsOf(recordingId, writingId);
-    if (!write?.enabled) return;
+    if (!write?.enabled || write.blocked) return;
     const imageUrl = await writingPortraitUrl(write.portraitRef, write.portraitOwners);
     if (!imageUrl) return;
     for (const section of write.sections) {
@@ -187,7 +189,31 @@ export async function lipSyncStatus(recordingId: number, writingId: string): Pro
     available: true, enabled: write.enabled, total: write.sections.length, done,
     failed: write.sections.filter(section => failed.has(section.index)).map(section => section.index),
     running: runs.has(id),
+    ...(write.face ? { face: write.face } : {}), blocked: write.blocked,
   };
+}
+
+/**
+ * Keeps the browser's face check of the write's current portrait (board 28C). A new check
+ * replaces an older one unless a manager chose to make it anyway; `forced` is that choice.
+ * Returns false when the write is gone or has no portrait.
+ */
+export async function savePortraitFace(recordingId: number, writingId: string, verdict: FaceVerdict, forced = false) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: writingId } } });
+    const content = row?.content;
+    if (!content || typeof content !== 'object' || Array.isArray(content)) return false;
+    const portraitRef = (content as { portraitRef?: unknown }).portraitRef;
+    if (typeof portraitRef !== 'string') return false;
+    const stored = readPortraitFace(content);
+    if (stored && (forced ? stored.forced : stored.forced || stored.verdict === verdict)) return true;
+    const updated = await prisma.recordingWriting.updateMany({
+      where: { recordingId, id: writingId, content: { equals: content as Prisma.InputJsonObject } },
+      data: { content: { ...content, portraitFace: { ref: portraitRef, verdict: stored && forced ? stored.verdict : verdict, ...(forced ? { forced: true } : {}) } } as Prisma.InputJsonObject },
+    });
+    if (updated.count) return true;
+  }
+  return false;
 }
 
 /** The talking video for a narration clip, when lip sync is on for the write and it is ready. */

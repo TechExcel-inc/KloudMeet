@@ -7,7 +7,17 @@ import { authFetch, getKloudSessionBearer } from './kloudSession';
 import { useI18n } from './i18n';
 import { PortraitLibrary } from './PortraitLibrary';
 import type { Portrait } from './portraits';
+import { myPortraitFaces, usePortraitFace } from './portraitFace.client';
+import { FaceBadge, FaceHint, faceAnchor } from './PortraitFaceHint';
+import type { FaceVerdict } from './portraitFace';
 import s from '../styles/WritingPortraitPicker.module.css';
+
+/** Board 28C: marks a portrait that can't lip sync and tells the picker what it found. */
+function PortraitFace({ id, onVerdict }: { id: string; onVerdict?: (verdict: FaceVerdict | undefined) => void }) {
+  const verdict = usePortraitFace(() => myPortraitFaces(id), id);
+  useEffect(() => { onVerdict?.(verdict); }, [verdict, onVerdict]);
+  return <FaceBadge verdict={verdict} />;
+}
 
 // null is off, an empty string is on but still waiting for a selection.
 export function WritingPortraitPicker({
@@ -24,6 +34,7 @@ export function WritingPortraitPicker({
   const [unavailable, setUnavailable] = useState(false);
   const [manage, setManage] = useState(false);
   const [reload, setReload] = useState(0);
+  const [faces, setFaces] = useState<Record<string, FaceVerdict | undefined>>({});
   const token = getKloudSessionBearer();
 
   useEffect(() => {
@@ -95,6 +106,7 @@ export function WritingPortraitPicker({
                       <button
                         type="button"
                         key={ref}
+                        className={faceAnchor}
                         aria-pressed={value === ref}
                         title={item.name}
                         onClick={() => {
@@ -103,6 +115,7 @@ export function WritingPortraitPicker({
                         }}
                       >
                         <img src={item.url} alt="" loading="lazy" />
+                        <PortraitFace id={item.id} onVerdict={verdict => setFaces(known => known[ref] === verdict ? known : { ...known, [ref]: verdict })} />
                         <span>{item.name}</span>
                         {value === ref && <Check size={15} aria-hidden="true" />}
                       </button>
@@ -110,6 +123,7 @@ export function WritingPortraitPicker({
                   })}
                 </div>
               )}
+              {value && <FaceHint use="pick" verdict={faces[value]} />}
             </>
           )}
           <small className={s.visible}>{t('portraits.visible')}</small>
