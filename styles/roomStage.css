@@ -468,6 +468,55 @@
   display: none !important;
 }
 
+/* Spotlight on an upright phone: the desktop side strip left the speaker a narrow column and
+   the rest of the screen empty. Like a phone screen share, the speaker fills the stage and
+   everyone else sits in a row under it, scrolling sideways. */
+@media (orientation: portrait) {
+  .kloud-mobile-meeting .lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-focus-layout-wrapper,
+  .kloud-mobile-meeting .lk-video-conference[data-kloud-webcam-layout="spotlight"] .lk-focus-layout {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    background: transparent !important;
+  }
+  .kloud-mobile-meeting .sky-meet-video-wrapper.webcam-spotlight .lk-focus-layout {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    padding: 8px 8px 0 !important;
+    gap: 0 !important;
+  }
+  .kloud-mobile-meeting .sky-meet-video-wrapper.webcam-spotlight .lk-focus-layout > .lk-participant-tile {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  .kloud-mobile-meeting .sky-meet-video-wrapper.webcam-spotlight .lk-carousel {
+    --spotlight-aside-tile: 88px;
+    /* Under the speaker, clear of the corner buttons at the top */
+    order: 1 !important;
+    flex: 0 0 auto !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: calc(var(--spotlight-aside-tile) + 16px) !important;
+    min-height: calc(var(--spotlight-aside-tile) + 16px) !important;
+    padding: 8px 0 !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    touch-action: pan-x;
+    border: none !important;
+    background: transparent !important;
+  }
+  .kloud-mobile-meeting .sky-meet-video-wrapper.webcam-spotlight .lk-carousel > .lk-participant-tile {
+    flex: none !important;
+    width: var(--spotlight-aside-tile) !important;
+    max-width: var(--spotlight-aside-tile) !important;
+    height: var(--spotlight-aside-tile) !important;
+  }
+}
+
 
 
 
