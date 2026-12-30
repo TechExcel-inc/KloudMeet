@@ -1,3 +1,5 @@
+import { isFaceVerdict, type FaceVerdict } from './portraitFace';
+
 /**
  * Lip sync for AI Play's narrator portrait (board 28): WaveSpeed InfiniteTalk turns the portrait
  * and each section's narration into a short talking video, played in place of the still photo.
@@ -15,7 +17,27 @@ export type LipSyncStatus = {
   /** Sections that could not be made, 0-based */
   failed: number[];
   running: boolean;
+  /** The face check of the write's portrait (board 28C), when the browser has sent one. */
+  face?: { verdict: FaceVerdict; forced: boolean };
+  /** The portrait failed the face check and nobody chose to make it anyway: nothing is made. */
+  blocked?: boolean;
 };
+
+/** The face check stored on a write for its current portrait, or null. */
+export function readPortraitFace(content: unknown): { verdict: FaceVerdict; forced: boolean } | null {
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return null;
+  const { portraitRef, portraitFace } = content as { portraitRef?: unknown; portraitFace?: unknown };
+  if (!portraitFace || typeof portraitFace !== 'object' || Array.isArray(portraitFace)) return null;
+  const face = portraitFace as { ref?: unknown; verdict?: unknown; forced?: unknown };
+  if (typeof portraitRef !== 'string' || face.ref !== portraitRef || !isFaceVerdict(face.verdict)) return null;
+  return { verdict: face.verdict, forced: face.forced === true };
+}
+
+/** Lip sync waits for a manager when the portrait failed the check. An unknown result never blocks. */
+export function lipSyncBlocked(content: unknown) {
+  const face = readPortraitFace(content);
+  return !!face && face.verdict !== 'ok' && !face.forced;
+}
 
 /** Whether the write's content turns lip sync off. On unless it says so. */
 export function lipSyncEnabled(content: unknown) {

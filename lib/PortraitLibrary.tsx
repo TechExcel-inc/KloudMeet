@@ -15,7 +15,30 @@ import {
   shrinkSize,
   validPortraitDimensions,
 } from './portraits';
+import { localPhotoFaces, myPortraitFaces, usePortraitFace } from './portraitFace.client';
+import { FaceBadge, FaceHint, faceAnchor } from './PortraitFaceHint';
 import s from '../styles/PortraitLibrary.module.css';
+
+/** Whether a photo not saved yet can lip sync (board 28C); after cropping, the cropped photo. */
+function DraftFace({ url }: { url: string }) {
+  return <FaceHint use="save" verdict={usePortraitFace(() => localPhotoFaces(url), url)} />;
+}
+
+/** "Photo only" on a saved portrait that can't lip sync (board 28C). */
+function SavedFace({ id }: { id: string }) {
+  return <FaceBadge verdict={usePortraitFace(() => myPortraitFaces(id), id)} />;
+}
+
+/** While cropping: whether the part kept can lip sync, updated as the frame moves (board 28C). */
+function CropFace({ item, crop }: { item: Portrait | Draft; crop: CropRect | undefined }) {
+  const saved = 'id' in item ? item.id : undefined;
+  const verdict = usePortraitFace(
+    () => (saved ? myPortraitFaces(saved) : localPhotoFaces(item.url)),
+    saved ?? item.url,
+    crop,
+  );
+  return <FaceHint use="crop" verdict={verdict} />;
+}
 
 const endpoint = '/api/account/portraits';
 
@@ -287,7 +310,9 @@ export function PortraitLibrary({
             onChange={setCrop}
             disabled={busy}
           />
-        ) : (
+        ) : null}
+        {selected && <CropFace item={selected} crop={crop} />}
+        {!selected && (
           <>
             <p className={s.intro}>{t('portraits.intro')}</p>
             <input
@@ -330,7 +355,8 @@ export function PortraitLibrary({
             </button>
             <p className={s.tip}>{t('portraits.tip')}</p>
             {drafts.map((d) => (
-              <div className={s.row} key={d.url}>
+              <React.Fragment key={d.url}>
+              <div className={s.row}>
                 {!d.error && <img src={d.preview ?? d.url} alt="" />}
                 {d.error ? (
                   <span role="alert">
@@ -362,6 +388,8 @@ export function PortraitLibrary({
                   <X size={16} />
                 </button>
               </div>
+              {!d.error && <DraftFace url={d.preview ?? d.url} />}
+              </React.Fragment>
             ))}
             <h3>
               {t('portraits.saved')}{' '}
@@ -376,8 +404,9 @@ export function PortraitLibrary({
             )}
             <div className={s.grid}>
               {items.map((p) => (
-                <button disabled={busy} key={p.id} onClick={() => edit(p)}>
+                <button disabled={busy} key={p.id} className={faceAnchor} onClick={() => edit(p)}>
                   <img src={p.url} loading="lazy" alt="" />
+                  <SavedFace id={p.id} />
                   <span>
                     <strong title={p.name}>{p.name}</strong>
                     <Crop size={16} aria-label={t('portraits.crop')} />

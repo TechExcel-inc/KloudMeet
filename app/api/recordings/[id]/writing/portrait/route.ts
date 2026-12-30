@@ -4,7 +4,8 @@ import { prisma } from '@/lib/db';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingState } from '@/lib/replayWriting.server';
-import { writingPortraitUrl } from '@/lib/writingPortrait.server';
+import { writingPortraitFaceImage, writingPortraitUrl } from '@/lib/writingPortrait.server';
+import { faceImageResponse } from '@/lib/portraitFaceImage.server';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -25,7 +26,14 @@ export async function GET(req: NextRequest, { params }: Params) {
     try {
       const meeting = writing.portraitOwner ? null
         : await prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { createdByMemberId: true } });
-      const url = await writingPortraitUrl(writing.portraitRef, [writing.portraitOwner, meeting?.createdByMemberId]);
+      const owners = [writing.portraitOwner, meeting?.createdByMemberId];
+      if (req.nextUrl.searchParams.get('face') === '1') {
+        // A small copy from this site, for the browser's face check (board 28C).
+        const image = await writingPortraitFaceImage(writing.portraitRef, owners);
+        if (!image) return apiJson({ error: 'No portrait' }, { status: 404, headers });
+        return faceImageResponse(image);
+      }
+      const url = await writingPortraitUrl(writing.portraitRef, owners);
       if (!url) return apiJson({ error: 'No portrait' }, { status: 404, headers });
       return apiJson({ url }, { headers });
     } catch {
