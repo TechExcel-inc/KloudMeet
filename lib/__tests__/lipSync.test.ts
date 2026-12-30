@@ -22,57 +22,78 @@ describe('lip sync switch and timing', () => {
   });
 });
 
-describe('the digital human job API (board 28a draft)', () => {
+describe('the WaveSpeed InfiniteTalk client', () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   beforeEach(() => {
     vi.resetModules();
     calls.length = 0;
-    process.env.LIPSYNC_API_URL = 'https://dh.example.test/';
-    process.env.LIPSYNC_API_KEY = 'test-key';
+    process.env.WAVESPEED_API_KEY = 'test-key';
     process.env.LIPSYNC_POLL_MS = '1';
     process.env.S3_BUCKET = 'bucket';
+    delete process.env.LIPSYNC_MODEL;
   });
   afterEach(() => {
     vi.unstubAllGlobals();
-    delete process.env.LIPSYNC_API_URL;
-    delete process.env.LIPSYNC_API_KEY;
+    delete process.env.WAVESPEED_API_KEY;
+    delete process.env.LIPSYNC_MODEL;
   });
 
   const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-  const input = { imageUrl: 'https://store/p.png', audioUrl: 'https://store/a.wav', language: 'zh', ref: 'r' };
+  const input = { imageUrl: 'https://store/p.png', audioUrl: 'https://store/a.wav' };
 
-  it('starts a job, waits for it and downloads the video', async () => {
+  it('submits to InfiniteTalk Fast, waits through busy answers and downloads the video', async () => {
     let queries = 0;
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      if (url.endsWith('/api/job/start')) return answer({ code: 200, data: { job_id: 'j1' } });
-      if (url.includes('/api/job/query')) return answer({ code: 200, data: queries++ ? { status: 100, video_url: 'https://dh.example.test/v.mp4' } : { status: 40 } });
+      if (url.endsWith('/wavespeed-ai/infinitetalk-fast')) return answer({ code: 200, data: { id: 'p1', status: 'created', outputs: [] } });
+      if (url.includes('/predictions/p1/result')) {
+        queries++;
+        if (queries === 1) return answer({}, 429);
+        if (queries === 2) return answer({ code: 200, data: { status: 'processing', outputs: [] } });
+        return answer({ code: 200, data: { status: 'completed', outputs: ['https://cdn.wavespeed.test/v.mp4'] } });
+      }
       return new Response(Buffer.alloc(4000));
     }));
-    const { makeTalkingVideo, lipObject } = await import('@/lib/lipSync.server');
+    const { makeTalkingVideo } = await import('@/lib/lipSync.server');
     const video = await makeTalkingVideo(input, new AbortController().signal);
     expect(video.length).toBe(4000);
-    expect(calls[0].url).toBe('https://dh.example.test/api/job/start');
-    expect((calls[0].init?.headers as Record<string, string>)['X-Service-Key']).toBe('test-key');
-    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({ job_type: 'lipsync-photo', image_url: input.imageUrl, audio_url: input.audioUrl, audio_language: 'zh' });
-    expect(calls.filter(call => call.url.includes('job_id=j1'))).toHaveLength(2);
-    // A new portrait or a new narration clip is a new video.
-    expect(lipObject(1, 'a.wav', 'p1').Key).not.toBe(lipObject(1, 'a.wav', 'p2').Key);
-    expect(lipObject(1, 'a.wav', 'p1').Key).not.toBe(lipObject(1, 'b.wav', 'p1').Key);
-    expect(lipObject(1, 'a.wav', 'p1').Key).toMatch(/^SmartPlay\/1\/lips\/[0-9a-f]{64}\.mp4$/);
+    expect(calls[0].url).toBe('https://api.wavespeed.ai/api/v3/wavespeed-ai/infinitetalk-fast');
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe('Bearer test-key');
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ image: input.imageUrl, audio: input.audioUrl });
+    expect(calls.filter(call => call.url.endsWith('/wavespeed-ai/infinitetalk-fast'))).toHaveLength(1);
+    expect(queries).toBe(3);
   });
 
-  it('fails when the job fails or the server refuses', async () => {
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.endsWith('/api/job/start')
-      ? answer({ code: 200, data: { job_id: 'j2' } }) : answer({ code: 200, data: { status: -100 } })));
+  it('uses InfiniteTalk with a resolution when set, and a new model makes new videos', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return url.includes('/predictions/') ? answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } })
+        : url.startsWith('https://api.') ? answer({ data: { id: 'p2' } }) : new Response(Buffer.alloc(2000));
+    }));
+    const fast = (await import('@/lib/lipSync.server')).lipObject(1, 'a.wav', 'p1').Key;
+    vi.resetModules();
+    process.env.LIPSYNC_MODEL = '720p';
+    const server = await import('@/lib/lipSync.server');
+    await server.makeTalkingVideo(input, new AbortController().signal);
+    expect(calls[0].url).toBe('https://api.wavespeed.ai/api/v3/wavespeed-ai/infinitetalk');
+    expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({ resolution: '720p' });
+    expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(fast);
+    expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'a.wav', 'p2').Key);
+    expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'b.wav', 'p1').Key);
+    expect(server.lipObject(1, 'a.wav', 'p1').Key).toMatch(/^SmartPlay\/1\/lips\/[0-9a-f]{64}\.mp4$/);
+  });
+
+  it('fails when the job fails or the key is refused', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/predictions/')
+      ? answer({ data: { status: 'failed', error: 'no face' } }) : answer({ data: { id: 'p3' } })));
     const { makeTalkingVideo } = await import('@/lib/lipSync.server');
     await expect(makeTalkingVideo(input, new AbortController().signal)).rejects.toThrow('Lip sync job failed');
-    vi.stubGlobal('fetch', vi.fn(async () => answer({ code: 401 }, 401)));
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ message: 'unauthorized' }, 401)));
     await expect(makeTalkingVideo(input, new AbortController().signal)).rejects.toThrow('Lip sync request failed (401)');
   });
 
-  it('stays off without the service settings', async () => {
-    delete process.env.LIPSYNC_API_URL;
+  it('stays off without a WaveSpeed key', async () => {
+    delete process.env.WAVESPEED_API_KEY;
     const { lipSyncConfigured, lipSyncStatus } = await import('@/lib/lipSync.server');
     expect(lipSyncConfigured()).toBe(false);
     expect(await lipSyncStatus(1, 'w')).toMatchObject({ available: false, total: 0 });

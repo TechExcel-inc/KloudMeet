@@ -11,52 +11,64 @@ import { narrationObject } from '@/lib/smartPlayNarration.server';
 import { writingPortraitUrl } from '@/lib/writingPortrait.server';
 
 /*
- * The digital human server's job API, as drafted on board 28a (not confirmed yet):
- *   POST {LIPSYNC_API_URL}/api/job/start   X-Service-Key   { job_type: "lipsync-photo", image_url, audio_url, audio_language, ref }
- *     → { code: 200, data: { job_id } }
- *   GET  {LIPSYNC_API_URL}/api/job/query?job_id=…
- *     → { code: 200, data: { status: 0–99 | 100 | -100, video_url, error } }
- * Only this block talks to it, so the confirmed API changes only here.
+ * Talking videos come from WaveSpeed InfiniteTalk, which Kloud already uses for LiveDoc's
+ * avatar presentations (board 28a). KloudMeet calls it from its own server:
+ *   POST https://api.wavespeed.ai/api/v3/wavespeed-ai/{infinitetalk-fast | infinitetalk}
+ *        Authorization: Bearer WAVESPEED_API_KEY   { image, audio[, resolution] }   → data.id
+ *   GET  https://api.wavespeed.ai/api/v3/predictions/{id}/result → data.status, data.outputs[0], data.error
+ * Billed per second of audio (Fast about $0.015/s, 480p $0.03/s, 720p $0.06/s), at most 10 minutes a job.
+ * A submit is never retried by itself: each one is billed.
  */
 const POLL_MS = Number(process.env.LIPSYNC_POLL_MS) || 3000;
-const JOB_LIMIT_MS = 15 * 60_000;
+const JOB_LIMIT_MS = 20 * 60_000;
+const API = 'https://api.wavespeed.ai/api/v3';
+const MODELS = {
+  fast: { path: 'wavespeed-ai/infinitetalk-fast', resolution: undefined },
+  '480p': { path: 'wavespeed-ai/infinitetalk', resolution: '480p' },
+  '720p': { path: 'wavespeed-ai/infinitetalk', resolution: '720p' },
+} as const;
+const FAILED = ['failed', 'cancelled', 'canceled', 'timeout', 'deleted'];
 
 function service() {
-  const base = process.env.LIPSYNC_API_URL?.replace(/\/+$/, '');
-  const key = process.env.LIPSYNC_API_KEY;
-  return base && key ? { base, key } : null;
+  const key = process.env.WAVESPEED_API_KEY;
+  const mode = process.env.LIPSYNC_MODEL as keyof typeof MODELS | undefined;
+  return key ? { key, model: MODELS[mode && mode in MODELS ? mode : 'fast'] } : null;
 }
 
 export function lipSyncConfigured() {
   return !!service();
 }
 
-export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string; language: string; ref: string }, stop: AbortSignal): Promise<Buffer> {
+export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string }, stop: AbortSignal): Promise<Buffer> {
   const api = service();
   if (!api) throw new Error('Lip sync is not configured');
-  const call = async (path: string, init?: RequestInit) => {
-    const response = await fetch(api.base + path, {
-      ...init, headers: { 'X-Service-Key': api.key, 'Content-Type': 'application/json', ...init?.headers },
+  const call = async (url: string, init?: RequestInit) => {
+    const response = await fetch(url, {
+      ...init, headers: { Authorization: `Bearer ${api.key}`, 'Content-Type': 'application/json' },
       signal: AbortSignal.any([stop, AbortSignal.timeout(30_000)]),
     });
-    const body = await response.json().catch(() => null) as { code?: number; data?: Record<string, unknown> } | null;
-    if (!response.ok || body?.code !== 200 || !body.data) throw new Error(`Lip sync request failed (${response.status})`);
-    return body.data;
+    const body = await response.json().catch(() => null) as { data?: Record<string, unknown> } & Record<string, unknown> | null;
+    return { status: response.status, data: (body?.data ?? body) as Record<string, unknown> | null };
   };
-  const started = await call('/api/job/start', { method: 'POST', body: JSON.stringify({
-    job_type: 'lipsync-photo', image_url: input.imageUrl, audio_url: input.audioUrl, audio_language: input.language, ref: input.ref,
+  const started = await call(`${API}/${api.model.path}`, { method: 'POST', body: JSON.stringify({
+    image: input.imageUrl, audio: input.audioUrl, ...(api.model.resolution ? { resolution: api.model.resolution } : {}),
   }) });
-  const jobId = typeof started.job_id === 'string' || typeof started.job_id === 'number' ? String(started.job_id) : '';
-  if (!jobId) throw new Error('Lip sync gave no job');
+  const jobId = started.status === 200 && typeof started.data?.id === 'string' ? started.data.id : '';
+  if (!jobId) throw new Error(`Lip sync request failed (${started.status})`);
   const until = Date.now() + JOB_LIMIT_MS;
   while (Date.now() < until) {
     await new Promise(resolve => setTimeout(resolve, POLL_MS));
     if (stop.aborted) throw new Error('Lip sync stopped');
-    const job = await call(`/api/job/query?job_id=${encodeURIComponent(jobId)}`);
-    if (job.status === -100) throw new Error('Lip sync job failed');
-    if (job.status !== 100) continue;
-    if (typeof job.video_url !== 'string' || !/^https:\/\//.test(job.video_url)) throw new Error('Lip sync gave no video');
-    const video = await fetch(job.video_url, { signal: AbortSignal.any([stop, AbortSignal.timeout(120_000)]) });
+    const job = await call(`${API}/predictions/${encodeURIComponent(jobId)}/result`).catch(() => null);
+    // Asking again is free: wait out busy or failed answers.
+    if (!job || job.status === 429 || job.status >= 500) continue;
+    if (job.status !== 200 || !job.data) throw new Error(`Lip sync result failed (${job.status})`);
+    const status = String(job.data.status ?? '');
+    if (FAILED.includes(status)) throw new Error(`Lip sync job ${status}`);
+    if (status !== 'completed') continue;
+    const output = Array.isArray(job.data.outputs) ? job.data.outputs[0] : undefined;
+    if (typeof output !== 'string' || !/^https:\/\//.test(output)) throw new Error('Lip sync gave no video');
+    const video = await fetch(output, { signal: AbortSignal.any([stop, AbortSignal.timeout(120_000)]) });
     if (!video.ok) throw new Error('Could not fetch the lip sync video');
     const bytes = Buffer.from(await video.arrayBuffer());
     if (bytes.length < 1000 || bytes.length > 200 * 1048576) throw new Error('Lip sync video has a bad size');
@@ -69,7 +81,7 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
 export function lipObject(recordingId: number, narrationKey: string, portraitRef: string) {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error('Storage is not configured');
-  const hash = createHash('sha256').update(JSON.stringify(['lipsync-photo', 'v1', narrationKey, portraitRef])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify(['wavespeed-infinitetalk', service()?.model.path ?? '', service()?.model.resolution ?? '', narrationKey, portraitRef])).digest('hex');
   return { Bucket: bucket, Key: `SmartPlay/${recordingId}/lips/${hash}.mp4` };
 }
 
@@ -147,7 +159,7 @@ export function queueLipSync(recordingId: number, writingId: string, retry = fal
       await slot(async () => {
         try {
           const audioUrl = await getSignedUrl(storage, new GetObjectCommand(section.audio), { expiresIn: 3 * 3600 });
-          const video = await makeTalkingVideo({ imageUrl, audioUrl, language: write.language, ref: `recording:${recordingId}/write:${writingId}/section:${section.index}` }, run.stop.signal);
+          const video = await makeTalkingVideo({ imageUrl, audioUrl }, run.stop.signal);
           await storage.send(new PutObjectCommand({ ...section.lip, Body: video, ContentType: 'video/mp4' }));
           known.add(section.lip.Key);
         } catch (error) {

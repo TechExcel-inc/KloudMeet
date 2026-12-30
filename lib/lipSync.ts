@@ -1,5 +1,5 @@
 /**
- * Lip sync for AI Play's narrator portrait (board 28): the digital human server turns the portrait
+ * Lip sync for AI Play's narrator portrait (board 28): WaveSpeed InfiniteTalk turns the portrait
  * and each section's narration into a short talking video, played in place of the still photo.
  */
 
