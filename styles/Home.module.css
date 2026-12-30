@@ -1713,6 +1713,19 @@ a.dropdownItem:focus-visible {
   font-weight: 600;
 }
 
+/* Phones: the meeting-room picker gets its own line instead of wrapping
+   under the date with a dangling separator. */
+@media (max-width: 520px) {
+  .dashSummary > .dashSummaryDot:nth-last-child(2) {
+    display: none;
+  }
+  .dashSummary > :last-child {
+    display: flex;
+    width: fit-content;
+    margin-top: 10px;
+  }
+}
+
 /* Personal meeting ID: a copy chip in the summary line once it is set */
 .personalIdPill {
   display: inline-flex;
