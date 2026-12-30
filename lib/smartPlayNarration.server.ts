@@ -124,7 +124,8 @@ async function synthesize(narration: string, language: string, voice: WritingVoi
   }
 }
 
-function narrationObject(recordingId: number, narration: string, language: string, voice: WritingVoice) {
+/** Where a section's narration WAV is kept. Lip sync (board 28) keys its videos on it. */
+export function narrationObject(recordingId: number, narration: string, language: string, voice: WritingVoice) {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error('Narration storage is not configured');
   const hash = createHash('sha256').update(JSON.stringify([SPEECH_MODEL, MODEL, voice, 'v2', narration, language])).digest('hex');

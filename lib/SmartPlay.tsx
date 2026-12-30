@@ -773,7 +773,7 @@ export function SmartPlay({
           </ReplayBrief>
         )}
         {avatarPlace && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace} cover={!!poster}
-          speaking={playing && !buffering && !!clip} />}
+          speaking={playing && !buffering && !!clip} face={clip?.face} audio={audio} />}
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
           <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}

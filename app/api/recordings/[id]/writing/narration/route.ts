@@ -5,7 +5,8 @@ import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from 
 import { DEFAULT_WRITING_VOICE, isWritingId, isWritingLength, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { readPresentation } from '@/lib/meetingPresentation';
-import { savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
+import { lipVideoUrl } from '@/lib/lipSync.server';
+import { narrationObject, savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,20 +38,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         const lengths = await savedNarrationLengths(recording.id, presentation.slides.map(speak), presentation.language, voice);
         return apiJson({ lengths }, { headers });
       }
-      const narration = speak(slide);
+      let narration = speak(slide);
       let clip = await smartPlayNarration(recording.id, narration, presentation.language, canGenerate, {
         voice,
         poll: input.poll === true,
         background: (wait) => after(wait),
       });
       if (clip === 'sign-in' && narration !== slide.narration) {
-        clip = await smartPlayNarration(recording.id, slide.narration, presentation.language, false, { voice });
+        narration = slide.narration;
+        clip = await smartPlayNarration(recording.id, narration, presentation.language, false, { voice });
       }
       if (clip === 'preparing') return apiJson({ status: 'preparing' }, { status: 202, headers });
       if (clip === 'failed') return apiJson({ error: 'Could not prepare OpenAI narration', code: 'NARRATION_NOT_READY' }, { status: 502, headers });
       if (clip === 'sign-in') return apiJson({ error: 'Sign in to prepare the narration' }, { status: 401, headers });
       if (clip === 'busy') return apiJson({ error: 'Narration is busy' }, { status: 503, headers });
-      return apiJson(clip, { headers });
+      // Board 28: the narrator's talking video for this clip, when lip sync has made one.
+      const face = typeof clip === 'object'
+        ? await lipVideoUrl(recording.id, narrationObject(recording.id, narration, presentation.language, voice).Key, writing?.content).catch(() => null)
+        : null;
+      return apiJson(face ? { ...clip, face } : clip, { headers });
     } catch (error) {
       console.warn('[smart-play] narration failed', error instanceof Error ? error.name : 'UnknownError');
       return apiJson({ error: 'Could not access narration audio' }, { status: 502, headers });
