@@ -6970,3 +6970,18 @@
 .lipSyncFailed { color: var(--km-danger-text); }
 .lipSyncMaking .writingProgressOrb { width: 10px; height: 10px; }
 .lipSyncRetry { padding: 0; border: 0; background: none; color: var(--km-primary); font: inherit; font-weight: 600; cursor: pointer; }
+
+/* Board 34: the stretch of the meeting the AI Play topic comes from, over the real speaker lanes. */
+.laneSource {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 0;
+  border: 1.5px solid #f5b544;
+  border-radius: 4px;
+  background: rgba(245, 181, 68, 0.14);
+  cursor: pointer;
+  pointer-events: auto;
+}
+.laneSource:hover { background: rgba(245, 181, 68, 0.26); }
+.laneSource:focus-visible { outline: 2px solid #f5b544; outline-offset: 2px; }

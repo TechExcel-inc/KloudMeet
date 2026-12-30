@@ -1861,6 +1861,7 @@
   "replay.showMore": "Show more",
   "replay.showLess": "Show less",
   "replay.speakerStarts": "{name} · starts {time}",
+  "replay.topicSource": "This topic comes from here in the meeting · {time} · click to hear it",
   "replay.aiNote": "AI-generated · may contain mistakes",
   "replay.machineNote": "Transcribed automatically · may contain mistakes",
   "replay.sharedBy": "Shared by {name}",

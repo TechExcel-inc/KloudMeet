@@ -1542,6 +1542,7 @@
   "replay.showMore": "展开",
   "replay.showLess": "收起",
   "replay.speakerStarts": "{name} 发言 · {time} 开始",
+  "replay.topicSource": "这个议题出自会上这里 · {time} · 点一下听原声",
   "replay.aiNote": "以上内容由 AI 生成，仅供参考",
   "replay.machineNote": "以上内容由机器自动生成，仅供参考",
   "replay.sharedBy": "{name} 分享",

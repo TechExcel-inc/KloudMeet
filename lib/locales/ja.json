@@ -1556,6 +1556,7 @@
   "replay.showMore": "もっと見る",
   "replay.showLess": "閉じる",
   "replay.speakerStarts": "{name} の発言 · {time} から",
+  "replay.topicSource": "このトピックは会議のここから · {time} · クリックで元の音声へ",
   "replay.aiNote": "AI が生成した内容です。参考としてご利用ください",
   "replay.machineNote": "自動で文字起こしした内容です。参考としてご利用ください",
   "replay.sharedBy": "{name} が共有",

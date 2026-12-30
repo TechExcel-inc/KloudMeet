@@ -81,13 +81,11 @@ export function SmartPlay({
   annotationTimelineHost?: HTMLElement | null;
   /** Meeting this write came from, shown beside LiveDoc Annotations */
   origin?: { href: string; meetingId: number | null; length: number };
-  renderSpeakerChart: (
-    lanes: ReturnType<typeof writingNarrationSpeakerLanes>,
-    duration: number,
-    onSeek: (time: number) => void,
-    chapters: { id: number; startSec: number; endSec: number; topic: string; speaker: string }[],
-    time: number,
-  ) => ReactNode;
+  /**
+   * Draws the meeting's own speakers under the stage (board 34). `source` is the stretch of the meeting the
+   * topic now playing comes from, or null when it has none (a product review frame, an unsourced slide).
+   */
+  renderSpeakerChart: (source: [number, number] | null) => ReactNode;
 }) {
   const { t } = useI18n();
   const presentation = useMemo(() => {
@@ -483,6 +481,8 @@ export function SmartPlay({
     topic: part.title,
     speaker: writingSpeakers(part, transcript).join(', '),
   })), [slides, timestamps, transcript]);
+  const topicSource = useMemo<[number, number] | null>(() => !slide || slide.specShotId || slide.startSec === null ? null
+    : [slide.startSec, Math.max(slide.startSec, slide.endSec ?? slide.startSec)], [slide]);
   const activeNames = speakerLanes.flatMap(lane =>
     lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
       ? [lane.name] : []);
@@ -841,7 +841,7 @@ export function SmartPlay({
         </button>,
         playbackHost,
       )}
-      {chartHost && createPortal(renderSpeakerChart(speakerLanes, totalSeconds, seek, writeChapters, elapsed), chartHost)}
+      {chartHost && createPortal(renderSpeakerChart(topicSource), chartHost)}
       {scriptHost && createPortal(slides.map((part, index) => {
         // Product review frames have their own timeline, without an original meeting timestamp.
         const start = !onJump || part.specShotId ? null : part.startSec;

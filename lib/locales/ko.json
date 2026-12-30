@@ -1556,6 +1556,7 @@
   "replay.showMore": "더보기",
   "replay.showLess": "접기",
   "replay.speakerStarts": "{name} 발언 · {time} 시작",
+  "replay.topicSource": "이 주제는 회의의 이 부분에서 나왔습니다 · {time} · 클릭하면 원래 음성으로",
   "replay.aiNote": "AI가 생성한 내용으로 참고용입니다",
   "replay.machineNote": "자동으로 생성된 내용으로 참고용입니다",
   "replay.sharedBy": "{name} 님이 공유",
