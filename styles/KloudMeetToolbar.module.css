@@ -1767,7 +1767,8 @@
 .mobileToolbar .controlGroup {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 58px;
+  /* 40px button + 24px chevron: a narrower cap pushed both past the group's edges. */
+  max-width: 64px;
   justify-content: center;
   gap: 0;
 }
