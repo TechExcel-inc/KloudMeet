@@ -19,7 +19,7 @@ import { Prisma, type Recording, type RecordingWriting } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { writingIntent } from './writingIntent.mjs';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
-import { meetingLanguage, readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
+import { meetingLanguage, readPresentation, SUMMARY_RULES, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { meterAiSummary, meterSafely } from '@/lib/billing/usage';
 import { SPEC_PARTS } from '@/lib/writingDocument';
 import { buildReplayWriting, carryTopicSpeakers, keepSupportedSlides, numberWritingLines, DEFAULT_WRITING_LANGUAGE, DEFAULT_WRITING_VOICE, NOTES_AUDIO_ID, WRITING_SUGGESTIONS_ID, isWritingId, isWritingType, isWritingFailure, writingFailureOf, type WritingFailure, readP1Spec, isWritingLength, isWritingVoice, writingLanguageOf, writingTranscript, writingAttendeeRoster, resolveWritingNames, WRITING_DESCRIPTION_LIMIT, writingDurationMetadata, writingLengthChoices, writingSeconds, type ReplayWriting, type WritingBrief, type WritingLanguage, type WritingLength, type WritingSuggestion, type WritingType, shapeWritingSuggestions, SUGGESTED_TOPIC_LIMIT, meetingLengthSeconds, summaryCardTitle, summaryMeetingTitle, summaryBudget, canExtendDetail, isSummaryLevel, isDefaultMeetingTitle, type SuggestedWriting, type WritingProduct, type SummaryLevel } from '@/lib/replayWriting';
@@ -395,7 +395,10 @@ export async function generateReplayWriting(
     if (!presentation) throw new Error('AI returned no usable recap');
     const route = draftAssistant(options.pilotDraft, options.pilotRoute);
     if (route) presentation.writingAssistant = route;
-    if (summaryLevel && !translated) presentation.slides = carryTopicSpeakers(keepSupportedSlides(presentation.slides, lines), lines);
+    if (summaryLevel && !translated) {
+      presentation.slides = carryTopicSpeakers(keepSupportedSlides(presentation.slides, lines), lines);
+      presentation.summaryRules = SUMMARY_RULES;
+    }
     if (summary && !translated) {
       presentation.slides = forwardTopics(presentation.slides, lines);
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);

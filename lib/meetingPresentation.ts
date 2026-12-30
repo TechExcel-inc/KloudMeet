@@ -103,7 +103,12 @@ export interface MeetingPresentation {
   slides: PresentationSlide[];
   reviewTerms?: string[];
   termCorrections?: import('./writingImprovements').Correction[];
+  /** Which summary rules wrote this; summaries without it predate the topic rules and can be regenerated (board 34). */
+  summaryRules?: number;
 }
+
+/** Bump when meeting summaries are written by new rules, so older ones offer Regenerate. */
+export const SUMMARY_RULES = 1;
 
 /** What the replay page gets about a meeting's presentation. */
 export interface PresentationState {

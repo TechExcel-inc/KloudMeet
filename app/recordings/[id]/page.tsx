@@ -306,17 +306,20 @@ function StageViews({
   duration,
   onSeek,
   currentTime,
+  source,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
   /** Where the recording is, drawn as a line across the lanes */
   currentTime?: number;
+  /** The stretch of the meeting the AI Play topic now playing comes from */
+  source?: [number, number] | null;
 }) {
   if (!speakers.length || duration <= 0) return null;
   return (
     <section className={s.card}>
-      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} currentTime={currentTime} />
+      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} currentTime={currentTime} source={source} />
     </section>
   );
 }
@@ -330,11 +333,13 @@ function SpeakerSegmentTimeline({
   duration,
   onSeek,
   currentTime,
+  source,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
   currentTime?: number;
+  source?: [number, number] | null;
 }) {
   const { t } = useI18n();
   const [showAll, setShowAll] = useState(false);
@@ -362,6 +367,13 @@ function SpeakerSegmentTimeline({
         </div>
       </div>
       <div className={s.laneRows}>
+        {source && source[0] < duration && (
+          <div className={s.lanePlayhead}>
+            <button type="button" className={s.laneSource} onClick={() => onSeek(source[0])}
+              style={{ left: pct(source[0]), width: pct(Math.max(Math.min(source[1], duration) - source[0], duration / 200)) }}
+              title={t('replay.topicSource', { time: fmtTime(source[0]) })} aria-label={t('replay.topicSource', { time: fmtTime(source[0]) })} />
+          </div>
+        )}
         {currentTime !== undefined && currentTime > 0 && (
           <div className={s.lanePlayhead} aria-hidden="true"><i style={{ left: pct(Math.min(currentTime, duration)) }} /></div>
         )}
@@ -1378,7 +1390,9 @@ export default function ReplayPage() {
     recording.durationSeconds ??
     (transcripts.length ? Math.max(...transcripts.map((row) => row.offsetSeconds ?? 0)) + 60 : 300);
 
-  const realSpeakerSegments = smartPlay ? [] : speakerSegments(transcripts);
+  // Board 34: under the stage it is always the meeting itself, also while AI Play runs.
+  const meetingSpeakers = speakerSegments(transcripts);
+  const realSpeakerSegments = smartPlay ? [] : meetingSpeakers;
 
   const notesOnly = !!recording.notesOnly;
   const notesReplay = recording.hasMedia === false;
@@ -1629,14 +1643,8 @@ export default function ReplayPage() {
                 presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
-                renderSpeakerChart={(lanes, duration, onSeek) => (
-                  <StageViews
-                    speakers={lanes.map(lane => ({
-                      ...lane, color: speakerColor(lane.name, avatarTones),
-                    }))}
-                    duration={duration}
-                    onSeek={onSeek}
-                  />
+                renderSpeakerChart={source => (
+                  <StageViews speakers={meetingSpeakers} duration={realDuration} onSeek={seekTo} source={source} />
                 )}
                 scenes={recording.scenes} visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
                 {playerButtons}
