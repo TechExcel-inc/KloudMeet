@@ -517,6 +517,8 @@ export interface ReplayWriting extends WritingBrief {
   portraitRef?: string;
   /** The member whose portrait library holds `portraitRef`. */
   portraitOwner?: number;
+  /** Lip sync turned off for this write (lib/lipSync.ts). */
+  lipSyncOff?: boolean;
   type?: WritingType;
   suggestedTopic?: boolean;
   product?: Pick<WritingProduct, 'id' | 'name'>;
