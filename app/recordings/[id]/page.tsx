@@ -1695,7 +1695,6 @@ export default function ReplayPage() {
               src={recording.streamUrl!}
               playsInline
               disablePictureInPicture={notesReplay}
-              muted={notesOnly}
               className={smartPlay || presenting || showLiveDocStage || noteShot ? s.notesClock : s.video}
               onLoadedMetadata={(e) => {
                 const saved = restoreMedia.current;
@@ -1706,14 +1705,6 @@ export default function ReplayPage() {
                   el.playbackRate = saved.rate;
                   if (saved.playing && !smartPlay) void el.play().catch(() => undefined);
                 }
-                if (!notesOnly) return;
-                e.currentTarget.muted = true;
-                e.currentTarget.volume = 0;
-              }}
-              onVolumeChange={(e) => {
-                if (!notesOnly || (e.currentTarget.muted && e.currentTarget.volume === 0)) return;
-                e.currentTarget.muted = true;
-                e.currentTarget.volume = 0;
               }}
               onTimeUpdate={(e) => {
                 const el = e.currentTarget;
@@ -1736,7 +1727,7 @@ export default function ReplayPage() {
               <ReplayPlayButton onPlay={resumeClock} />
             )}
             {!smartPlay && !(presenting && presentationReady) && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
-              playing={playing} silent={notesOnly || notesReplay} presenting={presenting}
+              playing={playing} silent={notesReplay} presenting={presenting}
               download={!notesReplay && recording.streamUrl ? { url: recording.streamUrl, fileName: recording.fileName } : undefined}
             >
               {playerButtons}
