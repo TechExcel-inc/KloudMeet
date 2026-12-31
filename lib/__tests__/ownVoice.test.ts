@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findSaid, listenWindow, readOwnVoice, saidLength, saidRuns, sameScript, sayLead, sayTokens } from '@/lib/ownVoice';
+import { cleanSaid, findSaid, listenWindow, readOwnVoice, saidLength, saidRuns, sameScript, sayLead, sayTokens, sayWords } from '@/lib/ownVoice';
 import { readMoments } from '@/lib/avatarMoments';
 import { readQuotes } from '@/lib/ownVoice.server';
 
@@ -71,5 +71,32 @@ describe('the plan of own voices', () => {
     const found = readQuotes([{ index: 1, text: 'We should never ship this at all, whatever the client says.', use: 'full' }, { index: 2, text, use: 'full', tone: 'loud' },
       { index: 2, text, use: 'half' }, { index: 3, text, use: 'full' }, { index: 9, text }], offers, new Set([3]));
     expect(found.map(item => [item.index, item.use, item.tone])).toEqual([[2, 'full', 'calm'], [3, 'window', 'calm']]);
+  });
+});
+
+describe('the words on screen', () => {
+  const known = sayWords('GrowSail launch plan\nGrowSail needs one plan for the week. We never ship on Monday.');
+  const at = (text: string) => sayTokens(text).map((_, i) => 1 + i);
+  const clean = (text: string, shown: unknown) => cleanSaid(text, at(text), shown, known);
+  it('spells a misheard name as the write does, at the moment it is said', () => {
+    expect(clean('What does this have to do with Grossell now?', 'What does this have to do with GrowSail now?'))
+      .toEqual({ text: 'What does this have to do with GrowSail now?', words: at('a b c d e f g h i') });
+    expect(clean('\u63a8\u683c\u5165\u9500\u5427', '\u63a8GrowSail\u5427').words).toEqual([1, 4, 5]);
+    const found = clean('We push grow sale now.', 'We push GrowSail now.');
+    expect([found.text, found.words]).toEqual(['We push GrowSail now.', [1, 2, 4, 5]]);
+  });
+  it('puts punctuation right and leaves out a stutter', () => {
+    const said = '\u6bcf\u5468\u6211\u4eec\u3002 \u8981\u505a\u51e0\u4e2a\uff1f \u6211\u4eec\u53c8\u53c8\u53ef\u4ee5';
+    const shown = '\u6bcf\u5468\u6211\u4eec\u8981\u505a\u51e0\u4e2a\uff1f\u6211\u4eec\u53c8\u53ef\u4ee5';
+    const found = clean(said, shown);
+    expect(found.text).toBe(shown);
+    expect(found.words).toHaveLength(sayTokens(shown).length);
+    expect(found.words.slice(-1)).toEqual(at(said).slice(-1));
+    expect(clean(said, undefined).text).toBe(said.replace(/ /g, ''));
+  });
+  it('never lets a change of meaning through', () => {
+    const said = 'We do not ship 3 builds on Friday.';
+    for (const shown of ['We do ship 3 builds on Friday.', 'We do not ship 5 builds on Friday.', 'We do not ship 3 good builds on Friday.',
+      'We do not ship 3 builds on Tuesday.', 'We do not ship 3 builds on Monday.', 'We do never ship 3 builds on Friday.', 'We never ship on Monday.', '', 7]) expect(clean(said, shown).text).toBe(said);
   });
 });
