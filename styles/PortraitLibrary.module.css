@@ -753,3 +753,16 @@
 .popupTitle { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; overflow-wrap: anywhere; }
 .memberList { list-style: none; margin: 0; padding: 0; max-height: 60dvh; overflow: auto; }
 .memberList li { padding: 10px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* Fit the entire 16:9 scene plus title, controls and caption in the viewport. */
+.popup[data-video='true'] {
+  width: min(96vw, calc((96dvh - 100px) * 16 / 9 + 24px));
+  max-width: 96vw;
+  max-height: 96dvh;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+.popup[data-video='true'] .popupInner { padding: 12px; gap: 8px; }
+.popup[data-video='true'] .popupTitle strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.popup[data-video='true'] .popupTitle button { flex: none; }
+.popup[data-video='true'] .popupInner > small { color: var(--km-text-muted); font-size: 13px; line-height: 18px; }

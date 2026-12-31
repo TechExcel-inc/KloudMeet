@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { LOCALE_OPTIONS, type Locale, useI18n } from './i18n';
 import { meetingLanguage } from './meetingPresentation';
+import { GalleryDialog } from './GalleryDialog';
 import { LipSyncProgress } from './LipSyncStatus';
 import { FaceHint } from './PortraitFaceHint';
 import { PortraitCrop } from './PortraitCrop';
@@ -44,16 +45,15 @@ function sizeOf(url: string) {
 }
 
 /** A page of AI Play with the avatar in one of its three places; plays the clip there when there is one. */
-export function Place({ use, photo, frame, clip, playing = false, onPlaying, label }: {
-  use: PortraitUse; photo: string; frame: Frame; clip?: string; playing?: boolean; onPlaying?: (on: boolean) => void; label: string;
+export function Place({ use, photo, frame, clip, onPreview, label }: {
+  use: PortraitUse; photo: string; frame: Frame; clip?: string; onPreview?: () => void; label: string;
 }) {
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
+  const [playing, setPlaying] = useState(!!clip);
   useEffect(() => {
-    if (playing) void video.current?.play().catch(() => onPlaying?.(false));
+    if (playing) void video.current?.play().catch(() => setPlaying(false));
     else video.current?.pause();
-    // Only starting and stopping matters here.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, clip]);
   return (
     <div className={s.preview}>
@@ -70,12 +70,15 @@ export function Place({ use, photo, frame, clip, playing = false, onPlaying, lab
           <Framed frame={frame}><img src={photo} alt="" draggable={false} /></Framed>
           {clip && <span className={s.moving} data-on={playing}>
             <Framed frame={frame}>
-              <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => onPlaying?.(false)} onError={() => onPlaying?.(false)} />
+              <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => setPlaying(false)} onError={() => setPlaying(false)} />
             </Framed>
           </span>}
         </div>
       </div>
-      {clip && <button type="button" className={s.play} onClick={() => onPlaying?.(!playing)} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}>
+      {onPreview && <button type="button" className={s.openPreview} onClick={onPreview} aria-haspopup="dialog" aria-label={t('portraits.page.play', { place: label })}>
+        <span><Play size={18} fill="currentColor" /></span>
+      </button>}
+      {clip && <button type="button" className={s.play} onClick={() => setPlaying(!playing)} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}>
         {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
       </button>}
     </div>
@@ -391,8 +394,8 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
       {!samples.length && <small>{t('portraits.page.empty', { place: label, n: sampleLimit })}</small>}
       {full && !ready && <small role="status">{t('portraits.page.full')}</small>}
       {samples.map(entry => <div key={entry.id} className={s.entry}>
-        <button type="button" aria-pressed={playing === entry.id} onClick={() => setPlaying(playing === entry.id ? '' : entry.id)}>
-          {playing === entry.id ? <Pause size={15} /> : <Play size={15} />}
+        <button type="button" aria-haspopup="dialog" onClick={() => setPlaying(entry.id)}>
+          <Play size={15} />
           <span className={s.sampleInfo}><b>{entry.name}</b><small>{t('replay.write.voice.' + entry.voice)} · {languageLabel(entry.language)}</small></span>
         </button>
         <button type="button" disabled={!!asking || busy} aria-label={t('portraits.page.remove', { name: entry.name })}
@@ -400,9 +403,13 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
           <Trash2 size={15} />
         </button>
       </div>)}
-      {selected && <Place key={selected.id} use={layout} photo={photo} frame={selected.frame} label={selected.name}
-        clip={selected.url} playing onPlaying={on => { if (!on) setPlaying(''); }} />}
     </div>)}
+    {(selected || (playing === 'preview' && ready)) &&
+      <GalleryDialog video title={person + ' · ' + (selected?.name ?? label)} close={() => setPlaying('')}>
+        <Place use={layout} photo={photo} frame={selected?.frame ?? frames[layout]} label={selected?.name ?? label}
+          clip={selected?.url ?? latest.url} />
+        <small>{label} · {t('replay.write.voice.' + (selected?.voice ?? latest.voice))} · {languageLabel(selected ? selected.language : spoken || undefined)}</small>
+      </GalleryDialog>}
     <div className={s.card}>
       <div className={s.say}>
         <h3><label htmlFor="avatar-say">{t('portraits.page.try')}</label></h3>
@@ -425,8 +432,8 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
         </div>
         <div className={s.sayRow}>
           {seconds > 0 && <small data-bad={seconds > avatarSampleSeconds}>{t(seconds > avatarSampleSeconds ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: avatarSampleSeconds })}</small>}
-          {reusable ? <button type="button" className={s.primary} onClick={() => setPlaying(playing === 'preview' ? '' : 'preview')}>
-            {t(playing === 'preview' ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}
+          {reusable ? <button type="button" className={s.primary} aria-haspopup="dialog" onClick={() => setPlaying('preview')}>
+            {t('portraits.page.play', { place: label })}
           </button> : <button type="button" className={s.primary} disabled={!voice || blocked || busy || !text.trim() || making || !!asking}
             onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice, language })}>{t(voiceChanged ? 'portraits.page.saveGenerate' : 'portraits.page.generate')}</button>}
         </div>
@@ -442,8 +449,8 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
           <small>{t('portraits.page.making')}</small>
         </div>
           : latest.state === 'failed' ? <p role="alert">{t('portraits.page.clipFailed')}</p>
-          : <Place use={layout} photo={photo} frame={frames[layout]} label={label} clip={ready ? latest.url : undefined}
-              playing={playing === 'preview'} onPlaying={on => setPlaying(on ? 'preview' : '')} />}
+          : <Place use={layout} photo={photo} frame={frames[layout]} label={label}
+              onPreview={ready ? () => setPlaying('preview') : undefined} />}
         {ready && (existing ? <small role="status">{t('portraits.page.alreadySaved')} <strong>{existing.name}</strong></small> : full ? <small role="status">{t('portraits.page.full')}</small> :
           <div className={s.bookmark}>
             <input maxLength={sampleNameLimit} value={name} onChange={e => setName(e.target.value)}

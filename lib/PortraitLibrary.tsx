@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { GalleryDialog } from './GalleryDialog';
 import { CompanyPicker } from './CompanyPicker';
 import { AvatarPage, Place, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
 import {
@@ -45,34 +46,11 @@ function DraftFace({ url }: { url: string }) {
   return <FaceHint use="save" verdict={usePortraitFace(() => localPhotoFaces(url), url)} />;
 }
 
-function GalleryDialog({ title, close, children }: {
-  title: string; close: () => void; children: React.ReactNode;
-}) {
-  const { t } = useI18n();
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return <dialog ref={ref} className={s.popup} aria-label={title}
-    onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
-    onClick={event => { if (event.target === event.currentTarget) close(); }}>
-    <div className={s.popupInner}>
-      <div className={s.popupTitle}><strong>{title}</strong>
-        <button type="button" onClick={close} aria-label={t('common.close')}><X size={20} /></button>
-      </div>
-      {children}
-    </div>
-  </dialog>;
-}
-
 function SampleViewer({ item, sampleId, clipsUrl, token }: {
   item: Portrait; sampleId: string; clipsUrl: string; token: string;
 }) {
   const { t } = useI18n();
   const [clips, setClips] = useState<AvatarClips | null>();
-  const [playing, setPlaying] = useState(true);
   useEffect(() => {
     const controller = new AbortController();
     fetch(clipsUrl, { headers: { Authorization: 'Bearer ' + token }, signal: controller.signal, cache: 'no-store' })
@@ -89,7 +67,7 @@ function SampleViewer({ item, sampleId, clipsUrl, token }: {
   return <>
     <Place use={layout} photo={item.photo ?? item.url} label={saved?.name ?? item.name}
       frame={saved?.frame ?? item.frames?.full ?? { left: 0, top: 0, width: 1, height: 1 }}
-      clip={sample.url} playing={playing} onPlaying={setPlaying} />
+      clip={sample.url} />
     <small>{[t('portraits.use.' + layout), sample.voice && t('replay.write.voice.' + sample.voice),
       sample.language && t('replay.write.language.' + sample.language)].filter(Boolean).join(' · ')}</small>
   </>;
@@ -129,7 +107,7 @@ function Tile({ item, disabled, onOpen, token, clipsUrl, users }: {
         {t('portraits.gallery.all', { count: users.length })}
       </button>}
     </div>}
-    {active && <GalleryDialog title={item.name + ' · ' + active.name} close={() => setPopup('')}>
+    {active && <GalleryDialog video title={item.name + ' · ' + active.name} close={() => setPopup('')}>
       <SampleViewer item={item} sampleId={active.id} clipsUrl={clipsUrl} token={token} />
     </GalleryDialog>}
     {popup === 'members' && users && <GalleryDialog title={item.name + ' · ' + t('portraits.gallery.used')} close={() => setPopup('')}>

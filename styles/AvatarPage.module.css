@@ -184,3 +184,23 @@
   .page .edit, .rename select, .bookmark input, .page .entry button:not(.primary) { min-height: 44px; }
 }
 .job { display: grid; gap: 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+.page .preview button.openPreview {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  justify-content: flex-start;
+  align-items: flex-end;
+  padding: 10px;
+}
+.openPreview span {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #fff;
+  color: #1f1f1f;
+  box-shadow: 0 2px 8px #0006;
+}
+.openPreview:hover span { background: #ecebff; }
