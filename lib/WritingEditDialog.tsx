@@ -1,7 +1,8 @@
 'use client';
 
 import { notifyAvatarEdit } from './LipSyncStatus';
-import { WritingPortraitPicker } from './WritingPortraitPicker';
+import { WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
+import type { TalkShare } from './talkShare';
 
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, X } from 'lucide-react';
@@ -20,7 +21,7 @@ import s from '@/styles/Replay.module.css';
  * A new voice alone keeps the text. The other settings take effect by writing the text again.
  * An improved copy is tied to the write it came from, so only its playback settings can change.
  */
-export function WritingEditDialog({ recordingKey, endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, onSaved, onClose }: {
+export function WritingEditDialog({ recordingKey, endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, speakers, onSaved, onClose }: {
   recordingKey: string;
   endpoint: string;
   writing: ReplayWriting;
@@ -28,6 +29,7 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
   meetingSeconds: number;
   /** False without a transcript to write from */
   canRegenerate: boolean;
+  speakers: readonly TalkShare[];
   onSaved: (writings: ReplayWriting[], regenerating: boolean, selectedId?: string) => void;
   onClose: () => void;
 }) {
@@ -35,8 +37,10 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
   const dialog = useRef<HTMLDialogElement>(null);
   const savedLanguage = writing.language ?? DEFAULT_WRITING_LANGUAGE;
   const savedPrompt = writing.prompt || writing.description;
-  const [portraitRef, setPortraitRef] = useState<string | null>(writing.portraitRef ?? null);
-  const portraitChanged = portraitRef !== (writing.portraitRef ?? null);
+  const [saved] = useState<AvatarChoice>({ avatars: writing.avatars ?? [], portraitRef: writing.avatars?.length ? null : writing.portraitRef ?? null });
+  const [choice, setChoice] = useState(saved);
+  const { avatars, portraitRef } = choice;
+  const portraitChanged = JSON.stringify(choice) !== JSON.stringify(saved);
   const [voice, setVoice] = useState(writing.voice);
   const [languages, setLanguages] = useState(availableLanguages);
   const languageChanged = languages.length !== availableLanguages.length || languages.some(l => !availableLanguages.includes(l));
@@ -58,7 +62,7 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
   }, []);
 
   async function submit(regenerate: boolean) {
-    if (submitting || portraitRef === '') return;
+    if (submitting) return;
     setSubmitting(true);
     setFailed(null);
     const id = writing.id;
@@ -69,12 +73,12 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
         method: patch ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(patch
-          ? { id, name, description: writing.description, voice, portraitRef, languages }
-          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, portraitRef, language: savedLanguage, type: writing.type, regenerate: true }),
+          ? { id, name, description: writing.description, voice, portraitRef, avatars, languages }
+          : { id, name, description: prompt.trim(), prompt: prompt.trim(), minutes, voice, portraitRef, avatars, language: savedLanguage, type: writing.type, regenerate: true }),
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
-      if (portraitRef || writing.portraitRef) notifyAvatarEdit(recordingKey, selectedId ?? id);
+      if (portraitRef || avatars.length || writing.portraitRef || writing.avatars?.length) notifyAvatarEdit(recordingKey, selectedId ?? id);
       onSaved(writings, regenerate, selectedId);
     } catch {
       setFailed(regenerate ? 'startFailed' : 'saveFailed');
@@ -102,7 +106,7 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
-        <WritingPortraitPicker recordingKey={recordingKey} value={portraitRef} onChange={setPortraitRef} />
+        <WritingAvatarPicker recordingKey={recordingKey} speakers={speakers} value={choice} onChange={setChoice} />
         <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>
@@ -126,9 +130,9 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
       {failed && <p className={s.writingDialogError} role="alert">{t(`replay.write.${failed}`)}</p>}
       <div className={s.writingActions}>
         <button type="button" className={s.replayBtn} disabled={submitting} onClick={onClose}>{t('replay.write.cancel')}</button>
-        <button type="button" className={s.replayBtn} disabled={submitting || portraitRef === '' || textChanged || !languages.length || (!portraitChanged && !languageChanged && voice === writing.voice)}
+        <button type="button" className={s.replayBtn} disabled={submitting || textChanged || !languages.length || (!portraitChanged && !languageChanged && voice === writing.voice)}
           onClick={() => void submit(false)}>{t('replay.write.save')}</button>
-        <button type="button" className={s.primaryBtn} disabled={submitting || portraitRef === '' || !canRewrite}
+        <button type="button" className={s.primaryBtn} disabled={submitting || !canRewrite}
           onClick={() => void submit(true)}>{t(submitting ? 'replay.write.saving' : 'replay.write.regenerateAll')}</button>
       </div>
     </form>

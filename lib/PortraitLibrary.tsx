@@ -140,6 +140,7 @@ export function PortraitLibrary({
   companies,
   onPickCompany,
   recordingKey,
+  person = '',
 }: {
   token: string;
   onClose: () => void;
@@ -148,6 +149,8 @@ export function PortraitLibrary({
   companies?: { id: number; name: string }[];
   onPickCompany?: (id: number) => void;
   recordingKey?: string;
+  /** Whose avatar the next photos are, when it was opened to add one */
+  person?: string;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -190,7 +193,7 @@ export function PortraitLibrary({
   const selected: Portrait | Draft | undefined =
     items.find((p) => p.id === selectedKey) ?? drafts.find((d) => d.url === selectedKey);
   // Whose avatar the next photos are, when they were added from a person's own row.
-  const adding = useRef('');
+  const adding = useRef(person);
   const scrolled = useRef(0);
   function edit(key: string) {
     setMessage('');
@@ -399,8 +402,8 @@ export function PortraitLibrary({
   }
 
   const people = [...new Set(items.map(portraitPerson))].sort((a, b) => a.localeCompare(b));
-  function choose(person = '') {
-    adding.current = person;
+  function choose(who = person) {
+    adding.current = who;
     picker.current?.click();
   }
   const choices = companies ?? groups;
@@ -502,7 +505,7 @@ export function PortraitLibrary({
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                adding.current = '';
+                adding.current = person;
                 void add(Array.from(e.dataTransfer.files));
               }}
             >

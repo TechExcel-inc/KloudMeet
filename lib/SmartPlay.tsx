@@ -1,5 +1,7 @@
 'use client';
 
+import { AvatarPreload, AvatarStage } from '@/lib/AvatarStage';
+import { keySentence, momentEnd, placeFor } from '@/lib/avatarMoments';
 import { displayPhrases, sentenceCase } from './replayTypography';
 
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
@@ -708,14 +710,25 @@ export function SmartPlay({
     [avatar?.appearances, savedPresentation.slides]);
   const nextIndex = nextSection(selection.index);
   const upcoming = nextClip && nextClip.index === nextIndex ? nextClip.clip : undefined;
-  const nextFace = avatar?.enabled && appearances.has(nextIndex)
+  const nextFace = avatar?.enabled && !avatar.moments && appearances.has(nextIndex)
     ? avatar.faces[nextIndex] : undefined;
-  const avatarPlace = !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
+  // Several speakers (board 36b): each appears where AI placed them, for about as long as their clip talks.
+  const moments = avatar?.moments;
+  const appearing = moments?.find(item => item.index === selection.index);
+  const picture = appearing && avatar?.pictures?.[appearing.ref];
+  const momentStop = clip && picture ? momentEnd(ends.map(end => end * clip.seconds), clip.seconds) : 0;
+  const landscape = !render || render.aspect === '16:9';
+  const sectionUse = !picture || avatarChoice === 'off' || drawing.editing ? undefined
+    : !landscape || avatarChoice === 'corner' ? 'window' as const
+    : placeFor(avatarChoice === 'side' ? 'half' : appearing.use, picture.soft);
+  const momentUse = recap || poster || !clip || sectionElapsed >= momentStop ? undefined : sectionUse;
+  const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index === nextIndex) : undefined;
+  const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-speaker={primarySpeaker ? true : undefined} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace}>
+      <div className={s.smartVisual} data-speaker={primarySpeaker ? true : undefined} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace} data-window={sectionUse === 'window' && landscape || undefined}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
@@ -804,6 +817,12 @@ export function SmartPlay({
           speaking={playing && !buffering && !!clip} audio={audio}
           face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
+        {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse}
+          line={appearing.line ? show(appearing.line) : keySentence(slide.narration)} name={slide.attribution?.name ?? slide.speaker ?? undefined}
+          audio={audio} still={motionLevel === 'off'}
+          face={avatar?.enabled ? avatar.faces[selection.index] : undefined} />}
+        {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}
+          clip={coming && avatar.enabled ? avatar.faces[nextIndex] : undefined} />}
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
           <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}

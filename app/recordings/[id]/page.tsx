@@ -2,6 +2,7 @@
 
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { talkSeconds, talkShares } from '@/lib/talkShare';
 import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useI18n } from '@/lib/i18n';
@@ -1064,8 +1065,7 @@ export default function ReplayPage() {
         lane = { key, name: row.speakerName, color: speakerColor(row.speakerName, avatarTones), segments: [] };
         bySpeaker.set(key, lane);
       }
-      const duration = Math.min(30, Math.max(1.5, row.content.length * 0.25));
-      lane.segments.push([row.offsetSeconds, row.offsetSeconds + duration]);
+      lane.segments.push([row.offsetSeconds, row.offsetSeconds + talkSeconds(row.content)]);
     }
     return [...bySpeaker.values()];
   }
@@ -1446,7 +1446,7 @@ export default function ReplayPage() {
             <div className={s.annotationPanelHost} ref={setAnnotationPanelHost} />
             <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
               recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-              canManage={canManage} canEditWriting={canEditWriting} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
+              canManage={canManage} canEditWriting={canEditWriting} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts} speakers={talkShares(transcripts)}
               transcript={showTranscript && hasTranscripts ?
                 <TranscriptPanel transcripts={transcripts} names={correctedNames} currentTime={currentTime} onSeek={seekTo} /> : undefined}
               transcriptEnabled={showTranscript}

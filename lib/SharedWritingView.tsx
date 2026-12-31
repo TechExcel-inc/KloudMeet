@@ -15,6 +15,7 @@ import { writingSharePath, aiWriterPath, type WritingReplayView } from '@/lib/re
 import type { ShareShot } from '@/lib/shareShot';
 import { resolveLiveDocBaseUrl } from './livedoc/client';
 import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
+import { talkShares } from '@/lib/talkShare';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
 import type { ReplayMember } from './replayScript';
 import { CaptionIcon } from '@/lib/ReplayCaption';
@@ -53,7 +54,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   const apply = useCallback((item: ReplayWriting | null) => {
     setLatest(item);
     if (item?.presentation) {
-      const content = JSON.stringify([item.name, item.description, item.voice, item.portraitRef, item.presentation]);
+      const content = JSON.stringify([item.name, item.description, item.voice, item.portraitRef, item.avatars, item.presentation]);
       setShown(prior => prior?.content === content ? { ...prior, writing: item }
         : { writing: item, content, version: (prior?.version ?? 0) + 1 });
       if (replacing.current !== null) setNotice(replacing.current === content ? 'kept' : 'updated');
@@ -188,7 +189,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
-      {editing && <WritingEditDialog recordingKey={recordingKey} availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
+      {editing && <WritingEditDialog recordingKey={recordingKey} availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0} speakers={talkShares(transcript)}
         onClose={() => setEditing(false)} onSaved={(writings, regenerating, selectedId) => {
           setItems(writings);
           if (selectedId) setWritingId(selectedId);

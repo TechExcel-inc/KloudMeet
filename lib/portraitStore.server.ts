@@ -31,6 +31,9 @@ export function avatarKeys(accountId: number, id: string) {
   return { ref, shown: portraitPrefix(accountId) + id, photo: base + '.orig.jpg', details: base + '.json' };
 }
 
+/** Everything made from an avatar, deleted together with it. */
+export const clipPrefix = (accountId: number, ref: string) => `portraits/clips/${accountId}/${ref}/`;
+
 export function nameInKey(id: string) {
   return Buffer.from(id.slice(id.indexOf('_') + 1, -4), 'base64url').toString();
 }

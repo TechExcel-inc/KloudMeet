@@ -1,0 +1,24 @@
+/* A speaker's avatar in AI Play (board 36b): small window, right half or full screen. */
+.stage { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; }
+.stage[data-ready] { opacity: 1; animation: arrive .45s cubic-bezier(.22, 1, .36, 1); }
+.stage[data-still] { animation: none; }
+.stage:is([data-use='half'], [data-use='full']) { background: linear-gradient(140deg, #141d40, #171738); color: #fff; }
+
+.person { position: absolute; overflow: hidden; background: #1c1f48; }
+.person img, .person video { max-width: none; }
+.stage[data-use='window'] .person {
+  /* Under the speaker's name when the page shows it there. */
+  top: var(--avatar-top, 7%); right: 4%; width: 17%; aspect-ratio: 1; border-radius: 14%;
+  box-shadow: 0 0 0 2px #8b89f2, 0 10px 28px #0006;
+}
+.stage[data-use='half'] .person { inset-block: 0; right: 0; width: 50%; }
+.stage[data-use='full'] .person { inset: 0; }
+.clip { position: absolute; inset: 0; transition: opacity .4s ease; }
+
+/* Room for the captions and the playback bar under the sentence. */
+.words {
+  position: absolute; left: 6%; width: 39%; top: 8%; bottom: 24%; display: flex; align-items: center; text-align: start;
+  font-size: clamp(13px, 3.3cqw, 46px); line-height: 1.32; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere;
+}
+@keyframes arrive { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .stage, .clip { animation: none; transition: none; } }

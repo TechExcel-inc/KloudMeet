@@ -66,7 +66,7 @@ export function PlayMotionMenu({ avatar: hasAvatar = false, company = null }: { 
           aria-description={t('replay.avatar.hint')}>
           {AVATAR_PLACES.map(place => (
             <button key={place} type="button" role="radio" aria-checked={avatar === place}
-              onClick={() => setPlayMotionSettings({ avatar: place })}>
+              onClick={() => setPlayMotionSettings({ avatar: place, ownAvatar: true })}>
               {t(`replay.avatar.${place}`)}
             </button>
           ))}

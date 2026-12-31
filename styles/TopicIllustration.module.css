@@ -785,3 +785,7 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
   90% { opacity: 1; }
   100% { opacity: 0; transform: translateX(860%) rotate(14deg); }
 }
+
+/* A speaker's window at the top right (AvatarStage): the page keeps clear of it for the whole section, so
+   nothing moves when the person leaves. These two layouts already leave more room there. */
+:global([data-window]) .stage:not([data-look='poster']:not([data-layout='contrast']), [data-look='editorial'][data-layout='quote']) .sheet { right: 23%; }
