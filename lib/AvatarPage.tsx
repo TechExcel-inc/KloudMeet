@@ -1,15 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, Ellipsis, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
-import { useI18n } from './i18n';
+import { AlertTriangle, ArrowLeft, Check, Copy, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { LOCALE_OPTIONS, type Locale, useI18n } from './i18n';
 import { FaceHint } from './PortraitFaceHint';
 import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
 import { useLipSyncAvailable, type PhotoFaces } from './portraitFace.client';
 import { DEFAULT_WRITING_VOICE, WRITING_VOICES, isWritingVoice } from './replayWriting';
 import {
-  autoFrames, avatarLineLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
+  autoFrames, avatarLineLimit, frameWidths, zoomFrame, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
   type AvatarClip, type AvatarClipKind, type AvatarClips, type Frame, type Frames, type PortraitUse,
 } from './portraits';
 import s from '../styles/AvatarPage.module.css';
@@ -55,17 +55,19 @@ function Place({ use, photo, frame, clip, playing, onPlaying, label }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing]);
   return (
-    <div className={s.place} data-use={use}>
-      {use !== 'full' && <div className={s.words} aria-hidden="true">
-        <b>{t('portraits.page.sampleTitle')}</b><span>{t('portraits.page.sampleText')}</span>
-      </div>}
-      <div className={s.person}>
-        <Framed frame={frame}><img src={photo} alt="" draggable={false} /></Framed>
-        {clip && <span className={s.moving} data-on={playing}>
-          <Framed frame={frame}>
-            <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => onPlaying(false)} onError={() => onPlaying(false)} />
-          </Framed>
-        </span>}
+    <div className={s.preview}>
+      <div className={s.place} data-use={use}>
+        {use !== 'full' && <div className={s.words} aria-hidden="true">
+          <b>{t('portraits.page.sampleTitle')}</b><span>{t('portraits.page.sampleText')}</span>
+        </div>}
+        <div className={s.person}>
+          <Framed frame={frame}><img src={photo} alt="" draggable={false} /></Framed>
+          {clip && <span className={s.moving} data-on={playing}>
+            <Framed frame={frame}>
+              <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => onPlaying(false)} onError={() => onPlaying(false)} />
+            </Framed>
+          </span>}
+        </div>
       </div>
       {clip && <button type="button" className={s.play} onClick={() => onPlaying(!playing)} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}>
         {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
@@ -102,7 +104,7 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   onCopy?: () => void;
   onDelete?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale, setLocale } = useI18n();
   const canTalk = useLipSyncAvailable();
   const file = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDetailsElement>(null);
@@ -139,6 +141,7 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   }, [id]);
   useEffect(() => { top.current?.scrollIntoView({ block: 'start' }); }, []);
 
+  const limits = size && frameWidths(use, size.width, size.height);
   const moved = !!frames && !!start && portraitUses.some(key => !sameFrame(frames[key], start[key]));
   const renamed = title.trim() !== name || owner.trim() !== person;
   const dirty = moved || renamed;
@@ -163,8 +166,8 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   }
   const act = (work?: () => void) => () => { if (menu.current) menu.current.open = false; work?.(); };
   const more = clipsUrl && <>
-    <button type="button" disabled={busy} onClick={act(() => file.current?.click())}>{t('portraits.page.replacePhoto')}</button>
-    <button type="button" disabled={busy} onClick={act(onCopy)}>{t('portraits.page.copy')}</button>
+    <button type="button" disabled={busy} onClick={act(() => file.current?.click())} title={t('portraits.page.replacePhoto')}><ImagePlus size={16} />{t('portraits.page.replacePhoto')}</button>
+    <button type="button" disabled={busy} onClick={act(onCopy)}><Copy size={16} />{t('portraits.page.copy')}</button>
     <button type="button" disabled={busy} className={s.remove} onClick={act(() => setAsking('delete'))} aria-label={t('common.delete')}>
       <Trash2 size={17} aria-hidden="true" /><span>{t('common.delete')}</span>
     </button>
@@ -204,7 +207,13 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
             {busy && <LoaderCircle className={s.spinner} size={16} aria-hidden="true" />}{t(clipsUrl ? 'common.save' : 'portraits.page.done')}
           </button>
         </div>
-        <input ref={file} hidden type="file" accept={portraitTypes.join(',')} onChange={e => { const [next] = Array.from(e.target.files ?? []); e.target.value = ''; if (next) onReplace?.(next); }} />
+        <label className={s.language}>
+          <Globe size={16} aria-hidden="true" />
+          <select aria-label={t('eadPilot.language')} value={locale} onChange={e => setLocale(e.target.value as Locale)}>
+            {LOCALE_OPTIONS.map(option => <option key={option.code} value={option.code}>{option.label}</option>)}
+          </select>
+        </label>
+        <input ref={file} hidden type="file" accept={portraitTypes.join(',')} onChange={e => { const [next] = Array.from(e.target.files ?? []); e.target.value = ''; if (next && window.confirm(t('portraits.page.confirmPhoto', { name }))) onReplace?.(next); }} />
       </div>
       {asking && <div className={s.ask} role="alertdialog" aria-label={t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}>
         <span>{t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}</span>
@@ -228,21 +237,26 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
               {places.map(place => <div key={place.key} className={s.choice} data-on={use === place.key}>
                 <Place use={place.key} photo={photo} frame={frames[place.key]} clip={clip} label={place.label}
                   playing={playing === place.key} onPlaying={on => setPlaying(now => on ? place.key : now === place.key ? undefined : now)} />
-                <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => setUse(place.key)}>
+                <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => { setPlaying(undefined); setUse(place.key); }}>
                   <span><b>{place.label}</b><small>{place.about}</small></span>
-                  <em>{t(use === place.key ? 'portraits.page.adjusting' : 'portraits.page.adjust')}</em>
+                  <em>{use === place.key ? <Check size={15} /> : <Pencil size={13} />}{t(use === place.key ? 'portraits.page.adjusting' : 'portraits.page.adjust')}</em>
                 </button>
               </div>)}
             </div>
-            {samples}
             <div className={s.card}>
               <div className={s.stage}>
                 <PortraitCrop url={photo || url} name={name} use={use} frame={frames[use]} {...size} disabled={busy}
                   onChange={frame => setFrames({ ...frames, [use]: frame })} />
               </div>
               <div className={s.side}>
-                <h3>{t('portraits.page.adjustPlace', { place: label })}</h3>
+                <h3 aria-live="polite">{t('portraits.page.adjustPlace', { place: label })}</h3>
                 <p>{t('portraits.drag')} {t('portraits.page.shape')}</p>
+                {limits && limits.max > limits.min && <label className={s.zoom}>
+                  <span>{t('portraits.page.zoom')}<b>{Math.round(100 * limits.max / (frames[use].width * size.width))}%</b></span>
+                  <input type="range" min={1} max={limits.max / limits.min} step="any" disabled={busy}
+                    value={limits.max / (frames[use].width * size.width)}
+                    onChange={e => setFrames({ ...frames, [use]: zoomFrame(use, size.width, size.height, frames[use], e.target.valueAsNumber) })} />
+                </label>}
                 {frameSoft(use, frames[use], size.width)
                   ? <p className={s.warn}><AlertTriangle size={16} aria-hidden="true" />{t('portraits.page.soft')}</p>
                   : <p className={s.good}><Check size={16} aria-hidden="true" />{t('portraits.page.sharp')}</p>}
@@ -251,6 +265,7 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
                 {clipsUrl && <small>{t('portraits.replace')}</small>}
               </div>
             </div>
+            {samples}
           </>}
         </Talk>
       </>}

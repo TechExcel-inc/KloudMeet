@@ -81,6 +81,13 @@ function clampFrame(use: PortraitUse, width: number, height: number, wanted: num
   };
 }
 
+/** Keep the crop centred while zooming, shifting only at the photo edges. */
+export function zoomFrame(use: PortraitUse, width: number, height: number, frame: Frame, zoom: number): Frame {
+  const { max } = frameWidths(use, width, height);
+  return clampFrame(use, width, height, max / zoom,
+    (frame.left + frame.width / 2) * width, h => (frame.top + frame.height / 2) * height - h / 2);
+}
+
 /** The largest frame for a use, centred, sitting a little above the middle as the player shows it. */
 export function wideFrame(use: PortraitUse, width: number, height: number): Frame {
   return clampFrame(use, width, height, Infinity, width / 2, h => (height - h) * 0.22);

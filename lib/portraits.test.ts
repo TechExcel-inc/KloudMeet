@@ -14,6 +14,7 @@ import {
   spokenSeconds,
   useRatio,
   wideFrame,
+  zoomFrame,
   type Portrait,
   replayAvatarLibrary,
   portraitMaxSide,
@@ -396,6 +397,20 @@ describe('compressing before upload', () => {
 });
 
 describe('framing a photo for its three places', () => {
+  it('zooms each layout independently and keeps edge crops inside the photo', () => {
+    const frames = autoFrames(1600, 1200);
+    for (const use of portraitUses) {
+      const original = frames[use];
+      const closer = zoomFrame(use, 1600, 1200, original, 2);
+      expect(closer.width).toBeCloseTo(original.width / 2);
+      expect(closer.left + closer.width / 2).toBeCloseTo(original.left + original.width / 2);
+      const wider = zoomFrame(use, 1600, 1200, { ...closer, left: 0, top: 0 }, 1);
+      expect(wider.left).toBe(0);
+      expect(wider.top).toBe(0);
+      expect(readFrames({ ...frames, [use]: wider }, 1600, 1200)).toBeTruthy();
+    }
+  });
+
   it('keeps each shape and stays inside the photo, wherever the face is', () => {
     for (const [w, h] of [[600, 800], [1600, 900], [256, 4096], [4096, 256]])
       for (const face of [undefined, { left: 0.4, top: 0.1, width: 0.2, height: 0.3 }, { left: 0.9, top: 0.8, width: 0.1, height: 0.2 }]) {
