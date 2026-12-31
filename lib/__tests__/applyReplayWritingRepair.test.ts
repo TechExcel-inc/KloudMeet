@@ -128,7 +128,7 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(writingRevision(writingState(edited as RecordingWriting)!)).not.toBe(before);
   });
 
-  it('updates the existing ID and backs up the original with its voice', async () => {
+  it('updates the existing ID and keeps the original as its restorable version', async () => {
     const response = await apply();
     expect(response.status).toBe(200);
     expect((await response.json()).selectedId).toBe(originalId);
@@ -136,7 +136,11 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(applied.presentation?.slides.map(slide => slide.title)).toEqual(['tierenz：关机安排', 'guifu：确认回复']);
     expect(applied.voice).toBe('marin');
     const backup = [...rows.values()].find(row => row.id !== originalId && row.id !== repairId)!;
-    expect(writingState(backup)?.presentation?.slides[0].title).toContain('贵妇');
+    expect(backup.status).toBe('SUPERSEDED');
+    const kept = backup.content as { versionOf: string; versionReason: string; snapshot: { voice: string; content: { slides: { title: string }[] } } };
+    expect(kept).toMatchObject({ versionOf: originalId, versionReason: 'improve', snapshot: { voice: 'marin' } });
+    expect(kept.snapshot.content.slides[0].title).toContain('\u8d35\u5987');
+    expect(writingState(backup)).toBeNull();
     await vi.waitFor(() => expect(prepare).toHaveBeenCalledWith(1, expect.objectContaining({ title: 'Standup' }), 'marin', expect.any(Function)));
     expect((await apply()).status).toBe(409);
     expect(rows.size).toBe(3);

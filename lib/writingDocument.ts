@@ -41,6 +41,8 @@ export type WritingBlock<S extends WritingShot = WritingShot> =
   | { kind: 'item'; text: string }
   | { kind: 'image'; shot: S; seconds: number };
 
+export interface WritingAction { text: string; owner: string | null; due: string | null; sec: number | null }
+
 export interface WritingSection<S extends WritingShot = WritingShot> {
   /** Position in the write's own sections (playback order) */
   index: number;
@@ -69,6 +71,8 @@ export interface WritingDocument<S extends WritingShot = WritingShot> {
   product?: string;
   groups: WritingGroup<S>[];
   reviewTerms: string[];
+  /** A summary's to-dos with owner, due date and the time it was said (board 34, G1) */
+  actions?: WritingAction[];
 }
 
 /** Sentences of a paragraph, punctuation kept. A period ends a sentence only before a space. */
@@ -182,6 +186,8 @@ export function writingDocument<S extends WritingShot>(
     product: writing.product?.name,
     groups,
     reviewTerms: presentation.reviewTerms ?? [],
+    actions: (presentation.actions ?? []).flatMap(action => typeof action?.text === 'string' && action.text.trim()
+      ? [{ text: action.text.trim(), owner: action.owner ?? null, due: action.due ?? null, sec: action.sec ?? null }] : []),
   };
 }
 
@@ -230,6 +236,11 @@ const WORDS: Record<string, Words> = {
 
 export function writingWords(language: string): Words {
   return WORDS[language.slice(0, 2).toLowerCase()] ?? WORDS.en;
+}
+
+/** Who took a to-do on, when it is due and when it was said, as one short line. */
+export function actionDetails(action: WritingAction): string {
+  return [action.owner, action.due, action.sec !== null ? clock(action.sec) : null].filter(Boolean).join(' · ');
 }
 
 export function clock(seconds: number): string {
@@ -305,6 +316,8 @@ export function writingMarkdown<S extends WritingShot>(doc: WritingDocument<S>, 
       if (section.todos?.length) out.push(`**${words.todo}**`, section.todos.map(text => `- [ ] ${markdownText(text)}`).join('\n'));
     }
   }
+  if (doc.actions?.length) out.push(`## ${words.todo} · ${doc.actions.length}`, doc.actions.map(action =>
+    `- [ ] ${markdownText(action.text)}${actionDetails(action) ? ` — ${markdownText(actionDetails(action))}` : ''}`).join('\n'));
   if (doc.reviewTerms.length) out.push(`## ${words.review}`, doc.reviewTerms.map(term => `- ${markdownText(term)}`).join('\n'));
   return out.join('\n\n') + '\n';
 }

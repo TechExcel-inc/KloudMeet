@@ -105,6 +105,8 @@ export interface MeetingPresentation {
   termCorrections?: import('./writingImprovements').Correction[];
   /** Which summary rules wrote this; summaries without it predate the topic rules and can be regenerated (board 34). */
   summaryRules?: number;
+  /** A summary's to-dos, each with who took it on, when it is due and where it was said (board 34, G1). */
+  actions?: SlideBullet[];
 }
 
 /** Bump when meeting summaries are written by new rules, so older ones offer Regenerate. */

@@ -19,6 +19,7 @@ import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording, loadWritingEditor } from '@/lib/recordingShare';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { dropAllWritingVersions, dropWritingVersion, keepWritingVersion, pruneWritingVersions, restoreWritingVersion } from '@/lib/writingVersions.server';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
@@ -314,6 +315,12 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
+      // Board 34 (G3): keep the version a rewrite replaces, so it can be read meanwhile and restored after.
+      const kept = startedAt && regenerating && !newEdition && existing?.status === 'READY'
+        ? await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id: writing.id } } })
+          .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
+          .catch(() => null)
+        : null;
       if (startedAt) after(async () => {
         if (pilotDraft) reuseMeetingScreens(recording, evidence);
         else await readMeetingScreens(recording, evidence, detailed);
@@ -324,6 +331,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
         await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { preserveMeetingTitle: !loaded.canManage, productContext, editionOf, portraitRef: portraitRef ?? undefined, portraitOwner, lipSyncOff: regenerating ? existing?.lipSyncOff : undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -356,7 +364,14 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   };
 }
 
-async function applyRepair(recordingId: number, repairId: string) {
+/** A rewrite that changed the write keeps only its new version; one that failed or changed nothing drops it. */
+async function settleWritingVersion(recordingId: number, writeId: string, kept: { versionId: string; content: string }) {
+  const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: writeId } } });
+  if (row?.status === 'READY' && JSON.stringify(row.content) !== kept.content) await pruneWritingVersions(prisma, recordingId, writeId, kept.versionId);
+  else if (row?.status !== 'GENERATING') await dropWritingVersion(prisma, recordingId, kept.versionId);
+}
+
+async function applyRepair(recordingId: number, repairId: string, discardCopy = false) {
   return prisma.$transaction(async tx => {
     const key = (id: string) => ({ recordingId_id: { recordingId, id } });
     const repair = await tx.recordingWriting.findUnique({ where: key(repairId) });
@@ -371,23 +386,20 @@ async function applyRepair(recordingId: number, repairId: string) {
     if (summary && prior?.presentation?.language !== draft.language) return null;
     if (!original || !prior?.presentation || writingRevision(prior) !== provenance.sourceRevision) return null;
 
-    const backupName = `${prior.name.slice(0, WRITING_NAME_LIMIT - 20)} (before repair)`;
-    await tx.recordingWriting.create({
-      data: {
-        recordingId, id: randomUUID(), name: backupName, description: original.description,
-        minutes: original.minutes, voice: original.voice, status: summary ? 'SUPERSEDED' : 'READY',
-        content: repairedContent(prior.presentation, backupName, prior) as unknown as Prisma.InputJsonValue,
-      },
-    });
+    // Board 34 (G2): the version before the fix is kept with the write and can be restored from its menu.
+    const versionId = await keepWritingVersion(tx, { ...original, status: 'READY' }, 'improve');
+    await pruneWritingVersions(tx, recordingId, original.id, versionId);
 
     const repaired = repairedContent(draft, summary ? draft.title : prior.name, prior);
     await tx.recordingWriting.update({
       where: key(original.id),
       data: { ...(summary ? {status:'READY', startedAt:new Date(), name: draft.title, description: repair.description} : {}), content: repaired as unknown as Prisma.InputJsonValue },
     });
-    await tx.recordingWriting.update({
+    // The fixed copy has done its job once it is applied to a summary, or when the fix was asked for in place.
+    if (summary || discardCopy) await tx.recordingWriting.delete({ where: key(repairId) });
+    else await tx.recordingWriting.update({
       where: key(repairId),
-      data: { ...(summary ? {status:'SUPERSEDED'} : {}), content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
+      data: { content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
     });
     return { id: original.id, presentation: repaired, voice: prior.voice };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -402,7 +414,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (body?.applyRepair === true && isWritingId(body.id)) {
       if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
       try {
-        const applied = await applyRepair(recording.id, body.id);
+        const applied = await applyRepair(recording.id, body.id, body.discardCopy === true);
         if (!applied) return apiJson({ error: 'The original changed or this repair was already applied' }, { status: 409, headers });
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, applied.presentation.language);
@@ -411,6 +423,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         return apiJson({ writings: await loadWritings(recording.id), selectedId: applied.id }, { headers });
       } catch {
         return apiJson({ error: 'Could not apply AI Write repair' }, { status: 500, headers });
+      }
+    }
+    if (body?.restoreVersion === true && isWritingId(body.id)) {
+      if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
+      try {
+        const restored = await restoreWritingVersion(recording.id, body.id);
+        const presentation = restored && readPresentation(restored.content);
+        if (!restored || !presentation) return apiJson({ error: 'There is no earlier version to restore' }, { status: 409, headers });
+        after(async () => {
+          const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
+          await prepareSmartPlayVoice(recording.id, presentation, restored.voice as Parameters<typeof prepareSmartPlayVoice>[2], speak);
+        });
+        return apiJson({ writings: await loadWritings(recording.id), selectedId: restored.id }, { headers });
+      } catch {
+        return apiJson({ error: 'Could not restore the earlier version' }, { status: 500, headers });
       }
     }
     const details = readDetails(body);
@@ -496,6 +523,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
           { status: 'GENERATING', startedAt: { lte: new Date(Date.now() - WRITING_STALE_MS) } },
         ] },
       });
+        if (result.count) await dropAllWritingVersions(tx, recording.id, body.id);
         // Discarding a proposed revision brings back the untouched original.
         if (result.count && active?.canApplyRepair && active.sourceId && isSummaryLevel(active.type)) {
           await tx.recordingWriting.updateMany({where:{recordingId:recording.id,id:active.sourceId,status:'SUPERSEDED'},data:{status:'READY'}});

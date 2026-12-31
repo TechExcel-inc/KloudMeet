@@ -9,7 +9,7 @@ import { X } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import type { ShareShot } from '@/lib/shareShot';
 import {
-  screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
+  clock as timeLabel, screenLabel, sectionTime, writingWords, type WritingBlock, type WritingDocument, type WritingSection, type WritingShot,
 } from '@/lib/writingDocument';
 import { blockSentences, type PlaybackCue } from '@/lib/writingPlayback';
 import { DocShotMarks, type PenClock } from '@/lib/DocShotMarks';
@@ -166,6 +166,22 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
         })}
       </div>
     ))}
+    {doc.actions && doc.actions.length > 0 && (
+      <section className={s.summaryTodos}>
+        <h3>{words.todo} · {doc.actions.length}</h3>
+        <ul className={s.writingDocChecks}>{doc.actions.map((action, index) => (
+          <li key={index}>
+            <span>{show(action.text)}</span>
+            {(action.owner || action.due || action.sec !== null) && <small>
+              {[action.owner, action.due].filter(Boolean).join(' · ')}
+              {action.sec !== null && <>{(action.owner || action.due) && ' · '}{onSeek
+                ? <button type="button" className={s.writingPlayTime} title={t('replay.jumpHere')} onClick={() => onSeek(action.sec!)}>{timeLabel(action.sec)}</button>
+                : timeLabel(action.sec)}</>}
+            </small>}
+          </li>
+        ))}</ul>
+      </section>
+    )}
     {doc.reviewTerms.length > 0 && (
       <section className={s.writingReview}>
         <h3>{words.review}</h3>
