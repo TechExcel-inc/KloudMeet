@@ -6,37 +6,13 @@ import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { judgeFaces } from '@/lib/portraitFace';
 import { lipSyncAvailable, writingPortraitFaces } from '@/lib/portraitFace.client';
-import { avatarPollDelay, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
-import type { ReplayWriting } from './replayWriting';
+import { avatarPollDelay, estimatedLipSyncPercent, type LipSyncStatus } from '@/lib/lipSync';
 import rs from '@/styles/Replay.module.css';
 
-// When editing through the development proxy, the remote server owns the write,
-// while this process owns the WaveSpeed credentials and MP4 cache.
-export function prepareAvatarEdits(recording: string, saved: ReplayWriting[], selected: string, enabled: boolean) {
+// Saving the write queues generation on its server. Clients only refresh playback and status.
+export function notifyAvatarEdit(recording: string, selected: string) {
   window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recording }));
   window.dispatchEvent(new CustomEvent('narration-edit', { detail: { recording, selected } }));
-  if (!process.env.NEXT_PUBLIC_REMOTE_API) return;
-  if (!enabled) {
-    void authFetch(speechEndpoint(recording, selected), { method: 'DELETE' }).catch(() => undefined);
-    return;
-  }
-  const source = saved.find(w => w.id === selected);
-  const root = source?.editionOf ?? selected;
-  for (const item of saved) {
-    if ((item.editionOf ?? item.id) !== root || item.lipSyncOff ||
-        (!item.portraitRef && item.status !== 'GENERATING')) continue;
-    const start = async () => {
-      for (let n = 0; n < 120; n++) {
-        const res = await authFetch(speechEndpoint(recording, item.id), { method: 'POST' });
-        if (res.status !== 202) {
-          window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recording }));
-          return;
-        }
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
-    };
-    void start().catch(() => undefined);
-  }
 }
 
 export function useLipSync(recordingKey: string, writingId: string | undefined, portraitRef?: string) {
@@ -44,8 +20,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
   const [unreachable, setUnreachable] = useState(false);
   const timer = useRef(0);
   const again = useRef<() => void>(() => undefined);
-  const original = writingId && `/api/recordings/${encodeURIComponent(recordingKey)}/writing/lipsync?write=${encodeURIComponent(writingId)}`;
-  const base = writingId && process.env.NEXT_PUBLIC_REMOTE_API ? speechEndpoint(recordingKey, writingId) : original;
+  const base = writingId && `/api/recordings/${encodeURIComponent(recordingKey)}/writing/lipsync?write=${encodeURIComponent(writingId)}`;
   const [checked, setChecked] = useState<{ base: string; portraitRef?: string; url: string }>();
   const url = checked && checked.base === base && checked.portraitRef === portraitRef ? checked.url : base;
   useEffect(() => {
@@ -54,7 +29,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     let live = true;
     void (async () => {
       let face = '';
-      if (!process.env.NEXT_PUBLIC_REMOTE_API && portraitRef && await lipSyncAvailable()) {
+      if (portraitRef && await lipSyncAvailable()) {
         const photo = await Promise.race([
           writingPortraitFaces(recordingKey, writingId, portraitRef),
           new Promise<null>(done => window.setTimeout(() => done(null), 20000)),
@@ -127,16 +102,13 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
   }, [url, recordingKey]);
   const toggle = useCallback(async (enabled: boolean) => {
-    if (!original || !url) return;
+    if (!base) return;
     setStatus(current => current && { ...current, enabled });
-    const response = await authFetch(original, {
+    await authFetch(base, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled }),
     }).catch(() => null);
-    if (response?.ok && process.env.NEXT_PUBLIC_REMOTE_API) {
-      await authFetch(url, { method: enabled ? 'POST' : 'DELETE' }).catch(() => null);
-    }
     window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
-  }, [url, original, recordingKey]);
+  }, [base, recordingKey]);
   return { status, retry, toggle, force, unreachable };
 }
 
@@ -157,6 +129,7 @@ export function WritingLipSync({ recordingKey, writingId, portraitRef, preparing
         {enabled && <span className={rs.lipSyncMaking}>
           <span className={rs.writingProgressOrb} aria-hidden="true" />
           {t(preparing ? 'replay.lipSync.waiting' : sync.unreachable ? 'replay.lipSync.reconnecting' : 'replay.lipSync.checking')}
+          <LipSyncProgress />
         </span>}
       </div>
     </div>;
@@ -166,14 +139,26 @@ export function WritingLipSync({ recordingKey, writingId, portraitRef, preparing
     onChangePhoto={onChangePhoto} onForce={() => void sync.force()} />;
 }
 
-function Elapsed({ since }: { since: number }) {
+function LipSyncProgress({ status }: { status?: LipSyncStatus }) {
+  const { t } = useI18n();
+  const [firstSeen] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, []);
-  const seconds = Math.max(0, Math.floor((now - since) / 1000));
-  return <span aria-live="off">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>;
+  const seconds = Math.max(0, Math.floor((now - (status?.startedAt ?? firstSeen)) / 1000));
+  const phase = !status ? 'checking' : status.running ? status.phase : 'waiting';
+  const percent = estimatedLipSyncPercent(phase, seconds);
+  const label = t('replay.lipSync.estimated', { percent });
+  return <span className={rs.lipSyncProgress} aria-live="off">
+    <span className={rs.writingProgressTrack} role="progressbar" aria-label={t('replay.lipSync.switch')}
+      aria-valuenow={percent} aria-valuetext={label}>
+      <span style={{ width: percent + '%' }} />
+    </span>
+    <strong>{label}</strong>
+    <span>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+  </span>;
 }
 
 /** Beside the write's narrator: the Lip sync switch and how far it has got. Viewers never see it. */
@@ -211,7 +196,7 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         : <span className={rs.lipSyncMaking}>
           {status.running && <span className={rs.writingProgressOrb} aria-hidden="true" />}
           {t('replay.lipSync.' + (status.phase ?? (status.running ? 'making' : 'waiting')))}
-          {status.running && status.startedAt && <Elapsed since={status.startedAt} />}
+          <LipSyncProgress status={status} />
         </span>)}
       {status.enabled && !ready && !status.blocked && status.phase !== 'uncertain' && !status.running && failed === undefined && (
         <button type="button" className={rs.lipSyncRetry} onClick={onRetry}>{t('replay.write.retry')}</button>

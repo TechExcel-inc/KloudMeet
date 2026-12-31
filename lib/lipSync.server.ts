@@ -182,6 +182,9 @@ function newQueue() {
 }
 const host = globalThis as typeof globalThis & { skyMeetLipQueue?: ReturnType<typeof newQueue> };
 const queue = host.skyMeetLipQueue ??= newQueue();
+// Dev hot reload can retain a queue created before progress tracking was added.
+// Upgrade it in place so pending paid jobs keep their original promises.
+queue.progress ??= new Map();
 const { runs, failures, pending, waiting } = queue;
 const limit = Math.max(1, Math.min(4, Math.floor(Number(process.env.LIPSYNC_CONCURRENCY) || 2)));
 

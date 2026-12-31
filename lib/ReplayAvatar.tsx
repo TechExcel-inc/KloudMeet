@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { avatarPollDelay, lipDrift, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
+import { avatarPollDelay, lipDrift, type LipSyncStatus } from '@/lib/lipSync';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
@@ -17,8 +17,7 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
     if (!wanted) return;
     const controller = new AbortController();
     let timer = 0;
-    const endpoint = process.env.NEXT_PUBLIC_REMOTE_API ? speechEndpoint(recordingKey, writingId)
-      : '/api/recordings/' + encodeURIComponent(recordingKey) + '/writing/portrait?writing=' + encodeURIComponent(writingId);
+    const endpoint = '/api/recordings/' + encodeURIComponent(recordingKey) + '/writing/portrait?writing=' + encodeURIComponent(writingId);
     let revision = 0;
     let checks = 0;
     async function refresh() {

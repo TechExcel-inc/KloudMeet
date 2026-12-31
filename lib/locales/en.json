@@ -2416,6 +2416,7 @@
   "replay.lipSync.reconnecting": "Reconnecting",
   "replay.lipSync.preparing": "Preparing portrait and narration",
   "replay.lipSync.submitting": "Submitting avatar job",
+  "replay.lipSync.estimated": "Est. {percent}%",
   "replay.lipSync.generating": "Generating lip sync",
   "replay.lipSync.recovering": "Recovering the previous job",
   "replay.lipSync.saving": "Saving video",

@@ -35,7 +35,7 @@ import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { WritingLipSync, prepareAvatarEdits } from '@/lib/LipSyncStatus';
+import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
@@ -922,7 +922,7 @@ export function ReplayWritingPanel({
         ? { id: selectedId ?? entry.id, ref: entry.portraitRef, revision: (previous?.revision ?? 0) + 1 }
         : undefined);
       if (entry.portraitRef || writings.find(w => w.id === entry.id)?.portraitRef) {
-        prepareAvatarEdits(recordingKey, saved, deleting ? entry.id : selectedId ?? entry.id, !deleting && !!entry.portraitRef);
+        notifyAvatarEdit(recordingKey, deleting ? entry.id : selectedId ?? entry.id);
       }
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));

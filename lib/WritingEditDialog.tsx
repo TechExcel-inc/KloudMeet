@@ -1,6 +1,6 @@
 'use client';
 
-import { prepareAvatarEdits } from './LipSyncStatus';
+import { notifyAvatarEdit } from './LipSyncStatus';
 import { WritingPortraitPicker } from './WritingPortraitPicker';
 
 import { useEffect, useRef, useState } from 'react';
@@ -74,7 +74,7 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
-      if (portraitRef || writing.portraitRef) prepareAvatarEdits(recordingKey, writings, selectedId ?? id, !!portraitRef);
+      if (portraitRef || writing.portraitRef) notifyAvatarEdit(recordingKey, selectedId ?? id);
       onSaved(writings, regenerate, selectedId);
     } catch {
       setFailed(regenerate ? 'startFailed' : 'saveFailed');

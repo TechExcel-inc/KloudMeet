@@ -2371,6 +2371,7 @@
   "replay.lipSync.reconnecting": "再接続中",
   "replay.lipSync.preparing": "写真と音声を準備中",
   "replay.lipSync.submitting": "生成リクエストを送信中",
+  "replay.lipSync.estimated": "推定 {percent}%",
   "replay.lipSync.generating": "リップシンクを生成中",
   "replay.lipSync.recovering": "前のジョブを復旧中",
   "replay.lipSync.saving": "動画を保存中",

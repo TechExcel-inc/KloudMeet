@@ -29,6 +29,18 @@ export type LipSyncStatus = {
   faces?: Record<number, string>;
 };
 
+/** The status endpoint reports stages, not frame counts. Keep estimates inside each
+ * stage's range and reserve completion for a video confirmed in storage. */
+export function estimatedLipSyncPercent(phase: LipSyncStatus['phase'] | 'checking' | 'waiting', seconds: number) {
+  const [start, end, scale] = phase === 'checking' ? [1, 5, 3]
+    : phase === 'waiting' ? [5, 5, 1]
+    : phase === 'preparing' ? [6, 14, 8]
+    : phase === 'submitting' ? [15, 19, 12]
+    : phase === 'saving' ? [96, 99, 8]
+    : [20, 95, 90];
+  return Math.round(start + (end - start) * (1 - Math.exp(-Math.max(0, seconds) / scale)));
+}
+
 /** Keep watching during queue startup or across workers that cannot see each other's jobs.
  * Back off on idle queues and temporary network errors. Never start jobs from a read. */
 export function avatarPollDelay(status: LipSyncStatus | null, idleChecks: number) {
@@ -66,10 +78,6 @@ export function lipDrift(audioTime: number, videoTime: number, videoSeconds: num
   if (!Number.isFinite(audioTime) || !Number.isFinite(videoTime)) return null;
   const target = Number.isFinite(videoSeconds) && videoSeconds > 0 ? Math.min(audioTime, videoSeconds) : audioTime;
   return Math.abs(target - videoTime) > 0.15 ? target : null;
-}
-
-export function speechEndpoint(recording: string, write: string) {
-  return '/api/account/company/avatars/speech?' + new URLSearchParams({ recording, write });
 }
 
 /**

@@ -7005,6 +7005,17 @@
 .lipSyncReady svg { width: 14px; height: 14px; }
 .lipSyncFailed { color: var(--km-danger-text); }
 .lipSyncMaking .writingProgressOrb { width: 10px; height: 10px; }
+.lipSyncMaking { flex-wrap: wrap; min-width: 0; }
+.lipSyncProgress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.lipSyncProgress .writingProgressTrack { width: clamp(64px, 18vw, 112px); height: 6px; }
+.lipSyncProgress strong { color: var(--km-text); font-weight: 600; }
 .lipSyncRetry { padding: 0; border: 0; background: none; color: var(--km-primary); font: inherit; font-weight: 600; cursor: pointer; }
 
 /* Board 34: the stretch of the meeting the AI Play topic comes from, over the real speaker lanes. */

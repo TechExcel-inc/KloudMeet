@@ -2371,6 +2371,7 @@
   "replay.lipSync.reconnecting": "다시 연결 중",
   "replay.lipSync.preparing": "사진과 내레이션 준비 중",
   "replay.lipSync.submitting": "아바타 생성 요청 중",
+  "replay.lipSync.estimated": "예상 {percent}%",
   "replay.lipSync.generating": "입 모양 영상 생성 중",
   "replay.lipSync.recovering": "기존 작업 복구 중",
   "replay.lipSync.saving": "영상 저장 중",
