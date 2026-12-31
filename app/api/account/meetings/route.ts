@@ -1,3 +1,4 @@
+import { hostFilter } from '@/lib/hostRooms.server';
 import { NextRequest } from 'next/server';
 import { Prisma, type Prisma as PrismaTypes } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -19,17 +20,17 @@ const listRecordings = {
   where: { deletedAt: null, status: { in: ['PROCESSING', 'UPLOADING', 'READY'] } },
   orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   select: {
-    id: true, shareKey: true, visibility: true, mode: true, storageProvider: true, status: true,
+    id: true, shareKey: true, mode: true, storageProvider: true, status: true,
     durationSeconds: true, teamMemberId: true, createdAt: true, mediaStartedAt: true, pauseSpans: true, pausedAt: true,
   },
 } satisfies Prisma.Meeting$recordingsArgs;
 
 type ListMeeting = Prisma.MeetingGetPayload<{ select: {
-  id: true; createdByMemberId: true; recordings: typeof listRecordings;
+  id: true; accountId: true; createdByMemberId: true; accessLevel: true; recordings: typeof listRecordings;
 } }>;
 
 // Apply the same visibility rules before calculating counts or durations on both refresh paths.
-async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
+async function visibleRecordings(meetings: ListMeeting[], memberId: number, teamId?: number) {
   const attendance = await prisma.meetingParticipant.findMany({
     where: { teamMemberId: memberId, meetingId: { in: meetings.map(m => m.id) } },
     select: { meetingId: true, joinedAt: true, leftAt: true },
@@ -37,7 +38,8 @@ async function visibleRecordings(meetings: ListMeeting[], memberId: number) {
   const now = new Date();
   const visible = meetings.map(m => {
     const windows = attendance.filter(a => a.meetingId === m.id);
-    const rows = m.recordings.filter(r => m.createdByMemberId === memberId || r.visibility === 'PUBLIC' ||
+    const rows = m.recordings.filter(r => m.createdByMemberId === memberId || m.accessLevel === 'PUBLIC' ||
+      (teamId !== undefined && m.accountId === teamId && m.accessLevel === 'PROTECTED') ||
       r.teamMemberId === memberId || windows.some(w => attendanceOverlapsRecording(w, r, now)));
     return { id: m.id, rows };
   });
@@ -86,6 +88,7 @@ export async function GET(request: NextRequest) {
     if (isAuthError(member)) return member;
 
     const { searchParams } = new URL(request.url);
+    const { accessFilter, accessSql, teamId } = await hostFilter(member.id, searchParams);
     const idsParam = searchParams.get('ids');
     if (idsParam !== null) {
       const ids = parseMeetingIds(idsParam);
@@ -94,10 +97,7 @@ export async function GET(request: NextRequest) {
         where: {
           id: { in: ids },
           deletedAt: null,
-          OR: [
-            { createdByMemberId: member.id },
-            { participants: { some: { teamMemberId: member.id } } },
-          ],
+          AND: [accessFilter],
         },
         select: {
           id: true,
@@ -109,7 +109,8 @@ export async function GET(request: NextRequest) {
           actualDurationMinutes: true,
           rejoinableUntil: true,
           roomEmptyAt: true,
-          createdByMemberId: true,
+          accountId: true, createdByMemberId: true,
+          accessLevel: true,
           startedAt: true,
           recordings: listRecordings,
         },
@@ -119,7 +120,7 @@ export async function GET(request: NextRequest) {
         .filter((row) => !isMeetingPermanentlyClosed(row.status))
         .map((row) => row.roomName);
       const live = openNames.length > 0 ? (await listRoomsByNames(openNames)) ?? [] : [];
-      const recordingsByMeeting = await visibleRecordings(afterIdle, member.id);
+      const recordingsByMeeting = await visibleRecordings(afterIdle, member.id, teamId);
       const byId = new Map(afterIdle.map((row) => [row.id, row]));
       const meetings = ids.flatMap((id) => {
         const row = byId.get(id);
@@ -144,7 +145,6 @@ export async function GET(request: NextRequest) {
     const page = parseInt(searchParams.get('page') || '1', 10);
     const pageSize = parseInt(searchParams.get('pageSize') || '15', 10);
     const search = searchParams.get('search')?.trim() || '';
-    const scope = searchParams.get('scope') === 'hosted' ? 'hosted' : 'all';
     const skip = (page - 1) * pageSize;
     // Go to date: only meetings dated before this instant (the start of the day after the picked one)
     const beforeParam = searchParams.get('before');
@@ -160,15 +160,6 @@ export async function GET(request: NextRequest) {
           ],
         }
       : null;
-    const accessFilter: PrismaTypes.MeetingWhereInput =
-      scope === 'hosted'
-        ? { createdByMemberId: member.id }
-        : {
-            OR: [
-              { createdByMemberId: member.id },
-              { participants: { some: { teamMemberId: member.id } } },
-            ],
-          };
     const whereClause: PrismaTypes.MeetingWhereInput = {
       deletedAt: null,
       AND: [accessFilter, ...(searchFilter ? [searchFilter] : []), ...(beforeFilter ? [beforeFilter] : [])],
@@ -176,13 +167,6 @@ export async function GET(request: NextRequest) {
 
     // Personal rooms keep one row (A999) until End for all. Order by the latest
     // session — a recording, the real start, or the end — not the day the row was created.
-    const accessSql =
-      scope === 'hosted'
-        ? Prisma.sql`m.createdByMemberId = ${member.id}`
-        : Prisma.sql`(m.createdByMemberId = ${member.id} OR EXISTS (
-            SELECT 1 FROM MeetingParticipant p
-            WHERE p.meetingId = m.id AND p.teamMemberId = ${member.id}
-          ))`;
     const searchSql = search
       ? Prisma.sql`AND (m.title LIKE ${`%${search}%`} OR m.roomName LIKE ${`%${search}%`})`
       : Prisma.empty;
@@ -214,11 +198,11 @@ export async function GET(request: NextRequest) {
       prisma.meeting.count({ where: whereClause }),
       pageIds.length
         ? prisma.meeting.findMany({
-            where: { id: { in: pageIds } },
+            where: { ...whereClause, id: { in: pageIds } },
             include: {
               recordings: listRecordings,
               createdByMember: {
-                select: { fullName: true, username: true },
+                select: { fullName: true, username: true, personalRoomId: true },
               },
               // One more than the row names: the host may be among them and is named last
               participants: {
@@ -251,7 +235,7 @@ export async function GET(request: NextRequest) {
       .map((m) => m.roomName);
     const activeRooms = openNames.length > 0 ? (await listRoomsByNames(openNames)) ?? [] : [];
 
-    const recordingsByMeeting = await visibleRecordings(meetingsAfterIdle, member.id);
+    const recordingsByMeeting = await visibleRecordings(meetingsAfterIdle, member.id, teamId);
     const meetingsWithKeys = meetingsAfterIdle.map(m => ({
       ...m, recordings: recordingsByMeeting.get(m.id) ?? [],
     }));
@@ -259,6 +243,9 @@ export async function GET(request: NextRequest) {
     const enhancedMeetings = meetingsWithKeys.map((m) => {
       const { participants, ...rest } = m;
       const mx = rest as any;
+      if (teamId && m.createdByMemberId !== member.id) {
+        for (const key of ['meetingRoles', 'description', 'roomSid', 'createdBy', 'modifiedBy', 'kloudMeetingId', 'reminderOffsets']) delete mx[key];
+      }
       const isLive = isRoomLiveInList(m.roomName, activeRooms);
       const isActive = isMeetingPermanentlyClosed(m.status) ? false : isLive;
       return {

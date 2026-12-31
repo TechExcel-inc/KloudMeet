@@ -1,0 +1,139 @@
+.panel {
+  color: var(--km-text);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.panel h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+.panel h4 {
+  margin: 20px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.panel p,
+.panel small {
+  display: block;
+  color: var(--km-text-muted);
+  font-size: 13px;
+  margin: 4px 0 12px;
+}
+.panel fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.row,
+.person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.person {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--km-border);
+}
+.person span {
+  flex: 1;
+  min-width: 100px;
+}
+.person small {
+  margin: 3px 0 0;
+}
+.panel button,
+.panel select,
+.panel input {
+  font: inherit;
+  color: var(--km-primary);
+  min-height: 36px;
+  padding: 7px 12px;
+  background: var(--km-surface);
+  border: 1px solid var(--km-border);
+  border-radius: var(--km-radius-sm);
+  cursor: pointer;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.panel button {
+  font-weight: 600;
+  font-size: 13.5px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.panel input,
+.panel select {
+  color: var(--km-text);
+}
+.panel input {
+  cursor: text;
+  width: 100%;
+}
+.panel input::placeholder {
+  color: var(--km-text-muted);
+  opacity: 0.8;
+}
+.panel input:focus,
+.panel select:focus,
+.panel button:focus-visible {
+  outline: none;
+  border-color: var(--km-primary);
+  box-shadow: var(--km-focus-ring);
+}
+.row input,
+.row select {
+  flex: 1;
+  min-width: 140px;
+}
+.panel button:hover:not(:disabled) {
+  border-color: var(--km-primary);
+  background: var(--km-tonal);
+}
+.panel button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.panel .primary {
+  background: var(--km-primary-fill);
+  border-color: transparent;
+  color: var(--km-on-primary);
+}
+.panel .primary:hover:not(:disabled) {
+  background: var(--km-primary-fill-hover);
+  border-color: transparent;
+}
+.panel a {
+  color: var(--km-primary);
+  margin-right: 16px;
+}
+.card,
+.confirm,
+.notice {
+  padding: 12px 14px;
+  border-radius: var(--km-radius-md);
+  background: var(--km-tonal);
+  margin: 12px 0;
+}
+.notice,
+.badge {
+  color: var(--km-on-tonal);
+  font-weight: 600;
+}
+.panel details {
+  border-bottom: 1px solid var(--km-border);
+  padding: 12px 0;
+}
+.panel summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.panel details p {
+  margin-top: 10px;
+}
+.person + button {
+  margin-top: 12px;
+}

@@ -2,12 +2,17 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, X, ArrowUpRight, ChevronDown, Globe, Layers3, Settings2, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
+import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
+import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
+import { MyProfileModal } from '@/lib/MyProfileModal';
+import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
+import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
+import { useAnnounceReplayInMeeting } from '@/lib/replayInMeeting';
 import { useEadPilotSetup } from '@/lib/useEadPilotSetup';
 import { HelpModal } from '@/lib/HelpModal';
 import { authHeaders, getKloudSessionBearer, KLOUD_AUTH_CHANGED } from '@/lib/kloudSession';
@@ -22,16 +27,21 @@ import { LiveDocReplayStage, type LiveDocReplayInfo } from '@/lib/LiveDocReplayS
 import { NotesReplayStage, type NotesStageMode } from '@/lib/NotesReplayStage';
 import { NO_PRESENTATION, type PresentationState } from '@/lib/meetingPresentation';
 import { shotAt, type ShareShot } from '@/lib/shareShot';
-import { ReplayPeople } from '@/lib/ReplayPeople';
+import { VoiceScene } from '@/lib/VoiceScene';
+import { useShotCache } from '@/lib/useShotCache';
+import { watchMediaExpiry } from '@/lib/replayMedia';
+import { ReplayBrief } from '@/lib/ReplayBrief';
+import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
-import { SmartPlay } from '@/lib/SmartPlay';
+import { SmartPlay, type SmartPlayControls } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { SharedWritingView } from '@/lib/SharedWritingView';
+import { SharedVideoView } from '@/lib/VideoExportPanel';
 import { ReplayWritingPanel } from '@/lib/ReplayWritingPanel';
 import { ReplayTransport } from '@/lib/ReplayTransport';
 import { ReplayPaneDivider, replayPaneStyle } from '@/lib/ReplayPaneDivider';
 import { ReplayPlayButton } from '@/lib/ReplayPlayButton';
-import type { PresenceEvent } from '@/lib/livedoc/presence';
+import { representativeShot, sceneAt, type Scene } from '@/lib/replayScenes';
 import {
   RecordingAccessBlocked,
   RecordingRequestsBar,
@@ -52,6 +62,8 @@ interface Participant {
     fullName: string | null;
     username: string;
     avatarUrl: string | null;
+    /** Shown under the name on AI Play's speaker plate (board 26) */
+    jobTitle?: string | null;
   } | null;
 }
 
@@ -139,6 +151,7 @@ interface ReplayData {
     createdAt: string;
     recordedBy: { fullName: string | null; username: string } | null;
     canManage: boolean;
+    canEditWriting: boolean;
     signedIn?: boolean;
     shareKey: string;
     /** 已登录且能观看时为 true，用于弹出解析字幕 */
@@ -149,8 +162,7 @@ interface ReplayData {
     livedoc?: LiveDocReplayInfo | null;
     /** AI Notes Only：共享画面有变化时存下的图，时间在播放时钟上 */
     shots?: ShareShot[];
-    /** LiveDoc Full: join, leave, microphone and camera, on the LiveDoc clock */
-    presence?: PresenceEvent[];
+    scenes?: Scene[];
   };
   meeting: {
     id: number;
@@ -292,68 +304,117 @@ function StageViews({
   speakers,
   duration,
   onSeek,
+  currentTime,
+  source,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
+  /** Where the recording is, drawn as a line across the lanes */
+  currentTime?: number;
+  /** The stretch of the meeting the AI Play topic now playing comes from */
+  source?: [number, number] | null;
 }) {
   if (!speakers.length || duration <= 0) return null;
   return (
     <section className={s.card}>
-      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} />
+      <SpeakerSegmentTimeline speakers={speakers} duration={duration} onSeek={onSeek} currentTime={currentTime} source={source} />
     </section>
   );
 }
+
+/** How many speakers show before "Show all" (board 24). */
+const SPEAKERS_SHOWN = 4;
 
 /* ─── Speakers ────────────────────────────────────────────── */
 function SpeakerSegmentTimeline({
   speakers,
   duration,
   onSeek,
+  currentTime,
+  source,
 }: {
   speakers: SpeakerSegment[];
   duration: number;
   onSeek: (secs: number) => void;
+  currentTime?: number;
+  source?: [number, number] | null;
 }) {
   const { t } = useI18n();
+  const [showAll, setShowAll] = useState(false);
   if (!speakers.length || !duration) return null;
   const pct = (secs: number) => `${((secs / duration) * 100).toFixed(2)}%`;
-  const spoken = speakers.map((sp) => sp.segments.reduce((sum, [a, b]) => sum + (b - a), 0));
-  const total = spoken.reduce((a, b) => a + b, 0) || 1;
+  // Most talk first, so the people who carried the meeting are never behind "Show all".
+  const rows = speakers
+    .map((sp) => ({ sp, spoken: sp.segments.reduce((sum, [a, b]) => sum + (b - a), 0) }))
+    .sort((a, b) => b.spoken - a.spoken);
+  const total = rows.reduce((sum, row) => sum + row.spoken, 0) || 1;
+  const hidden = rows.length > SPEAKERS_SHOWN ? rows.length - SPEAKERS_SHOWN : 0;
+  const shown = showAll || !hidden ? rows : rows.slice(0, SPEAKERS_SHOWN);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((at) => (at === 1 ? duration : Math.round((duration * at) / 60) * 60))
+    .filter((sec, i, all) => i === 0 || i === all.length - 1 || (sec > 0 && sec < duration * 0.92));
   return (
     <div className={s.lanes}>
-      {speakers.map((sp, i) => {
-        const share = Math.round((spoken[i] / total) * 100);
-        return (
-          <div key={sp.key ?? sp.name} className={s.lane}>
-            <div className={s.laneName} title={t('replay.talkShare', { name: sp.name, pct: share })}>
-              <Avatar name={sp.name} className={s.dot} />
-              <span className={s.laneLabel}>{sp.name}</span>
-              <span className={s.laneShare}>{share}%</span>
-            </div>
-            <div
-              className={s.laneBar}
-              onClick={(e) => {
-                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                onSeek(((e.clientX - rect.left) / rect.width) * duration);
-              }}
-            >
-              {sp.segments.map(([start, end], j) => (
-                <div
-                  key={j}
-                  className={s.laneSeg}
-                  title={t('replay.speakerStarts', { name: sp.name, time: fmtTime(start) })}
-                  style={{ left: pct(start), width: pct(end - start), background: sp.color }}
-                  onClick={(ev) => {
-                    ev.stopPropagation();
-                    onSeek(start);
-                  }}
-                />
-              ))}
-            </div>
+      <div className={s.lanesHead}>
+        <span className={s.lanesTitle}>{t('replay.speakers')} · {speakers.length}</span>
+        <span className={s.lanesHint}>{t('replay.speakersHint')}</span>
+      </div>
+      <div className={s.lane + ' ' + s.laneAxis} aria-hidden="true">
+        <span />
+        <div className={s.laneTicks}>
+          {ticks.map((sec, i) => <span key={i} style={{ left: pct(sec) }}>{fmtTime(sec)}</span>)}
+        </div>
+      </div>
+      <div className={s.laneRows}>
+        {source && source[0] < duration && (
+          <div className={s.lanePlayhead}>
+            <button type="button" className={s.laneSource} onClick={() => onSeek(source[0])}
+              style={{ left: pct(source[0]), width: pct(Math.max(Math.min(source[1], duration) - source[0], duration / 200)) }}
+              title={t('replay.topicSource', { time: fmtTime(source[0]) })} aria-label={t('replay.topicSource', { time: fmtTime(source[0]) })} />
           </div>
-        );
-      })}
+        )}
+        {currentTime !== undefined && currentTime > 0 && (
+          <div className={s.lanePlayhead} aria-hidden="true"><i style={{ left: pct(Math.min(currentTime, duration)) }} /></div>
+        )}
+        {shown.map(({ sp, spoken }) => {
+          const share = Math.round((spoken / total) * 100);
+          return (
+            <div key={sp.key ?? sp.name} className={s.lane}>
+              <div className={s.laneName} title={t('replay.talkShare', { name: sp.name, pct: share })}>
+                <Avatar name={sp.name} className={s.dot} />
+                <span className={s.laneLabel}>{sp.name}</span>
+                <span className={s.laneShare}>{share}%</span>
+              </div>
+              <div
+                className={s.laneBar}
+                onClick={(e) => {
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  onSeek(((e.clientX - rect.left) / rect.width) * duration);
+                }}
+              >
+                {sp.segments.map(([start, end], j) => (
+                  <div
+                    key={j}
+                    className={s.laneSeg}
+                    title={t('replay.speakerStarts', { name: sp.name, time: fmtTime(start) })}
+                    style={{ left: pct(start), width: pct(end - start), background: sp.color }}
+                    onClick={(ev) => {
+                      ev.stopPropagation();
+                      onSeek(start);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {hidden > 0 && (
+        <button type="button" className={s.lanesMore} aria-expanded={showAll} onClick={() => setShowAll((all) => !all)}>
+          {t(showAll ? 'replay.speakersFewer' : 'replay.speakersAll', { n: rows.length })}
+          <Chevron dir={showAll ? 'up' : 'down'} />
+        </button>
+      )}
     </div>
   );
 }
@@ -867,6 +928,28 @@ function InfoPanel({
 }
 
 /* ─── Main Page ──────────────────────────────────────────── */
+function ReplayStill({ recordingKey, shot, title, speaker, excerpt, children }: {
+  recordingKey: string; shot: ShareShot; title: string; speaker?: string; excerpt?: string; children: React.ReactNode;
+}) {
+  const status = useShotCache(shot, [], recordingKey);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className={s.shotFrame}>
+      {status === 'ready' && !failed ? (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className={s.shot} src={shot.url} alt="" onError={() => setFailed(true)} />
+          {children}
+        </>
+      ) : (
+        <div className={s.notesStage}>
+          <ReplayBrief title={title} speaker={speaker} excerpt={excerpt}>{children}</ReplayBrief>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ReplayPage() {
   const params = useParams();
   /** Set when opened by an AI Write's short address, which names the recording and the write */
@@ -874,8 +957,10 @@ export default function ReplayPage() {
   const id = link?.recordingKey ?? (params?.id as string);
   const { t, locale } = useI18n();
   useStoredTheme();
+  useAnnounceReplayInMeeting();
 
   const [data, setData] = useState<ReplayData | null>(null);
+  const spokenLines = React.useMemo(() => timedLines(data?.meeting?.transcripts ?? []), [data?.meeting?.transcripts]);
   const segmentTitleRevision = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -912,13 +997,17 @@ export default function ReplayPage() {
   const [panelVisible, setPanelVisible] = useState(true);
   const [panelWidth, setPanelWidth] = useState<number>();
   const [captionsOpen, setCaptionsOpen] = useState(true);
-  const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean } | null>(null);
+  const [writingPlayback, setSmartPlay] = useState<{ writingId: string; presentation: MeetingPresentation; autoPlay: boolean; type?: string } | null>(null);
   const smartPlay = writingPlayback;
-  const playSelectedWrite = useRef<(() => void) | null>(null);
+  const [editionTitle, setEditionTitle] = useState<string>();
+  const playSelectedWrite = useRef<SmartPlayControls | null>(null);
   const selectedWriteId = useRef<string | null>(null);
+  const selectedWriteType = useRef<string | undefined>(undefined);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
   const [playbackHost, setPlaybackHost] = useState<HTMLDivElement | null>(null);
   const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
+  const [annotationPanelHost, setAnnotationPanelHost] = useState<HTMLDivElement | null>(null);
+  const [annotationTimelineHost, setAnnotationTimelineHost] = useState<HTMLDivElement | null>(null);
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);
   const [fullscreen, setFullscreen] = useState<'native' | 'fallback' | null>(null);
   const [meetingDialog, setMeetingDialog] = useState<'edit' | 'link' | null>(null);
@@ -936,11 +1025,15 @@ export default function ReplayPage() {
   const { setup: pilotSetup, refresh: refreshPilot } = useEadPilotSetup(sessionOn && !sharedWritingView);
   const pilotButton = useRef<HTMLButtonElement>(null);
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
-  const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string } | null>(
+  const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string; email?: string } | null>(
     null,
   );
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileToken = sessionOn && profileOpen ? getKloudSessionBearer() : null;
+  const { openDesktopEntry, desktopLaunchModal } = useDesktopAppLaunch();
 
   const videoRef = useRef<HTMLVideoElement>(null);
+  const restoreMedia = useRef<{ url: string; seconds: number; rate: number; playing: boolean }>();
   const pageRef = useRef<HTMLDivElement>(null);
   const avatarMenuRef = useRef<HTMLDivElement>(null);
 
@@ -957,7 +1050,7 @@ export default function ReplayPage() {
       if (stored) {
         const u = JSON.parse(stored);
         if (u?.displayName || u?.username) {
-          setUserInfo({ displayName: u.displayName || u.username, avatarUrl: u.avatarUrl });
+          setUserInfo({ displayName: u.displayName || u.username, avatarUrl: u.avatarUrl, email: u.email });
         }
       }
     } catch {
@@ -1011,7 +1104,7 @@ export default function ReplayPage() {
         }
         if (!res.ok) {
           const d = await res.json();
-          setError(d.error || '加载失败');
+          setError(d.error || t('replay.loadFailed'));
           return;
         }
         const d: ReplayData = await res.json();
@@ -1023,12 +1116,49 @@ export default function ReplayPage() {
           ? { ...d, recording: { ...d.recording, segmentTitle: current.recording.segmentTitle } }
           : d);
       } catch (e: any) {
-        setError(e.message || '网络错误');
+        setError(e.message || t('replay.networkError'));
       } finally {
         if (!redirected) setLoading(false);
       }
     })();
   }, [id, t, reloadKey, ownPath]);
+
+  const mediaId = data?.recording.id;
+  useEffect(() => {
+    if (!id || !mediaId) return;
+    const renewal = watchMediaExpiry(async signal => {
+      const response = await fetch(`/api/recordings/${encodeURIComponent(id)}/summary?media=1`, {
+        cache: 'no-store', headers: authHeaders(), signal,
+      });
+      if (signal.aborted) return false;
+      if ([401, 403, 404].includes(response.status)) {
+        setData(null);
+        setError(t('replay.noAccess'));
+        return false;
+      }
+      if (!response.ok) return false;
+      const { recording } = await response.json() as ReplayData;
+      if (signal.aborted || recording?.id !== mediaId || !recording.streamUrl) return false;
+      const { streamUrl, shots, livedoc } = recording;
+      const video = videoRef.current;
+      if (video && video.getAttribute('src') !== streamUrl) {
+        restoreMedia.current = { url: streamUrl, seconds: video.currentTime, rate: video.playbackRate,
+          playing: !video.paused && !video.ended };
+      }
+      setData(prev => prev?.recording.id === mediaId
+        ? { ...prev, recording: { ...prev.recording, streamUrl, shots, livedoc } } : prev);
+      return true;
+    }, () => !document.hidden || videoRef.current?.paused === false);
+    document.addEventListener('visibilitychange', renewal.check);
+    window.addEventListener('pageshow', renewal.check);
+    window.addEventListener('focus', renewal.check);
+    return () => {
+      renewal.stop();
+      document.removeEventListener('visibilitychange', renewal.check);
+      window.removeEventListener('pageshow', renewal.check);
+      window.removeEventListener('focus', renewal.check);
+    };
+  }, [id, mediaId, t]);
 
   const handleTranscribeDone = useCallback(() => {
     setRegenerateTranscript(false);
@@ -1128,28 +1258,33 @@ export default function ReplayPage() {
     else enterFullscreen();
   };
 
-  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null) => {
+  const selectWritingPlayback = useCallback((writingId: string | null, recap: MeetingPresentation | null, headerTitle?: string, type?: string) => {
+    setEditionTitle(headerTitle);
+    selectedWriteType.current = type;
     if (selectedWriteId.current === writingId) {
-      if (recap) setSmartPlay(previous => previous && previous.presentation !== recap
-        ? { ...previous, presentation: recap } : previous);
+      if (recap) setSmartPlay(previous => previous && (previous.presentation !== recap || previous.type !== type)
+        ? { ...previous, presentation: recap, type } : previous);
       return;
     }
     selectedWriteId.current = writingId;
     if (writingId && recap) {
       pauseClock();
-      setSmartPlay({ writingId, presentation: recap, autoPlay: false });
+      setSmartPlay({ writingId, presentation: recap, autoPlay: false, type });
     } else {
       setSmartPlay(null);
     }
   }, [pauseClock]);
 
   const seekTo = useCallback((secs: number) => {
+    const resume = playSelectedWrite.current?.playing();
     setSmartPlay(null);
-    if (videoRef.current) {
-      videoRef.current.currentTime = secs;
-      void videoRef.current.play().catch(() => undefined);
-      setPlaying(true);
-    }
+    const media = videoRef.current;
+    if (!media) return;
+    media.currentTime = secs;
+    // Native seeks already preserve pause. Transfer intent only when
+    // moving from AI narration to the original recording.
+    if (resume) void media.play().catch(() => undefined);
+    else if (resume === false) media.pause();
   }, []);
 
   /* ── Loading ── */
@@ -1196,6 +1331,7 @@ export default function ReplayPage() {
     ? recording.segmentTitle || t('dash.segmentTitle', { n: recording.segmentNumber }) : undefined;
   const meetingTitle = meeting?.title || meeting?.roomName || t('replay.loading');
   const displayTitle = replayTitle || meetingTitle;
+  const playbackTitle = smartPlay && editionTitle ? editionTitle : displayTitle;
 
   const hasTranscripts = transcripts.some((tr) => (tr.content || '').trim().length > 0);
   const sttStatus = recording.transcribe?.status ?? null;
@@ -1252,14 +1388,17 @@ export default function ReplayPage() {
     recording.durationSeconds ??
     (transcripts.length ? Math.max(...transcripts.map((row) => row.offsetSeconds ?? 0)) + 60 : 300);
 
-  const realSpeakerSegments = smartPlay ? [] : speakerSegments(transcripts);
+  // Board 34: under the stage it is always the meeting itself, also while AI Play runs.
+  const meetingSpeakers = speakerSegments(transcripts);
+  const realSpeakerSegments = smartPlay ? [] : meetingSpeakers;
 
   const notesOnly = !!recording.notesOnly;
   const notesReplay = recording.hasMedia === false;
   const notesPlayback = notesOnly || notesReplay;
-  const showReplayPeople = !notesPlayback && !!recording.presence?.length;
+  const scene = sceneAt(recording.scenes, currentTime);
   const showTranscript = !notesOnly || recording.transcriptTab === true;
   const canManage = recording.canManage === true;
+  const canEditWriting = canManage || recording.canEditWriting === true;
 
   async function changeTranscriptTab(enabled: boolean) {
     setPendingTab(enabled);
@@ -1295,22 +1434,31 @@ export default function ReplayPage() {
         minute: '2-digit',
       })
     : '';
-  const metaLength = meeting?.actualDurationMinutes
-    ? t('replay.minutes', { n: meeting.actualDurationMinutes })
-    : recording.durationSeconds
-      ? fmtTime(recording.durationSeconds)
-      : '';
+  const recordedSeconds = recording.playableSeconds ?? recording.durationSeconds;
+  const metaLength = recordedSeconds
+    ? fmtTime(recordedSeconds)
+    : meeting?.actualDurationMinutes ? t('replay.minutes', { n: meeting.actualDurationMinutes }) : '';
   const viewPath = recordingReplayPath(recording.shareKey || id);
   const showPanel = panelVisible;
   const linkedLiveDoc = recording.livedoc ?? null;
   const livedoc = linkedLiveDoc && linkedLiveDoc.recordingId !== failedLiveDocReplay
     && (notesPlayback || currentTime * 1000 + linkedLiveDoc.offsetMs >= 0) ? linkedLiveDoc : null;
-  const showLiveDocStage = notesPlayback || !!livedoc;
-  const recordingType = t(notesOnly ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
-  const noteShot = showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000);
+  const showLiveDocStage = notesPlayback || (!!livedoc && (!scene || scene.kind === 'document'));
+  // AI Taking Notes keeps no media: whatever the option was, a recording without media is notes only.
+  const recordingType = t(notesOnly || recording.hasMedia === false ? 'toolbar.recordingMode.ai_notes' : 'toolbar.recordingMode.full');
+  // Preview the first topic without seeking the meeting or skipping its opening remarks.
+  const poster = !playing && currentTime === 0 && !livedoc
+    ? representativeShot(recording.shots ?? [], 0, Math.min(realChapters[0]?.endSec ?? 60, 90) * 1000)
+    : undefined;
+  const noteShot = poster ?? (showLiveDocStage ? null : shotAt(recording.shots ?? [], currentTime * 1000));
   const notesMode = stageMode;
   const presenting = notesPlayback && notesMode === 'presentation';
+  /** The presentation's own control bar is up, and carries the player buttons */
+  const presentationReady = presentation.status === 'READY' && !!presentation.content?.slides.length;
   const showCaptionOverlay = !presenting && hasTranscripts;
+  const passage = captionAt(spokenLines, currentTime);
+  const topic = realChapters.find(ch => currentTime >= ch.startSec && currentTime < ch.endSec)?.topic || displayTitle;
+  const excerpt = passage.quiet ? undefined : passage.current?.content;
   // SmartCam: whoever is speaking now (from the transcript)
   const speakingNow = realSpeakerSegments.find((sp) =>
     sp.segments.some(([a, b]) => currentTime >= a && currentTime < b),
@@ -1321,6 +1469,11 @@ export default function ReplayPage() {
 
   const playerButtons = (
     <>
+      {!smartPlay && notesPlayback && !presenting && (
+        <button type="button" className={s.presentSwitch} onClick={() => setStageMode('presentation')}>
+          <SparkIcon size={14} />{t('replay.present.modePresentation')}
+        </button>
+      )}
       {(smartPlay || showCaptionOverlay) && (
         <button type="button" className={s.replayControl} aria-pressed={captionsOpen}
           aria-label={t('replay.closedCaptions')}
@@ -1335,7 +1488,7 @@ export default function ReplayPage() {
       >
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
           strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={fullscreen ? 'M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6' : 'M9 3H3v6m12-6h6v6M3 15v6h6m12 0h6v-6'} />
+          <path d={fullscreen ? 'M9 3v6H3m12-6v6h6M3 15h6v6m12-6h-6v6' : 'M9 3H3v6M15 3h6v6M3 15v6h6M21 15v6h-6'} />
         </svg>
       </button>
       {meeting && (
@@ -1370,24 +1523,36 @@ export default function ReplayPage() {
   );
 
   const meetingSeconds = recording.playableSeconds ?? meetingLengthSeconds(meeting?.actualDurationMinutes, recording.durationSeconds, transcripts);
+  if (sharedWritingId && sharedWritingView === 'video') return <SharedVideoView recordingKey={id} writingId={sharedWritingId} />;
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
-      viewerName={userInfo?.displayName ?? ''} canManage={canManage}
-      visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
+      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting} members={meeting?.participants}
+      scenes={recording.scenes} visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
   }
 
   return (
     <AvatarContext.Provider value={{ photos: avatarPhotos, tones: avatarTones }}>
     <div ref={pageRef} className={s.page} data-fullscreen={fullscreen ?? undefined}>
+      {/* Dark theme: the same drifting light as the home page (.km-night-drift in globals.css) */}
+      <div className={`${s.nightBackdrop} km-night-drift`} aria-hidden="true" />
       {/* ── Header ── */}
       <header className={s.header}>
         <Link href="/" className={s.backBtn} aria-label={t('replay.back')} title={t('replay.back')}>
           <Chevron dir="left" />
         </Link>
         <div className={s.titleBlock}>
-          <h1 className={s.title} title={displayTitle}>{displayTitle}</h1>
-          <span className={s.recordingType}>{recordingType}</span>
+          <h1 className={s.title} title={playbackTitle} lang={smartPlay && editionTitle ? smartPlay.presentation.language : undefined}>{playbackTitle}</h1>
+          {/* The summary line opens Meeting info (board 31); it used to be only in the avatar menu. */}
+          <button type="button" className={`${s.titleMeta} ${s.titleMetaBtn}`} disabled={!meeting}
+            onClick={() => setInfoView('info')} title={t('replay.meetingInfo')} aria-label={t('replay.meetingInfo')}>
+            <span className={s.recordingType}>{recordingType}</span>
+            {(metaWhen || metaLength || participants.length > 0) && (
+              <span className={s.recordingMeta}>{[metaWhen, metaLength,
+                participants.length > 0 ? t('replay.peopleCount', { n: participants.length }) : ''].filter(Boolean).join(' · ')}</span>
+            )}
+            {meeting && <Info size={13} className={s.titleMetaInfo} aria-hidden="true" />}
+          </button>
         </div>
         <div className={s.annotationHost} ref={setAnnotationHost} />
         <div className={s.headerRight}>
@@ -1408,88 +1573,54 @@ export default function ReplayPage() {
 
           {sessionOn && <button ref={pilotButton} type="button" className={`${s.iconBtn} ${s.eadPlanButton}`}
             aria-haspopup="dialog" title={t('eadPilot.setup')}
-            aria-label={pilotPlanName ? `${pilotPlanName} · ${t('eadPilot.setup')}` : t('eadPilot.setup')}
+            aria-label={[pilotPlanName, t(`eadPilot.status.${pilotSetup?.status ?? 'checking'}`), t('eadPilot.setup')].filter(Boolean).join(' · ')}
             onClick={() => setPilotSetupOpen(true)}>
-            <Layers3 size={16} aria-hidden="true" />
-            <span>{pilotPlanName ?? t('eadPilot.plan')}</span>
+            <i className={s.pilotDot} data-state={pilotSetup?.status ?? 'checking'} aria-hidden="true" />
+            <span>{pilotPlanName ? `Kloud Pilot · ${pilotPlanName}` : 'Kloud Pilot'}</span>
             <ChevronDown size={12} aria-hidden="true" />
           </button>}
 
           {!sessionOn && <button type="button" className={s.primaryBtn} onClick={signIn}>{t('nav.signIn')}</button>}
-          {/* Avatar menu */}
-          <div className={s.menuAnchor} ref={avatarMenuRef}>
+          {/* Avatar menu: the same account menu as the home page (board 31); signed out, language and sign-in only. */}
+          {sessionOn ? <UserAvatarMenu
+            user={userInfo ?? { displayName: '' }}
+            onMeetingInfo={meeting ? () => setInfoView('info') : undefined}
+            onEditMeeting={canManage && meeting ? () => setMeetingDialog('edit') : undefined}
+            onOpenProfile={() => setProfileOpen(true)}
+            onOpenDesktopApp={() => openDesktopEntry('outsideMeeting')}
+            showLanguage
+            onOpenPilotSetup={() => setPilotSetupOpen(true)}
+            onOpenPilot={() => { setPilotAutoOpen(true); setPilotSetupOpen(true); }}
+            onSignOut={() => {
+              try {
+                localStorage.removeItem('kloudUser');
+                sessionStorage.removeItem('kloudUser');
+              } catch {
+                /* ignore */
+              }
+              window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
+            }}
+          /> : <div className={s.menuAnchor} ref={avatarMenuRef}>
             <button
               type="button"
-              className={sessionOn ? s.avatarBtn : s.iconBtn}
-              onClick={() => {
-                setAvatarMenuOpen(!avatarMenuOpen);
-              }}
+              className={s.iconBtn}
+              onClick={() => setAvatarMenuOpen(!avatarMenuOpen)}
               aria-haspopup="menu"
               aria-expanded={avatarMenuOpen}
               aria-label={t('nav.userMenu')}
               title={t('nav.userMenu')}
             >
-              {!sessionOn ? <Globe size={16} aria-hidden="true" /> : userInfo?.avatarUrl ? (
-                <img src={userInfo.avatarUrl} alt="" />
-              ) : (
-                <span>{userInfo?.displayName?.charAt(0).toUpperCase() || <Settings2 size={16} />}</span>
-              )}
+              <Globe size={16} aria-hidden="true" />
             </button>
             {avatarMenuOpen && (
               <div className={s.menu} role="menu">
-                {userInfo && <div className={s.menuUser}>{userInfo.displayName}</div>}
-                {meeting && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setInfoView('info'); }}>
-                  {t('replay.meetingInfo')}
-                </button>}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={s.menuItem}
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    window.location.href = '/';
-                  }}
-                >
-                  {t('replay.back')}
-                </button>
-                {canManage && meeting && (
-                  <button type="button" role="menuitem" className={s.menuItem} onClick={() => {
-                    setAvatarMenuOpen(false);
-                    setMeetingDialog('edit');
-                  }}>{t('common.edit')}</button>
-                )}
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setPilotSetupOpen(true); }}>
-                  {t('eadPilot.setup')} <Settings2 size={15} aria-hidden="true" />
-                </button>}
-                {sessionOn && <button type="button" role="menuitem" className={s.menuItem}
-                  onClick={() => { setAvatarMenuOpen(false); setPilotAutoOpen(true); setPilotSetupOpen(true); }}>
-                  {t('eadPilot.open')} <ArrowUpRight size={15} aria-hidden="true" />
-                </button>}
                 <AvatarLanguageMenu menuStyles={s} flyoutRef={langFlyoutRef} closeMenu={() => setAvatarMenuOpen(false)} />
-                {!sessionOn ? <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
+                <button type="button" role="menuitem" className={s.menuItem} onClick={signIn}>
                   {t('nav.signIn')}
-                </button> : <button
-                  type="button"
-                  role="menuitem"
-                  className={s.menuItemDanger}
-                  onClick={() => {
-                    setAvatarMenuOpen(false);
-                    try {
-                      localStorage.removeItem('kloudUser');
-                      sessionStorage.removeItem('kloudUser');
-                    } catch {
-                      /* ignore */
-                    }
-                    window.location.href = `/?next=${encodeURIComponent(ownPath())}`;
-                  }}
-                >
-                  {t('nav.signOut')}
-                </button>}
+                </button>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </header>
 
@@ -1502,54 +1633,43 @@ export default function ReplayPage() {
 
       {/* ── Main: watch on the left, read on the right ── */}
       <main className={showPanel ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
-        <section className={s.stage}>
+        <section className={s.stage} data-writing={!!smartPlay || undefined}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
-              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId}
-                presentation={smartPlay.presentation} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
+              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId} writingType={smartPlay.type}
+                presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
-                renderSpeakerChart={(lanes, duration, onSeek) => (
-                  <StageViews
-                    speakers={lanes.map(lane => ({
-                      ...lane, color: speakerColor(lane.name, avatarTones),
-                    }))}
-                    duration={duration}
-                    onSeek={onSeek}
-                  />
+                renderSpeakerChart={source => (
+                  <StageViews speakers={meetingSpeakers} duration={realDuration} onSeek={seekTo} source={source} />
                 )}
-                visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
+                scenes={recording.scenes} visualVideoUrl={recording.hasMedia !== false && !notesOnly ? recording.streamUrl ?? undefined : undefined}>
                 {playerButtons}
               </SmartPlay>
             )}
-            {!smartPlay && showLiveDocStage && !presenting && (
+            {!smartPlay && showLiveDocStage && !noteShot && !presenting && (
               <LiveDocReplayStage
                 key={linkedLiveDoc?.recordingId ?? id}
                 info={livedoc}
                 onFailure={onLiveDocFailure}
                 mediaRef={videoRef}
                 viewerName={userInfo?.displayName || ''}
-                speaker={showReplayPeople ? null : replaySpeaker}
+                voiceTitle={topic}
+                recordingKey={id}
+                voiceText={excerpt}
+                voiceName={passage.quiet ? undefined : passage.current?.speakerName || replaySpeaker?.name}
                 boxClass={s.notesStage}
                 shots={recording.shots ?? []}
                 coverWithShots={notesPlayback}
               >
-                {showReplayPeople && livedoc && recording.presence && (
-                  <ReplayPeople
-                    events={recording.presence}
-                    atMs={currentTime * 1000 + livedoc.offsetMs}
-                    speaking={replaySpeaker?.name ?? ''}
-                  />
-                )}
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
               </LiveDocReplayStage>
             )}
             {!smartPlay && noteShot && !presenting && (
-              <div className={s.shotFrame}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img className={s.shot} src={noteShot.url} alt="" />
+              <ReplayStill key={noteShot.url} recordingKey={id} shot={noteShot} title={topic}
+                speaker={passage.quiet ? undefined : passage.current?.speakerName} excerpt={excerpt}>
                 {!playing && <ReplayPlayButton onPlay={resumeClock} />}
-              </div>
+              </ReplayStill>
             )}
             {!smartPlay && presenting && (
               <div className={s.notesReplay}>
@@ -1571,15 +1691,8 @@ export default function ReplayPage() {
                   regenerating={regenerating}
                   onRegenerate={regeneratePresentation}
                   speakerColor={(name) => speakerColor(name, avatarTones)}
+                  hostControls={presentationReady ? playerButtons : undefined}
                 />
-              </div>
-            )}
-            {/* The LiveDoc or a shared screenshot has the stage: the presentation is one click away */}
-            {!smartPlay && notesPlayback && !presenting && (
-              <div className={s.stageCorner}>
-                <button type="button" className={s.presentBtn} onClick={() => setStageMode('presentation')}>
-                  {t('replay.present.modePresentation')}
-                </button>
               </div>
             )}
             <video
@@ -1587,17 +1700,16 @@ export default function ReplayPage() {
               src={recording.streamUrl!}
               playsInline
               disablePictureInPicture={notesReplay}
-              muted={notesOnly}
               className={smartPlay || presenting || showLiveDocStage || noteShot ? s.notesClock : s.video}
               onLoadedMetadata={(e) => {
-                if (!notesOnly) return;
-                e.currentTarget.muted = true;
-                e.currentTarget.volume = 0;
-              }}
-              onVolumeChange={(e) => {
-                if (!notesOnly || (e.currentTarget.muted && e.currentTarget.volume === 0)) return;
-                e.currentTarget.muted = true;
-                e.currentTarget.volume = 0;
+                const saved = restoreMedia.current;
+                const el = e.currentTarget;
+                if (saved && saved.url === el.getAttribute('src')) {
+                  restoreMedia.current = undefined;
+                  el.currentTime = Math.min(saved.seconds, el.duration || saved.seconds);
+                  el.playbackRate = saved.rate;
+                  if (saved.playing && !smartPlay) void el.play().catch(() => undefined);
+                }
               }}
               onTimeUpdate={(e) => {
                 const el = e.currentTarget;
@@ -1609,6 +1721,9 @@ export default function ReplayPage() {
               onPlay={() => setPlaying(true)}
               onPause={() => setPlaying(false)}
             />
+            {!smartPlay && !presenting && !showLiveDocStage && !noteShot && scene?.kind === 'voice' && (
+              <VoiceScene title={topic} speaker={replaySpeaker?.name} />
+            )}
             {!smartPlay && showCaptionOverlay && (
               <ReplayCaption lines={transcripts} time={currentTime} lift
                 open={captionsOpen} />
@@ -1616,19 +1731,21 @@ export default function ReplayPage() {
             {!smartPlay && !showLiveDocStage && !noteShot && !playing && (
               <ReplayPlayButton onPlay={resumeClock} />
             )}
-            {!smartPlay && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
-              playing={playing} silent={notesOnly || notesReplay} presenting={presenting}
+            {!smartPlay && !(presenting && presentationReady) && <ReplayTransport mediaRef={videoRef} time={currentTime} expectedDuration={realDuration}
+              playing={playing} silent={notesReplay} presenting={presenting}
               download={!notesReplay && recording.streamUrl ? { url: recording.streamUrl, fileName: recording.fileName } : undefined}
             >
               {playerButtons}
             </ReplayTransport>}
           </div>
 
-          {smartPlay ? <div ref={setChartHost} /> : hasTranscripts && (
+          {smartPlay && <div className={s.annotationTimelineHost} ref={setAnnotationTimelineHost} />}
+          {smartPlay ? <div className={s.writingSpeakers} ref={setChartHost} /> : hasTranscripts && (
             <StageViews
               speakers={realSpeakerSegments}
               duration={realDuration}
               onSeek={seekTo}
+              currentTime={currentTime}
             />
           )}
         </section>
@@ -1636,13 +1753,20 @@ export default function ReplayPage() {
         {showPanel && !fullscreen && <ReplayPaneDivider width={panelWidth} onResize={setPanelWidth} panelId="replay-reading-panel" />}
         {showPanel && (
           <aside id="replay-reading-panel" data-recording-manager={sessionOn && canManage ? "yes" : "no"} className={s.panel} aria-label={t('replay.tabsLabel')}>
+            <div className={s.annotationPanelHost} ref={setAnnotationPanelHost} />
             <ReplayWritingPanel key={`${id}:${sharedWritingId ?? ''}`} recordingKey={id}
               recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
-              canManage={canManage} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
+              canManage={canManage} canEditWriting={canEditWriting} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
               transcript={showTranscript && hasTranscripts ?
                 <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} /> : undefined}
               transcriptEnabled={showTranscript}
-              onOpenTranscript={() => { selectedWriteId.current = null; setSmartPlay(null); setStageMode('timeline'); }}
+              onOpenTranscript={() => {
+                selectedWriteId.current = null;
+                const source = playSelectedWrite.current?.sourceSeconds;
+                if (source != null) seekTo(source);
+                else setSmartPlay(null);
+                setStageMode('timeline');
+              }}
               onGenerateTranscript={meeting && canAskTranscribe && recording.hasMedia !== false && !transcriptRunning && sttStatus !== 'SUCCEEDED'
                 ? () => requestTranscript(n => n + 1) : undefined}
               transcriptRunning={transcriptRunning}
@@ -1650,8 +1774,9 @@ export default function ReplayPage() {
               activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
               onSmartPlay={(writingId, recap) => {
                 pauseClock();
-                if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current();
-                else setSmartPlay({ writingId, presentation: recap, autoPlay: true });
+                if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current.play();
+                else setSmartPlay({ writingId, presentation: recap, autoPlay: true,
+                  type: selectedWriteId.current === writingId ? selectedWriteType.current : undefined });
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
               shots={recording.shots ?? []} onSeek={seekTo}
@@ -1728,6 +1853,7 @@ export default function ReplayPage() {
           {tabError && <span role="alert">{t('replay.transcriptSaveFailed')}</span>}
         </>} actions={<>
           <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}><Link2 size={16} aria-hidden /><span>{t('replay.accessUrl')}</span></button>
+          {canManage && <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('edit'); }}><Pencil size={16} aria-hidden /><span>{t('common.edit')}</span></button>}
           {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
             onClick={() => setInfoView('notes')}><NotebookText size={16} aria-hidden /><span>{t('replay.structuredNotes')}</span></button>}
           {regenerateAction}
@@ -1754,9 +1880,21 @@ export default function ReplayPage() {
         />
       )}
 
+      {desktopLaunchModal}
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
+      {profileToken && (
+        <MyProfileModal
+          user={{ token: profileToken }}
+          onClose={() => setProfileOpen(false)}
+          onSave={({ displayName, avatarUrl }) => setUserInfo(previous => ({
+            ...previous,
+            displayName: displayName || previous?.displayName || '',
+            avatarUrl: avatarUrl || previous?.avatarUrl,
+          }))}
+        />
+      )}
       <HelpModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />
     </div>
     </AvatarContext.Provider>
@@ -1764,10 +1902,11 @@ export default function ReplayPage() {
 }
 
 /* ─── Glyphs ─────────────────────────────────────────────── */
-function Chevron({ dir }: { dir: 'left' | 'right' }) {
+function Chevron({ dir }: { dir: 'left' | 'right' | 'up' | 'down' }) {
+  const path = { left: 'M15 6l-6 6 6 6', right: 'M9 6l6 6-6 6', up: 'M6 15l6-6 6 6', down: 'M6 9l6 6 6-6' }[dir];
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={dir === 'left' ? 'M15 6l-6 6 6 6' : 'M9 6l6 6-6 6'} />
+      <path d={path} />
     </svg>
   );
 }

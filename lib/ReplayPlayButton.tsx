@@ -7,18 +7,20 @@ import styles from '@/styles/Replay.module.css';
 export interface ReplayPlayButtonProps {
   /** 从暂停处继续播放 */
   onPlay: () => void;
+  /** Sit in the flow below a centred title instead of on top of it */
+  inline?: boolean;
 }
 
 /**
  * ReplayPlayButton — 暂停时盖在播放区域正中的圆形播放钮。
  * 只在暂停时挂上；播放中由调用方不渲染。
  */
-export function ReplayPlayButton({ onPlay }: ReplayPlayButtonProps) {
+export function ReplayPlayButton({ onPlay, inline = false }: ReplayPlayButtonProps) {
   const { t } = useI18n();
   return (
     <button
       type="button"
-      className={styles.centerPlay}
+      className={inline ? `${styles.centerPlay} ${styles.centerPlayInline}` : styles.centerPlay}
       onClick={onPlay}
       aria-label={t('replay.present.play')}
       title={t('replay.present.play')}

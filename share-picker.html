@@ -15,8 +15,8 @@
       body {
         display: flex;
         flex-direction: column;
-        background: #16171f;
-        color: #f2f3f7;
+        background: #0a0d24;
+        color: #eef0fc;
         font: 14px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
         user-select: none;
         -webkit-user-select: none;
@@ -30,7 +30,7 @@
       }
       h1 {
         margin: 0;
-        font-size: 18px;
+        font-size: 17px;
         font-weight: 600;
       }
       .tabs {
@@ -38,7 +38,7 @@
         gap: 2px;
         padding: 3px;
         border-radius: 10px;
-        background: #0e0f15;
+        background: #050716;
       }
       .tabs button {
         min-width: 88px;
@@ -47,12 +47,12 @@
         border: 0;
         border-radius: 8px;
         background: transparent;
-        color: #a5a8b8;
+        color: #9aa1c6;
         font: inherit;
         cursor: pointer;
       }
       .tabs button[aria-selected='true'] {
-        background: #2a2c3a;
+        background: #1a2050;
         color: #fff;
       }
       main {
@@ -73,12 +73,12 @@
         padding: 0 12px;
         border: 0;
         border-radius: 10px;
-        background: #0e0f15;
+        background: #050716;
         color: inherit;
         font: inherit;
       }
       .search input::placeholder {
-        color: #6f7283;
+        color: #6b7299;
       }
       .grid {
         display: flex;
@@ -100,12 +100,12 @@
         cursor: pointer;
       }
       .card:focus-visible {
-        outline: 2px solid #8b89ff;
+        outline: 2px solid #c9c8ff;
         outline-offset: 2px;
       }
       .card[aria-pressed='true'] {
-        border-color: #6a68f5;
-        box-shadow: 0 0 0 3px rgba(94, 92, 230, 0.3);
+        border-color: #5552d9;
+        box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.32);
       }
       .frame {
         display: flex;
@@ -114,7 +114,7 @@
         aspect-ratio: 16 / 10;
         overflow: hidden;
         border-radius: 10px 10px 0 0;
-        background: #0b0c10;
+        background: #04050f;
       }
       .frame img {
         display: block;
@@ -134,10 +134,10 @@
         min-height: 38px;
         padding: 8px 10px;
         border-radius: 0 0 10px 10px;
-        background: #20222d;
+        background: #15182d;
       }
       .card:hover .name {
-        background: #292b39;
+        background: #1d2140;
       }
       .name img {
         flex: none;
@@ -155,12 +155,12 @@
         text-overflow: ellipsis;
       }
       .meta {
-        color: #8b8ea0;
+        color: #9aa1c6;
         font-size: 12px;
       }
       .none {
         padding: 72px 0;
-        color: #a5a8b8;
+        color: #9aa1c6;
         text-align: center;
       }
       footer {
@@ -168,7 +168,7 @@
         align-items: center;
         gap: 10px;
         padding: 14px 24px;
-        border-top: 1px solid #2a2c3a;
+        border-top: 1px solid rgba(160, 168, 255, 0.12);
       }
       .sound {
         display: flex;
@@ -186,7 +186,7 @@
         width: 36px;
         height: 20px;
         border-radius: 10px;
-        background: #3a3d4e;
+        background: #2a3060;
         transition: background 0.15s;
       }
       .switch::after {
@@ -201,36 +201,43 @@
         transition: transform 0.15s;
       }
       .sound input:checked + .switch {
-        background: #5e5ce6;
+        background: #5552d9;
       }
       .sound input:checked + .switch::after {
         transform: translateX(16px);
       }
       .sound input:focus-visible + .switch {
-        outline: 2px solid #8b89ff;
+        outline: 2px solid #c9c8ff;
         outline-offset: 2px;
       }
       footer button {
         min-width: 88px;
-        height: 36px;
+        height: 38px;
         padding: 0 18px;
         border: 0;
-        border-radius: 10px;
+        border-radius: 8px;
         font: inherit;
         font-weight: 600;
         cursor: pointer;
       }
       #cancel {
-        background: #2a2c3a;
-        color: #f2f3f7;
+        background: transparent;
+        color: #eef0fc;
+        box-shadow: inset 0 0 0 1px rgba(160, 168, 255, 0.2);
+      }
+      #cancel:hover {
+        background: rgba(136, 146, 255, 0.12);
       }
       #share {
-        background: linear-gradient(135deg, #6a5cf4, #4d6cf5);
+        background: #5552d9;
         color: #fff;
       }
+      #share:hover:not(:disabled) {
+        background: #4845c9;
+      }
       #share:disabled {
-        background: #2a2c3a;
-        color: #6f7283;
+        background: #1a2050;
+        color: #6b7299;
         cursor: default;
       }
     </style>

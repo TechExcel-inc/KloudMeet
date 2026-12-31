@@ -1,66 +1,77 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>更新已就绪</title>
+    <title>Update ready</title>
     <style>
       * {
         box-sizing: border-box;
       }
       body {
         margin: 0;
-        font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
         font-size: 14px;
-        color: #0f172a;
-        background: #f8fafc;
-        padding: 18px 20px 16px;
+        color: #1b1f3b;
+        background: #ffffff;
+        padding: 20px 22px 18px;
         user-select: none;
       }
       h1 {
         margin: 0 0 8px;
-        font-size: 16px;
+        font-size: 17px;
         font-weight: 600;
       }
       p {
         margin: 0 0 18px;
         line-height: 1.45;
-        color: #475569;
-        font-size: 13px;
+        color: #5b6180;
+        font-size: 13.5px;
       }
       .actions {
         display: flex;
-        gap: 10px;
+        gap: 8px;
         justify-content: flex-end;
       }
       button {
-        padding: 8px 16px;
-        border-radius: 6px;
-        font-size: 13px;
+        height: 36px;
+        padding: 0 16px;
+        border-radius: 8px;
+        font-family: inherit;
+        font-size: 13.5px;
+        font-weight: 600;
+        line-height: 1;
         cursor: pointer;
-        border: 1px solid #cbd5e1;
+        border: 1px solid #dfe1ee;
         background: #fff;
-        color: #334155;
+        color: #1b1f3b;
       }
       button.primary {
-        border-color: #0d9488;
-        background: #14b8a6;
+        border-color: #5552d9;
+        background: #5552d9;
         color: #fff;
-        font-weight: 500;
       }
       button:hover {
-        filter: brightness(0.97);
+        background: #f3f3fd;
       }
       button.primary:hover {
-        filter: brightness(1.05);
+        border-color: #4845c9;
+        background: #4845c9;
+      }
+      button:focus-visible {
+        outline: 2px solid rgba(85, 82, 217, 0.5);
+        outline-offset: 2px;
+      }
+      progress {
+        accent-color: #5552d9;
       }
     </style>
   </head>
   <body>
-    <h1>更新已就绪</h1>
-    <p id="line">新版本已下载完成，是否立即重启并完成安装？</p>
+    <h1>Update ready</h1>
+    <p id="line">A new version of Kloud Meet has downloaded. Restart now to finish installing?</p>
     <div class="actions">
-      <button type="button" id="later">稍后</button>
-      <button type="button" class="primary" id="now">立即重启</button>
+      <button type="button" id="later">Later</button>
+      <button type="button" class="primary" id="now">Restart Now</button>
     </div>
     <script>
       (function () {
@@ -69,18 +80,18 @@
           var v = q.get('v');
           if (v) {
             document.getElementById('line').textContent =
-              'Kloud Meet ' + decodeURIComponent(v) + ' 已下载完成，是否立即重启并完成安装？';
+              'Kloud Meet ' + decodeURIComponent(v) + ' has downloaded. Restart now to finish installing?';
           }
         } catch (_) {}
         var api = window.updateReady;
         document.getElementById('now').onclick = function () {
           if (!api || typeof api.installNow !== 'function') return;
-          document.querySelector('h1').textContent = '正在启动安装程序';
-          document.getElementById('line').textContent = '应用即将关闭，安装完成后会自动重启。';
+          document.querySelector('h1').textContent = 'Starting the installer';
+          document.getElementById('line').textContent = 'Kloud Meet will close now and reopen when the install finishes.';
           var actions = document.querySelector('.actions');
           var progress = document.createElement('progress');
           progress.style.width = '100%';
-          progress.setAttribute('aria-label', '正在启动安装程序');
+          progress.setAttribute('aria-label', 'Starting the installer');
           actions.replaceChildren(progress);
           setTimeout(function () { api.installNow(); }, 500);
         };

@@ -9,7 +9,7 @@ import { DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { after, NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { loadManagedRecording, isRecordingResponse } from '@/lib/recordingShare';
+import { loadWritingEditor, isRecordingResponse } from '@/lib/recordingShare';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { loadEadPilotProductP1Link, loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
@@ -35,7 +35,7 @@ const fail = (error: string, status = 400) => reply({ error }, status);
 // Drafts live only in the manager's tab. Only a final approval creates a writing,
 // so neither an abandoned review nor an open/retry can file an unfinished draft.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const loaded = await loadManagedRecording(req, (await params).id);
+  const loaded = await loadWritingEditor(req, (await params).id);
   if (isRecordingResponse(loaded)) return loaded;
   const { recording, memberId } = loaded;
   if (recording.status !== 'READY' || process.env.SIMEET_DISABLE_SPEC_REVIEW === '1')
@@ -46,6 +46,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   )
     return fail('Invalid review request.');
   const body = await req.json().catch(() => null);
+  if (body?.fileP1 === true && !loaded.canManage) return fail('Recording manager required.', 403);
   const { id, minutes, action, images } = body ?? {};
   if (
     !isWritingId(id) ||
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!['codex', 'claude'].includes(host) || typeof topic !== 'string' || !topic.trim() ||
         topic.length > WRITING_NAME_LIMIT || typeof description !== 'string' || description.length > 6000 ||
         typeof prompt !== 'string' || prompt.length > 6000 || typeof language !== 'string' || language.length > 20)
-      return fail('Invalid Pilot X request.');
+      return fail('Invalid Kloud Pilot request.');
     const quota = await checkAiSummaryQuota(memberId);
     if (quota) return quota;
     const prior = body.revise ? (await loadWritings(recording.id, false)).find(w => w.id === id) : undefined;
@@ -150,7 +151,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     return reply({ matches: eligible.map(({ id, name }) => ({ id, name })) });
   if (!selected) return fail('Choose the product for this spec and try again.', 409);
   if (!/^si\s*meet$/i.test(selected.name.trim()))
-    return fail('Live checks are currently available for SiMeet only. No spec was written.', 409);
+    return fail('Live checks are currently available for Kloud Meet only. No spec was written.', 409);
   const quota = await checkAiSummaryQuota(memberId);
   if (quota) return quota;
   const product = { id: selected.id, name: selected.name };

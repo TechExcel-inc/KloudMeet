@@ -119,6 +119,16 @@ describe('writingMarkdown', () => {
     expect(writingMarkdown(doc, () => undefined)).not.toContain('AI Play');
   });
 
+  it('lists what a section decided and its to-dos after its text, in the write\'s language', () => {
+    const doc = writingDocument({}, write([slide({ decisions: ['Ship on Friday', ' '], todos: ['Ying: update the deck'] })]), []);
+    expect(doc.groups[0].sections[0]).toMatchObject({ decisions: ['Ship on Friday'], todos: ['Ying: update the deck'] });
+    expect(writingMarkdown(doc, () => undefined)).toContain(
+      'One. Two. Three. Four.\n\n**Decided**\n\n- Ship on Friday\n\n**To do**\n\n- [ ] Ying: update the deck');
+    const zh = writingDocument({}, write([slide({ todos: ['更新文档'] })], { language: 'zh' }), []);
+    expect(writingMarkdown(zh, () => undefined)).toContain('**待办**\n\n- [ ] 更新文档');
+    expect(writingMarkdown(zh, () => undefined)).not.toContain('**决定**');
+  });
+
   it('leaves out a screenshot that has no address', () => {
     const doc = writingDocument({}, write([slide({})]), [shot('a', 5)]);
     expect(writingMarkdown(doc, () => undefined)).not.toContain('![');

@@ -19,7 +19,6 @@ import {
 import {
   checkAiSummaryQuota,
   checkCaptionQuotaForRoom,
-  checkPublicReplayAllowed,
   checkReplayQuota,
   enforceReplayRetention,
   meetingEndsAt,
@@ -86,7 +85,6 @@ describe('BILLING_ENABLED off ⇒ LEGACY, no limits, no database access', () => 
       maxParticipants: null,
       replaySecondsPerPeriod: null,
       replaysKept: null,
-      publicReplays: true,
       aiSummariesPerMonth: null,
     });
     expect((await getReplayBalance(ent)).remainingSeconds).toBeNull();
@@ -95,7 +93,6 @@ describe('BILLING_ENABLED off ⇒ LEGACY, no limits, no database access', () => 
   it('enforces nothing and meters nothing', async () => {
     expect(await checkReplayQuota(42)).toBeNull();
     expect(await checkAiSummaryQuota(42)).toBeNull();
-    expect(await checkPublicReplayAllowed(42)).toBeNull();
     expect(await checkCaptionQuotaForRoom(undefined)).toBeNull();
     expect(
       await meetingEndsAt({ id: 1, roomName: 'r', createdByMemberId: 42, actualStartedAt: d('2020-01-01T00:00:00Z') }),
@@ -286,9 +283,6 @@ describe('Free limits with billing on', () => {
     expect((await res?.json()).limit).toBe('ai_summaries');
   });
 
-  it('blocks public replays', async () => {
-    expect((await checkPublicReplayAllowed(5))?.status).toBe(402);
-  });
 
   it('ends meetings 60 minutes after the room started', async () => {
     const endsAt = await meetingEndsAt({

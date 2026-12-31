@@ -1,0 +1,45 @@
+import type { NextRequest } from 'next/server';
+import { apiJson, runWithLocale } from '@/lib/apiMsg';
+import { prisma } from '@/lib/db';
+import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from '@/lib/recordingShare';
+import { isWritingId } from '@/lib/replayWriting';
+import { writingState } from '@/lib/replayWriting.server';
+import { writingPortraitFaceImage, writingPortraitUrl } from '@/lib/writingPortrait.server';
+import { faceImageResponse } from '@/lib/portraitFaceImage.server';
+import { lipSyncStatus } from '@/lib/lipSync.server';
+
+type Params = { params: Promise<{ id: string }> };
+
+/** The portrait a write's AI Play shows as its speaker. Anyone who may watch the replay may see it;
+ * the address expires after an hour and the portrait's name is never sent. */
+export async function GET(req: NextRequest, { params }: Params) {
+  return runWithLocale(req, async () => {
+    const headers = { 'Cache-Control': 'private, no-store' };
+    const recording = await findRecordingByKey((await params).id);
+    if (!recording) return apiJson({ error: 'Recording not found' }, { status: 404, headers });
+    const access = await authorizeRecordingView(req, recording);
+    if (isRecordingResponse(access)) return access;
+    const id = req.nextUrl.searchParams.get('writing');
+    if (!isWritingId(id)) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
+    const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id } } });
+    const writing = row && writingState(row);
+    if (!writing?.portraitRef) return apiJson({ error: 'No portrait' }, { status: 404, headers });
+    try {
+      const meeting = writing.portraitOwner ? null
+        : await prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { createdByMemberId: true } });
+      const owners = [writing.portraitOwner, meeting?.createdByMemberId];
+      if (req.nextUrl.searchParams.get('face') === '1') {
+        // A small copy from this site, for the browser's face check (board 28C).
+        const image = await writingPortraitFaceImage(writing.portraitRef, owners);
+        if (!image) return apiJson({ error: 'No portrait' }, { status: 404, headers });
+        return faceImageResponse(image);
+      }
+      const url = await writingPortraitUrl(writing.portraitRef, owners);
+      if (!url) return apiJson({ error: 'No portrait' }, { status: 404, headers });
+      const status = await lipSyncStatus(recording.id, id, true).catch(() => null);
+      return apiJson({ url, ...status }, { headers });
+    } catch {
+      return apiJson({ error: 'Portrait unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
+  });
+}

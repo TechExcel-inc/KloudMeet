@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   generate: vi.fn(),
   after: vi.fn(),
+  queue: vi.fn(),
+  stop: vi.fn(),
 }));
+vi.mock('../lipSync.server', () => ({ queueLipSync: mocks.queue, stopLipSync: mocks.stop }));
 vi.mock('next/server', () => ({ after: mocks.after }));
 vi.mock('../db', () => ({
   prisma: {
@@ -37,7 +40,7 @@ const original = {
 const translated = {
   ...original,
   id: 'b',
-  content: { language: 'zh', type: 'recap', editionOf: 'a' },
+  content: { language: 'zh', type: 'recap', editionOf: 'a', title: '演示', slides: [{title:'演示', narration:'今天介绍新功能。'}] },
 };
 const other = { ...original, id: 'other' };
 const save = (languages: string[]) =>
@@ -46,6 +49,24 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.findMany.mockResolvedValue([original, other]);
   mocks.updateMany.mockResolvedValue({ count: 1 });
+});
+it('queues the saved portrait without rewriting the script and stops when cleared', async () => {
+  for (const portraitRef of ['chosen', null]) {
+    const row = portraitRef ? original : { ...original, content: { ...original.content as object, portraitRef: 'chosen' } };
+    await editLanguages(recording, 1, row, { name: 'Demo', description: '' }, 'marin', ['en'], portraitRef);
+    if (portraitRef) await mocks.after.mock.calls[0][0]();
+    expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ content: expect.objectContaining({ portraitRef, language: 'en' }) }),
+    }));
+  }
+  expect(mocks.queue).toHaveBeenCalledWith(5, 'a');
+  expect(mocks.stop).toHaveBeenCalledWith(5, 'a');
+  expect(mocks.generate).not.toHaveBeenCalled();
+});
+it('passes the portrait to newly requested translations', async () => {
+  await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en','zh'], 'chosen');
+  await Promise.all(mocks.after.mock.calls.map(([task]) => task()));
+  expect(mocks.generate.mock.calls[0][5].portraitRef).toBe('chosen');
 });
 it('rejects empty and ambiguous language lists before making any writes', async () => {
   for (const list of [[], ['auto'], ['en', 'en'], ['xx']])
@@ -80,4 +101,20 @@ it('rejects simultaneous edits without duplicating generation', async () => {
   mocks.findMany.mockResolvedValueOnce([original]).mockResolvedValueOnce([original, translated]);
   await expect(save(['zh'])).rejects.toThrow('Language selection changed');
   expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it('replaces a mislabeled edition only after successful generation', async () => {
+  mocks.findMany.mockResolvedValue([original, {...translated, content:{...translated.content,
+    slides:[{title:'Demo', narration:'The product team reviewed the latest updates to the feature today.'}]}}]);
+  expect(await save(['en','zh'])).toMatchObject({pending:true});
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.generate.mock.calls[0][5]).toMatchObject({language:'zh',disableAfterSuccess:['b']});
+});
+it('can explicitly rebuild one translation from the original while keeping the current version until success', async () => {
+  mocks.findMany.mockResolvedValue([original, translated]);
+  await editLanguages(recording, 1, translated, { name:'Demo', description:'' }, 'marin', ['en','zh'], null, null, true);
+  await mocks.after.mock.calls[0][0]();
+  expect(mocks.generate.mock.calls[0][5]).toMatchObject({
+    language:'zh', edit:{presentation:original.content}, disableAfterSuccess:['b'],
+  });
 });

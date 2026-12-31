@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import { prisma } from '@/lib/db';
 import { isAuthError, requireSession } from '@/lib/apiAuth';
-import { resolveMemberAccountId } from '@/lib/peerTimeCompany';
+import { meetingTeamId } from '@/lib/meetingTeam.server';
 import { normalizeEmails } from '@/lib/meetingInvites';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     const member = await requireSession(request);
     if (isAuthError(member)) return member;
 
-    const accountId = await resolveMemberAccountId(member.id);
+    const accountId = await meetingTeamId(member.id);
     if (!accountId) return apiJson({ companyName: null, people: [], companyEmails: [] });
     const account = await prisma.kloudMeetAccount.findUnique({
       where: { id: accountId },

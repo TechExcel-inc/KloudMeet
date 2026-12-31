@@ -32,11 +32,16 @@ function useProfileFlag(flag: keyof ProfileFlags): boolean {
     const token = getKloudSessionBearer();
     if (!token) return;
     let cancelled = false;
-    void fetchProfileFlags(token).then((flags) => {
-      if (!cancelled) setValue(flags[flag]);
-    });
+    const refresh = () => {
+      void fetchProfileFlags(token).then((flags) => {
+        if (!cancelled) setValue(flags[flag]);
+      });
+    };
+    refresh();
+    window.addEventListener('kloud-team-change', refresh);
     return () => {
       cancelled = true;
+      window.removeEventListener('kloud-team-change', refresh);
     };
   }, [flag]);
 
@@ -57,4 +62,10 @@ export function useIsAccountAdmin(): boolean {
  */
 export function useIsInternalStaff(): boolean {
   return useProfileFlag('isInternalStaff');
+}
+
+export function refreshTeamFlags() {
+  const token = getKloudSessionBearer();
+  if (token) flagsByToken.delete(token);
+  window.dispatchEvent(new Event('kloud-team-change'));
 }

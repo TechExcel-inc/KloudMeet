@@ -548,3 +548,239 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ── Home look ──
+   Account pages (Plan & billing, Company settings) take the home page's surfaces: a tinted page, white cards with
+   the home hairline and soft shadow, 10px controls, the home tab switch for Monthly / Yearly, and the night panels,
+   chips and primary button in dark. Styles only. */
+.page {
+  /* html and body never scroll (globals.css), so the page scrolls itself; before this, plans below the fold
+     were cut off on short windows. */
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  background: #f6f7fa;
+}
+
+.header {
+  padding: 0 28px 0 16px;
+  border-bottom: 0;
+}
+
+.headerTitle {
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.iconBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.layout {
+  max-width: 1240px;
+  padding: 0 24px;
+}
+
+.sideNav {
+  flex-basis: 220px;
+  padding: 24px 20px 24px 0;
+}
+
+.navItem {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+
+.main {
+  padding: 24px 0 64px;
+  gap: 16px;
+}
+
+.card {
+  padding: 22px 24px;
+  border-color: #eaecf0;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+
+.eyebrow {
+  font-weight: 700;
+}
+
+.btn {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.btnOutline {
+  border-color: #d0d5dd;
+  background: #ffffff;
+  color: #344054;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+
+.btnOutline:hover:not(:disabled) {
+  background: #f9fafb;
+}
+
+.btnFill {
+  background: linear-gradient(180deg, #5e5be0, #5552d9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 22px -12px rgba(85, 82, 217, 0.7);
+}
+
+.btnFill:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5552d9, #4845c9);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 10px 22px -10px rgba(85, 82, 217, 0.8);
+}
+
+.badge {
+  padding: 0 9px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.segGroup {
+  padding: 3px;
+  border: 1px solid #eaecf0;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+
+.seg {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.segOn {
+  background: var(--km-tonal);
+  color: var(--km-on-tonal);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+}
+
+.plan {
+  border-color: #eaecf0;
+  border-radius: 14px;
+}
+
+.planCurrent {
+  border: 1px solid var(--km-primary);
+  box-shadow: 0 0 0 3px rgba(85, 82, 217, 0.12);
+}
+
+.track {
+  height: 6px;
+  border-radius: 3px;
+  background: #eef0f4;
+}
+
+.fill {
+  height: 6px;
+  border-radius: 3px;
+}
+
+.dialog {
+  border-radius: 20px;
+}
+
+.step {
+  border-radius: 10px;
+}
+
+.totals {
+  border-radius: 12px;
+}
+
+:global(html[data-theme='dark']) .page {
+  background: #04050f;
+}
+
+:global(html[data-theme='dark']) .card {
+  border-color: var(--km-night-edge);
+  border-top-color: var(--km-night-edge-top);
+  background: var(--km-night-panel);
+  box-shadow: var(--km-night-panel-shadow);
+}
+
+:global(html[data-theme='dark']) .navItemActive,
+:global(html[data-theme='dark']) .segOn {
+  background: rgba(110, 114, 255, 0.22);
+  color: #c9c8ff;
+}
+
+:global(html[data-theme='dark']) .btnOutline {
+  border-color: var(--km-night-edge);
+  background: var(--km-night-chip);
+  color: #d0d5ee;
+  box-shadow: none;
+}
+
+:global(html[data-theme='dark']) .btnOutline:hover:not(:disabled) {
+  background: var(--km-night-chip-hover);
+}
+
+:global(html[data-theme='dark']) .btnFill {
+  background: var(--km-night-primary);
+  box-shadow: var(--km-night-primary-shadow);
+}
+
+:global(html[data-theme='dark']) .btnFill:hover:not(:disabled) {
+  background: var(--km-night-primary-hover);
+}
+
+:global(html[data-theme='dark']) .segGroup {
+  border-color: #1b2048;
+  background: rgba(4, 5, 15, 0.6);
+}
+
+:global(html[data-theme='dark']) .plan {
+  border-color: var(--km-night-edge);
+  background: rgba(10, 13, 38, 0.55);
+}
+
+:global(html[data-theme='dark']) .planCurrent {
+  border-color: #8b89f2;
+  box-shadow: 0 0 0 3px rgba(139, 137, 242, 0.16);
+}
+
+:global(html[data-theme='dark']) .track {
+  background: rgba(136, 146, 255, 0.12);
+}
+
+:global(html[data-theme='dark']) .dialog {
+  border: 1px solid var(--km-night-edge);
+  background: linear-gradient(180deg, #11143a, #0a0d24);
+}
+
+/* Phones. The home-look block above resets the gutters the 900px rule set, and the plan cards sit inside a card,
+   so three layers of 20–24px padding left plan text about 215px wide on a 375px screen. Last, so it wins. */
+@media (max-width: 560px) {
+  .header {
+    padding: 0 16px 0 8px;
+  }
+
+  .layout {
+    padding: 0 12px;
+  }
+
+  .main {
+    padding: 12px 0 48px;
+    gap: 12px;
+  }
+
+  .card {
+    padding: 18px 16px;
+  }
+
+  .plan {
+    padding: 16px;
+  }
+}

@@ -142,7 +142,6 @@ describe('mayKnockAgain', () => {
 describe('decideRecordingView', () => {
   const viewer: RecordingFacts = {
     level: 'PROTECTED',
-    visibility: 'PRIVATE',
     signedIn: true,
     isRecorderOrHost: false,
     attended: false,
@@ -152,8 +151,8 @@ describe('decideRecordingView', () => {
   };
   const view = (f: Partial<RecordingFacts>) => decideRecordingView({ ...viewer, ...f });
 
-  it('plays the host’s "Anyone with the link" recordings and Public meetings for everyone', () => {
-    expect(view({ visibility: 'PUBLIC', level: 'PRIVATE', signedIn: false })).toEqual({ kind: 'watch' });
+  it('allows anonymous playback only for public meetings', () => {
+    expect(view({ level: 'PRIVATE', signedIn: false })).toEqual({ kind: 'sign_in' });
     expect(view({ level: 'PUBLIC', signedIn: false })).toEqual({ kind: 'watch' });
   });
 
@@ -175,7 +174,7 @@ describe('decideRecordingView', () => {
     expect(view({ level: 'PRIVATE', isCompanyMember: true, invited: true, approved: true })).toEqual({ kind: 'refused' });
   });
 
-  it('legacy private recordings: attendees watch, others ask the host', () => {
+  it('meetings without a saved level: attendees watch, others ask the host', () => {
     expect(view({ level: null, attended: true })).toEqual({ kind: 'watch' });
     expect(view({ level: null })).toEqual({ kind: 'request' });
     expect(view({ level: null, approved: true })).toEqual({ kind: 'watch' });

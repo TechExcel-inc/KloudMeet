@@ -222,12 +222,12 @@ async function saveTranscripts(
   const source = taskId.startsWith(ASSEMBLY_TASK_PREFIX) ? 'assemblyai' : 'aliyun';
   const prefix = `${source}-${recording.id}-`;
 
-  await prisma.$transaction(async (tx) => {
+  const saved = await prisma.$transaction(async (tx) => {
     const completed = await tx.recording.updateMany({
       where: { id: recording.id, sttTaskId: taskId, sttStatus: 'ALIGNING' },
       data: { sttStatus: 'SUCCEEDED', sttError: null },
     });
-    if (!completed.count) return;
+    if (!completed.count) return false;
 
     await tx.meetingTranscript.deleteMany({
       where: { meetingId: recording.meetingId, sourceId: { startsWith: prefix } },
@@ -242,7 +242,14 @@ async function saveTranscripts(
         sourceId: `${prefix}${idx}`,
       })),
     });
+    return true;
   });
+  // Board 34 (G4): a ready transcript gets a brief Meeting Summary without anyone asking.
+  if (saved && aligned.length) scheduleSummary(recording.id);
+}
+
+function scheduleSummary(recordingId: number) {
+  void import('./autoSummary.server').then(m => m.scheduleAutomaticSummary(recordingId)).catch(() => undefined);
 }
 
 async function markFailed(recordingId: number, taskId: string, err: unknown, clearTask = false): Promise<void> {
@@ -456,9 +463,13 @@ export async function startRecordingTranscription(
 /** File-backed AI Notes always transcribes the recorded audio, including speech outside live captions. */
 export async function startAutomaticRecordingTranscription(recording: Recording): Promise<void> {
   if (recordingModeOf(recording.mode) !== 'ai_notes') {
-    if (!recording.syncTranscript) return;
     const captionLines = await prisma.meetingTranscript.count({ where: recordingTranscriptWhere(recording) });
-    if (captionLines > 0) return;
+    // Live captions are already the transcript: summarise them now (board 34, G4).
+    if (captionLines > 0) {
+      scheduleSummary(recording.id);
+      return;
+    }
+    if (!recording.syncTranscript) return;
   }
   await startRecordingTranscription(recording);
 }

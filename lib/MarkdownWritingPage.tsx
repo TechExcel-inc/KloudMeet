@@ -297,6 +297,7 @@ export function MarkdownWritingPage({ languagePicker, recordingKey, writing, pre
     requestAI: !marks ? () => {setMarksState('generating'); setWantMarks(n => n+1)} : undefined,
     busy: marksState === 'generating',
     origin,
+    totalSeconds: lengths.reduce((sum, length) => sum + length, 0),
   });
   const shown = shot ? replayPlan(plan, drawing) : null;
   const penClock = useMemo(() => current && clip ? {
@@ -449,6 +450,7 @@ export function MarkdownWritingPage({ languagePicker, recordingKey, writing, pre
           <span>{label}</span>
         </button>
         <span className={s.docPlayTime}>{clock(elapsed)} / {clock(total)}</span>
+        {drawing.enter}
       </>}
       {languagePicker}
       {onEdit && <button type="button" className={s.iconBtn + ' ' + s.docPlayEdit} disabled={regenerating} title={t('replay.write.editTitle')}
@@ -492,7 +494,7 @@ export function MarkdownWritingPage({ languagePicker, recordingKey, writing, pre
       <h1>{title}</h1>
       {kind && <p className={s.muted}>{kind}</p>}
       {doc.description && <p className={s.muted}>{doc.description}</p>}
-      <WritingDocumentView doc={doc} images="full" cue={cue} marks={shown && shot ? new Map([[shot.key,shown]]) : undefined}
+      <WritingDocumentView recordingKey={recordingKey} doc={doc} images="full" cue={cue} marks={shown && shot ? new Map([[shot.key,shown]]) : undefined}
         drawing={drawing} penClock={penClock} onDecoded={url => setDecoded(prev => new Set(prev).add(url))}
         paused={!playing || loading} onPlaySection={index => {
         const position = queue.findIndex(section => section.index === index);

@@ -1,20 +1,50 @@
 /* The stage of an AI Notes Only replay (lib/NotesReplayStage.tsx).
-   Always dark, like the page's video stage. Everything is sized from the stage itself (--u is
+   Follows the page theme: a near-white stage by day, deep navy by night (no glow). Everything is sized from the stage itself (--u is
    about 1% of its width, less when the stage is short), so it reads the same at any size. */
 
 .stage {
-  --nrs-bg: #0b0d12;
-  --nrs-text: #f2f3f7;
-  --nrs-soft: #c4c7d0;
-  --nrs-muted: #8f95a3;
-  --nrs-faint: rgba(255, 255, 255, 0.34);
-  --nrs-line: rgba(255, 255, 255, 0.09);
-  --nrs-chip: rgba(255, 255, 255, 0.07);
-  --nrs-chip-hover: rgba(255, 255, 255, 0.13);
+  --nrs-bg: #090c20;
+  --nrs-text: #eef0fb;
+  --nrs-soft: #c3c7dc;
+  --nrs-muted: #8d93b3;
+  --nrs-faint: rgba(238, 240, 251, 0.34);
+  --nrs-line: rgba(136, 146, 255, 0.13);
+  --nrs-chip: rgba(255, 255, 255, 0.06);
+  --nrs-chip-hover: rgba(255, 255, 255, 0.11);
+  --nrs-chip-edge: rgba(136, 146, 255, 0.16);
   --nrs-accent: #8B89F2;
-  --nrs-accent-soft: #c9c8ff;
+  --nrs-accent-soft: #b4b2ff;
   --nrs-accent-wash: rgba(139, 137, 242, 0.16);
+  --nrs-accent-wash-strong: rgba(139, 137, 242, 0.28);
+  --nrs-solid: #6461df;
+  --nrs-solid-hover: #716ee6;
+  --nrs-solid-text: #fff;
+  --nrs-solid-shadow: 0 6px 18px rgba(100, 97, 223, 0.32);
+  --nrs-track: rgba(255, 255, 255, 0.14);
+  --nrs-track-hover: rgba(255, 255, 255, 0.26);
+  --nrs-fill: rgba(238, 240, 251, 0.72);
+  --nrs-fill-now: #b4b2ff;
+  --nrs-seg-on: #6461df;
+  --nrs-seg-on-text: #fff;
+  --nrs-hero: linear-gradient(180deg, #ffffff 30%, #c9c8ff);
+  --nrs-key: linear-gradient(95deg, #ffffff 40%, #b9b7ff);
+  --nrs-quote: linear-gradient(160deg, rgba(139, 137, 242, 0.16), rgba(255, 255, 255, 0.03) 70%);
+  --nrs-quote-edge: rgba(180, 178, 255, 0.16);
+  --nrs-bar: rgba(6, 8, 25, 0.62);
+  --nrs-menu: #141836;
+  --nrs-menu-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --nrs-overlay: rgba(9, 12, 32, 0.6);
+  --nrs-overlay-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  --nrs-card: #12163a;
+  --nrs-card-top: linear-gradient(150deg, #22265a, #12163a 75%);
+  --nrs-card-shadow: inset 0 0 0 1px rgba(180, 178, 255, 0.2), 0 10px 26px rgba(0, 0, 0, 0.4);
+  --nrs-shimmer: rgba(180, 178, 255, 0.75);
+  --nrs-shimmer-dim: rgba(180, 178, 255, 0.2);
   --nrs-good: #6dd58c;
+  --nrs-good-wash: rgba(109, 213, 140, 0.16);
+  --nrs-warn: #ffd59a;
+  --nrs-warn-wash: rgba(255, 190, 90, 0.13);
+  --nrs-edge: transparent;
   --nrs-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
   position: relative;
@@ -33,27 +63,69 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Day: the stage is a quiet near-white card, like the rest of the page */
+:global(html:not([data-theme='dark'])) .stage {
+  --nrs-bg: #fbfbfe;
+  --nrs-text: #1b1d3a;
+  --nrs-soft: #41455f;
+  --nrs-muted: #6b7088;
+  --nrs-faint: rgba(27, 29, 58, 0.32);
+  --nrs-line: #e7e8f1;
+  --nrs-chip: #f1f1f8;
+  --nrs-chip-hover: #e9e9f5;
+  --nrs-chip-edge: #e3e4ef;
+  --nrs-accent: #5552d9;
+  --nrs-accent-soft: #5552d9;
+  --nrs-accent-wash: #eeedff;
+  --nrs-accent-wash-strong: #e2e1ff;
+  --nrs-solid: #5552d9;
+  --nrs-solid-hover: #4744cc;
+  --nrs-solid-text: #fff;
+  --nrs-solid-shadow: 0 6px 16px rgba(85, 82, 217, 0.22);
+  --nrs-track: #e6e6f0;
+  --nrs-track-hover: #d6d6e6;
+  --nrs-fill: #a9a7ee;
+  --nrs-fill-now: #5552d9;
+  --nrs-seg-on: #fff;
+  --nrs-seg-on-text: #5552d9;
+  --nrs-hero: linear-gradient(180deg, #1b1d3a, #1b1d3a);
+  --nrs-key: linear-gradient(95deg, #5552d9, #5552d9);
+  --nrs-quote: #f4f4fc;
+  --nrs-quote-edge: #e6e5f7;
+  --nrs-bar: rgba(255, 255, 255, 0.92);
+  --nrs-menu: #fff;
+  --nrs-menu-shadow: 0 12px 32px rgba(27, 29, 58, 0.14);
+  --nrs-overlay: rgba(255, 255, 255, 0.86);
+  --nrs-overlay-shadow: 0 8px 24px rgba(27, 29, 58, 0.14);
+  --nrs-card: #fff;
+  --nrs-card-top: linear-gradient(150deg, #f1f0ff, #fff 75%);
+  --nrs-card-shadow: inset 0 0 0 1px #e3e2f7, 0 10px 26px rgba(27, 29, 58, 0.1);
+  --nrs-shimmer: rgba(85, 82, 217, 0.55);
+  --nrs-shimmer-dim: rgba(85, 82, 217, 0.14);
+  --nrs-good: #1f9d55;
+  --nrs-good-wash: #e5f6ec;
+  --nrs-warn: #9a5b00;
+  --nrs-warn-wash: #fff2dc;
+  --nrs-edge: #e7e8f1;
+  -webkit-font-smoothing: auto;
+}
+
+/* A hairline edge on the light stage (drawn above the content, never clipped by it) */
+.stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--nrs-edge);
+  pointer-events: none;
+}
+
 .stage,
 .stage *,
 .stage *::before,
 .stage *::after {
   box-sizing: border-box;
-}
-
-.glow {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background:
-    radial-gradient(70% 90% at 8% -10%, rgba(139, 137, 242, 0.26), transparent 62%),
-    radial-gradient(60% 80% at 104% 108%, rgba(77, 108, 245, 0.2), transparent 60%),
-    linear-gradient(180deg, #10121a, #0b0d12 55%);
-}
-
-.stage[data-mode='timeline'] .glow {
-  background:
-    radial-gradient(60% 70% at 50% -20%, rgba(139, 137, 242, 0.14), transparent 65%),
-    linear-gradient(180deg, #0f1117, #0b0d12 60%);
 }
 
 .view {
@@ -68,7 +140,7 @@
 }
 
 .view:focus-visible {
-  box-shadow: inset 0 0 0 2px rgba(139, 137, 242, 0.7);
+  box-shadow: inset 0 0 0 2px var(--nrs-accent);
 }
 
 .stage :where(button) {
@@ -118,7 +190,7 @@
   display: block;
   height: 3px;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.16);
+  background: var(--nrs-track);
   overflow: hidden;
   transition: height 0.15s var(--nrs-ease), background 0.15s;
 }
@@ -126,18 +198,18 @@
 button.storySeg:hover .storyTrack {
   height: 5px;
   margin: -1px 0;
-  background: rgba(255, 255, 255, 0.28);
+  background: var(--nrs-track-hover);
 }
 
 .storyFill {
   display: block;
   height: 100%;
   border-radius: 3px;
-  background: rgba(255, 255, 255, 0.82);
+  background: var(--nrs-fill);
 }
 
 .storyFillNow {
-  background: linear-gradient(90deg, #a5a3ff, #ffffff);
+  background: var(--nrs-fill-now);
   transition: width 0.09s linear;
 }
 
@@ -197,9 +269,9 @@ button.storySeg:hover .storyTrack {
   display: inline-flex;
   padding: 3px;
   gap: 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 0 0 1px var(--nrs-line);
+  border-radius: 10px;
+  background: var(--nrs-chip);
+  box-shadow: inset 0 0 0 1px var(--nrs-chip-edge);
 }
 
 .segment {
@@ -208,7 +280,7 @@ button.storySeg:hover .storyTrack {
   gap: 5px;
   height: 26px;
   padding: 0 11px;
-  border-radius: 999px;
+  border-radius: 7px;
   font-size: 12px;
   font-weight: 600;
   color: var(--nrs-muted);
@@ -222,8 +294,9 @@ button.storySeg:hover .storyTrack {
 
 .segmentOn,
 .segmentOn:hover {
-  background: rgba(255, 255, 255, 0.92);
-  color: #14151c;
+  background: var(--nrs-seg-on);
+  color: var(--nrs-seg-on-text);
+  box-shadow: 0 1px 2px rgba(20, 22, 60, 0.12);
 }
 
 .segmentDetail {
@@ -258,15 +331,17 @@ button.storySeg:hover .storyTrack {
   padding: 0 0 0 4px;
   border: 0;
   border-radius: 50%;
-  background: rgba(11, 13, 18, 0.55);
-  color: #fff;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+  background: var(--nrs-overlay);
+  color: var(--nrs-text);
+  box-shadow: var(--nrs-overlay-shadow);
+  backdrop-filter: blur(8px);
   cursor: pointer;
   transform: translate(-50%, -50%);
 }
 
 .centerPlay:hover {
-  background: rgba(85, 82, 217, 0.92);
+  background: var(--nrs-solid);
+  color: var(--nrs-solid-text);
 }
 
 @keyframes nrsSlideIn {
@@ -399,7 +474,7 @@ button.storySeg:hover .storyTrack {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
-  background: linear-gradient(180deg, #ffffff 30%, #c9c8ff);
+  background: var(--nrs-hero);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -424,13 +499,13 @@ button.storySeg:hover .storyTrack {
   gap: 14px;
   padding: 7px 26px 7px 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: var(--nrs-chip);
+  box-shadow: inset 0 0 0 1px var(--nrs-chip-edge);
   transition: background 0.2s, transform 0.2s var(--nrs-ease);
 }
 
 .bigPlay:hover {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--nrs-chip-hover);
   transform: scale(1.03);
 }
 
@@ -440,9 +515,9 @@ button.storySeg:hover .storyTrack {
   width: clamp(48px, calc(var(--u) * 6.4), 68px);
   height: clamp(48px, calc(var(--u) * 6.4), 68px);
   border-radius: 50%;
-  background: linear-gradient(135deg, #9D9BF5, #5e6cf5);
-  color: #fff;
-  box-shadow: 0 8px 28px rgba(85, 82, 217, 0.55);
+  background: var(--nrs-solid);
+  color: var(--nrs-solid-text);
+  box-shadow: var(--nrs-solid-shadow);
   padding-left: 3px;
 }
 
@@ -542,7 +617,7 @@ button.storySeg:hover .storyTrack {
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+  scrollbar-color: var(--nrs-track-hover) transparent;
   font-size: clamp(13px, calc(var(--u) * 1.85), 22px);
 }
 
@@ -617,7 +692,7 @@ button.storySeg:hover .storyTrack {
   height: 1.5em;
   margin-top: -0.06em;
   border-radius: 50%;
-  background: rgba(109, 213, 140, 0.16);
+  background: var(--nrs-good-wash);
   color: var(--nrs-good);
 }
 
@@ -672,8 +747,8 @@ button.storySeg:hover .storyTrack {
   max-width: 11em;
   padding: 0.28em 0.7em;
   border-radius: 999px;
-  background: rgba(255, 190, 90, 0.13);
-  color: #ffd59a;
+  background: var(--nrs-warn-wash);
+  color: var(--nrs-warn);
   font-size: 0.74em;
   font-weight: 600;
   white-space: nowrap;
@@ -765,7 +840,7 @@ button.storySeg:hover .storyTrack {
 }
 
 .headlineKey {
-  background: linear-gradient(95deg, #ffffff 40%, #b9b7ff);
+  background: var(--nrs-key);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -812,8 +887,8 @@ button.storySeg:hover .storyTrack {
   gap: calc(var(--u) * 1.2);
   padding: calc(var(--u) * 2.2) calc(var(--u) * 2.4);
   border-radius: 18px;
-  background: linear-gradient(160deg, rgba(139, 137, 242, 0.2), rgba(255, 255, 255, 0.04) 70%);
-  box-shadow: inset 0 0 0 1px rgba(201, 200, 255, 0.16);
+  background: var(--nrs-quote);
+  box-shadow: inset 0 0 0 1px var(--nrs-quote-edge);
 }
 
 .quoteMark {
@@ -903,12 +978,13 @@ button.storySeg:hover .storyTrack {
 }
 
 .primaryBtn {
-  background: linear-gradient(135deg, #9D9BF5, #5e6cf5);
-  color: #fff;
-  box-shadow: 0 6px 20px rgba(85, 82, 217, 0.4);
+  background: var(--nrs-solid);
+  color: var(--nrs-solid-text);
+  box-shadow: var(--nrs-solid-shadow);
 }
 
 .primaryBtn:hover:not(:disabled) {
+  background: var(--nrs-solid-hover);
   transform: translateY(-1px);
 }
 
@@ -917,12 +993,12 @@ button.storySeg:hover .storyTrack {
 }
 
 .ghostBtn {
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  background: var(--nrs-chip);
+  box-shadow: inset 0 0 0 1px var(--nrs-chip-edge);
 }
 
 .ghostBtn:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: var(--nrs-chip-hover);
 }
 
 /* ── The presenter's line ──────────────────────────────────────────────────── */
@@ -967,7 +1043,7 @@ button.storySeg:hover .storyTrack {
   gap: 4px;
   padding: 6px 10px 8px;
   border-top: 1px solid var(--nrs-line);
-  background: rgba(8, 9, 13, 0.55);
+  background: var(--nrs-bar);
   backdrop-filter: blur(10px);
 }
 
@@ -977,7 +1053,7 @@ button.storySeg:hover .storyTrack {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 50%;
+  border-radius: 9px;
   color: var(--nrs-soft);
   transition: background 0.15s, color 0.15s;
 }
@@ -997,13 +1073,17 @@ button.storySeg:hover .storyTrack {
 }
 
 .playBtn {
-  background: rgba(255, 255, 255, 0.94);
-  color: #14151c;
+  width: 38px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--nrs-solid);
+  color: var(--nrs-solid-text);
+  box-shadow: var(--nrs-solid-shadow);
 }
 
 .playBtn:hover:not(:disabled) {
-  background: #fff;
-  color: #14151c;
+  background: var(--nrs-solid-hover);
+  color: var(--nrs-solid-text);
 }
 
 .time {
@@ -1032,7 +1112,7 @@ button.storySeg:hover .storyTrack {
   min-width: 46px;
   height: 30px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: 8px;
   font-size: 12.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -1051,6 +1131,38 @@ button.storySeg:hover .storyTrack {
   flex: none;
 }
 
+/* The page's player buttons, after a thin divider, styled like the bar's own */
+.hostControls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding-left: 6px;
+  border-left: 1px solid var(--nrs-line);
+}
+
+.stage .hostControls > button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--nrs-soft);
+  transition: background 0.15s, color 0.15s;
+}
+
+.stage .hostControls > button:hover {
+  background: var(--nrs-chip-hover);
+  color: var(--nrs-text);
+}
+
+.stage .hostControls > button[aria-pressed='true'] {
+  background: var(--nrs-accent-wash);
+  color: var(--nrs-accent-soft);
+}
+
 .menu {
   position: absolute;
   right: 0;
@@ -1060,8 +1172,8 @@ button.storySeg:hover .storyTrack {
   max-width: min(300px, 80cqw);
   padding: 6px;
   border-radius: 12px;
-  background: #23252d;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), inset 0 0 0 1px var(--nrs-line);
+  background: var(--nrs-menu);
+  box-shadow: var(--nrs-menu-shadow), inset 0 0 0 1px var(--nrs-line);
   animation: nrsRise 0.18s var(--nrs-ease) both;
 }
 
@@ -1095,7 +1207,7 @@ button.storySeg:hover .storyTrack {
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.28);
+  border: 2px solid var(--nrs-track-hover);
   border-top-color: currentColor;
   animation: nrsSpin 0.8s linear infinite;
 }
@@ -1126,8 +1238,8 @@ button.storySeg:hover .storyTrack {
 }
 
 .stateIconWarn {
-  background: rgba(255, 190, 90, 0.13);
-  color: #ffd59a;
+  background: var(--nrs-warn-wash);
+  color: var(--nrs-warn);
 }
 
 .stateTitle {
@@ -1159,8 +1271,8 @@ button.storySeg:hover .storyTrack {
   position: absolute;
   inset: 0;
   border-radius: 10px;
-  background: #1b1d27;
-  box-shadow: inset 0 0 0 1px rgba(201, 200, 255, 0.22), 0 10px 26px rgba(0, 0, 0, 0.4);
+  background: var(--nrs-card);
+  box-shadow: var(--nrs-card-shadow);
   animation: nrsDeck 3.6s var(--nrs-ease) infinite;
 }
 
@@ -1172,14 +1284,14 @@ button.storySeg:hover .storyTrack {
   justify-content: center;
   gap: 11%;
   padding: 0 14%;
-  background: linear-gradient(150deg, #2a2a4d, #1b1d27 75%);
+  background: var(--nrs-card-top);
 }
 
 .deckCard i {
   display: block;
   height: 9%;
   border-radius: 99px;
-  background: linear-gradient(90deg, rgba(201, 200, 255, 0.2), rgba(201, 200, 255, 0.75), rgba(201, 200, 255, 0.2));
+  background: linear-gradient(90deg, var(--nrs-shimmer-dim), var(--nrs-shimmer), var(--nrs-shimmer-dim));
   background-size: 220% 100%;
   animation: nrsShimmer 1.8s linear infinite;
 }
@@ -1241,11 +1353,11 @@ button.storySeg:hover .storyTrack {
 }
 
 .capPrev {
-  color: rgba(255, 255, 255, 0.42);
+  color: var(--nrs-muted);
 }
 
 .capNext {
-  color: rgba(255, 255, 255, 0.24);
+  color: var(--nrs-faint);
 }
 
 .capPrevName {
@@ -1373,7 +1485,7 @@ button.storySeg:hover .storyTrack {
 }
 
 .backBtn:hover {
-  background: rgba(139, 137, 242, 0.28);
+  background: var(--nrs-accent-wash-strong);
 }
 
 /* ── Sizes ─────────────────────────────────────────────────────────────────── */
@@ -1472,11 +1584,26 @@ button.storySeg:hover .storyTrack {
   .segment {
     padding: 0 9px;
   }
+
+  .playBtn,
+  .stage .hostControls > button {
+    width: 32px;
+    height: 32px;
+  }
 }
 
 @container nrs (max-width: 540px) {
   .modeSwitch .segment svg {
     display: none;
+  }
+
+  .lengthSwitch .segmentDetail {
+    display: none;
+  }
+
+  .hostControls {
+    margin-left: 0;
+    padding-left: 2px;
   }
 }
 

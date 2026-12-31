@@ -1,6 +1,6 @@
 import { authFetch } from '@/lib/kloudSession';
 
-export type NarrationClip = { url: string; seconds: number; pauses?: number[] };
+export type NarrationClip = { url: string; seconds: number; pauses?: number[]; /** The narrator's talking video (board 28), when lip sync made one */ face?: string };
 export type NarrationError = 'signIn' | 'generation' | 'playback';
 
 /** The reason to show for a failed narration request. */

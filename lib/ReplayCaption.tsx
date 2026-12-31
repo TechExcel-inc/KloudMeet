@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { captionAt, timedLines, type CaptionLine } from '@/lib/notesReplay/captions';
+import { captionAt, timedLines, withoutLeadingName, type CaptionLine } from '@/lib/notesReplay/captions';
 import styles from '@/styles/Replay.module.css';
 
 export interface ReplayCaptionProps {
@@ -85,7 +85,7 @@ export function ReplayCaption({ lines, time, lift = false, open }: ReplayCaption
       >
         <p className={styles.cueLine}>
           {name && <span className={styles.cueWho}>{name}</span>}
-          <span className={styles.cueText}>{line.content}</span>
+          <span className={styles.cueText}>{name ? withoutLeadingName(line.content, [name]) : line.content}</span>
         </p>
       </div>
     </div>

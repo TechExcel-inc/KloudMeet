@@ -143,3 +143,11 @@
   outline: none;
   box-shadow: var(--km-focus-ring, 0 0 0 3px rgba(85, 82, 217, 0.4));
 }
+
+/* The 404 page's way out: the reload button's look on a link. */
+.homeLink {
+  composes: reload;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}

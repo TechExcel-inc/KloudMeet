@@ -22,6 +22,8 @@
 const LOCAL_API_PREFIXES = [
   // PeerTime LiveDoc BFF — remote SkyMeet often cannot reach wss/api.peertime.cn
   'livedoc',
+  // Company avatar storage runs locally, membership is verified by the configured API.
+  'account/company/avatars',
   // SSO validates kloud.cn cookie via PeerTime UserProfile API
   'auth/sso',
   // Caption region + Bailian ticket must run locally (client IP + DASHSCOPE_API_KEY)

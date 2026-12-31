@@ -1,0 +1,321 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import sharp from 'sharp';
+import { NextRequest, NextResponse } from 'next/server';
+import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
+import { canUseWritingPortrait, portraitVideoRef, writingPortraitUrl } from './writingPortrait.server';
+import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
+import {
+  companyAvatarEndpoint,
+  replayAvatarLibrary,
+  portraitMaxSide,
+  portraitSizeError,
+  shrinkSize,
+  validPortraitDimensions,
+} from './portraits';
+
+const { send, session } = vi.hoisted(() => ({ send: vi.fn(), session: vi.fn() }));
+const admins = vi.hoisted(() => vi.fn());
+const companies = vi.hoisted(() => vi.fn());
+const editor = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/recordingShare', () => ({ loadWritingEditor: editor, isRecordingResponse: (v: unknown) => v instanceof NextResponse }));
+vi.mock('@/lib/db', () => ({ prisma: { accountOwnerAndAdmin: { findMany: admins }, kloudMeetAccount: { findMany: companies } } }));
+vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
+vi.mock('@/lib/apiAuth', () => ({
+  requireSession: session,
+  isAuthError: (v: unknown) => v instanceof NextResponse,
+}));
+vi.mock('@aws-sdk/s3-request-presigner', () => ({
+  getSignedUrl: async (_: unknown, command: { input: { Key: string } }) =>
+    'https://store.test/' + command.input.Key,
+}));
+
+const url = 'https://meet.test/api/account/portraits?accountId=42';
+function upload(bytes: Buffer, type = 'image/png') {
+  const body = new FormData();
+  body.set('file', new Blob([new Uint8Array(bytes)], { type }), 'test.' + type.split('/')[1]);
+  body.set('name', ' 林老师 ');
+  return POST(new NextRequest(url, { method: 'POST', body }));
+}
+
+function png(width = 600) {
+  return sharp({ create: { width, height: 800, channels: 3, background: 'white' } })
+    .png()
+    .toBuffer();
+}
+
+describe('portrait library', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', '');
+    admins.mockReset().mockResolvedValue([]);
+    companies.mockReset().mockResolvedValue([{ id: 42, accountName: 'Example' }]);
+    session.mockReset().mockResolvedValue({ id: 7 });
+    send.mockReset().mockResolvedValue({});
+  });
+
+  it('keeps the verified company when its library is empty in proxy mode', async () => {
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', 'https://api.test');
+    const remote = vi.fn().mockImplementation(async () => Response.json({ companies: [{ id: 42, name: 'Example' }] }));
+    vi.stubGlobal('fetch', remote);
+    const headers = { Authorization: 'Bearer test' };
+    const response = await GET(new NextRequest(url + '&library=1', { headers }));
+    expect(remote).toHaveBeenCalledWith('https://api.test/api/account/company/backgrounds',
+      expect.objectContaining({ headers: { authorization: 'Bearer test' } }));
+    expect(await response.json()).toEqual([{ id: 42, name: 'Example', items: [] }]);
+    expect(session).not.toHaveBeenCalled();
+    expect((await DELETE(new NextRequest(url.replace('42', '43'), { headers, method: 'DELETE' }))).status).toBe(403);
+  });
+
+  it('loads ordinary members from the remote teams endpoint when backgrounds are admin-only', async () => {
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', 'https://api.test');
+    const remote = vi.fn().mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockResolvedValueOnce(Response.json({ teams: [{ id: 42, name: 'Example', role: 'MEMBER' }] }));
+    vi.stubGlobal('fetch', remote);
+    const response = await GET(new NextRequest(url + '&library=1', { headers: { Authorization: 'Bearer test' } }));
+    expect(await response.json()).toEqual([{ id: 42, name: 'Example', items: [] }]);
+    expect(remote.mock.calls[1][0]).toBe('https://api.test/api/account/teams');
+  });
+
+  it('selects the replay meeting company even when p4 is first in the remote list', async () => {
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', 'https://api.test');
+    const remote = vi.fn()
+      .mockResolvedValueOnce(Response.json({ recording: { canEditWriting: true }, meeting: { id: 15, roomName: 'demo' } }))
+      .mockResolvedValueOnce(Response.json({ id: 15, accountId: 2 }))
+      .mockResolvedValueOnce(Response.json({ teams: [{ id: 4, name: 'p4' }, { id: 2, name: 'p2' }] }));
+    vi.stubGlobal('fetch', remote);
+    const request = new NextRequest('https://meet.test' + companyAvatarEndpoint + '?recording=abc&library=1&accountId=4', {
+      headers: { Authorization: 'Bearer test' },
+    });
+    const result = await GET(request);
+    expect(replayAvatarLibrary(await result.json())).toEqual({ id: 2, name: 'p2', items: [] });
+    expect(remote.mock.calls.map(call => call[0])).toEqual([
+      'https://api.test/api/recordings/abc/summary',
+      'https://api.test/api/meetings/demo',
+      'https://api.test/api/account/teams?team=2',
+    ]);
+    expect(send.mock.calls[0][0].input.Prefix).toBe('portraits/company/2/');
+  });
+
+  it('rejects an unfiltered replay response and never uses a newer meeting in a reused room', async () => {
+    expect(() => replayAvatarLibrary([{ id: 4, name: 'p4', items: [] }, { id: 2, name: 'p2', items: [] }])).toThrow();
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', 'https://api.test');
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ recording: { canEditWriting: true }, meeting: { id: 15, roomName: 'demo' } }))
+      .mockResolvedValueOnce(Response.json({ id: 16, accountId: 4 })));
+    const request = new NextRequest(url + '&recording=abc&library=1', { headers: { Authorization: 'Bearer test' } });
+    expect(await (await GET(request)).json()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('denies cross-company edits even if the editor belongs to both companies', async () => {
+    vi.stubEnv('NEXT_PUBLIC_REMOTE_API', 'https://api.test');
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ recording: { canEditWriting: true }, meeting: { id: 15, accountId: 2 } }))
+      .mockResolvedValueOnce(Response.json({ teams: [{ id: 42, name: 'Other' }, { id: 2, name: 'Meeting' }] })));
+    const response = await DELETE(new NextRequest(url + '&recording=abc', {
+      method: 'DELETE', headers: { Authorization: 'Bearer test' },
+    }));
+    expect(response.status).toBe(403);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('requires a session before using storage', async () => {
+    session.mockResolvedValue(new NextResponse(null, { status: 401 }));
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      expect((await GET(new NextRequest(url, { method }))).status).toBe(401);
+    }
+    expect(companies).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('preserves framing, saves JPEG, and lists the named photo in the shared company library', async () => {
+    const response = await upload(await png());
+    expect(response.status).toBe(201);
+    const item = await response.json();
+    expect(item.name).toBe('林老师');
+    const put = send.mock.calls[1][0];
+    expect(put).toBeInstanceOf(PutObjectCommand);
+    expect(put.input.Key).toBe('portraits/company/42/' + item.id);
+    expect(put.input.ACL).toBeUndefined();
+    expect(await sharp(put.input.Body).metadata()).toMatchObject({
+      width: 600,
+      height: 800,
+      format: 'jpeg',
+    });
+    send.mockResolvedValueOnce({ Contents: [{ Key: put.input.Key }] });
+    expect(await (await GET(new NextRequest(url))).json()).toEqual([item]);
+    const ref = item.id.split('_')[0];
+    send.mockResolvedValue({ Contents: [{ Key: put.input.Key }] });
+    expect(await canUseWritingPortrait(7, 100, ref)).toBe(true);
+    expect(await canUseWritingPortrait(8, 100, ref)).toBe(true);
+    expect(await writingPortraitUrl(ref, [])).toBe(item.url);
+    companies.mockResolvedValueOnce([{ id: 99, accountName: 'Other' }]);
+    expect(await canUseWritingPortrait(9, 100, ref)).toBe(false);
+    expect(await canUseWritingPortrait(7, 100, item.url)).toBe(false);
+    session.mockResolvedValue({ id: 8 });
+    await DELETE(new NextRequest(url + '&id=' + item.id, { method: 'DELETE' }));
+    const del = send.mock.calls[send.mock.calls.length - 1][0];
+    expect(del).toBeInstanceOf(DeleteObjectCommand);
+    expect(del.input.Key).toBe('portraits/company/42/' + item.id);
+  });
+
+  it('blocks writes to another company and keeps personal portraits out of new selections', async () => {
+    companies.mockResolvedValue([{ id: 99, accountName: 'Other' }]);
+    for (const method of ['POST', 'PATCH', 'DELETE']) {
+      expect((await POST(new NextRequest(url, { method }))).status).toBe(403);
+    }
+    const legacy = '1700000000000-11111111-1111-1111-1111-111111111111';
+    expect(await canUseWritingPortrait(7, 100, legacy)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    const Key = 'portraits/7/' + legacy + '_YQ.jpg';
+    send.mockResolvedValue({ Contents: [{ Key }] });
+    expect(await writingPortraitUrl(legacy, [7])).toBe('https://store.test/' + Key);
+  });
+
+  it('uses the Camera backgrounds company order and loads only the selected library', async () => {
+    admins.mockResolvedValue([4, 3, 2, 1].map(id => ({ account: { id, accountName: 'p' + id } })));
+    const base = url.split('?')[0] + '?library=1';
+    const groups = await (await GET(new NextRequest(base))).json();
+    expect(groups.map((g: { name: string }) => g.name)).toEqual(['p4', 'p3', 'p2', 'p1']);
+    expect(companies).not.toHaveBeenCalled();
+    send.mockClear();
+    expect(await (await GET(new NextRequest(base + '&accountId=2'))).json())
+      .toEqual([{ id: 2, name: 'p2', items: [] }]);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][0].input.Prefix).toBe('portraits/company/2/');
+  });
+
+  it('groups avatars by company and rejects edits with mismatched company IDs', async () => {
+    const item = await (await upload(await png())).json();
+    companies.mockResolvedValue([{ id: 42, accountName: 'A' }, { id: 43, accountName: 'B' }]);
+    send.mockResolvedValue({ Contents: [{ Key: 'portraits/company/42/' + item.id }] });
+    const response = await GET(new NextRequest(url.split('?')[0] + '?library=1'));
+    expect(await response.json()).toEqual([
+      { id: 42, name: 'A', items: [item] },
+      { id: 43, name: 'B', items: [] },
+    ]);
+    const other = url.replace('42', '43') + '&id=' + item.id;
+    expect((await DELETE(new NextRequest(other, { method: 'DELETE' }))).status).toBe(400);
+  });
+
+  it('shows an empty library without falling back to personal storage for unaffiliated users', async () => {
+    companies.mockResolvedValue([]);
+    expect(await (await GET(new NextRequest(url + '&library=1'))).json()).toEqual([]);
+    expect((await upload(await png())).status).toBe(403);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('scopes replay browsing and selection to the recording meeting, ignoring a supplied account', async () => {
+    const item = await (await upload(await png())).json();
+    editor.mockResolvedValue({ recording: { meetingId: 101 } });
+    companies.mockResolvedValue([{ id: 43, accountName: 'Meeting team' }]);
+    const request = new NextRequest(url + '&library=1&recording=abc');
+    const response = await GET(request);
+    expect(editor).toHaveBeenCalledWith(request, 'abc');
+    expect(companies.mock.lastCall?.[0].where).toMatchObject({
+      meetings: { some: { id: 101 } },
+      OR: expect.any(Array),
+    });
+    expect(await response.json()).toEqual([{ id: 43, name: 'Meeting team', items: [] }]);
+    expect(send.mock.lastCall?.[0].input.Prefix).toBe('portraits/company/43/');
+    expect(await canUseWritingPortrait(7, 101, item.id.split('_')[0])).toBe(false);
+    expect(companies.mock.lastCall?.[0].where.meetings.some.id).toBe(101);
+    expect((await DELETE(new NextRequest(url + '&recording=abc&id=' + item.id, { method: 'DELETE' }))).status).toBe(403);
+  });
+
+  it('does not fall back to other companies for an unlinked or inaccessible meeting', async () => {
+    editor.mockResolvedValueOnce(new NextResponse(null, { status: 403 }));
+    const request = new NextRequest(url + '&library=1&recording=abc');
+    expect((await GET(request)).status).toBe(403);
+    expect(companies).not.toHaveBeenCalled();
+    editor.mockResolvedValueOnce({ recording: { meetingId: 102 } });
+    companies.mockResolvedValue([]);
+    expect(await (await GET(request)).json()).toEqual([]);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('crops only the selected portrait and keeps the writing reference', async () => {
+    const item = await (await upload(await png())).json();
+    const Key = 'portraits/company/42/' + item.id;
+    const original = send.mock.calls[1][0].input.Body;
+    const crop = (left: number) =>
+      PATCH(
+        new NextRequest(url, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            id: item.id,
+            crop: { left, top: 25, width: 320, height: 400 },
+          }),
+        }),
+      );
+    expect((await crop(10)).status).toBe(400);
+    send.mockResolvedValue({
+      Contents: [{ Key }],
+      Body: { transformToByteArray: async () => original },
+      ETag: 'original',
+    });
+    expect((await crop(281)).status).toBe(400);
+    expect((await crop(-1)).status).toBe(400);
+    expect((await crop(1.2)).status).toBe(400);
+    expect(await (await crop(10)).json()).toEqual(item);
+    const writes = send.mock.calls.filter(([command]) => command instanceof PutObjectCommand);
+    expect(writes).toHaveLength(2);
+    const put = writes[1][0].input;
+    expect(put).toMatchObject({ Key, IfMatch: 'original', Metadata: { crop: expect.any(String) } });
+    const ref = item.id.split('_')[0];
+    expect(await portraitVideoRef(ref)).toBe(ref);
+    send.mockResolvedValue({ Contents: [{ Key }], Metadata: put.Metadata });
+    expect(await portraitVideoRef(ref)).toBe(ref + ':' + put.Metadata.crop);
+    expect(await sharp(put.Body).metadata()).toMatchObject({ width: 320, height: 400 });
+  });
+
+  it('rejects path injection without accessing storage', async () => {
+    expect(
+      (await DELETE(new NextRequest(url + '&id=../7/file', { method: 'DELETE' }))).status,
+    ).toBe(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('accepts a WebP at the official example size and keeps its framing', async () => {
+    const bytes = await sharp({
+      create: { width: 1344, height: 768, channels: 3, background: 'white' },
+    })
+      .webp()
+      .toBuffer();
+    expect((await upload(bytes, 'image/webp')).status).toBe(201);
+    expect(await sharp(send.mock.calls[1][0].input.Body).metadata()).toMatchObject({
+      width: 1344,
+      height: 768,
+      format: 'jpeg',
+    });
+  });
+
+  it('scales down large images without cropping', async () => {
+    expect((await upload(await png(8192))).status).toBe(201);
+    expect(await sharp(send.mock.calls[1][0].input.Body).metadata()).toMatchObject({
+      width: 4096,
+      height: 400,
+    });
+  });
+
+  it('rejects bad files independently and still stores a valid photo', async () => {
+    expect(await (await upload(Buffer.from('bad'))).json()).toEqual({ error: 'format' });
+    expect(await (await upload(await png(255))).json()).toEqual({ error: 'dimensions' });
+    expect(send.mock.calls.every(([cmd]) => cmd instanceof ListObjectsV2Command)).toBe(true);
+    expect((await upload(await png(256))).status).toBe(201);
+    expect(validPortraitDimensions(6144, 8192)).toBe(true);
+    expect(validPortraitDimensions(8193, 700)).toBe(false);
+    expect(portraitSizeError(10 * 1024 ** 2 + 1)).toBe(true);
+  });
+});
+
+describe('compressing before upload', () => {
+  it('keeps every pixel up to the size the server stores, and never enlarges', () => {
+    expect(shrinkSize(3024, 4032, portraitMaxSide)).toEqual({ width: 3024, height: 4032 });
+    expect(shrinkSize(6016, 4016, portraitMaxSide)).toEqual({ width: 4096, height: 2734 });
+    expect(shrinkSize(800, 600, portraitMaxSide)).toEqual({ width: 800, height: 600 });
+  });
+});

@@ -24,7 +24,6 @@ export interface DashRecording {
   id: number | string;
   status: string;
   shareKey?: string | null;
-  visibility?: string;
   mode?: string | null;
   storageProvider?: string | null;
   durationSeconds?: number | null;

@@ -22,7 +22,7 @@ export interface RecordingTranscribePromptProps {
   initial: TranscribeState;
   /** 字幕已写入（或已存在），由父组件重新加载回放数据 */
   onDone: () => void;
-  /** Start as the small pill instead of a dialog (the replay works without a transcript) */
+  /** Start closed instead of as a dialog (the replay works without a transcript) */
   startCollapsed?: boolean;
   autoFollow?: boolean;
   regenerate?: boolean;
@@ -148,15 +148,8 @@ export function RecordingTranscribePrompt({
     }
   };
 
-  if (phase === 'hidden') return null;
-
-  if (phase === 'collapsed') {
-    return (
-      <button type="button" data-transcribe-launcher="" className={styles.pill} onClick={() => setPhase(isSttActive(state.status) || state.status === 'FAILED' ? 'resume' : 'prompt')}>
-        {t('replay.transcribeOpen')}
-      </button>
-    );
-  }
+  // Collapsed shows nothing: Generate transcript in the AI Write panel opens the dialog again.
+  if (phase === 'hidden' || phase === 'collapsed') return null;
 
   if (phase === 'empty') {
     return (

@@ -167,6 +167,10 @@ export async function DELETE(request: NextRequest) {
           modifiedBy: member.username,
         },
       }),
+      prisma.accountOwnerAndAdmin.updateMany({
+        where: { accountId: account.id, createdBy: 'team-sync', status: 'ACTIVE' },
+        data: { status: 'INACTIVE', modifiedAt: now },
+      }),
       prisma.accountMembership.updateMany({
         where: { accountId: account.id, joinedVia: 'KLOUD', status: 'ACTIVE' },
         data: { status: 'REMOVED', deletedAt: now, deletedBy: 'kloud-unlink', modifiedAt: now, modifiedBy: member.username },

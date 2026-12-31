@@ -153,7 +153,7 @@ export function AnonymousView({
           <p className={styles.anonSubtitle}>
             {tx(
               'anon.tagline',
-              'EAD Pilots join every meeting and work with your team and customers.',
+              'Kloud Pilot joins every meeting and works with your team and customers.',
             )}
           </p>
 

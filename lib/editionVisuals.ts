@@ -5,7 +5,7 @@ import type { ReplayWriting } from './replayWriting';
 // languages have independent speech, animation and annotation timelines.
 export function reuseEditionVisuals(original: MeetingPresentation, translated: MeetingPresentation): MeetingPresentation {
   const source = original.slides;
-  if (!source.length) return translated;
+  if (translated.localized || !source.length) return translated;
   const slides = translated.slides.map((slide, index) => {
     if (slide.specShotId || slide.workflow?.length || slide.preferRecording) return slide;
     const ids = new Set(slide.sourceLineIds);

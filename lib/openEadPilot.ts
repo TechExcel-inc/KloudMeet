@@ -79,6 +79,6 @@ export async function prepareSpecLaunch(host: PilotHost, code: string, signal: A
   });
   const result = await response.json();
   if (!response.ok || !/^[a-f0-9]{48}$/.test(result.ticket))
-    throw Error(result.error || 'Could not open Pilot X. Please try again.');
+    throw Error(result.error || 'Could not open Kloud Pilot. Please try again.');
   return address(host) + '/open-spec?ticket=' + result.ticket;
 }

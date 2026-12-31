@@ -1,3 +1,4 @@
+import { hostFilter } from '@/lib/hostRooms.server';
 import { NextRequest } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -22,13 +23,13 @@ export async function GET(request: NextRequest) {
     }
 
     const { searchParams } = new URL(request.url);
+    const { accessFilter } = await hostFilter(member.id, searchParams);
     const from = new Date(searchParams.get('from') || '');
     const to = new Date(searchParams.get('to') || '');
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) {
       return apiJson({ error: 'from and to must be ISO dates, from < to' }, { status: 400 });
     }
     const search = searchParams.get('search')?.trim() || '';
-    const scope = searchParams.get('scope') === 'hosted' ? 'hosted' : 'all';
 
     const searchFilter: Prisma.MeetingWhereInput | null = search
       ? {
@@ -38,15 +39,6 @@ export async function GET(request: NextRequest) {
           ],
         }
       : null;
-    const accessFilter: Prisma.MeetingWhereInput =
-      scope === 'hosted'
-        ? { createdByMemberId: member.id }
-        : {
-            OR: [
-              { createdByMemberId: member.id },
-              { participants: { some: { teamMemberId: member.id } } },
-            ],
-          };
     const rangeFilter: Prisma.MeetingWhereInput = {
       OR: [
         { scheduledFor: { gte: from, lt: to } },

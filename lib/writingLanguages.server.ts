@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { queueLipSync, stopLipSync } from './lipSync.server';
 import { after } from 'next/server';
 import type { Recording, RecordingWriting } from '@prisma/client';
 import { prisma } from './db';
@@ -10,6 +11,7 @@ import {
   type WritingLanguage,
   type WritingVoice,
 } from './replayWriting';
+import { needsTranslation } from './localizedReplay';
 import { editionLanguage, writingFamily } from './writingEditions';
 
 export async function editLanguages(
@@ -19,6 +21,9 @@ export async function editLanguages(
   details: { name: string; description: string },
   voice: WritingVoice,
   requested: unknown,
+  portraitRef?: string | null,
+  portraitOwner?: number | null,
+  rebuildTranslation = false,
 ) {
   if (
     !Array.isArray(requested) ||
@@ -31,6 +36,8 @@ export async function editLanguages(
   const languages: WritingLanguage[] = requested;
   const source = writingState(row);
   if (!source?.presentation) return new Response(null, { status: 409 });
+  const portrait = portraitRef === undefined ? source.portraitRef : portraitRef;
+  const owner = portraitRef === undefined ? source.portraitOwner : portraitOwner ?? undefined;
   const presentation = source.presentation;
   const recordingId = recording.id;
   const editionOf = source.editionOf ?? row.id;
@@ -53,10 +60,14 @@ export async function editLanguages(
   }
   const prior = family(await read());
   if (prior.some((x) => x.item.status === 'GENERATING')) return new Response(null, { status: 409 });
+  const refresh = rebuildTranslation && source.editionOf ? editionLanguage(source) : null;
+  const usable = prior.filter(({item, lang}) =>
+    !item.editionOf || (!refresh || lang !== refresh) && (!item.presentation || !needsTranslation(item.presentation)));
+  const original = prior.find(x => x.row.id === editionOf)?.item.presentation ?? presentation;
   const chosen = languages.map(
     (lang) =>
-      prior.find((x) => x.lang === lang && x.row.status === 'READY') ??
-      prior.find((x) => x.lang === lang && x.row.status === 'LANGUAGE_OFF' && x.item.presentation),
+      usable.find((x) => x.lang === lang && x.row.status === 'READY') ??
+      usable.find((x) => x.lang === lang && x.row.status === 'LANGUAGE_OFF' && x.item.presentation),
   );
   const enabled = chosen.flatMap((x) => (x ? [x.row.id] : []));
   const disabled = prior
@@ -86,9 +97,20 @@ export async function editLanguages(
     if (snapshot(family(now)) !== snapshot(prior)) throw Error('Language selection changed');
     const changed = await tx.recordingWriting.updateMany({
       where: { recordingId, id: row.id, status: 'READY', content: { equals: row.content! } },
-      data: { ...details, voice, content: { ...(row.content as object), title: details.name } },
+      data: { ...details, voice, content: { ...(row.content as object), title: details.name, ...(portraitRef !== undefined ? { portraitRef, portraitOwner: owner ?? null } : {}) } },
     });
     if (!changed.count) throw Error('AI Write changed');
+    if (portraitRef !== undefined) {
+      for (const { row: sibling } of prior) {
+        if (sibling.id === row.id || !enabled.includes(sibling.id)) continue;
+        if ((writingState({ ...sibling, status: 'READY' })?.portraitRef ?? null) === portraitRef) continue;
+        const updated = await tx.recordingWriting.updateMany({
+          where: { recordingId, id: sibling.id, content: { equals: sibling.content! } },
+          data: { content: { ...(sibling.content as object), portraitRef, portraitOwner: owner ?? null } },
+        });
+        if (!updated.count) throw Error('AI Write changed');
+      }
+    }
     const setStatus = (ids: string[], status: string) =>
       tx.recordingWriting.updateMany({
         where: { recordingId, id: { in: ids } },
@@ -96,7 +118,7 @@ export async function editLanguages(
       });
     if (enabled.length) {
       await setStatus(enabled, 'READY');
-      await setStatus(disabled, 'LANGUAGE_OFF');
+      await setStatus(disabled.filter(id => !prior.some(x => x.row.id === id && jobs.some(j => j.language === x.lang))), 'LANGUAGE_OFF');
     }
     const retries = prior
       .filter((x) => x.item.status === 'FAILED' && jobs.some((j) => j.language === x.lang))
@@ -114,6 +136,7 @@ export async function editLanguages(
           status: 'GENERATING',
           content: {
             editionOf,
+            ...(portrait ? { portraitRef: portrait, ...(owner ? { portraitOwner: owner } : {}) } : {}),
             languagePreference: language,
             ...writingDurationMetadata(source.minutes),
             ...(source.type ? { writingType: source.type } : {}),
@@ -122,6 +145,11 @@ export async function editLanguages(
         },
       });
   });
+  if (portrait || source.portraitRef) {
+    for (const id of disabled) stopLipSync(recordingId, id);
+    if (portrait) after(() => Promise.all(enabled.map(id => queueLipSync(recordingId, id))).then(() => undefined));
+    else for (const id of enabled) stopLipSync(recordingId, id);
+  }
   if (jobs.length)
     after(async () => {
       await Promise.all(
@@ -134,7 +162,9 @@ export async function editLanguages(
             lines,
             {
               editionOf,
-              disableAfterSuccess: enabled.length ? undefined : disabled,
+              portraitRef: portrait ?? undefined,
+              portraitOwner: owner,
+              disableAfterSuccess: enabled.length ? prior.filter(x => x.lang === language && disabled.includes(x.row.id)).map(x => x.row.id) : disabled,
               auto: false,
               fromPrompt: false,
               language,
@@ -142,7 +172,7 @@ export async function editLanguages(
               product: source.product,
               suggestedTopic: source.suggestedTopic,
               edit: {
-                presentation,
+                presentation: original,
                 description: details.description,
                 originalPrompt: source.prompt,
               },
