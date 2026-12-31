@@ -86,7 +86,9 @@ describe('talking clips of an avatar', () => {
   });
 
   it('rejects incompatible or unset voices before starting any job', async () => {
-    expect((await say('Hi', { voice: 'cedar' })).status).toBe(400);
+    for (const voice of ['alloy', 'cedar', 'ash', 'ballad', 'echo', 'verse']) {
+      expect((await say('你好', { voice, language: 'zh' })).status).toBe(400);
+    }
     files.set(details, '{}');
     expect((await say('Hi')).status).toBe(400);
     files.set(details, JSON.stringify({ sex: 'male' }));

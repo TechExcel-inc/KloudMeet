@@ -10,7 +10,7 @@ import { FaceHint } from './PortraitFaceHint';
 import { PortraitLibrary } from './PortraitLibrary';
 import type { WritingAvatar } from './avatarMoments';
 import type { TalkShare } from './talkShare';
-import { companyAvatarEndpoint, portraitLabel, portraitPerson, replayAvatarLibrary, type Portrait } from './portraits';
+import { avatarVoices, companyAvatarEndpoint, portraitLabel, portraitPerson, replayAvatarLibrary, type Portrait } from './portraits';
 import { avatarPhotoFaces, usePortraitFace } from './portraitFace.client';
 import s from '../styles/WritingAvatarPicker.module.css';
 
@@ -20,16 +20,25 @@ export type AvatarChoice = {
   portraitRef: string | null;
 };
 const refOf = (item: Portrait) => item.id.split('_')[0];
+// AI Writes have one narrator. Use the first assigned speaker when there is no separate narrator.
+export function narrationAvatar(items: Portrait[], choice?: { avatars: AvatarChoice['avatars']; portraitRef?: string | null }) {
+  const ref = choice?.avatars[0]?.ref ?? choice?.portraitRef;
+  return items.find(item => refOf(item) === ref);
+}
+export function narrationVoices(item?: Portrait) {
+  return item?.sex ? avatarVoices[item.sex] : undefined;
+}
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
  * Whose avatar may appear in this AI Write (board 36b): one row per speaker, with a switch and the
  * avatar to use. When and where each appears is up to AI.
  */
-export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }: {
+export function WritingAvatarPicker({ recordingKey, speakers, value, onChange, onLibrary }: {
   recordingKey: string;
   speakers: readonly TalkShare[];
   value: AvatarChoice;
+  onLibrary: (items: Portrait[]) => void;
   onChange: (value: AvatarChoice, defaultVoice?: string) => void;
 }) {
   const { t } = useI18n();
@@ -61,19 +70,25 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
     return () => controller.abort();
   }, [token, recordingKey, reload]);
 
+  useEffect(() => { if (items) onLibrary(items); }, [items, onLibrary]);
+
   // Someone saved on this write whom the transcript no longer lists keeps a row, so they can be turned off.
   const people = useMemo(() => [...speakers, ...value.avatars.filter(item => !speakers.some(row => row.key === item.key))
     .map(({ key, name }) => ({ key, name, share: 0 }))], [speakers, value.avatars]);
-  const choose = (person: TalkShare, ref: string | null, library = items) => onChange({
-    // Speakers with their own avatars take over from the write's one narrator.
-    portraitRef: ref ? null : value.portraitRef,
-    avatars: people.flatMap(({ key, name }) => {
-      if (key === person.key) return ref ? [saved.find(item => item.key === key && item.ref === ref) ?? { key, name: person.name, ref }] : [];
-      const old = value.avatars.find(item => item.key === key);
-      return old ? [old] : [];
-    }),
-  }, ref && !value.avatars.some(entry => entry.key !== person.key)
-    ? library?.find(item => refOf(item) === ref)?.defaultVoice : undefined);
+  function choose(person: TalkShare, ref: string | null, library = items) {
+    // Keep the first selected speaker as narrator when another speaker is added.
+    const avatars = [...value.avatars];
+    const index = avatars.findIndex(item => item.key === person.key);
+    if (ref) {
+      const entry = saved.find(item => item.key === person.key && item.ref === ref)
+        ?? { key: person.key, name: person.name, ref };
+      if (index < 0) avatars.push(entry);
+      else avatars[index] = entry;
+    } else if (index >= 0) avatars.splice(index, 1);
+    const first = avatars[0]?.ref;
+    onChange({ avatars, portraitRef: ref ? null : value.portraitRef },
+      first && first !== value.avatars[0]?.ref ? library?.find(item => refOf(item) === first)?.defaultVoice : undefined);
+  }
 
   async function closeLibrary() {
     const person = adding;

@@ -3,7 +3,8 @@
 import { sentenceCase } from './replayTypography';
 
 import type { TalkShare } from './talkShare';
-import { WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
+import type { Portrait } from './portraits';
+import { narrationAvatar, narrationVoices, WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
 
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
@@ -267,6 +268,14 @@ export function ReplayWritingPanel({
   const [sharedWriteMissing, setSharedWriteMissing] = useState(false);
   const [selected, setSelected] = useState(sharedWritingId ?? activeWriting ?? '');
   const [draft, setDraft] = useState<Draft>();
+  const [voiceLibrary, setVoiceLibrary] = useState<Portrait[]>([]);
+  const narrator = narrationAvatar(voiceLibrary, draft);
+  const allowedVoices = narrationVoices(narrator);
+  useEffect(() => {
+    const fallback = narrator?.defaultVoice;
+    if (!draft || !allowedVoices || allowedVoices.includes(draft.voice) || !fallback || !isWritingVoice(fallback)) return;
+    setDraft(old => old === draft ? { ...old, voice: fallback } : old);
+  }, [draft, allowedVoices, narrator]);
   const [chooser, setChooser] = useState(false);
   const [pickedIds, setPickedIds] = useState<string[]>([]);
   // Every suggestion group starts open; a folded one stays folded until it is opened again.
@@ -1407,7 +1416,7 @@ export function ReplayWritingPanel({
             const voice = event.target.value;
             if (isWritingVoice(voice)) setDraft({ ...draft, voice });
           }}>
-            {WRITING_VOICES.map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)}</option>)}
+            {(allowedVoices ?? WRITING_VOICES).map(voice => <option key={voice} value={voice}>{t(`replay.write.voice.${voice}`)}</option>)}
           </select>
           <ChevronDown aria-hidden="true" />
         </span>
@@ -2054,7 +2063,7 @@ export function ReplayWritingPanel({
               {draft.mode === 'regenerate' && <p className={s.muted}>{t('replay.write.regenerateReplaces')}</p>}
             </>}
             {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate' || (draft.mode === 'improve' && !isSpec(draft))) &&
-              <WritingAvatarPicker recordingKey={recordingKey} key={draft.id} speakers={speakers}
+              <WritingAvatarPicker onLibrary={setVoiceLibrary} recordingKey={recordingKey} key={draft.id} speakers={speakers}
                 value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={(choice, voice) => setDraft(old => old && {
                   ...old, ...choice,
                   voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new') ? voice : old.voice,

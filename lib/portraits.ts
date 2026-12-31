@@ -11,7 +11,7 @@ export function isAvatarSex(value: unknown): value is AvatarSex {
   return value === 'male' || value === 'female';
 }
 export const avatarVoices: Record<AvatarSex, readonly string[]> = {
-  female: ['marin', 'alloy', 'coral', 'sage', 'shimmer'],
+  female: ['marin', 'coral', 'sage', 'shimmer'],
   male: ['cedar', 'ash', 'ballad', 'echo', 'verse'],
 };
 export function avatarDefaultVoice(sex?: AvatarSex, voice?: string) {

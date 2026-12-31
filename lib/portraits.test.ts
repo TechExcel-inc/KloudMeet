@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
+import { allowsNarrationVoice } from './portraitStore.server';
 import { canUseWritingPortrait, portraitVideoRef, writingPortraitUrl } from './writingPortrait.server';
 import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
 import {
@@ -314,6 +315,11 @@ describe('portrait library', () => {
       expect((await patch({ id: item.id, sex: 'female' })).status).toBe(200);
       expect((await listed())[0]).toMatchObject({ sex: 'female', defaultVoice: 'marin' });
       expect((await patch({ id: item.id, defaultVoice: 'cedar' })).status).toBe(400);
+      expect((await patch({ id: item.id, defaultVoice: 'alloy' })).status).toBe(400);
+      const ref = item.id.split('_')[0];
+      expect(await allowsNarrationVoice(ref, 'alloy')).toBe(false);
+      expect(await allowsNarrationVoice(ref, 'cedar')).toBe(false);
+      expect(await allowsNarrationVoice(ref, 'marin')).toBe(true);
       expect((await patch({ id: item.id, defaultVoice: 'coral' })).status).toBe(200);
       expect((await listed())[0].defaultVoice).toBe('coral');
       expect((await patch({ id: item.id, sex: 'male' })).status).toBe(200);

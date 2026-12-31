@@ -5,6 +5,7 @@ import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
+import { allowsNarrationVoice } from '@/lib/portraitStore.server';
 import { canUseWritingPortrait, requestedAvatars } from '@/lib/writingPortrait.server';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
@@ -324,6 +325,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       const chosen = await requestedAvatars(memberId, recording.meetingId, body.avatars);
       if (chosen === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
       const avatars = chosen ?? existing?.avatars ?? source?.avatars;
+      if (!await allowsNarrationVoice(avatars?.[0]?.ref ?? portraitRef, writing.voice)) {
+        return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+      }
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       // Board 34 (G3): keep the version a rewrite replaces, so it can be read meanwhile and restored after.
@@ -481,6 +485,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         }
         const avatars = await requestedAvatars(loaded.memberId, recording.meetingId, body.avatars);
         if (avatars === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
+        const previous = writingState(row);
+        const narrator = (avatars ?? previous?.avatars)?.[0]?.ref
+          ?? (body.portraitRef === undefined ? previous?.portraitRef : body.portraitRef);
+        if ((voice !== row.voice || narrator !== (previous?.avatars?.[0]?.ref ?? previous?.portraitRef))
+          && !await allowsNarrationVoice(narrator, voice)) {
+          return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+        }
         const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true, avatars);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
@@ -489,6 +500,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         });
         return apiJson({ writings: await loadWritings(recording.id), selectedId: result.selectedId },
           { status: result.pending ? 202 : 200, headers });
+      }
+      const previous = writingState(row);
+      if (voice !== row.voice && !await allowsNarrationVoice(previous?.avatars?.[0]?.ref ?? previous?.portraitRef, voice)) {
+        return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
       }
       // Older clients send one language for an in-place edit instead of a playback language set.
       if (isWritingLanguage(requestedLanguage) && requestedLanguage !== writingLanguageOf(row.content)) {

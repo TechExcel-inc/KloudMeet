@@ -490,6 +490,7 @@ function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pend
         <h3>{label}</h3>
         {ready && <small>{t('replay.write.voice.' + latest.voice)} · {languageLabel(spoken || undefined)}</small>}
         {making ? <div className={s.job}>
+          {job?.voice && <small>{t('replay.write.voice.' + job.voice)}</small>}
           <strong role="status">{t('replay.lipSync.' + (job?.phase ?? 'preparing'))}</strong>
           <LipSyncProgress status={job && { running: true, phase: job.phase ?? 'preparing', startedAt: job.startedAt }} />
           <small>{t('portraits.page.making')}</small>

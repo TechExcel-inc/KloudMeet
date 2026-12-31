@@ -1,7 +1,7 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
-import { portraitPrefix } from '@/lib/writingPortrait.server';
-import type { Frames, AvatarSex, SavedSample } from '@/lib/portraits';
+import { portraitCompany, portraitPrefix } from '@/lib/writingPortrait.server';
+import { avatarVoices, type Frames, type AvatarSex, type SavedSample } from '@/lib/portraits';
 
 /*
  * One avatar in storage, all under the company's prefix:
@@ -78,4 +78,13 @@ export async function avatarPhoto(accountId: number, id: string, details: Avatar
   const [whole, shown] = await Promise.all([stored(keys.photo), stored(keys.shown)]);
   if (!shown) return null;
   return { Key: whole ? keys.photo : keys.shown, version: details.photo ?? 'first' + (shown.Metadata?.crop ?? '') };
+}
+
+// The caller has already verified the reference belongs to this meeting.
+// Personal portraits and avatars predating the sex setting have no voice restriction.
+export async function allowsNarrationVoice(ref: string | null | undefined, voice: string) {
+  const company = ref && portraitCompany(ref);
+  if (!company) return true;
+  const { sex } = await readDetails(portraitPrefix(company) + ref + '.json');
+  return !sex || avatarVoices[sex].includes(voice);
 }
