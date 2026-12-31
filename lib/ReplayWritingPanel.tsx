@@ -35,7 +35,7 @@ import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { LipSyncLine, prepareAvatarEdits, useLipSync } from '@/lib/LipSyncStatus';
+import { WritingLipSync, prepareAvatarEdits } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
@@ -420,8 +420,10 @@ export function ReplayWritingPanel({
     : current ? (writingFamily(current) === 'summary' ? 'summary' : 'more') : view;
   const otherWrites = [...groups.sections.topics, ...groups.sections.specs];
   const video = useVideoExport(recordingKey, current?.presentation ? current.id : undefined);
-  // Board 28: lip sync for the write's narrator, only for who manages it and only with a portrait
-  const lipSync = useLipSync(recordingKey, canEditWriting && current?.presentation && current.portraitRef ? current.id : undefined, current?.portraitRef ?? undefined);
+  // New writes may omit portraitRef until the presentation is ready.
+  const [savedAvatar, setSavedAvatar] = useState<{ id: string; ref: string; revision: number }>();
+  const avatarRef = current?.status === 'GENERATING' && savedAvatar?.id === current.id
+    ? savedAvatar.ref : current?.portraitRef;
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -916,6 +918,9 @@ export function ReplayWritingPanel({
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
       if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
+      setSavedAvatar(previous => !deleting && entry.portraitRef
+        ? { id: selectedId ?? entry.id, ref: entry.portraitRef, revision: (previous?.revision ?? 0) + 1 }
+        : undefined);
       if (entry.portraitRef || writings.find(w => w.id === entry.id)?.portraitRef) {
         prepareAvatarEdits(recordingKey, saved, deleting ? entry.id : selectedId ?? entry.id, !deleting && !!entry.portraitRef);
       }
@@ -1652,8 +1657,11 @@ export function ReplayWritingPanel({
           <span className={s.visuallyHidden} role="status">{copiedLink ? t('replay.write.linkCopied') : ''}</span>
         </div>
       </dialog>}
-      {current && lipSync.status && <LipSyncLine status={lipSync.status} onRetry={() => void lipSync.retry()} onToggle={enabled => void lipSync.toggle(enabled)}
-        onChangePhoto={() => current && openSection(current, 'voice')} onForce={() => void lipSync.force()} />}
+      {canEditWriting && current && avatarRef && (current.presentation || current.status === 'GENERATING') &&
+        <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
+          recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef}
+          preparing={current.status === 'GENERATING'} enabled={!current.lipSyncOff}
+          onChangePhoto={() => openSection(current, 'voice')} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}

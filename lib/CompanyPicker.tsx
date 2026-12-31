@@ -12,15 +12,18 @@ export function CompanyPicker({ companies, value, onChange, disabled }: {
 }) {
   const { t } = useI18n();
   if (companies.length < 2) return null;
+  const selected = companies.find(company => company.id === value) ?? companies[0];
   return (
     <label className={cs.companyPick}>
       <span className={css.small}>{t('company.company')}</span>
       <select className={cs.select} value={value} disabled={disabled}
+        title={selected.name}
         onChange={event => onChange(Number(event.target.value))}>
         {companies.map(company => (
-          <option key={company.id} value={company.id}>{company.name}</option>
+          <option key={company.id} title={company.name} value={company.id}>{company.name}</option>
         ))}
       </select>
+      <span aria-hidden="true" className={cs.selectedCompany}>{selected.name}</span>
     </label>
   );
 }

@@ -20,6 +20,8 @@ export type LipSyncStatus = {
   running: boolean;
   /** A paid job was cut short by a server restart; opening the write picks it up. */
   interrupted?: boolean;
+  phase?: 'preparing' | 'submitting' | 'generating' | 'recovering' | 'saving' | 'uncertain';
+  startedAt?: number;
   /** The face check of the write's portrait (board 28C), when the browser has sent one. */
   face?: { verdict: FaceVerdict; forced: boolean };
   /** The portrait failed the face check and nobody chose to make it anyway: nothing is made. */

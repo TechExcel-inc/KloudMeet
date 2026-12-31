@@ -119,7 +119,8 @@ describe('the WaveSpeed InfiniteTalk client', () => {
   it('runs two sections concurrently, coalesces repeated text and reuses saved video', async () => {
     send.mockImplementation(async (command) => {
       if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
-      return {};
+      if (command.constructor.name === 'GetObjectCommand') throw { name: 'NoSuchKey' };
+      return { ETag: 'revision' };
     });
     // The narration is a WAV: only its opening seconds go to WaveSpeed.
     const narration = Buffer.alloc(44 + 32000 * 12);
@@ -164,11 +165,88 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     const write = (lip: { Bucket: string; Key: string }) => ({ enabled: true, imageUrl: async () => input.imageUrl,
       sections: [{ index: 0, lip, audioUrl: async () => input.audioUrl }] });
 
+    it.each(['storage', 'download', 'authorization', 'occupied', 'unknown'])('does not rebill after %s problems', async reason => {
+      const server = await import('@/lib/lipSync.server');
+      const lip = server.lipObject(24, reason, 'photo');
+      const id = '24/' + reason;
+      send.mockImplementation(async command => {
+        if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+        if (command.constructor.name === 'GetObjectCommand') {
+          if (reason === 'storage') throw Error('S3 unavailable');
+          if (reason === 'occupied') throw { name: 'NoSuchKey' };
+          if (reason === 'unknown') return { Body: { transformToString: async () =>
+            JSON.stringify({ reservation: 'pending', at: Date.now() - 120000 }) } };
+          return { ...note('previous'), ETag: 'old' };
+        }
+        if (command.input.IfNoneMatch === '*') throw { $metadata: { httpStatusCode: 412 } };
+        return {};
+      });
+      const fetcher = vi.fn(async (url: string) => {
+        if (url === input.audioUrl) return new Response(wav);
+        if (url.includes('predictions')) return reason === 'authorization' ? answer({}, 401)
+          : answer({ data: { status: 'completed', outputs: ['https://cdn/prior.mp4'] } });
+        return answer({}, 503);
+      });
+      vi.stubGlobal('fetch', fetcher);
+      await server.renderTalkingWrite(id, write(lip), true);
+      expect(fetcher.mock.calls.some(([url]) => url.includes('infinitetalk-fast'))).toBe(false);
+      if (reason === 'unknown') expect(await server.talkingStatus(id, write(lip))).toMatchObject({ phase: 'uncertain', running: false });
+      if (reason === 'occupied') expect(send.mock.calls.some(([c]) => c.input.IfNoneMatch === '*')).toBe(true);
+    });
+
+    it('replaces a confirmed failure only on explicit retry with the matching receipt version', async () => {
+      const server = await import('@/lib/lipSync.server');
+      const lip = server.lipObject(25, 'retry', 'photo');
+      send.mockImplementation(async command => {
+        if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+        if (command.constructor.name === 'GetObjectCommand') return { ...note('previous'), ETag: 'old' };
+        return { ETag: 'claim' };
+      });
+      const fetcher = vi.fn(async (url: string) => {
+        if (url === input.audioUrl) return new Response(wav);
+        if (url.includes('predictions')) return answer({ data: { status: 'failed' } });
+        return answer({}, 401);
+      });
+      vi.stubGlobal('fetch', fetcher);
+      await server.renderTalkingWrite('25/retry', write(lip));
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      await server.renderTalkingWrite('25/retry', write(lip), true);
+      expect(fetcher.mock.calls.filter(([url]) => url.includes('infinitetalk-fast'))).toHaveLength(1);
+      expect(send.mock.calls.some(([c]) => c.input.IfMatch === 'old')).toBe(true);
+      expect(send.mock.calls.some(([c]) => c.constructor.name === 'DeleteObjectCommand' && c.input.IfMatch === 'claim')).toBe(true);
+    });
+
+    it('keeps the reservation on an ambiguous submit, even after manual retry', async () => {
+      const server = await import('@/lib/lipSync.server');
+      const lip = server.lipObject(27, 'timeout', 'photo');
+      const id = '27/timeout';
+      let reservation: string | undefined;
+      send.mockImplementation(async command => {
+        if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+        if (command.constructor.name === 'GetObjectCommand') {
+          if (!reservation) throw { name: 'NoSuchKey' };
+          return { Body: { transformToString: async () => reservation }, ETag: 'held' };
+        }
+        if (command.input.IfNoneMatch) reservation = command.input.Body;
+        if (command.constructor.name === 'DeleteObjectCommand') reservation = undefined;
+        return { ETag: 'held' };
+      });
+      const fetcher = vi.fn(async (url: string) => {
+        if (url === input.audioUrl) return new Response(wav);
+        throw Error('Connection lost after submit');
+      });
+      vi.stubGlobal('fetch', fetcher);
+      await server.renderTalkingWrite(id, write(lip));
+      expect(reservation).toBeTruthy();
+      await server.renderTalkingWrite(id, write(lip), true);
+      expect(fetcher.mock.calls.filter(([url]) => url.includes('infinitetalk-fast'))).toHaveLength(1);
+    });
+
     it('notes a billed job beside its video', async () => {
       send.mockImplementation(async (command) => {
         if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
         if (command.constructor.name === 'GetObjectCommand') throw { name: 'NoSuchKey' };
-        return {};
+        return { ETag: 'revision' };
       });
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
         if (url.includes('infinitetalk-fast')) return answer({ data: { id: 'job-7' } });
@@ -181,8 +259,11 @@ describe('the WaveSpeed InfiniteTalk client', () => {
       await renderTalkingWrite('18/note', write(lip));
       const saved = send.mock.calls.filter(([command]) => command.constructor.name === 'PutObjectCommand')
         .map(([command]) => command.input as { Key?: string; Body?: unknown });
-      const job = saved.find(item => item.Key === lip.Key.replace('.mp4', '.job.json'));
+      const job = saved.find(item => item.Key === lip.Key.replace('.mp4', '.job.json') && JSON.parse(String(item.Body)).id);
       expect(JSON.parse(String(job?.Body))).toMatchObject({ id: 'job-7' });
+      expect(job).toMatchObject({ IfMatch: 'revision' });
+      expect(send.mock.calls.some(([c]) => c.constructor.name === 'DeleteObjectCommand' &&
+        c.input.Key === job?.Key && c.input.IfMatch === 'revision')).toBe(true);
       expect(saved.some(item => item.Key === lip.Key)).toBe(true);
     });
 

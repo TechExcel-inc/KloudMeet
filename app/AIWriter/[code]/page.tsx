@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { FileX, TriangleAlert } from 'lucide-react';
 import ReplayPage from '@/app/recordings/[id]/page';
@@ -22,6 +23,7 @@ export default function AIWriterPage() {
     setLink(undefined);
     setFailed(undefined);
     void authFetch(`/api/ai-writer/${encodeURIComponent(code)}`, { cache: 'no-store', signal: controller.signal }).then(async response => {
+      if (controller.signal.aborted) return;
       if (response.status === 404) return setFailed('missing');
       if (!response.ok) throw new Error('Could not open AI Write');
       const found: { recordingKey: string; writingId: string } = await response.json();
@@ -37,6 +39,10 @@ export default function AIWriterPage() {
     {failed ? <div className={s.notice} role="alert">
       <span className={s.emptyIcon} aria-hidden="true">{failed === 'missing' ? <FileX /> : <TriangleAlert />}</span>
       <p className={s.emptyTitle}>{t(failed === 'missing' ? 'replay.write.sharedUnavailable' : 'replay.write.loadFailed')}</p>
+      {failed === 'error' && <button type="button" className={s.primaryBtn} onClick={() => window.location.reload()}>
+        {t('replay.write.retry')}
+      </button>}
+      <Link href="/">{t('access.backHome')}</Link>
     </div> : <>
       <div className={s.spinner} aria-hidden="true" />
       <p className={s.muted} role="status">{t('replay.loading')}</p>

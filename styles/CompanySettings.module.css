@@ -46,6 +46,47 @@
   cursor: not-allowed;
 }
 
+.selectedCompany {
+  display: none;
+}
+
+/* Wrap the selected company on touch screens while keeping the native picker and focus ring. */
+@media (max-width: 600px) {
+  .companyPick {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    width: 100%;
+  }
+
+  .companyPick .select, .selectedCompany {
+    grid-area: 2 / 1;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .companyPick .select {
+    height: 100%;
+    min-height: 40px;
+    color: transparent;
+  }
+
+  .companyPick .select option { color: var(--km-text); }
+
+  .selectedCompany {
+    display: block;
+    padding: 9px 36px 9px 12px;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    color: var(--km-text);
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .select:disabled + .selectedCompany { opacity: 0.55; }
+}
+
 /* Images */
 .grid {
   display: grid;

@@ -1,4 +1,4 @@
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from '@/lib/recordingShare';
@@ -6,7 +6,7 @@ import { isWritingId } from '@/lib/replayWriting';
 import { writingState } from '@/lib/replayWriting.server';
 import { writingPortraitFaceImage, writingPortraitUrl } from '@/lib/writingPortrait.server';
 import { faceImageResponse } from '@/lib/portraitFaceImage.server';
-import { lipSyncStatus } from '@/lib/lipSync.server';
+import { lipSyncStatus, resumeLipSync } from '@/lib/lipSync.server';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -37,6 +37,11 @@ export async function GET(req: NextRequest, { params }: Params) {
       const url = await writingPortraitUrl(writing.portraitRef, owners);
       if (!url) return apiJson({ error: 'No portrait' }, { status: 404, headers });
       const status = await lipSyncStatus(recording.id, id, true).catch(() => null);
+      if (status?.interrupted) {
+        // A viewer can collect a previously billed result but cannot create a job.
+        after(() => resumeLipSync(recording.id, id));
+        status.running = true;
+      }
       return apiJson({ url, ...status }, { headers });
     } catch {
       return apiJson({ error: 'Portrait unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });

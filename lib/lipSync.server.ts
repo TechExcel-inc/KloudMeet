@@ -1,7 +1,7 @@
 import { avatarOpening } from './avatarAppearances';
 import { avatarSource } from './replayScenes.server';
-import { createHash } from 'node:crypto';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
+import { createHash, randomUUID } from 'node:crypto';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { prisma } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
@@ -33,6 +33,10 @@ const MODELS = {
   '720p': { path: 'wavespeed-ai/infinitetalk', resolution: '720p' },
 } as const;
 const FAILED = ['failed', 'cancelled', 'canceled', 'timeout', 'deleted'];
+
+// Only a definitive provider result permits replacing a paid job on explicit retry.
+class TerminalJobError extends Error {}
+class SubmissionRejected extends Error {}
 
 function service() {
   const key = process.env.WAVESPEED_API_KEY?.trim();
@@ -67,8 +71,14 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
       image: imageUrl, audio: audioUrl, ...(api.model.resolution ? { resolution: api.model.resolution } : {}),
     }) });
     jobId = started.status === 200 && typeof started.data?.id === 'string' ? started.data.id : '';
-    if (!jobId) throw new Error(`Lip sync request failed (${started.status})`);
-    await onJob?.(jobId).catch(() => undefined);
+    if (!jobId) {
+      const Rejection = [400, 401, 403, 404, 413, 422, 429].includes(started.status) ? SubmissionRejected : Error;
+      throw new Rejection('Lip sync request failed (' + started.status + ')');
+    }
+    await onJob?.(jobId).catch(() => {
+      // Still collect the paid result. The reservation continues to block duplicate submissions.
+      console.warn('[lip sync] job receipt could not be persisted', jobId);
+    });
   }
   const until = Date.now() + JOB_LIMIT_MS;
   while (Date.now() < until) {
@@ -77,9 +87,10 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
     const job = await call(`${API}/predictions/${encodeURIComponent(jobId)}/result`).catch(() => null);
     // Asking again is free: wait out busy or failed answers.
     if (!job || job.status === 429 || job.status >= 500) continue;
+    if (job.status === 404) throw new TerminalJobError('Lip sync job missing');
     if (job.status !== 200 || !job.data) throw new Error(`Lip sync result failed (${job.status})`);
     const status = String(job.data.status ?? '');
-    if (FAILED.includes(status)) throw new Error(`Lip sync job ${status}`);
+    if (FAILED.includes(status)) throw new TerminalJobError(`Lip sync job ${status}`);
     if (status !== 'completed') continue;
     const output = Array.isArray(job.data.outputs) ? job.data.outputs[0] : undefined;
     if (typeof output !== 'string' || !/^https:\/\//.test(output)) throw new Error('Lip sync gave no video');
@@ -161,6 +172,7 @@ type Run = { stop: AbortController; job: Promise<void>; version: string };
 // Route handlers are bundled separately by Next. Share the queue inside this Node process.
 function newQueue() {
   return {
+    progress: new Map<string, Pick<LipSyncStatus, 'phase' | 'startedAt'>>(),
     runs: new Map<string, Run>(),
     failures: new Map<string, Set<string>>(),
     pending: new Map<string, Promise<void>>(),
@@ -206,48 +218,116 @@ const JOB_NOTE_MS = 6 * 3600_000;
 function jobNote(lip: Section['lip']) {
   return { Bucket: lip.Bucket, Key: lip.Key.replace(/\.mp4$/, '.job.json') };
 }
-async function readJobNote(lip: Section['lip']): Promise<string | null> {
+type Receipt = { id?: string; at: number; etag?: string };
+async function readJobNote(lip: Section['lip']): Promise<Receipt | null> {
   try {
     const response = await storage.send(new GetObjectCommand(jobNote(lip)), { abortSignal: AbortSignal.timeout(5000) });
-    const note = JSON.parse(await response.Body?.transformToString() ?? '') as { id?: unknown; at?: unknown };
-    return typeof note.id === 'string' && note.id && typeof note.at === 'number' && Date.now() - note.at < JOB_NOTE_MS ? note.id : null;
-  } catch {
-    return null;
+    const note = JSON.parse(await response.Body!.transformToString());
+    const submitted = typeof note.id === 'string' && note.id.length > 0;
+    const reserved = note.id === undefined && typeof note.reservation === 'string' && note.reservation.length > 0;
+    if (!Number.isFinite(note.at) || !(submitted || reserved)) {
+      throw Error('Invalid lip sync receipt');
+    }
+    return { id: note.id, at: note.at, etag: response.ETag };
+  } catch (error) {
+    const e = error as { name?: string; $metadata?: { httpStatusCode?: number } };
+    if (e.name === 'NoSuchKey' || e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) return null;
+    throw error;
   }
 }
 
-// A repeated sentence can occur twice in a write. Share its paid job as well as its MP4.
-function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal: AbortSignal, resumeOnly = false) {
+// Atomically reserve the video before billing. Only the holder of the returned ETag can
+// replace the reservation. An ambiguous submission stays reserved for reconciliation.
+async function reserve(lip: Section['lip'], previous: Receipt | null) {
+  if (previous && !previous.etag) throw Error('Missing receipt version');
+  try {
+    const result = await storage.send(new PutObjectCommand({
+      ...jobNote(lip), ContentType: 'application/json',
+      Body: JSON.stringify({ reservation: randomUUID(), at: Date.now() }),
+      ...(previous ? { IfMatch: previous.etag } : { IfNoneMatch: '*' }),
+    }));
+    if (!result.ETag) throw Error('Missing reservation version');
+    return result.ETag;
+  } catch (error) {
+    const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+    if (status === 412 || status === 409) return null;
+    throw error;
+  }
+}
+
+function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal: AbortSignal, resumeOnly: boolean, retry: boolean) {
   const key = section.lip.Key;
   const existing = pending.get(key);
   if (existing) return existing;
+  const progress: Pick<LipSyncStatus, 'phase' | 'startedAt'> = { phase: 'preparing', startedAt: Date.now() };
+  queue.progress.set(key, progress);
   const job = slot(async () => {
     if (signal.aborted || await exists(section.lip) || signal.aborted) return;
     const noted = await readJobNote(section.lip);
+    let etag = noted?.etag;
     let video: Buffer | null = null;
     if (noted) {
+      if (!noted.id || (resumeOnly && Date.now() - noted.at >= JOB_NOTE_MS)) return;
+      progress.phase = 'recovering';
+      progress.startedAt = noted.at;
       try {
-        video = await makeTalkingVideo({ jobId: noted }, signal);
+        video = await makeTalkingVideo({ jobId: noted.id }, signal);
       } catch (error) {
-        // An interrupted job that can't be picked up waits for a manager's Try again, which pays for a new one.
-        if (resumeOnly || signal.aborted) throw error;
+        if (resumeOnly || !retry || signal.aborted || !(error instanceof TerminalJobError)) throw error;
       }
-    } else if (resumeOnly) {
-      return;
-    }
+    } else if (resumeOnly) return;
     if (!video) {
+      progress.phase = 'preparing';
+      progress.startedAt = Date.now();
       const imageUrl = await image();
       if (!imageUrl) throw Error('Portrait unavailable');
       if (signal.aborted) return;
       const audioUrl = await openingAudioUrl(section, signal);
-      if (signal.aborted) return;
-      video = await makeTalkingVideo({ imageUrl, audioUrl }, signal, id => storage.send(new PutObjectCommand({
-        ...jobNote(section.lip), Body: JSON.stringify({ id, at: Date.now() }), ContentType: 'application/json',
-      })).then(() => undefined));
+      if (signal.aborted || await exists(section.lip)) return;
+      const claim = await reserve(section.lip, noted);
+      if (!claim) return;
+      etag = claim;
+      // A worker may have finished and removed its receipt while we prepared audio.
+      const release = () => storage.send(new DeleteObjectCommand({ ...jobNote(section.lip), IfMatch: claim }));
+      const complete = await exists(section.lip).catch(async error => {
+        await release();
+        throw error;
+      });
+      if (signal.aborted || complete) {
+        await release();
+        return;
+      }
+      progress.phase = 'submitting';
+      video = await makeTalkingVideo({ imageUrl, audioUrl }, signal, async id => {
+        progress.phase = 'generating';
+        const Body = JSON.stringify({ id, at: Date.now() });
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const saved = await storage.send(new PutObjectCommand({
+              ...jobNote(section.lip), IfMatch: claim, Body, ContentType: 'application/json',
+            }));
+            etag = saved.ETag;
+            break;
+          } catch (error) {
+            if (attempt >= 2) throw error;
+            await new Promise(resolve => setTimeout(resolve, 500 * (attempt + 1)));
+          }
+        }
+      }).catch(async error => {
+        if (error instanceof SubmissionRejected) await release();
+        else console.warn('[lip sync] check existing job before resubmitting', jobNote(section.lip).Key);
+        throw error;
+      });
     }
+    progress.phase = 'saving';
     await storage.send(new PutObjectCommand({ ...section.lip, Body: video, ContentType: 'video/mp4' }));
     known.add(key);
-  }).finally(() => pending.delete(key));
+    if (etag) await storage.send(new DeleteObjectCommand({ ...jobNote(section.lip), IfMatch: etag }))
+      .catch(() => console.warn('[lip sync] completed receipt cleanup failed'));
+  }).finally(() => {
+    pending.delete(key);
+    queue.progress.delete(key);
+  });
   pending.set(key, job);
   return job;
 }
@@ -256,7 +336,7 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
   const version = write.sections.map(s => s.lip.Key).join('|');
   const prior = runs.get(id);
   // Resuming never stops or replaces what is running, and never retries what failed in this process.
-  if (resumeOnly && (prior || failures.get(id)?.size)) return prior?.job ?? Promise.resolve();
+  if (resumeOnly && (prior || write.sections.every(section => failures.get(id)?.has(section.lip.Key)))) return prior?.job ?? Promise.resolve();
   if (write.enabled && !write.blocked && prior?.version === version && !prior.stop.signal.aborted) return prior.job;
   prior?.stop.abort();
   if (!write.enabled || write.blocked || !lipSyncConfigured()) return Promise.resolve();
@@ -272,7 +352,7 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
     await Promise.all(write.sections.map(async section => {
       if (stop.signal.aborted || failed.has(section.lip.Key)) return;
       try {
-        await renderSection(section, write.imageUrl, stop.signal, resumeOnly);
+        await renderSection(section, write.imageUrl, stop.signal, resumeOnly, retry);
       } catch (error) {
         if (!stop.signal.aborted) {
           failed.add(section.lip.Key);
@@ -317,11 +397,22 @@ export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabl
   const faces: Record<number, string> = {};
   let done = 0;
   let interrupted = false;
-  const running = runs.has(id);
+  let running = runs.has(id);
+  let progress: Pick<LipSyncStatus, 'phase' | 'startedAt'> | undefined;
   await Promise.all(write.sections.map(async section => {
     if (!await exists(section.lip)) {
       // A billed job with no video and nothing running here: a restart cut it short.
-      if (!running && write.enabled && !write.blocked && !failed?.has(section.lip.Key) && await readJobNote(section.lip)) interrupted = true;
+      progress ??= queue.progress.get(section.lip.Key);
+      if (!running && write.enabled && !write.blocked) {
+        const note = await readJobNote(section.lip);
+        if (note && !note.id) {
+          running = Date.now() - note.at < 90000;
+          progress = { phase: running ? 'submitting' : 'uncertain', startedAt: note.at };
+        } else if (note && Date.now() - note.at < JOB_NOTE_MS && !failed?.has(section.lip.Key)) {
+          interrupted = true;
+          progress = { phase: 'recovering', startedAt: note.at };
+        }
+      }
       return;
     }
     done++;
@@ -332,6 +423,7 @@ export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabl
     available: true, enabled: write.enabled, total: write.sections.length, done, faces, blocked: write.blocked, ...(write.face ? { face: write.face } : {}),
     failed: write.sections.filter(section => failed?.has(section.lip.Key)).map(section => section.index),
     appearances: write.sections.map(section => section.index), running,
+    ...progress,
     ...(interrupted ? { interrupted } : {}),
   };
 }

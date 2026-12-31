@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useI18n } from '@/lib/i18n';
 import styles from '@/styles/SlowLoadHint.module.css';
 
 /** Unknown URLs: a Kloud page with a way home, instead of Next's bare default 404. */
 export default function NotFound() {
+  const [canGoBack, setCanGoBack] = useState(false);
   const { t } = useI18n();
   // Keys not in the locale files yet fall back to English (t() returns the key when missing).
   const tx = (key: string, fallback: string) => {
@@ -16,6 +17,7 @@ export default function NotFound() {
 
   // Same theme rule as the download page: dark unless the user chose light.
   useEffect(() => {
+    setCanGoBack(window.history.length > 1);
     const stored = window.localStorage.getItem('kloud-theme');
     document.documentElement.setAttribute('data-theme', stored === 'light' ? 'light' : 'dark');
   }, []);
@@ -42,6 +44,9 @@ export default function NotFound() {
           </svg>
           {tx('notFound.home', 'Go to Kloud Meet')}
         </Link>
+        {canGoBack && <button type="button" className={styles.reload} onClick={() => window.history.back()}>
+          {t('common.back')}
+        </button>}
       </div>
     </main>
   );

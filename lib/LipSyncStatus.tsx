@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
@@ -40,13 +40,14 @@ export function prepareAvatarEdits(recording: string, saved: ReplayWriting[], se
 }
 
 export function useLipSync(recordingKey: string, writingId: string | undefined, portraitRef?: string) {
-  const [status, setStatus] = useState<LipSyncStatus | null>(null);
+  const [status, setStatus] = useState<LipSyncStatus | null>();
+  const [unreachable, setUnreachable] = useState(false);
   const timer = useRef(0);
   const again = useRef<() => void>(() => undefined);
   const original = writingId && `/api/recordings/${encodeURIComponent(recordingKey)}/writing/lipsync?write=${encodeURIComponent(writingId)}`;
   const base = writingId && process.env.NEXT_PUBLIC_REMOTE_API ? speechEndpoint(recordingKey, writingId) : original;
   const [checked, setChecked] = useState<{ base: string; portraitRef?: string; url: string }>();
-  const url = checked && checked.base === base && checked.portraitRef === portraitRef ? checked.url : undefined;
+  const url = checked && checked.base === base && checked.portraitRef === portraitRef ? checked.url : base;
   useEffect(() => {
     setChecked(undefined);
     if (!base || !writingId) return;
@@ -60,7 +61,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
         ]);
         if (photo) face = '&face=' + judgeFaces(photo.faces);
       }
-      if (live) setChecked({ base, portraitRef, url: base + face });
+      if (live && face) setChecked({ base, portraitRef, url: base + face });
     })();
     return () => { live = false; };
   }, [base, recordingKey, writingId, portraitRef]);
@@ -76,6 +77,8 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
       ? await response.json().catch(() => null) : null;
     if (request !== revision.current) return;
     window.clearTimeout(timer.current);
+    setUnreachable(!response?.ok);
+    if (next && !next.available) setStatus(null);
     if (next?.available) {
       if (next.done > 0 && completed.current !== next.done) {
         window.dispatchEvent(new CustomEvent('avatar-progress', { detail: recordingKey + '/' + writingId }));
@@ -84,7 +87,10 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
       setStatus(next);
       if (next.running) checks.current = 0;
     }
-    if (response && !response.ok && response.status < 500 && response.status !== 429) return;
+    if (response && [401, 403, 404].includes(response.status)) {
+      setStatus(null);
+      return;
+    }
     const delay = avatarPollDelay(next, checks.current++);
     if (delay) timer.current = window.setTimeout(() => again.current(), delay);
   }, [url, recordingKey, writingId]);
@@ -92,7 +98,6 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
   useEffect(() => {
     checks.current = 0;
     completed.current = undefined;
-    setStatus(null);
     void load();
     const changed = (e: Event) => {
       if ((e as CustomEvent).detail === recordingKey) {
@@ -132,7 +137,43 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     }
     window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
   }, [url, original, recordingKey]);
-  return { status, retry, toggle, force };
+  return { status, retry, toggle, force, unreachable };
+}
+
+// Render the same row on the first paint after Save, before any network or face check.
+export function WritingLipSync({ recordingKey, writingId, portraitRef, preparing, enabled, onChangePhoto }: {
+  recordingKey: string; writingId: string; portraitRef: string; preparing: boolean;
+  enabled: boolean; onChangePhoto: () => void;
+}) {
+  const { t } = useI18n();
+  const sync = useLipSync(recordingKey, preparing ? undefined : writingId, portraitRef);
+  if (preparing || sync.status === undefined) {
+    return <div className={rs.writingPdfStatus}>
+      <div className={rs.lipSyncLine} role="status" aria-busy={enabled}>
+        <label className={rs.lipSyncSwitch}>
+          <input type="checkbox" checked={enabled} disabled readOnly />
+          {t('replay.lipSync.switch')}
+        </label>
+        {enabled && <span className={rs.lipSyncMaking}>
+          <span className={rs.writingProgressOrb} aria-hidden="true" />
+          {t(preparing ? 'replay.lipSync.waiting' : sync.unreachable ? 'replay.lipSync.reconnecting' : 'replay.lipSync.checking')}
+        </span>}
+      </div>
+    </div>;
+  }
+  if (!sync.status) return null;
+  return <LipSyncLine status={sync.status} onRetry={() => void sync.retry()} onToggle={value => void sync.toggle(value)}
+    onChangePhoto={onChangePhoto} onForce={() => void sync.force()} />;
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - since) / 1000));
+  return <span aria-live="off">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>;
 }
 
 /** Beside the write's narrator: the Lip sync switch and how far it has got. Viewers never see it. */
@@ -158,6 +199,9 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         {onChangePhoto && <button type="button" className={rs.lipSyncRetry} onClick={onChangePhoto}>{t('replay.lipSync.changePhoto')}</button>}
         {onForce && <button type="button" className={rs.lipSyncRetry} onClick={onForce}>{t('replay.lipSync.anyway')}</button>}
       </span>
+      : status.enabled && status.phase === 'uncertain' ? <span className={rs.lipSyncFailed}>
+        {t('replay.lipSync.uncertain')}
+      </span>
       : status.enabled && (failed !== undefined && !status.running
         ? <span className={rs.lipSyncFailed}>
           {t(status.failed.length > 1 ? 'replay.lipSync.failedMany' : 'replay.lipSync.failed', { n: failed + 1, count: status.failed.length })}
@@ -165,13 +209,14 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         </span>
         : ready ? <span className={rs.lipSyncReady}><Check aria-hidden="true" />{t('replay.lipSync.ready')}</span>
         : <span className={rs.lipSyncMaking}>
-          <span className={rs.writingProgressOrb} aria-hidden="true" />
-          {t('replay.lipSync.making', { done: status.done, total: status.total })}
+          {status.running && <span className={rs.writingProgressOrb} aria-hidden="true" />}
+          {t('replay.lipSync.' + (status.phase ?? (status.running ? 'making' : 'waiting')))}
+          {status.running && status.startedAt && <Elapsed since={status.startedAt} />}
         </span>)}
-      {status.enabled && !ready && !status.blocked && !status.running && failed === undefined && (
+      {status.enabled && !ready && !status.blocked && status.phase !== 'uncertain' && !status.running && failed === undefined && (
         <button type="button" className={rs.lipSyncRetry} onClick={onRetry}>{t('replay.write.retry')}</button>
       )}
-      {status.enabled && !ready && !status.blocked && <small>{t('replay.lipSync.hint')}</small>}
+      {status.enabled && !ready && !status.blocked && status.phase !== 'uncertain' && <small>{t('replay.lipSync.hint')}</small>}
     </div>
   </div>;
 }

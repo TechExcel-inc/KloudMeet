@@ -31,7 +31,10 @@ export default function PageError({ error }: { error: Error & { digest?: string 
         <h1 className={styles.errorTitle}>{t('loading.errorTitle')}</h1>
         <p className={styles.errorText}>{t('loading.errorHint')}</p>
         {weChat && <p className={styles.errorText}>{t('loading.wechatOpenInBrowser')}</p>}
-        <p className={styles.errorDetail}>{error.message || error.digest || error.name}</p>
+        <details>
+          <summary>{t('meeting.errorDetails')}</summary>
+          <p className={styles.errorDetail}>{error.message || error.digest || error.name}</p>
+        </details>
         <button type="button" className={styles.reload} onClick={() => window.location.reload()}>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2"
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

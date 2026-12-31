@@ -99,6 +99,16 @@
   color: var(--km-text-muted, #6b7280);
 }
 
+.errorCard details {
+  max-width: 100%;
+  font-size: 13px;
+  color: var(--km-text-muted);
+}
+
+.errorCard summary {
+  cursor: pointer;
+}
+
 .errorDetail {
   max-width: 100%;
   margin: 4px 0 0;
