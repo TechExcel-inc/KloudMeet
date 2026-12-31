@@ -22,13 +22,27 @@ export default function NotFound() {
 
   return (
     <main className={styles.errorPage}>
-      <h1 className={styles.errorTitle}>{tx('notFound.title', 'This page isn’t here')}</h1>
-      <p className={styles.errorText}>
-        {tx('notFound.hint', 'The link may be mistyped, or the meeting or recording it points to may have been removed.')}
-      </p>
-      <Link href="/" className={styles.homeLink}>
-        {tx('notFound.home', 'Go to Kloud Meet')}
-      </Link>
+      {/* The same card as the error page, with a search icon in place of its warning. */}
+      <div className={styles.errorCard}>
+        <span className={styles.errorIcon} aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9"
+            strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5M8.5 8.5l5 5M13.5 8.5l-5 5" />
+          </svg>
+        </span>
+        <h1 className={styles.errorTitle}>{tx('notFound.title', 'This page isn’t here')}</h1>
+        <p className={styles.errorText}>
+          {tx('notFound.hint', 'The link may be mistyped, or the meeting or recording it points to may have been removed.')}
+        </p>
+        <Link href="/" className={styles.homeLink}>
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />
+          </svg>
+          {tx('notFound.home', 'Go to Kloud Meet')}
+        </Link>
+      </div>
     </main>
   );
 }
