@@ -15,6 +15,9 @@ const SPEECH_MODEL = 'gpt-4o-mini-tts';
 
 const storage = storeClient();
 const generating = new Map<string, Promise<void>>();
+// Clips whose synthesis failed in this process. A poll that finds no job and no
+// clip, and no failure here either, means a restart dropped the job mid-way.
+const failedHere = new Set<string>();
 
 function pcmToWav(pcm: Buffer): Buffer {
   const header = Buffer.alloc(44);
@@ -181,15 +184,24 @@ export async function smartPlayNarration(
     job = generating.get(item.Key);
   }
   if (!stored) {
-    if (options.poll && !job && canGenerate) return 'failed';
+    // After a restart (a deploy) the job is gone from memory: start it again
+    // rather than telling the viewer it failed. A real failure here still stops the polling.
+    const restarted = options.poll && !job && canGenerate && !!options.background && !failedHere.has(item.Key);
+    if (options.poll && !job && canGenerate && !restarted) return 'failed';
     if (!canGenerate) return 'sign-in';
     if (job && (options.poll || options.background)) return 'preparing';
     if (!job) {
       if (generating.size >= 8) return 'busy';
+      if (restarted) console.warn('[smart-play] narration job missing after a restart; starting it again');
+      failedHere.delete(item.Key);
       job = (async () => {
         const wav = await synthesize(narration, language, voice);
         await storage.send(new PutObjectCommand({ ...item, Body: wav, Metadata: { pauses: speechPauses(wav.subarray(44), SAMPLE_RATE).join(',') }, ContentType: 'audio/wav' }));
-      })().finally(() => generating.delete(item.Key));
+      })().catch((error: unknown) => {
+        if (failedHere.size >= 256) failedHere.delete(failedHere.values().next().value!);
+        failedHere.add(item.Key);
+        throw error;
+      }).finally(() => generating.delete(item.Key));
       generating.set(item.Key, job);
       if (options.background) {
         const pending = job;
