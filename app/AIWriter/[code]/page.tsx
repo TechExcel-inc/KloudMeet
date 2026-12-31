@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { FileX, TriangleAlert } from 'lucide-react';
+import { FileX, House, RotateCw, TriangleAlert } from 'lucide-react';
 import ReplayPage from '@/app/recordings/[id]/page';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { replayWritingView } from '@/lib/recordingReplayPath';
 import { ReplayLinkContext, type ReplayLink } from '@/lib/ReplayLinkContext';
 import s from '@/styles/Replay.module.css';
+import card from '@/styles/SlowLoadHint.module.css';
 
 /** /AIWriter/<code> — an AI Write by its short address: the Markdown document unless `view` says otherwise. */
 export default function AIWriterPage() {
@@ -34,19 +35,23 @@ export default function AIWriterPage() {
     return () => controller.abort();
   }, [code]);
 
-  // Same loading spinner and notice card as the replay page this link opens.
-  if (!link) return <main className={s.center}>
-    {failed ? <div className={s.notice} role="alert">
-      <span className={s.emptyIcon} aria-hidden="true">{failed === 'missing' ? <FileX /> : <TriangleAlert />}</span>
-      <p className={s.emptyTitle}>{t(failed === 'missing' ? 'replay.write.sharedUnavailable' : 'replay.write.loadFailed')}</p>
-      {failed === 'error' && <button type="button" className={s.primaryBtn} onClick={() => window.location.reload()}>
-        {t('replay.write.retry')}
+  // A dead or failing link gets the same card as the error and 404 pages; loading keeps the replay spinner.
+  if (failed) return <main className={card.errorPage}>
+    <div className={card.errorCard} role="alert">
+      <span className={card.errorIcon} aria-hidden="true">{failed === 'missing' ? <FileX size={24} /> : <TriangleAlert size={24} />}</span>
+      <h1 className={card.errorTitle}>{t(failed === 'missing' ? 'aiWriter.missingTitle' : 'aiWriter.errorTitle')}</h1>
+      <p className={card.errorText}>{t(failed === 'missing' ? 'aiWriter.missingHint' : 'aiWriter.errorHint')}</p>
+      {failed === 'error' && <button type="button" className={card.reload} onClick={() => window.location.reload()}>
+        <RotateCw size={16} aria-hidden />{t('replay.write.retry')}
       </button>}
-      <Link href="/">{t('access.backHome')}</Link>
-    </div> : <>
-      <div className={s.spinner} aria-hidden="true" />
-      <p className={s.muted} role="status">{t('replay.loading')}</p>
-    </>}
+      <Link href="/" className={failed === 'error' ? card.textLink : card.homeLink}>
+        {failed === 'missing' && <House size={16} aria-hidden />}{t('access.backHome')}
+      </Link>
+    </div>
+  </main>;
+  if (!link) return <main className={s.center}>
+    <div className={s.spinner} aria-hidden="true" />
+    <p className={s.muted} role="status">{t('replay.loading')}</p>
   </main>;
   return <ReplayLinkContext.Provider value={link}><ReplayPage key={code} /></ReplayLinkContext.Provider>;
 }
