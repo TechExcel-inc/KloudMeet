@@ -352,7 +352,7 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
       });
       const next = await res.json();
       if (!res.ok) {
-        setProblem(['limit', 'duplicate', 'full'].includes(next.error) ? next.error : 'failed');
+        setProblem(['limit', 'duplicate', 'full', 'alreadySaved'].includes(next.error) ? next.error : 'failed');
         return;
       }
       setClips(next);
@@ -360,7 +360,7 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
       if (action === 'generate') setName('');
       if (action === 'save') {
         setName('');
-        setNotice(t('portraits.page.savedAs', { name: name.trim(), place: label }));
+        setNotice(t('portraits.page.savedAs', { name: sampleName, place: label }));
       }
     } catch { setProblem('failed'); }
     finally { setAsking(''); }
@@ -380,6 +380,11 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
   const seconds = spokenSeconds(text);
   const reusable = matches && ready && (latest.maxSeconds === avatarSampleSeconds || seconds <= 10);
   const full = samples.length >= sampleLimit;
+  const existing = samples.find(entry => latest.savedIds?.includes(entry.id) && sameFrame(entry.frame, frames[layout]));
+  let number = 1;
+  const defaultName = () => t('portraits.page.numbered', { n: number });
+  while (number <= samples.length && samples.some(entry => entry.name.toLowerCase() === defaultName().toLowerCase())) number++;
+  const sampleName = name.trim() || defaultName();
   return <>
     {children(<div className={s.library}>
       <h3>{t('portraits.page.saved')} <small>{samples.length} / {sampleLimit}</small></h3>
@@ -439,12 +444,12 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
           : latest.state === 'failed' ? <p role="alert">{t('portraits.page.clipFailed')}</p>
           : <Place use={layout} photo={photo} frame={frames[layout]} label={label} clip={ready ? latest.url : undefined}
               playing={playing === 'preview'} onPlaying={on => setPlaying(on ? 'preview' : '')} />}
-        {ready && (full ? <small role="status">{t('portraits.page.full')}</small> :
+        {ready && (existing ? <small role="status">{t('portraits.page.alreadySaved')} <strong>{existing.name}</strong></small> : full ? <small role="status">{t('portraits.page.full')}</small> :
           <div className={s.bookmark}>
             <input maxLength={sampleNameLimit} value={name} onChange={e => setName(e.target.value)}
-              aria-label={t('portraits.page.sampleName')} placeholder={t('portraits.page.sampleName')} />
-            <button type="button" className={s.primary} disabled={busy || !!asking || !name.trim()}
-              onClick={() => void submit('save', { name: name.trim(), token: latest.token })}>{t(pending ? 'portraits.page.saveBoth' : 'portraits.page.saveSample')}</button>
+              aria-label={t('portraits.page.sampleName')} placeholder={defaultName()} />
+            <button type="button" className={s.primary} disabled={busy || !!asking}
+              onClick={() => void submit('save', { name: sampleName, token: latest.token })}>{t(pending ? 'portraits.page.saveBoth' : 'portraits.page.saveSample')}</button>
           </div>)}
       </div>
     </div>

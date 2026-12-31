@@ -264,6 +264,8 @@
   "portraits.page.saved": "保存したサンプル",
   "portraits.page.empty": "{place}には最大{n}本保存できます。",
   "portraits.page.remove": "このレイアウトから「{name}」を削除しますか？",
+  "portraits.page.numbered": "サンプル {n}",
+  "portraits.page.alreadySaved": "この動画はこのレイアウトに保存済みです。",
   "portraits.page.sampleName": "サンプル名",
   "portraits.page.saveSample": "サンプルを保存",
   "portraits.page.full": "このレイアウトには5本保存済みです。新しく保存するには1本削除してください。",

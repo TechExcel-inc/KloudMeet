@@ -155,6 +155,7 @@ export const avatarLineLimit = 800;
 export const avatarSampleSeconds = 30;
 export type AvatarClipKind = 'sample' | 'test';
 export type AvatarClip = {
+  savedIds?: string[];
   phase?: import('./lipSync').LipSyncStatus['phase'];
   startedAt?: number;
   token?: string;

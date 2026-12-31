@@ -104,11 +104,16 @@ describe('talking clips of an avatar', () => {
     expect((await save('half', 'invalid', 'other.mp4')).status).toBe(400);
     expect((await save('unknown', 'test')).status).toBe(400);
     expect((await save('half', '  ')).status).toBe(400);
-    for (const layout of ['half', 'full', 'window']) {
-      for (const name of ['A', 'B', 'C', 'D', 'E']) expect((await save(layout, name)).status).toBe(200);
-      expect((await save(layout, 'F')).status).toBe(400);
+    const layouts = ['half', 'full', 'window'];
+    for (const name of ['A', 'B', 'C', 'D', 'E']) {
+      if (name !== 'A') { await say('Hello ' + name); finish(); }
+      const current = (await read()).test.token;
+      for (const layout of layouts) expect((await save(layout, name, current)).status).toBe(200);
+      expect((await read()).test.savedIds).toHaveLength(3);
+      expect(await (await save('half', 'Another name', current)).json()).toEqual({ error: 'alreadySaved' });
     }
-    expect(render).toHaveBeenCalledTimes(1);
+    for (const layout of layouts) expect(await (await save(layout, 'F', 'new.mp4')).json()).toEqual({ error: 'full' });
+    expect(render).toHaveBeenCalledTimes(5);
     await say('Next');
     const { saved } = await read();
     expect(saved).toHaveLength(15);

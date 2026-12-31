@@ -265,6 +265,8 @@
   "portraits.page.saved": "已保存的样片",
   "portraits.page.empty": "{place}最多可保存 {n} 个样片。",
   "portraits.page.remove": "从此布局删除「{name}」？",
+  "portraits.page.numbered": "示例 {n}",
+  "portraits.page.alreadySaved": "此视频已保存在当前布局中。",
   "portraits.page.sampleName": "样片名称",
   "portraits.page.saveSample": "保存样片",
   "portraits.page.full": "此布局已保存 5 个样片。请先删除一个再保存。",

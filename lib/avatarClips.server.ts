@@ -4,7 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { lipSyncConfigured, lipSyncModel, renderTalkingWrite, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
 import { storeClient } from '@/lib/objectStore';
 import { trimWav } from '@/lib/lipSync';
-import { avatarSampleSeconds, avatarVoices, portraitUses, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
+import { avatarSampleSeconds, avatarVoices, portraitUses, sameFrame, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
 import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
 import { meetingLanguage } from '@/lib/meetingPresentation';
@@ -71,6 +71,10 @@ export async function avatarClips(accountId: number, id: string, known?: AvatarD
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return null;
   const [sample, test] = await Promise.all([details.sample, details.test].map(line => clipOf(accountId, keys.ref, photo, line)));
+  for (const clip of [sample, test]) {
+    const ids = details.saved?.filter(entry => entry.token === clip.token).map(entry => entry.id);
+    if (ids?.length) clip.savedIds = ids;
+  }
   // Old bookmarks have no language. Recover it only if we still have that exact script.
   const languages = new Map([details.test, details.sample].flatMap(line => line
     ? [[talking(accountId, keys.ref, photo, line).Key, spokenLanguage(line)] as const] : []));
@@ -123,6 +127,7 @@ export async function editSamples(accountId: number, id: string, data: {
     const name = typeof data.name === 'string' ? data.name.trim() : '';
     const frame = details.frames?.[data.layout];
     if (!name || name.length > sampleNameLimit || !frame || !details.sex) return 'invalid';
+    if (group.some(item => item.token === data.token && sameFrame(item.frame, frame))) return 'alreadySaved';
     if (group.length >= sampleLimit) return 'full';
     if (group.some(item => item.name.toLowerCase() === name.toLowerCase())) return 'duplicate';
     const photo = await avatarPhoto(accountId, id, details);

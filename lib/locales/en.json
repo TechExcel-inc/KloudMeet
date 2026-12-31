@@ -240,6 +240,8 @@
   "portraits.page.saved": "Saved samples",
   "portraits.page.empty": "Save up to {n} samples for {place}.",
   "portraits.page.remove": "Delete “{name}” from this layout?",
+  "portraits.page.numbered": "Sample {n}",
+  "portraits.page.alreadySaved": "This video is already saved in this layout.",
   "portraits.page.sampleName": "Sample name",
   "portraits.page.saveSample": "Save sample",
   "portraits.page.full": "You’ve saved five samples for this layout. Delete one to save another.",
