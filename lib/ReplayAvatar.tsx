@@ -1,17 +1,19 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { lipDrift, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
+import { avatarPollDelay, lipDrift, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
-type AvatarMedia = { appearances?: number[]; key: string; url: string; faces: Record<number, string>; enabled: boolean };
+type AvatarMedia = { signedAt: number; appearances?: number[]; key: string; url: string; faces: Record<number, string>; enabled: boolean };
 
 export function useWritingPortrait(recordingKey: string, writingId: string, wanted: boolean) {
   const [found, setFound] = useState<AvatarMedia>();
+  const refreshNow = useRef<() => void>(() => {});
   const key = recordingKey + '/' + writingId;
   useEffect(() => {
+    setFound(undefined);
     if (!wanted) return;
     const controller = new AbortController();
     let timer = 0;
@@ -22,42 +24,62 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
     async function refresh() {
       const request = ++revision;
       window.clearTimeout(timer);
+      function schedule(status: LipSyncStatus | null) {
+        if (controller.signal.aborted || revision !== request) return;
+        if (status?.running) checks = 0;
+        const delay = avatarPollDelay(status, checks++);
+        if (delay) timer = window.setTimeout(refresh, delay);
+      }
       try {
         const res = await authFetch(endpoint, { cache: 'no-store', signal: controller.signal });
+        if (controller.signal.aborted || revision !== request) return;
         if (!res.ok) {
-          if (res.status === 404 && request === revision) setFound(undefined);
+          if (res.status === 404) setFound(undefined);
+          if (res.status >= 500 || res.status === 429) schedule(null);
           return;
         }
+        if (res.status === 202) return schedule(null);
         const data: LipSyncStatus & { url?: string } = await res.json();
         if (controller.signal.aborted || revision !== request) return;
         if (data.url) {
           const url = data.url;
           // Polling renews signatures. Keep the media elements mounted for unchanged objects.
+          const now = Date.now();
           setFound(prev => {
-            const same = prev?.key === key ? prev : undefined;
+            const same = prev?.key === key && now - prev.signedAt < 50 * 60000 ? prev : undefined;
             const stable = (old: string | undefined, next: string) =>
               old && old.split('?')[0] === next.split('?')[0] ? old : next;
             const faces: Record<number, string> = {};
             for (const [i, src] of Object.entries(data.faces ?? {})) faces[+i] = stable(same?.faces[+i], src);
-            return { key, appearances: data.appearances, url: stable(same?.url, url), faces, enabled: data.enabled !== false };
+            const unchanged = same && Object.keys(same.faces).every(i => faces[+i] === same.faces[+i]);
+            return {
+              key, signedAt: same?.signedAt ?? now, appearances: data.appearances,
+              url: unchanged ? stable(same.url, url) : url, faces, enabled: data.enabled !== false,
+            };
           });
         }
-        const starting = data.enabled && data.done < data.total && !data.failed?.length && checks++ < 2;
-        if (data.running || starting || res.status === 202) timer = window.setTimeout(refresh, 6000);
-      } catch { /* The narration can play without a portrait. */ }
+        schedule(data.available === undefined ? null : data);
+      } catch { schedule(null); }
     }
+    refreshNow.current = () => { checks = 0; void refresh(); };
+    const progress = (event: Event) => {
+      if ((event as CustomEvent).detail === key) refreshNow.current();
+    };
     const changed = (event: Event) => {
-      if ((event as CustomEvent).detail === recordingKey) { checks = 0; void refresh(); }
+      if ((event as CustomEvent).detail === recordingKey) { setFound(undefined); refreshNow.current(); }
     };
     void refresh();
+    window.addEventListener('avatar-progress', progress);
     window.addEventListener('avatar-edit', changed);
     return () => {
+      refreshNow.current = () => {};
+      window.removeEventListener('avatar-progress', progress);
       controller.abort();
       window.clearTimeout(timer);
       window.removeEventListener('avatar-edit', changed);
     };
   }, [recordingKey, writingId, key, wanted]);
-  return wanted && found?.key === key ? found : undefined;
+  return { avatar: wanted && found?.key === key ? found : undefined, refreshAvatar: () => refreshNow.current() };
 }
 
 /** The write's chosen portrait as AI Play's narrator (board 23). It moves only while the narration

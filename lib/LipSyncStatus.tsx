@@ -6,7 +6,7 @@ import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { judgeFaces } from '@/lib/portraitFace';
 import { lipSyncAvailable, writingPortraitFaces } from '@/lib/portraitFace.client';
-import { speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
+import { avatarPollDelay, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
 import type { ReplayWriting } from './replayWriting';
 import rs from '@/styles/Replay.module.css';
 
@@ -45,9 +45,10 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
   const again = useRef<() => void>(() => undefined);
   const original = writingId && `/api/recordings/${encodeURIComponent(recordingKey)}/writing/lipsync?write=${encodeURIComponent(writingId)}`;
   const base = writingId && process.env.NEXT_PUBLIC_REMOTE_API ? speechEndpoint(recordingKey, writingId) : original;
-  const [url, setUrl] = useState<string>();
+  const [checked, setChecked] = useState<{ base: string; portraitRef?: string; url: string }>();
+  const url = checked && checked.base === base && checked.portraitRef === portraitRef ? checked.url : undefined;
   useEffect(() => {
-    setUrl(undefined);
+    setChecked(undefined);
     if (!base || !writingId) return;
     let live = true;
     void (async () => {
@@ -59,48 +60,67 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
         ]);
         if (photo) face = '&face=' + judgeFaces(photo.faces);
       }
-      if (live) setUrl(base + face);
+      if (live) setChecked({ base, portraitRef, url: base + face });
     })();
     return () => { live = false; };
   }, [base, recordingKey, writingId, portraitRef]);
-  const take = useCallback(async (response: Response | null) => {
-    if (!response?.ok) return;
-    const next = await response.json().catch(() => null) as LipSyncStatus | null;
-    if (!next?.available) return;
-    setStatus(next);
-    window.clearTimeout(timer.current);
-    if (next.running) timer.current = window.setTimeout(() => again.current(), 4000);
-  }, []);
+  const checks = useRef(0);
+  const completed = useRef<number | undefined>(undefined);
+  const revision = useRef(0);
   const load = useCallback(async () => {
     if (!url) return;
-    await take(await authFetch(url, { cache: 'no-store' }).catch(() => null));
-  }, [url, take]);
+    window.clearTimeout(timer.current);
+    const request = ++revision.current;
+    const response = await authFetch(url, { cache: 'no-store' }).catch(() => null);
+    const next: LipSyncStatus | null = response?.ok && response.status !== 202
+      ? await response.json().catch(() => null) : null;
+    if (request !== revision.current) return;
+    window.clearTimeout(timer.current);
+    if (next?.available) {
+      if (next.done > 0 && completed.current !== next.done) {
+        window.dispatchEvent(new CustomEvent('avatar-progress', { detail: recordingKey + '/' + writingId }));
+      }
+      completed.current = next.done;
+      setStatus(next);
+      if (next.running) checks.current = 0;
+    }
+    if (response && !response.ok && response.status < 500 && response.status !== 429) return;
+    const delay = avatarPollDelay(next, checks.current++);
+    if (delay) timer.current = window.setTimeout(() => again.current(), delay);
+  }, [url, recordingKey, writingId]);
   again.current = () => void load();
   useEffect(() => {
+    checks.current = 0;
+    completed.current = undefined;
     setStatus(null);
     void load();
     const changed = (e: Event) => {
-      if ((e as CustomEvent).detail === recordingKey) void load();
+      if ((e as CustomEvent).detail === recordingKey) {
+        checks.current = 0;
+        completed.current = undefined;
+        void load();
+      }
     };
     window.addEventListener('avatar-edit', changed);
     return () => {
+      revision.current++;
       window.removeEventListener('avatar-edit', changed);
       window.clearTimeout(timer.current);
     };
   }, [load, recordingKey]);
+  // Only the mounted panel reads status. A mutation may finish after switching writes.
   const retry = useCallback(async () => {
     if (!url) return;
-    await take(await authFetch(url + '&retry=1', { method: 'POST' }).catch(() => null));
+    await authFetch(url + '&retry=1', { method: 'POST' }).catch(() => null);
     window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
-    await load();
-  }, [url, take, load, recordingKey]);
+  }, [url, recordingKey]);
   const force = useCallback(async () => {
     if (!url) return;
-    await take(await authFetch(url, {
+    await authFetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-    }).catch(() => null));
-    await load();
-  }, [url, take, load]);
+    }).catch(() => null);
+    window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
+  }, [url, recordingKey]);
   const toggle = useCallback(async (enabled: boolean) => {
     if (!original || !url) return;
     setStatus(current => current && { ...current, enabled });
@@ -110,9 +130,8 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     if (response?.ok && process.env.NEXT_PUBLIC_REMOTE_API) {
       await authFetch(url, { method: enabled ? 'POST' : 'DELETE' }).catch(() => null);
     }
-    await load();
     window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
-  }, [url, original, take, load, recordingKey]);
+  }, [url, original, recordingKey]);
   return { status, retry, toggle, force };
 }
 

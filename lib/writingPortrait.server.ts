@@ -1,4 +1,4 @@
-import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 import { storeClient } from './objectStore';
@@ -61,6 +61,15 @@ async function writingPortraitKey(ref: unknown, owners: readonly (number | null 
     if (Key) return Key;
   }
   return null;
+}
+
+// Preserve existing video keys for unedited photos. Crops overwrite the same S3 key.
+export async function portraitVideoRef(ref: string) {
+  if (!companyRef.test(ref)) return ref;
+  const Key = await writingPortraitKey(ref, []);
+  if (!Key) throw Error('Portrait unavailable');
+  const { Metadata } = await storeClient().send(new HeadObjectCommand({ Bucket: process.env.S3_BUCKET, Key }));
+  return Metadata?.crop ? ref + ':' + Metadata.crop : ref;
 }
 
 export async function writingPortraitUrl(ref: unknown, owners: readonly (number | null | undefined)[]) {

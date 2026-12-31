@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
-import { canUseWritingPortrait, writingPortraitUrl } from './writingPortrait.server';
+import { canUseWritingPortrait, portraitVideoRef, writingPortraitUrl } from './writingPortrait.server';
 import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
 import {
   companyAvatarEndpoint,
@@ -264,7 +264,11 @@ describe('portrait library', () => {
     const writes = send.mock.calls.filter(([command]) => command instanceof PutObjectCommand);
     expect(writes).toHaveLength(2);
     const put = writes[1][0].input;
-    expect(put).toMatchObject({ Key, IfMatch: 'original' });
+    expect(put).toMatchObject({ Key, IfMatch: 'original', Metadata: { crop: expect.any(String) } });
+    const ref = item.id.split('_')[0];
+    expect(await portraitVideoRef(ref)).toBe(ref);
+    send.mockResolvedValue({ Contents: [{ Key }], Metadata: put.Metadata });
+    expect(await portraitVideoRef(ref)).toBe(ref + ':' + put.Metadata.crop);
     expect(await sharp(put.Body).metadata()).toMatchObject({ width: 320, height: 400 });
   });
 

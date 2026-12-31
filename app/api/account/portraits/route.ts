@@ -179,6 +179,7 @@ async function handle(request: NextRequest) {
           Body,
           ContentType: 'image/jpeg',
           CacheControl: 'private, no-store',
+          Metadata: { ...source.Metadata, crop: randomUUID() },
           IfMatch: source.ETag,
         }),
       );

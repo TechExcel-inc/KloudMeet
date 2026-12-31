@@ -25,6 +25,17 @@ export type LipSyncStatus = {
   faces?: Record<number, string>;
 };
 
+/** Keep watching during queue startup or across workers that cannot see each other's jobs.
+ * Back off on idle queues and temporary network errors. Never start jobs from a read. */
+export function avatarPollDelay(status: LipSyncStatus | null, idleChecks: number) {
+  if (status) {
+    if (!status.available || !status.enabled || status.blocked || status.done >= status.total) return 0;
+    if (status.running) return 4000;
+    if (status.done + status.failed.length >= status.total) return 0;
+  }
+  return idleChecks < 3 ? 3000 : idleChecks < 8 ? 10000 : 30000;
+}
+
 /** The face check stored on a write for its current portrait, or null. */
 export function readPortraitFace(content: unknown): { verdict: FaceVerdict; forced: boolean } | null {
   if (!content || typeof content !== 'object' || Array.isArray(content)) return null;

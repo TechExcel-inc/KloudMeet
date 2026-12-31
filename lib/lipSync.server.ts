@@ -12,7 +12,7 @@ import { storeClient } from '@/lib/objectStore';
 import { DEFAULT_WRITING_VOICE, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { narrationObject, smartPlayNarration } from '@/lib/smartPlayNarration.server';
-import { writingPortraitUrl } from '@/lib/writingPortrait.server';
+import { portraitVideoRef, writingPortraitUrl } from '@/lib/writingPortrait.server';
 
 /*
  * Talking videos come from WaveSpeed InfiniteTalk, which Kloud already uses for LiveDoc's
@@ -116,12 +116,13 @@ async function sectionsOf(recordingId: number, writingId: string) {
   const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
   const voice = isWritingVoice(row.voice) ? row.voice : DEFAULT_WRITING_VOICE;
   const portraitRef = content.portraitRef;
+  const videoRef = await portraitVideoRef(portraitRef);
   const sections = avatarOpening(presentation.slides).map(index => {
     const slide = presentation.slides[index];
     const text = speak(slide);
     if (!text.trim()) return null;
     const audio = narrationObject(recordingId, text, presentation.language, voice);
-    return { index, lip: lipObject(recordingId, audio.Key, portraitRef), audioUrl: async () => {
+    return { index, lip: lipObject(recordingId, audio.Key, videoRef), audioUrl: async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const clip = await smartPlayNarration(recordingId, text, presentation.language, true, { voice });
         if (typeof clip !== 'string') return clip.url;

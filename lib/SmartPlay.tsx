@@ -102,7 +102,7 @@ export function SmartPlay({
   const look = resolveLook(pickLook(motionSettings, companyLook).choice, motionSettings.shuffle, writingId, writingType);
   // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.
   const avatarChoice = render ? render.avatar : motionSettings.avatar;
-  const avatar = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
+  const { avatar, refreshAvatar } = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
   const portraitUrl = avatar?.url;
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
@@ -590,6 +590,7 @@ export function SmartPlay({
   useImperativeHandle(playRef, () => ({ play: startPlayback, playing: isRunning, sourceSeconds }));
   function startPlayback() {
     if (playing || error === 'signIn') return;
+    refreshAvatar();
     wantsPlayback.current = true;
     if (error) retryNarration(error === 'playback' && (selection.refresh === true || !!clip));
     else if (ended) select(0);
@@ -602,6 +603,7 @@ export function SmartPlay({
       audio.current?.pause();
       return;
     }
+    refreshAvatar();
     wantsPlayback.current = true;
     if (ended) select(0);
     else if (audio.current) playMedia(audio.current);
@@ -700,7 +702,7 @@ export function SmartPlay({
   const nextIndex = nextSection(selection.index);
   const upcoming = nextClip && nextClip.index === nextIndex ? nextClip.clip : undefined;
   const nextFace = avatar?.enabled && appearances.has(nextIndex)
-    ? avatar.faces[nextIndex] ?? upcoming?.face : undefined;
+    ? avatar.faces[nextIndex] : undefined;
   const avatarPlace = !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
@@ -793,7 +795,7 @@ export function SmartPlay({
         )}
         {(avatarPlace || nextFace) && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace ?? 'corner'} hidden={!avatarPlace} cover={!!poster}
           speaking={playing && !buffering && !!clip} audio={audio}
-          face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] ?? clip?.face : undefined}
+          face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (

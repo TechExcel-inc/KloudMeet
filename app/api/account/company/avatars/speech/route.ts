@@ -2,7 +2,7 @@ import { avatarOpening } from '@/lib/avatarAppearances';
 import { after, NextResponse, type NextRequest } from 'next/server';
 import { isWritingId, type ReplayWriting } from '@/lib/replayWriting';
 import { lipObject, lipSyncConfigured, renderTalkingWrite, stopLipSync, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
-import { writingPortraitUrl } from '@/lib/writingPortrait.server';
+import { portraitVideoRef, writingPortraitUrl } from '@/lib/writingPortrait.server';
 
 export const runtime = 'nodejs';
 const reply = (data: unknown, status = 200) => NextResponse.json(data, {
@@ -50,6 +50,7 @@ async function handle(request: NextRequest) {
     const appearances = avatarOpening(presentation.slides);
     if (!lipSyncConfigured()) return reply({ url, appearances, available: false });
     const runId = recording.id + '/' + id;
+    const videoRef = await portraitVideoRef(portraitRef);
     const write: TalkingWrite = {
       enabled: !item.lipSyncOff,
       imageUrl,
@@ -57,7 +58,7 @@ async function handle(request: NextRequest) {
         const slide = presentation.slides[index];
         const identity = JSON.stringify(['remote', item.voice, presentation.language, slide.narration, slide.nameMentions, slide.attribution]);
         return {
-          index, lip: lipObject(recording.id, identity, portraitRef),
+          index, lip: lipObject(recording.id, identity, videoRef),
           audioUrl: async () => {
             for (let poll = 0; poll < 60; poll++) {
               const audio = await read('/writing/narration', { writingId: id, section: index, poll: poll > 0 });

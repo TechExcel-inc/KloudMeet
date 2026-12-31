@@ -3,18 +3,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GET, POST, DELETE } from '@/app/api/account/company/avatars/speech/route';
 import { speechEndpoint } from '../lipSync';
 
-const hooks = vi.hoisted(() => ({ after: vi.fn(), render: vi.fn(), stop: vi.fn() }));
+const hooks = vi.hoisted(() => ({ lip: vi.fn(() => ({ Key: 'face.mp4' })), after: vi.fn(), render: vi.fn(), stop: vi.fn() }));
 vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(), after: hooks.after,
 }));
 vi.mock('../lipSync.server', () => ({
-  lipObject: () => ({ Key: 'face.mp4' }),
+  lipObject: hooks.lip,
   lipSyncConfigured: () => true,
   renderTalkingWrite: hooks.render,
   stopLipSync: hooks.stop,
   talkingStatus: async () => ({ done: 0, total: 2, running: false }),
 }));
-vi.mock('../writingPortrait.server', () => ({ writingPortraitUrl: async () => 'https://storage.test/photo' }));
+vi.mock('../writingPortrait.server', () => ({ portraitVideoRef: async () => 'photo:crop', writingPortraitUrl: async () => 'https://storage.test/photo' }));
 
 const request = (method: string) => new NextRequest('https://meet.test' + speechEndpoint('abc', 'legacy-3'), {
   method, headers: { Authorization: 'Bearer session' },
@@ -37,6 +37,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 it('leaves playback read-only and starts the opening section after saving', async () => {
   expect((await GET(request('GET'))).status).toBe(200);
+  expect(hooks.lip).toHaveBeenCalledWith(8, expect.any(String), 'photo:crop');
   expect(hooks.after).not.toHaveBeenCalled();
   expect((await POST(request('POST'))).status).toBe(200);
   await hooks.after.mock.calls[0][0]();

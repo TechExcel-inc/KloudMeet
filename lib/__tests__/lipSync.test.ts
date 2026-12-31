@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { lipDrift, lipSyncEnabled } from '@/lib/lipSync';
+import { avatarPollDelay, lipDrift, lipSyncEnabled } from '@/lib/lipSync';
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 const send = vi.hoisted(() => vi.fn());
@@ -11,6 +11,21 @@ vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: vi.fn(
 vi.mock('@/lib/writingPortrait.server', () => ({ writingPortraitUrl: vi.fn() }));
 
 describe('lip sync switch and timing', () => {
+  const waiting = { available: true, enabled: true, total: 3, done: 1, failed: [], running: false };
+  it('keeps checking delayed jobs, temporary errors and partially failed batches', () => {
+    expect(avatarPollDelay(waiting, 0)).toBe(3000);
+    expect(avatarPollDelay(waiting, 12)).toBe(30000);
+    expect(avatarPollDelay(null, 2)).toBeGreaterThan(0);
+    expect(avatarPollDelay({ ...waiting, failed: [1], running: true }, 12)).toBe(4000);
+    expect(avatarPollDelay({ ...waiting, failed: [1] }, 3)).toBeGreaterThan(0);
+  });
+
+  it('stops polling finished, disabled, blocked or fully failed batches', () => {
+    for (const change of [{ done: 3 }, { enabled: false }, { available: false }, { blocked: true }, { failed: [1, 2] }]) {
+      expect(avatarPollDelay({ ...waiting, ...change }, 0)).toBe(0);
+    }
+  });
+
   it('is on unless the write turns it off', () => {
     expect(lipSyncEnabled({})).toBe(true);
     expect(lipSyncEnabled(null)).toBe(true);
