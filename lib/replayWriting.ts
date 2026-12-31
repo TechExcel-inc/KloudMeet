@@ -121,6 +121,14 @@ export function writingLengthChoices(coverageSeconds: number, preferred?: number
   return [...new Set(targets.map(n => nearestLength(n, steps)))];
 }
 
+/** Improve offers more lengths: the usual ones, plus every five minutes the meeting has room for. */
+export function improveLengthChoices(coverageSeconds: number, preferred?: number): number[] {
+  const steps = lengthSteps(coverageSeconds);
+  const current = preferred && steps.includes(preferred) ? [preferred] : [];
+  return [...new Set([...writingLengthChoices(coverageSeconds, preferred), ...current, ...steps.filter(n => n >= 5 && n % 5 === 0)])]
+    .sort((a, b) => a - b);
+}
+
 function coverage(estimate: unknown, limit: number, fallback: number) {
   return Math.min(limit, typeof estimate === 'number' && Number.isFinite(estimate) && estimate > 0 ? estimate : fallback);
 }
