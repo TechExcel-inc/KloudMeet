@@ -1,6 +1,7 @@
 'use client';
 
 import { AvatarPreload, AvatarStage, LEAVE_SECONDS } from '@/lib/AvatarStage';
+import { talkingClipReady } from '@/lib/talkingClip';
 import { saidLength } from '@/lib/ownVoice';
 import { momentEnd, placeFor, wordsBeside } from '@/lib/avatarMoments';
 import { displayPhrases, sentenceCase } from './replayTypography';
@@ -108,6 +109,8 @@ export function SmartPlay({
   // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.
   const avatarChoice = render ? render.avatar : motionSettings.avatar;
   const { avatar, refreshAvatar } = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
+  const talkingFace = useRef<(index: number) => string | undefined>(() => undefined);
+  talkingFace.current = index => avatarChoice !== 'off' && avatar?.enabled ? avatar.faces[index] : undefined;
   const portraitUrl = avatar?.url;
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
@@ -291,7 +294,9 @@ export function SmartPlay({
     setClip(null);
     setError(null);
     setSeconds(0);
-    void requestClip(selection.index, selection.refresh).then((loaded) => {
+    void requestClip(selection.index, selection.refresh).then(async (loaded) => {
+      // Their own words start with the person already talking, not with a still photo.
+      if (loaded.say) await talkingClipReady(talkingFace.current(selection.index));
       if (!current) return;
       setDurations((values) => ({ ...values, [selection.index]: loaded.seconds }));
       setClip(loaded);
@@ -737,7 +742,7 @@ export function SmartPlay({
   // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
   // It stays mounted for a moment after that, to go back to the name instead of vanishing.
   const momentUse = recap || !clip || !momentStop || sectionElapsed >= momentStop + (momentStop < clip.seconds ? LEAVE_SECONDS : 0) ? undefined : sectionUse;
-  const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index === nextIndex) : undefined;
+  const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index > selection.index) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
@@ -838,7 +843,7 @@ export function SmartPlay({
           audio={audio} still={motionLevel === 'off'}
           face={avatar?.enabled ? avatar.faces[selection.index] : undefined} />}
         {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}
-          clip={coming && avatar.enabled ? avatar.faces[nextIndex] : undefined} />}
+          clip={coming && avatar.enabled ? avatar.faces[coming.index] : undefined} />}
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
           <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}

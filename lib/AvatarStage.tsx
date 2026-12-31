@@ -6,6 +6,7 @@ import { LEAD_IN, sayTokens } from '@/lib/ownVoice';
 import type { PortraitUse } from '@/lib/portraits';
 import { Framed } from '@/lib/AvatarPage';
 import { useTalkingVideo } from '@/lib/ReplayAvatar';
+import { loadTalkingClip, useTalkingClip } from '@/lib/talkingClip';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/AvatarStage.module.css';
 
@@ -34,7 +35,7 @@ export function AvatarStage({ avatar, use, line, name, audio, face, still, waiti
   say?: { text: string; words: readonly number[] };
 }) {
   const { t } = useI18n();
-  const { clips, clip } = useTalkingVideo(face, undefined, audio);
+  const { clips, clip } = useTalkingVideo(useTalkingClip(face), undefined, audio);
   const frame = avatar.frames[use];
   // The page stays until the picture is there, so a slow one never leaves half a frame empty.
   const [loaded, setLoaded] = useState('');
@@ -83,5 +84,6 @@ export function AvatarPreload({ urls, clip }: { urls: readonly string[]; clip?: 
   useEffect(() => {
     for (const url of key ? key.split(' ') : []) new Image().src = url;
   }, [key]);
-  return clip ? <video src={clip} preload="auto" muted hidden aria-hidden="true" /> : null;
+  useEffect(() => { if (clip) void loadTalkingClip(clip); }, [clip]);
+  return null;
 }
