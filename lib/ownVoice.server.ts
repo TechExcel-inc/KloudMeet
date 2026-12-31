@@ -91,11 +91,11 @@ const DIRECTION = `Choose where real attendees speak for themselves in a narrate
 Choose quotes that are worth hearing from the person: a decision, a commitment, a reason, an opinion or a number. Each must be clear on its own, without the question before it. Skip greetings, filler, half sentences, small talk, private matters and lines that look badly transcribed. Fewer good ones are better; an empty list is fine. Spread them out.
 "text": one to three whole sentences in a row, copied character for character from ONE entry of "said". The length follows the content: a short answer may take 3 seconds, a full reason up to 20. Never shorten, fix, join or write words.
 "shown": the same words as "text", as they should be read on screen. Spell misheard names and terms the way the titles and narrations do, put punctuation where the sentence needs it, and leave out stutters and repeated words. Change nothing else: no other word added, removed, swapped or reordered.
-"use": "window" when "page" is true, because the page has something to look at. Otherwise "half", or "full" for the one or two most important statements.
+"use": "window" when "page" is true, because the page has something to look at. Otherwise "half" overlays the current theme, or use "full" for the one or two most important statements. For "half" only, set "beside":true if the quoted words displayed alongside the speaker would be clearer than the overlay.
 "tone": "calm" for progress and explanations, "emphasis" for decisions, risks and numbers, "friendly" for thanks and good news.
 Return JSON only {"quotes":[{"index":1,"text":"...","shown":"...","use":"half","tone":"calm"}]}.`;
 
-type Pick = { index: number; use: PortraitUse; key: string; text: string; shown?: string; tone: Tone; run: SaidRun };
+type Pick = { beside?: true; index: number; use: PortraitUse; key: string; text: string; shown?: string; tone: Tone; run: SaidRun };
 type Offer = { index: number; who: WritingAvatar; runs: SaidRun[] };
 
 /** AI's quotes, checked: only words that are really in that person's lines, few enough and short enough. */
@@ -104,7 +104,7 @@ export function readQuotes(value: unknown, offers: readonly Offer[], pages: Read
   const out: Pick[] = [];
   let total = 0;
   for (const raw of value.slice(0, 20)) {
-    const { index, text, shown, use, tone } = (raw ?? {}) as Record<string, unknown>;
+    const { index, text, shown, use, tone, beside } = (raw ?? {}) as Record<string, unknown>;
     const offer = offers.find(item => item.index === index);
     if (!offer || typeof text !== 'string' || out.length >= SAY_LIMIT || out.some(item => item.index === index)) continue;
     const quote = text.trim();
@@ -113,7 +113,7 @@ export function readQuotes(value: unknown, offers: readonly Offer[], pages: Read
     if (!run || seconds < SAY_MIN - 0.5 || seconds > SAY_MAX + 2 || total + seconds > SAY_TOTAL) continue;
     total += seconds;
     const place = pages.has(offer.index) ? 'window' : use === 'full' && out.filter(item => item.use === 'full').length < 2 ? 'full' : 'half';
-    out.push({ index: offer.index, use: place, key: offer.who.key, text: quote, ...(typeof shown === 'string' ? { shown } : {}), tone: tones.includes(tone as Tone) ? tone as Tone : 'calm', run });
+    out.push({ index: offer.index, use: place, ...(place === 'half' && use === 'half' && beside === true ? { beside: true as const } : {}), key: offer.who.key, text: quote, ...(typeof shown === 'string' ? { shown } : {}), tone: tones.includes(tone as Tone) ? tone as Tone : 'calm', run });
   }
   return out.sort((a, b) => a.index - b.index);
 }
@@ -155,7 +155,7 @@ export async function planOwnVoices(recordingId: number, presentation: MeetingPr
   const began = (recording.mediaStartedAt ?? recording.createdAt).getTime();
   const out: AvatarMoment[] = [];
   const known = sayWords([presentation.title, ...presentation.slides.flatMap(slide => [slide.title, slide.narration]), ...avatars.map(who => who.name)].join('\n'));
-  for (const { index, use, key, text, shown, tone, run } of picks) {
+  for (const { index, use, key, text, shown, tone, run, beside } of picks) {
     const say = await cutQuote(recordingId, url, run, text, tone).catch(error => {
       console.warn('[own voice] section', index, error instanceof Error ? error.message : 'unknown');
       return null;
@@ -167,7 +167,7 @@ export async function planOwnVoices(recordingId: number, presentation: MeetingPr
     const other = talking.filter(item => resolve({ speakerName: item.displayName }).key !== key).reduce((sum, item) => sum
       + Math.min(item.endedAt.getTime() - began - DETECT_LAG_MS, say.end * 1000) - Math.max(item.startedAt.getTime() - began - DETECT_LAG_MS, say.start * 1000), 0);
     if (other > (say.end - say.start) * 250) continue;
-    out.push({ index, use, key, say: { ...say, ...cleanSaid(say.text, say.words, shown, known) } });
+    out.push({ index, use, key, ...(beside ? { beside } : {}), say: { ...say, ...cleanSaid(say.text, say.words, shown, known) } });
   }
   return out;
 }

@@ -10,7 +10,7 @@
 .stage[data-still] :is(.person, .words), .stage[data-still]::before { animation: none; }
 .stage[data-still][data-leaving] { opacity: 0; }
 .stage:is([data-use='half'], [data-use='full']) { color: #fff; }
-.stage:is([data-use='half'], [data-use='full'])::before { content: ''; position: absolute; inset: 0; background: linear-gradient(140deg, #141d40, #171738); }
+.stage:is([data-beside], [data-use='full'])::before { content: ''; position: absolute; inset: 0; background: linear-gradient(140deg, #141d40, #171738); }
 
 .person { position: absolute; overflow: hidden; background: #1c1f48; }
 .person img, .person video { max-width: none; }
@@ -36,7 +36,8 @@
 .words span[data-lit] { opacity: 1; }
 .words[data-long] { font-size: clamp(11px, 2.5cqw, 36px); }
 /* Beside someone talking there is no hard edge: the photo runs into the words. */
-.stage[data-say][data-use='half'] .person { width: 58%; mask-image: linear-gradient(to right, transparent, #000 26%); }
+.stage[data-use='half']:not([data-beside]) .person { box-shadow: -4px 0 24px #0003; }
+.stage[data-say][data-beside] .person { width: 58%; mask-image: linear-gradient(to right, transparent, #000 26%); }
 .stage[data-say][data-use='full'] .person::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #11152ee0, #11152e8c 32%, transparent 62%); }
 .stage[data-say][data-use='full'] .words { z-index: 1; top: auto; bottom: 13%; width: 62%; text-shadow: 0 1px 12px #11152e99; }
 

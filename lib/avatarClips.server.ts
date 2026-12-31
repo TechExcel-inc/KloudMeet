@@ -6,6 +6,7 @@ import { storeClient } from '@/lib/objectStore';
 import { avatarVoices, portraitUses, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
 import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
+import { meetingLanguage } from '@/lib/meetingPresentation';
 import { synthesize } from '@/lib/smartPlayNarration.server';
 
 /*
@@ -22,9 +23,13 @@ const dayPrefix = (accountId: number) => `portraits/clips/${accountId}/made/${ne
 
 type Photo = NonNullable<Awaited<ReturnType<typeof avatarPhoto>>>;
 
+function spokenLanguage(line: AvatarLine) {
+  return line.language ?? meetingLanguage([{ content: line.text, speakerName: '', offsetSeconds: null }]);
+}
+
 function talking(accountId: number, ref: string, photo: Photo, line: AvatarLine): { id: string; write: TalkingWrite; Key: string } {
   if (!Bucket) throw new Error('Storage is not configured');
-  const hash = createHash('sha256').update(JSON.stringify([lipSyncModel(), photo.version, line.voice, line.text])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify([lipSyncModel(), photo.version, line.voice, line.text, ...(line.language ? [line.language] : [])])).digest('hex');
   const lip = { Bucket, Key: clipPrefix(accountId, ref) + hash + '.mp4' };
   const sign = (Key: string) => getSignedUrl(storeClient(), new GetObjectCommand({ Bucket, Key }), { expiresIn: 3600 });
   return {
@@ -36,7 +41,7 @@ function talking(accountId: number, ref: string, photo: Photo, line: AvatarLine)
       sections: [{ index: 0, lip, audioUrl: async () => {
         if (!isWritingVoice(line.voice)) throw new Error('Unknown voice');
         const voice = lip.Key.replace(/\.mp4$/, '-voice.wav');
-        const Body = await synthesize(line.text, 'the language the text is written in', line.voice);
+        const Body = await synthesize(line.text, line.language ?? 'the language the text is written in', line.voice);
         await storeClient().send(new PutObjectCommand({ Bucket, Key: voice, Body, ContentType: 'audio/wav' }));
         return sign(voice);
       } }],
@@ -63,8 +68,12 @@ export async function avatarClips(accountId: number, id: string, known?: AvatarD
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return null;
   const [sample, test] = await Promise.all([details.sample, details.test].map(line => clipOf(accountId, keys.ref, photo, line)));
+  // Old bookmarks have no language. Recover it only if we still have that exact script.
+  const languages = new Map([details.test, details.sample].flatMap(line => line
+    ? [[talking(accountId, keys.ref, photo, line).Key, spokenLanguage(line)] as const] : []));
   const saved = await Promise.all((details.saved ?? []).map(async ({ token, ...entry }) => ({
     ...entry,
+    language: entry.language ?? languages.get(clipPrefix(accountId, keys.ref) + token),
     url: await getSignedUrl(storeClient(), new GetObjectCommand({
       Bucket, Key: clipPrefix(accountId, keys.ref) + token,
     }), { expiresIn: 3600 }),
@@ -117,7 +126,7 @@ export async function editSamples(accountId: number, id: string, data: {
       talking(accountId, keys.ref, photo, candidate).Key === clipPrefix(accountId, keys.ref) + data.token);
     if (!line || !avatarVoices[details.sex].includes(line.voice) || !data.token ||
       !await stored(clipPrefix(accountId, keys.ref) + data.token)) return 'invalid';
-    details.saved = [...saved, { id: randomUUID(), layout: data.layout, frame, name, voice: line.voice, token: data.token }];
+    details.saved = [...saved, { id: randomUUID(), layout: data.layout, frame, name, voice: line.voice, language: spokenLanguage(line), token: data.token }];
   }
   await writeDetails(keys.details, details);
   return avatarClips(accountId, id, details);

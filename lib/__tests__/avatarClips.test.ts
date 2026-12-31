@@ -76,7 +76,7 @@ describe('talking clips of an avatar', () => {
     expect((await say('Hi', { voice: 'cedar' })).status).toBe(200);
   });
 
-  it('saves three named clips per layout, retaining the crop and video across new jobs', async () => {
+  it('saves five named clips per layout, retaining the crop and video across new jobs', async () => {
     await say('Hello');
     finish();
     const read = async () => (await GET(new NextRequest(url))).json();
@@ -86,17 +86,28 @@ describe('talking clips of an avatar', () => {
     expect((await save('unknown', 'test')).status).toBe(400);
     expect((await save('half', '  ')).status).toBe(400);
     for (const layout of ['half', 'full', 'window']) {
-      for (const name of ['A', 'B', 'C']) expect((await save(layout, name)).status).toBe(200);
-      expect((await save(layout, 'D')).status).toBe(400);
+      for (const name of ['A', 'B', 'C', 'D', 'E']) expect((await save(layout, name)).status).toBe(200);
+      expect((await save(layout, 'F')).status).toBe(400);
     }
     expect(render).toHaveBeenCalledTimes(1);
     await say('Next');
     const { saved } = await read();
-    expect(saved).toHaveLength(9);
-    expect(saved[0]).toMatchObject({ name: 'A', layout: 'half', frame: autoFrames(1600, 1200).half });
+    expect(saved).toHaveLength(15);
+    expect(saved[0]).toMatchObject({ name: 'A', language: 'en', voice: 'marin', layout: 'half', frame: autoFrames(1600, 1200).half });
     expect(saved[0].url).toContain(token);
     expect((await say('', { action: 'remove', layout: 'half', sampleId: saved[0].id })).status).toBe(200);
-    expect((await read()).saved).toHaveLength(8);
+    expect((await read()).saved).toHaveLength(14);
+  });
+
+  it('persists the speech language independently of the UI and validates it before rendering', async () => {
+    expect((await say('Hello', { language: 'bad' })).status).toBe(400);
+    expect(render).not.toHaveBeenCalled();
+    await say('你好', { language: 'zh' });
+    finish();
+    const { test } = await (await GET(new NextRequest(url))).json();
+    const saved = await say('', { action: 'save', layout: 'half', name: 'Greeting', token: test.token });
+    expect((await saved.json()).saved[0]).toMatchObject({ voice: 'marin', language: 'zh' });
+    expect(render).toHaveBeenCalledTimes(1);
   });
 
   it('stops new clips at the daily limit but still plays finished ones', async () => {

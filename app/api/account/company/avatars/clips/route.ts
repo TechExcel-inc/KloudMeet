@@ -3,7 +3,7 @@ import { allowedCompanies, error } from '@/lib/portraitAccess.server';
 import { avatarId } from '@/lib/portraitStore.server';
 import { avatarClips, editSamples, makeAvatarClip } from '@/lib/avatarClips.server';
 import { avatarLineLimit } from '@/lib/portraits';
-import { isWritingVoice } from '@/lib/replayWriting';
+import { isWritingLanguage, isWritingVoice } from '@/lib/replayWriting';
 
 export const runtime = 'nodejs';
 
@@ -29,7 +29,11 @@ async function handle(request: NextRequest) {
     const text = typeof data?.text === 'string' ? data.text.trim() : '';
     if (!['sample', 'test'].includes(data?.kind) || !text || text.length > avatarLineLimit || !isWritingVoice(data.voice))
       return error('invalid');
-    const made = await makeAvatarClip(accountId, id, data.kind, { text, voice: data.voice });
+    const language = data.language ?? 'auto';
+    if (!isWritingLanguage(language)) return error('invalid');
+    const made = await makeAvatarClip(accountId, id, data.kind, {
+      text, voice: data.voice, ...(language === 'auto' ? {} : { language }),
+    });
     if (typeof made !== 'string') return NextResponse.json(made);
     return error(made, { voice: 400, missing: 404, limit: 429, unavailable: 503 }[made]);
   } catch (e) {

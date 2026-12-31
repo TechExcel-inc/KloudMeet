@@ -15,13 +15,14 @@ export const LEAVE_SECONDS = 0.6;
 
 /**
  * A speaker's avatar on AI Play's stage, in one of its three places (board 36b): a small window at the
- * top right, the right half beside one key sentence, or the whole frame. It grows out of the speaker's name,
+ * top right, a half-screen overlay or split, or the whole frame. It grows out of the speaker's name,
  * and goes back there when the talking clip ends, so nobody is left frozen on the page. Both the photo and the clip show the whole
  * picture; `frames` says which part each place shows.
  */
-export function AvatarStage({ avatar, use, line, name, audio, face, still, waiting, leaving, say }: {
+export function AvatarStage({ avatar, use, beside, line, name, audio, face, still, waiting, leaving, say }: {
   avatar: PlayAvatar;
   use: PortraitUse;
+  beside?: boolean;
   line?: string;
   name?: string;
   audio: RefObject<HTMLAudioElement | null>;
@@ -39,10 +40,11 @@ export function AvatarStage({ avatar, use, line, name, audio, face, still, waiti
   const frame = avatar.frames[use];
   // The page stays until the picture is there, so a slow one never leaves half a frame empty.
   const [loaded, setLoaded] = useState('');
-  return <div className={s.stage} data-use={use} data-ready={loaded === avatar.url && !waiting || undefined} aria-hidden={waiting || undefined} data-still={still || undefined}
+  const split = use === 'half' && beside && !!(line || say);
+  return <div data-beside={split || undefined} className={s.stage} data-use={use} data-ready={loaded === avatar.url && !waiting || undefined} aria-hidden={waiting || undefined} data-still={still || undefined}
     data-leaving={leaving || undefined} data-say={say ? true : undefined}>
-    {say && use !== 'window' && <Said key={say.text} say={say} audio={audio} />}
-    {use === 'half' && !say && line && <strong className={s.words}>{line}</strong>}
+    {say && (use === 'full' || split) && <Said key={say.text} say={say} audio={audio} />}
+    {split && !say && line && <strong className={s.words}>{line}</strong>}
     <div className={s.person}>
       <Framed frame={frame}><img src={avatar.url} alt={name ? t('replay.avatar.of', { name }) : t('replay.avatar.portrait')} draggable={false}
         onLoad={() => setLoaded(avatar.url)} /></Framed>

@@ -12,7 +12,7 @@ import type { Frames, AvatarSex, SavedSample } from '@/lib/portraits';
  */
 export const avatarId = /^c[1-9]\d*-\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.jpg$/;
 
-export type AvatarLine = { text: string; voice: string };
+export type AvatarLine = { language?: 'en' | 'zh' | 'ja' | 'ko'; text: string; voice: string };
 export type AvatarDetails = {
   sex?: AvatarSex;
   saved?: (Omit<SavedSample, 'url'> & { token: string })[];

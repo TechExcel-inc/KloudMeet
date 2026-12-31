@@ -699,9 +699,11 @@ export function SmartPlay({
   // A topic page plays its entrance once, when playback reaches the start of
   // that topic. Pausing freezes it; seeking into the middle shows it settled.
   const [entered, setEntered] = useState(-1);
-  // Beside a small window the page is already in view while the person talks; behind a larger one it waits.
-  const behind = avatar?.moments?.find(item => item.index === selection.index)?.use;
-  const pageAt = behind === 'window' || avatarChoice === 'corner' ? 0 : lead;
+  // Overlays keep the theme visible from the first word.
+  const appearing = avatar?.moments?.find(item => item.index === selection.index);
+  const beside = avatarChoice === 'side' || appearing?.beside;
+  const pageAt = avatarChoice === 'corner' || (avatarChoice !== 'side' &&
+    (appearing?.use === 'window' || (appearing?.use === 'half' && !beside))) ? 0 : lead;
   const starting = playing && !buffering && sectionElapsed >= pageAt && sectionElapsed < pageAt + 1.5;
   useEffect(() => {
     if (starting) setEntered(selection.index);
@@ -731,7 +733,6 @@ export function SmartPlay({
     ? avatar.faces[nextIndex] : undefined;
   // Several speakers (board 36b): each appears where AI placed them, for about as long as their clip talks.
   const moments = avatar?.moments;
-  const appearing = moments?.find(item => item.index === selection.index);
   // A clip of their own words belongs only to a sound that has those words.
   const picture = appearing && !!appearing.say === lead > 0 ? avatar?.pictures?.[appearing.ref] : undefined;
   const momentStop = !clip || !picture ? 0 : lead || momentEnd(ends.map(end => end * clip.seconds), clip.seconds);
@@ -837,7 +838,7 @@ export function SmartPlay({
           speaking={playing && !buffering && !!clip} audio={audio}
           face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
-        {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse}
+        {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse} beside={beside}
           leaving={sectionElapsed >= momentStop} say={saying ?? (lead ? clip?.say : undefined)}
           line={lead ? undefined : show(wordsBeside(appearing.line, slide.narration, momentStop, clip?.seconds ?? 0) ?? '')} waiting={!!poster} name={slide.attribution?.name ?? slide.speaker ?? undefined}
           audio={audio} still={motionLevel === 'off'}
@@ -852,7 +853,7 @@ export function SmartPlay({
               frame => shots.find(item => frame === 'shot:' + (item.id ?? 'at-' + item.startMs))?.url,
               section => show(slides[section]?.title ?? ''))} />
         )}
-        {!drawing.editing && captionsOpen && cueIndex >= 0 && !(saying && momentUse && momentUse !== 'window') && (playing || elapsed > 0) && (
+        {!drawing.editing && captionsOpen && cueIndex >= 0 && !(saying && (momentUse === 'full' || (momentUse === 'half' && beside))) && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
             {cueName && (!brief || recap) && !cueShown.toLowerCase().includes(cueName.toLowerCase()) && <span className={s.cueWho}>{show(cueName)}</span>}
             {plan && lineMarks.map(mark => (

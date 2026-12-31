@@ -14,9 +14,9 @@ export const avatarVoices: Record<AvatarSex, readonly string[]> = {
   female: ['marin', 'alloy', 'coral', 'sage', 'shimmer'],
   male: ['cedar', 'ash', 'ballad', 'echo', 'verse'],
 };
-export const sampleLimit = 3;
+export const sampleLimit = 5;
 export const sampleNameLimit = 24;
-export type SavedSample = { id: string; name: string; layout: PortraitUse; frame: Frame; voice: string; url: string };
+export type SavedSample = { language?: string; id: string; name: string; layout: PortraitUse; frame: Frame; voice: string; url: string };
 
 export interface Portrait {
   sex?: AvatarSex;
@@ -154,6 +154,7 @@ export const avatarLineLimit = 200;
 export type AvatarClipKind = 'sample' | 'test';
 export type AvatarClip = {
   token?: string;
+  language?: string;
   state: 'none' | 'running' | 'ready' | 'failed';
   text?: string;
   voice?: string;

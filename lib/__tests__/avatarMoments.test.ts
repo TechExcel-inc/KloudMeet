@@ -32,9 +32,16 @@ describe('whose avatar may appear', () => {
 describe('when an avatar appears', () => {
   const slides = [said('member:1'), said('member:2'), said(null), said('member:1', undefined, { decisions: ['Ship'] }), said('member:2'),
     said('member:1', undefined, { workflow: ['a', 'b'], decisions: ['x'] }), said('member:2'), said('member:2'), said('member:1')];
-  it('follows plain rules without AI: a full opening, decisions beside a sentence, a window where the page leads', () => {
+  it('follows plain rules without AI: a full opening, half-screen overlays for decisions, a window where the page leads', () => {
     expect(avatarMoments({ avatars: [prince] }, slides)).toEqual([
       { index: 0, use: 'full', key: 'member:1' }, { index: 3, use: 'half', key: 'member:1' }, { index: 5, use: 'window', key: 'member:1' }]);
+  });
+  it('only splits a half-screen theme on an explicit direction', () => {
+    const pick = (use: string, beside?: unknown) => readMoments([{ index: 0, use, beside }], slides, [prince])![0];
+    expect(pick('half').beside).toBeUndefined();
+    expect(pick('half', 'true').beside).toBeUndefined();
+    expect(pick('half', true).beside).toBe(true);
+    expect(pick('full', true).beside).toBeUndefined();
   });
   it('never shows somebody who is off, and shows nobody without a choice', () => {
     expect(avatarMoments({ avatars: [will] }, slides).every(item => slides[item.index].attribution?.key === 'member:2')).toBe(true);

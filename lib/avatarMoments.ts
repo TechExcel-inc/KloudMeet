@@ -23,6 +23,8 @@ export type AvatarMoment = {
   key: string;
   /** The words beside a person in the right half: always the narration's own */
   line?: string;
+  /** Half screen overlays the current theme unless the director requests a split. */
+  beside?: true;
   /** The person's own words from the recording, played before the narration (board 37) */
   say?: OwnVoice;
 };
@@ -136,7 +138,7 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
   let full = 0;
   let told = 0;
   for (const raw of value.slice(0, 40)) {
-    const { index, use, line } = (raw ?? {}) as Record<string, unknown>;
+    const { index, use, line, beside } = (raw ?? {}) as Record<string, unknown>;
     const say = readOwnVoice((raw as { say?: unknown } | null)?.say);
     if (say ? out.size - told >= SAY_LIMIT : told >= budget) continue;
     if (!Number.isSafeInteger(index) || out.has(index as number)) continue;
@@ -144,16 +146,17 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
     const who = slide && slideAvatar(slide, avatars);
     if (!who || !portraitUses.includes(use as PortraitUse)) continue;
     const place = use === 'full' && ++full > 2 ? 'half' : use as PortraitUse;
+    const split = place === 'half' && use === 'half' && beside === true ? { beside: true as const } : {};
     if (say) {
       // A section edited to tell another part of the meeting no longer goes with these words.
       const from = slide.startSec;
       if (from != null && (say.end < from - 30 || say.start > Math.max(from, slide.endSec ?? from) + 60)) continue;
-      out.set(index as number, { index: index as number, use: place, key: who.key, say });
+      out.set(index as number, { index: index as number, use: place, key: who.key, say, ...split });
       continue;
     }
     told++;
     const words = typeof line === 'string' ? line.trim() : '';
-    out.set(index as number, { index: index as number, use: place, key: who.key,
+    out.set(index as number, { index: index as number, use: place, key: who.key, ...split,
       ...(words && words.length <= LINE_LIMIT && slide.narration.includes(words) ? { line: words } : {}) });
   }
   return out.size ? [...out.values()].sort((a, b) => a.index - b.index) : null;

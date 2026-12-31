@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, ArrowLeft, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { LOCALE_OPTIONS, type Locale, useI18n } from './i18n';
+import { meetingLanguage } from './meetingPresentation';
 import { FaceHint } from './PortraitFaceHint';
 import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
@@ -57,6 +58,11 @@ function Place({ use, photo, frame, clip, playing = false, onPlaying, label }: {
     <div className={s.preview}>
       <div className={s.place} data-use={use}>
         {use !== 'full' && <div className={s.words} aria-hidden="true">
+          <svg className={s.timeline} viewBox="0 0 300 60" preserveAspectRatio="none">
+            <path d="M0 52 L34 42 L65 47 L105 19 L140 29 L176 8 L214 18 L260 5 L300 10 V60 H0Z" fill="#9892ff24" />
+            <path d="M0 52 L34 42 L65 47 L105 19 L140 29 L176 8 L214 18 L260 5 L300 10" fill="none" stroke="#a49dff" strokeWidth="2" />
+            <circle cx="105" cy="19" r="5" fill="#62ddbc" />
+          </svg>
           <b>{t('portraits.page.sampleTitle')}</b><span>{t('portraits.page.sampleText')}</span>
         </div>}
         <div className={s.person}>
@@ -286,6 +292,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
   const { t } = useI18n();
   const [clips, setClips] = useState<AvatarClips>();
   const [text, setText] = useState('');
+  const [language, setLanguage] = useState('auto');
   const [preferred, setPreferred] = useState('');
   const [name, setName] = useState('');
   const [asking, setAsking] = useState('');
@@ -304,7 +311,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
   const voice = voices.includes(preferred) ? preferred : voices[0] ?? '';
   const label = t('portraits.use.' + layout);
 
-  useEffect(() => { setPlaying(''); setProblem(''); }, [layout, sex]);
+  useEffect(() => { setPlaying(''); setProblem(''); setNotice(''); }, [layout, sex]);
   useEffect(() => {
     if (!clipsUrl || asking) return;
     const controller = new AbortController();
@@ -321,6 +328,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
           const last = next.test.text ? next.test : next.sample;
           setText(last.text || '');
           setPreferred(last.voice || '');
+          setLanguage(last.language || 'auto');
         }
       } catch { if (!controller.signal.aborted) setProblem('failed'); }
     };
@@ -348,6 +356,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
       }
       setClips(next);
       if (action !== 'generate') onSampled?.(!!next.saved?.length || !!next.sample.url);
+      if (action === 'generate') setName('');
       if (action === 'save') {
         setName('');
         setNotice(t('portraits.page.savedAs', { name: name.trim(), place: label }));
@@ -363,17 +372,21 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
   const selected = samples.find(entry => entry.id === playing);
   const latest = clips.test.state === 'none' ? clips.sample : clips.test;
   const making = asking === 'generate' || running;
-  const matches = latest.voice === voice && latest.text === text.trim();
+  const matches = latest.voice === voice && latest.text === text.trim() && (latest.language ?? 'auto') === language;
+  const ready = latest.url && !making && latest.voice && voices.includes(latest.voice);
+  const languageLabel = (code?: string) => code ? t('replay.write.language.' + code) : t('portraits.page.unknown');
+  const spoken = latest.language && latest.language !== 'auto' ? latest.language : (latest.text && meetingLanguage([{ content: latest.text, speakerName: '', offsetSeconds: null }]));
   const seconds = spokenSeconds(text);
   const full = samples.length >= sampleLimit;
   return <>
     {children(<div className={s.library}>
       <h3>{t('portraits.page.saved')} <small>{samples.length} / {sampleLimit}</small></h3>
-      {!samples.length && <small>{t('portraits.page.empty', { place: label })}</small>}
+      {!samples.length && <small>{t('portraits.page.empty', { place: label, n: sampleLimit })}</small>}
+      {full && !ready && <small role="status">{t('portraits.page.full')}</small>}
       {samples.map(entry => <div key={entry.id} className={s.entry}>
         <button type="button" aria-pressed={playing === entry.id} onClick={() => setPlaying(playing === entry.id ? '' : entry.id)}>
           {playing === entry.id ? <Pause size={15} /> : <Play size={15} />}
-          <b>{entry.name}</b><small>{t('replay.write.voice.' + entry.voice)}</small>
+          <span className={s.sampleInfo}><b>{entry.name}</b><small>{t('replay.write.voice.' + entry.voice)} · {languageLabel(entry.language)}</small></span>
         </button>
         <button type="button" disabled={!!asking || pending} aria-label={t('portraits.page.remove', { name: entry.name })}
           onClick={() => { if (window.confirm(t('portraits.page.remove', { name: entry.name }))) void submit('remove', { sampleId: entry.id }); }}>
@@ -396,20 +409,29 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
               {voices.map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
             </select>
           </label>
+          <label className={s.voice}>{t('portraits.page.spoken')}
+            <select value={language} onChange={e => setLanguage(e.target.value)}>
+              <option value="auto">{t('replay.write.language.auto')}</option>
+              {LOCALE_OPTIONS.map(option => <option key={option.code} value={option.code}>{languageLabel(option.code)}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className={s.sayRow}>
           {seconds > 0 && <small data-bad={seconds > CLIP_SECONDS}>{t(seconds > CLIP_SECONDS ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: CLIP_SECONDS })}</small>}
           <button type="button" className={s.primary} disabled={!voice || blocked || pending || !text.trim() || making || !!asking || (matches && !!latest.url)}
-            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice })}>{t('portraits.page.generate')}</button>
+            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice, language })}>{t('portraits.page.generate')}</button>
         </div>
         {notice && <p role="status">{notice}</p>}
         {problem && <p role="alert" className={s.error}>{t('portraits.page.' + problem)}</p>}
       </div>
       <div className={s.say}>
         <h3>{label}</h3>
+        {ready && <small>{t('replay.write.voice.' + latest.voice)} · {languageLabel(spoken || undefined)}</small>}
         {making ? <p role="status">{t('portraits.page.making')}</p>
           : latest.state === 'failed' ? <p role="alert">{t('portraits.page.clipFailed')}</p>
-          : <Place use={layout} photo={photo} frame={frames[layout]} label={label} clip={matches ? latest.url : undefined}
+          : <Place use={layout} photo={photo} frame={frames[layout]} label={label} clip={ready ? latest.url : undefined}
               playing={playing === 'preview'} onPlaying={on => setPlaying(on ? 'preview' : '')} />}
-        {latest.url && matches && !making && (full ? <small>{t('portraits.page.full')}</small> :
+        {ready && (full ? <small role="status">{t('portraits.page.full')}</small> :
           <div className={s.bookmark}>
             <input maxLength={sampleNameLimit} value={name} onChange={e => setName(e.target.value)}
               aria-label={t('portraits.page.sampleName')} placeholder={t('portraits.page.sampleName')} />
