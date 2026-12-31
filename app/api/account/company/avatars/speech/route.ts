@@ -1,4 +1,4 @@
-import { avatarAppearances } from '@/lib/avatarAppearances';
+import { avatarOpening } from '@/lib/avatarAppearances';
 import { after, NextResponse, type NextRequest } from 'next/server';
 import { isWritingId, type ReplayWriting } from '@/lib/replayWriting';
 import { lipObject, lipSyncConfigured, renderTalkingWrite, stopLipSync, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
@@ -47,7 +47,7 @@ async function handle(request: NextRequest) {
     const imageUrl = () => writingPortraitUrl(portraitRef, [item.portraitOwner, meeting?.createdBy?.id]);
     const url = await imageUrl();
     if (!url) return reply({}, 404);
-    const appearances = avatarAppearances(presentation.slides, recording);
+    const appearances = avatarOpening(presentation.slides);
     if (!lipSyncConfigured()) return reply({ url, appearances, available: false });
     const runId = recording.id + '/' + id;
     const write: TalkingWrite = {

@@ -4,6 +4,9 @@ import { lipDrift, lipSyncEnabled } from '@/lib/lipSync';
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 const send = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
+vi.mock('@aws-sdk/s3-request-presigner', () => ({
+  getSignedUrl: async (_client: unknown, command: { input: { Key: string } }) => 'https://signed.test/' + command.input.Key,
+}));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: vi.fn() }));
 vi.mock('@/lib/writingPortrait.server', () => ({ writingPortraitUrl: vi.fn() }));
 
@@ -98,6 +101,12 @@ describe('the WaveSpeed InfiniteTalk client', () => {
       if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
       return {};
     });
+    // The narration is a WAV: only its opening seconds go to WaveSpeed.
+    const narration = Buffer.alloc(44 + 32000 * 12);
+    narration.write('RIFF', 0); narration.writeUInt32LE(narration.length - 8, 4); narration.write('WAVEfmt ', 8);
+    narration.writeUInt32LE(16, 16); narration.writeUInt16LE(1, 20); narration.writeUInt16LE(1, 22);
+    narration.writeUInt32LE(16000, 24); narration.writeUInt32LE(32000, 28); narration.writeUInt16LE(2, 32); narration.writeUInt16LE(16, 34);
+    narration.write('data', 36); narration.writeUInt32LE(32000 * 12, 40);
     let started = 0;
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -108,6 +117,7 @@ describe('the WaveSpeed InfiniteTalk client', () => {
         return answer({ data: { id } });
       }
       if (url.includes('predictions')) return answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } });
+      if (url === input.audioUrl) return new Response(narration);
       return new Response(Buffer.alloc(4000));
     }));
     const { renderTalkingWrite, talkingStatus, lipObject } = await import('@/lib/lipSync.server');
@@ -123,6 +133,10 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     await renderTalkingWrite('18/test', write);
     expect(started).toBe(3);
     expect(await talkingStatus('18/test', write)).toMatchObject({ total: 4, done: 4, running: false, failed: [] });
+    const saved = send.mock.calls.map(([command]) => command.input as { Key?: string; Body?: Uint8Array })
+      .filter(item => item.Key?.endsWith('-audio.wav'));
+    expect(saved.length).toBeGreaterThan(0);
+    expect(saved.every(item => item.Body?.length === 44 + 32000 * 10)).toBe(true);
   });
 
   it('stays off without a WaveSpeed key', async () => {

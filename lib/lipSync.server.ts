@@ -1,11 +1,11 @@
-import { avatarAppearances } from './avatarAppearances';
+import { avatarOpening } from './avatarAppearances';
 import { avatarSource } from './replayScenes.server';
 import { createHash } from 'node:crypto';
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { prisma } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
-import { lipSyncBlocked, lipSyncEnabled, readPortraitFace, type LipSyncStatus } from '@/lib/lipSync';
+import { LIP_SYNC_SECONDS, lipSyncBlocked, lipSyncEnabled, readPortraitFace, trimWav, type LipSyncStatus } from '@/lib/lipSync';
 import type { FaceVerdict } from '@/lib/portraitFace';
 import { readPresentation } from '@/lib/meetingPresentation';
 import { storeClient } from '@/lib/objectStore';
@@ -22,6 +22,7 @@ import { writingPortraitUrl } from '@/lib/writingPortrait.server';
  *   GET  https://api.wavespeed.ai/api/v3/predictions/{id}/result → data.status, data.outputs[0], data.error
  * Billed per second of audio (Fast about $0.015/s, 480p $0.03/s, 720p $0.06/s), at most 10 minutes a job.
  * A submit is never retried by itself: each one is billed.
+ * Only the opening is made: the first LIP_SYNC_SECONDS of the first narrated section (lib/lipSync.ts).
  */
 const POLL_MS = Number(process.env.LIPSYNC_POLL_MS) || 3000;
 const JOB_LIMIT_MS = 20 * 60_000;
@@ -81,11 +82,11 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
   throw new Error('Lip sync timed out');
 }
 
-/** The talking video for one narration clip with one portrait. A new voice, text or portrait is a new key. */
+/** The talking opening for one narration clip with one portrait. A new voice, text, portrait or length is a new key. */
 export function lipObject(recordingId: number, narrationKey: string, portraitRef: string) {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error('Storage is not configured');
-  const hash = createHash('sha256').update(JSON.stringify(['wavespeed-infinitetalk', service()?.model.path ?? '', service()?.model.resolution ?? '', narrationKey, portraitRef])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify(['wavespeed-infinitetalk', service()?.model.path ?? '', service()?.model.resolution ?? '', narrationKey, portraitRef, `opening:${LIP_SYNC_SECONDS}`])).digest('hex');
   return { Bucket: bucket, Key: `SmartPlay/${recordingId}/lips/${hash}.mp4` };
 }
 
@@ -115,7 +116,7 @@ async function sectionsOf(recordingId: number, writingId: string) {
   const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
   const voice = isWritingVoice(row.voice) ? row.voice : DEFAULT_WRITING_VOICE;
   const portraitRef = content.portraitRef;
-  const sections = avatarAppearances(presentation.slides, recording).map(index => {
+  const sections = avatarOpening(presentation.slides).map(index => {
     const slide = presentation.slides[index];
     const text = speak(slide);
     if (!text.trim()) return null;
@@ -173,6 +174,17 @@ async function slot(work: () => Promise<void>) {
   }
 }
 
+/** The narration's opening seconds, saved beside the talking video, so WaveSpeed only hears (and bills) those. */
+async function openingAudioUrl(section: Section, signal: AbortSignal) {
+  const response = await fetch(await section.audioUrl(), { signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
+  if (!response.ok) throw Error('Narration unavailable');
+  const opening = trimWav(new Uint8Array(await response.arrayBuffer()), LIP_SYNC_SECONDS);
+  if (!opening) throw Error('Narration is not a WAV that can be cut');
+  const item = { ...section.lip, Key: section.lip.Key.replace(/\.mp4$/, '-audio.wav') };
+  await storage.send(new PutObjectCommand({ ...item, Body: opening, ContentType: 'audio/wav' }), { abortSignal: signal });
+  return getSignedUrl(storage, new GetObjectCommand(item), { expiresIn: 3 * 3600 });
+}
+
 // A repeated sentence can occur twice in a write. Share its paid job as well as its MP4.
 function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal: AbortSignal) {
   const key = section.lip.Key;
@@ -183,7 +195,7 @@ function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal
     const imageUrl = await image();
     if (!imageUrl) throw Error('Portrait unavailable');
     if (signal.aborted) return;
-    const audioUrl = await section.audioUrl();
+    const audioUrl = await openingAudioUrl(section, signal);
     if (signal.aborted) return;
     const video = await makeTalkingVideo({ imageUrl, audioUrl }, signal);
     await storage.send(new PutObjectCommand({ ...section.lip, Body: video, ContentType: 'video/mp4' }));

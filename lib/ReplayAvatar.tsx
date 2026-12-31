@@ -77,6 +77,8 @@ export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFa
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState<Set<string>>(new Set());
   const [broken, setBroken] = useState<string | null>(null);
+  // The talking video covers only the opening seconds: once the narration passes its end, the photo shows again.
+  const [over, setOver] = useState<string | null>(null);
   const talking = !!face && broken !== face && !!audio;
   // The video follows the narration: plays and pauses with it, matches its speed, and catches up after a seek.
   useEffect(() => {
@@ -89,6 +91,8 @@ export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFa
         if (clip.playbackRate !== media.playbackRate) clip.playbackRate = media.playbackRate;
         const target = lipDrift(media.currentTime, clip.currentTime, clip.duration);
         if (target !== null) clip.currentTime = target;
+        const past = Number.isFinite(clip.duration) && clip.duration > 0 && media.currentTime >= clip.duration - 0.05;
+        setOver(previous => past ? face! : previous === face ? null : previous);
         const run = !media.paused && !media.ended && media.readyState >= 3 && media.currentTime < (clip.duration || Infinity);
         if (run && clip.paused) void clip.play().catch(() => undefined);
         else if (!run && !clip.paused) clip.pause();
@@ -119,7 +123,7 @@ export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFa
         {[...new Set([face, nextFace])].map(src => src && src !== broken && (
           <video key={src} ref={src === face ? video : undefined} className={s.avatarTalk}
             src={src} muted playsInline preload="auto" aria-hidden="true" poster={url}
-            style={{ opacity: src === face && ready.has(src) ? 1 : 0 }}
+            style={{ opacity: src === face && ready.has(src) && over !== src ? 1 : 0 }}
             onLoadedData={() => setReady(previous => new Set([face, nextFace].filter(
               (value): value is string => !!value && (value === src || previous.has(value))
             )))}
