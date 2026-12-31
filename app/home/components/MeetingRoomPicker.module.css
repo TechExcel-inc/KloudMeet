@@ -59,3 +59,7 @@
   font: inherit;
 }
 .dialog .row { padding: 12px 8px; }
+/* Phones: room for a finger. */
+@media (max-width: 640px) {
+  .bar button { min-height: 40px; }
+}

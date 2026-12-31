@@ -97,6 +97,15 @@
 .error { color: var(--km-danger-text); }
 @media (max-width: 760px) {
   .body { grid-template-columns: 1fr; }
+  /* One long column: Start export stays in reach instead of waiting below every choice. */
+  .foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    margin: auto -18px -18px;
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom));
+    background: var(--km-surface);
+  }
 }
 
 .sections { display: flex; gap: 3px; margin: 8px 0 0; padding: 0; list-style: none; }

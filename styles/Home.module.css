@@ -3341,7 +3341,7 @@ a.dropdownItem:focus-visible {
   .scopeTab {
     flex: 1 1 auto;
     justify-content: center;
-    min-height: 32px;
+    min-height: 40px;
     height: auto;
     padding: 4px;
     gap: 4px;
