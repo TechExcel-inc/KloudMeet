@@ -759,3 +759,28 @@
   border: 1px solid var(--km-night-edge);
   background: linear-gradient(180deg, #11143a, #0a0d24);
 }
+
+/* Phones. The home-look block above resets the gutters the 900px rule set, and the plan cards sit inside a card,
+   so three layers of 20–24px padding left plan text about 215px wide on a 375px screen. Last, so it wins. */
+@media (max-width: 560px) {
+  .header {
+    padding: 0 16px 0 8px;
+  }
+
+  .layout {
+    padding: 0 12px;
+  }
+
+  .main {
+    padding: 12px 0 48px;
+    gap: 12px;
+  }
+
+  .card {
+    padding: 18px 16px;
+  }
+
+  .plan {
+    padding: 16px;
+  }
+}
