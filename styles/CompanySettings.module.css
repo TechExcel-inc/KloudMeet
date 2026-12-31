@@ -558,3 +558,9 @@
 .companyNav button:not([aria-pressed='true']):not(:hover) {
   background: transparent;
 }
+
+.voiceCounts, .voiceActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.voiceCounts span { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 5px 10px; border-radius: 8px; background: var(--km-bg-subtle); }
+.voiceGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); column-gap: 32px; }
+.voiceRow { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--km-border); font-size: 14px; }
+.voiceRow .select { min-width: 0; width: min(58%, 170px); }

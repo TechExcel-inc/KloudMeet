@@ -1,3 +1,5 @@
+import { GET as getVoices, PUT as putVoices } from '@/app/api/account/company/avatars/voices/route';
+import { avatarVoices } from './portraits';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
@@ -32,6 +34,7 @@ vi.mock('@/lib/recordingShare', () => ({ loadWritingEditor: editor, isRecordingR
 vi.mock('@/lib/db', () => ({ prisma: { accountOwnerAndAdmin: { findMany: admins }, kloudMeetAccount: { findMany: companies } } }));
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
 vi.mock('@/lib/apiAuth', () => ({
+  forbidden: () => NextResponse.json({ error: 'forbidden' }, { status: 403 }),
   requireSession: session,
   isAuthError: (v: unknown) => v instanceof NextResponse,
 }));
@@ -307,6 +310,26 @@ describe('portrait library', () => {
       const frames = { ...autoFrames(600, 800), window: wideFrame('window', 600, 800) };
       expect((await patch({ id: item.id, frames })).status).toBe(200);
       expect(writes()).not.toContain(item.id);
+    });
+
+    it('restricts voice edits to company admins and applies changes to existing avatars', async () => {
+      const endpoint = 'https://meet.test/api/account/company/avatars/voices?accountId=42';
+      const save = (body: unknown) => putVoices(new NextRequest(endpoint, { method: 'PUT', body: JSON.stringify(body) }));
+      expect((await save(avatarVoices)).status).toBe(403);
+      admins.mockResolvedValue([{ account: { id: 42, accountName: 'Example' } }]);
+      expect(await (await getVoices(new NextRequest(endpoint))).json()).toEqual(avatarVoices);
+      expect((await getVoices(new NextRequest(endpoint.replace('42', '43')))).status).toBe(403);
+      for (const female of [[], ['cedar'], ['foo']]) {
+        expect((await save({ female, male: ['cedar'] })).status).toBe(400);
+      }
+      const item = await (await upload(await png())).json();
+      await patch({ id: item.id, sex: 'female', defaultVoice: 'marin' });
+      const custom = { female: ['coral'], male: ['cedar', 'alloy', 'marin'] };
+      expect((await save(custom)).status).toBe(200);
+      expect(await (await getVoices(new NextRequest(endpoint))).json()).toEqual(custom);
+      expect((await listed())[0]).toMatchObject({ defaultVoice: 'coral', allowedVoices: ['coral'] });
+      expect((await patch({ id: item.id, defaultVoice: 'marin' })).status).toBe(400);
+      expect(await allowsNarrationVoice(item.id.split('_')[0], 'marin')).toBe(false);
     });
 
     it('persists the chosen sex and rejects other values', async () => {

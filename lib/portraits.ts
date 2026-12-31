@@ -10,19 +10,28 @@ export type AvatarSex = 'male' | 'female';
 export function isAvatarSex(value: unknown): value is AvatarSex {
   return value === 'male' || value === 'female';
 }
-export const avatarVoices: Record<AvatarSex, readonly string[]> = {
+export type VoiceCatalog = Record<AvatarSex, readonly string[]>;
+export const avatarVoices: VoiceCatalog = {
   female: ['marin', 'coral', 'sage', 'shimmer'],
   male: ['cedar', 'ash', 'ballad', 'echo', 'verse'],
 };
-export function avatarDefaultVoice(sex?: AvatarSex, voice?: string) {
+export const catalogVoices = [...avatarVoices.female, ...avatarVoices.male, 'alloy'];
+export function validCatalog(input: unknown): input is VoiceCatalog {
+  const c = input as VoiceCatalog | null;
+  if (!c || !Array.isArray(c.female) || !Array.isArray(c.male) || !c.female.length || !c.male.length) return false;
+  const all = [...c.female, ...c.male];
+  return all.every(v => catalogVoices.includes(v)) && new Set(all).size === all.length;
+}
+export function avatarDefaultVoice(sex?: AvatarSex, voice?: string, catalog = avatarVoices) {
   if (!sex) return undefined;
-  return voice && avatarVoices[sex].includes(voice) ? voice : avatarVoices[sex][0];
+  return voice && catalog[sex].includes(voice) ? voice : catalog[sex][0];
 }
 export const sampleLimit = 5;
 export const sampleNameLimit = 24;
 export type SavedSample = { language?: string; id: string; name: string; layout: PortraitUse; frame: Frame; voice: string; url: string };
 
 export interface Portrait {
+  allowedVoices?: readonly string[];
   sex?: AvatarSex;
   defaultVoice?: string;
   id: string;

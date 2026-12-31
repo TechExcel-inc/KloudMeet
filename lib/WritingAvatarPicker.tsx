@@ -26,7 +26,7 @@ export function narrationAvatar(items: Portrait[], choice?: { avatars: AvatarCho
   return items.find(item => refOf(item) === ref);
 }
 export function narrationVoices(item?: Portrait) {
-  return item?.sex ? avatarVoices[item.sex] : undefined;
+  return item?.sex ? item.allowedVoices ?? avatarVoices[item.sex] : undefined;
 }
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 

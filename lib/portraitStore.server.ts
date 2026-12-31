@@ -1,7 +1,7 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
 import { portraitCompany, portraitPrefix } from '@/lib/writingPortrait.server';
-import { avatarVoices, type Frames, type AvatarSex, type SavedSample } from '@/lib/portraits';
+import { avatarVoices, validCatalog, type VoiceCatalog, type Frames, type AvatarSex, type SavedSample } from '@/lib/portraits';
 
 /*
  * One avatar in storage, all under the company's prefix:
@@ -80,11 +80,32 @@ export async function avatarPhoto(accountId: number, id: string, details: Avatar
   return { Key: whole ? keys.photo : keys.shown, version: details.photo ?? 'first' + (shown.Metadata?.crop ?? '') };
 }
 
+export const catalogFile = 'avatar-voices.json';
+
+export async function readVoiceCatalog(accountId: number): Promise<VoiceCatalog> {
+  try {
+    const { Body } = await storeClient().send(new GetObjectCommand({ Bucket, Key: portraitPrefix(accountId) + catalogFile }));
+    const value = JSON.parse(await Body!.transformToString());
+    if (!validCatalog(value)) throw new Error('Invalid avatar voice catalog');
+    return value;
+  } catch (e) {
+    if (missing(e)) return avatarVoices;
+    throw e;
+  }
+}
+
+export async function saveVoiceCatalog(accountId: number, catalog: VoiceCatalog) {
+  await storeClient().send(new PutObjectCommand({
+    Bucket, Key: portraitPrefix(accountId) + catalogFile, Body: JSON.stringify(catalog),
+    ContentType: 'application/json', CacheControl: 'private, no-store',
+  }));
+}
+
 // The caller has already verified the reference belongs to this meeting.
 // Personal portraits and avatars predating the sex setting have no voice restriction.
 export async function allowsNarrationVoice(ref: string | null | undefined, voice: string) {
   const company = ref && portraitCompany(ref);
   if (!company) return true;
   const { sex } = await readDetails(portraitPrefix(company) + ref + '.json');
-  return !sex || avatarVoices[sex].includes(voice);
+  return !sex || (await readVoiceCatalog(company))[sex].includes(voice);
 }

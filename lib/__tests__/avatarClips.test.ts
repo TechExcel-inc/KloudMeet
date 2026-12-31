@@ -85,6 +85,13 @@ describe('talking clips of an avatar', () => {
     expect(wav.length).toBe(44 + 48000 * Math.min(seconds, 30));
   });
 
+  it('applies the company voice catalog before starting a job', async () => {
+    files.set('portraits/company/42/avatar-voices.json', JSON.stringify({ female: ['coral'], male: ['cedar', 'alloy'] }));
+    expect((await say('Hello')).status).toBe(400);
+    expect(render).not.toHaveBeenCalled();
+    expect((await say('Hi', { voice: 'coral' })).status).toBe(200);
+  });
+
   it('rejects incompatible or unset voices before starting any job', async () => {
     for (const voice of ['alloy', 'cedar', 'ash', 'ballad', 'echo', 'verse']) {
       expect((await say('你好', { voice, language: 'zh' })).status).toBe(400);

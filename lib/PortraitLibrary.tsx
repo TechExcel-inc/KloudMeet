@@ -31,7 +31,7 @@ import {
   portraitLimits as limits,
   portraitTypes,
   portraitMaxSide,
-  type AvatarClips,
+  type AvatarClips, type VoiceCatalog,
   portraitSizeError,
   portraitUploadQuality,
   shrinkSize,
@@ -209,7 +209,7 @@ export function PortraitLibrary({
   const body = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
-  const [groups, setGroups] = useState<{ id: number; name: string; items: Portrait[] }[]>([]);
+  const [groups, setGroups] = useState<{ id: number; name: string; catalog?: VoiceCatalog; items: Portrait[] }[]>([]);
   const [retry, setRetry] = useState(0);
   const recordingQuery =
     recordingKey === undefined ? '' : '&recording=' + encodeURIComponent(recordingKey);
@@ -497,7 +497,7 @@ export function PortraitLibrary({
             key={selected.url}
             id={selected.url}
             name={selected.name}
-            sex={selected.sex} defaultVoice={selected.defaultVoice}
+            sex={selected.sex} catalog={library?.catalog} defaultVoice={selected.defaultVoice}
             url={selected.url}
             photo={selected.url}
             frames={selected.frames}
@@ -512,7 +512,7 @@ export function PortraitLibrary({
             key={selected.id + ':' + replaced}
             id={selected.id}
             name={selected.name}
-            sex={selected.sex} defaultVoice={selected.defaultVoice}
+            sex={selected.sex} catalog={library?.catalog} defaultVoice={selected.defaultVoice}
             url={selected.url}
             photo={selected.photo ?? selected.url}
             frames={selected.frames}

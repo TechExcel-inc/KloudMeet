@@ -15,6 +15,7 @@ import { TeamSettingsPanel } from '@/lib/settings/TeamSettingsPanel';
 import { KloudIntegrationPanel } from '@/lib/settings/KloudIntegrationPanel';
 import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
 import { useIsInternalStaff } from '@/lib/useIsAccountAdmin';
+import { CompanyVoices } from './CompanyVoices';
 import { CompanyPlaySection } from './CompanyPlaySection';
 import css from '@/styles/Billing.module.css';
 import cs from '@/styles/CompanySettings.module.css';
@@ -52,6 +53,7 @@ type Notice = { kind: 'ok' | 'error'; text: string } | null;
 const companySections = [
   { id: 'backgrounds', label: 'company.nav.backgrounds' },
   { id: 'ai-play', label: 'company.nav.play' },
+  { id: 'voices', label: 'voices.title' },
 ] as const;
 const memberSections = [
   { id: 'avatars', label: 'portraits.title' },
@@ -348,6 +350,9 @@ export function CompanyPageClient() {
   }
 
   const { companies, company } = state.data;
+  if (tab === 'voices') {
+    return shell(<CompanyVoices key={company.id} company={company} companies={companies} onPickCompany={pickCompany} />);
+  }
   if (tab === 'ai-play') {
     return shell(
       <>

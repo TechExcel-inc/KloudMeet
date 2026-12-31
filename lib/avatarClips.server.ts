@@ -4,8 +4,8 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { lipSyncConfigured, lipSyncModel, renderTalkingWrite, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
 import { storeClient } from '@/lib/objectStore';
 import { trimWav } from '@/lib/lipSync';
-import { avatarSampleSeconds, avatarVoices, portraitUses, sameFrame, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
-import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
+import { avatarSampleSeconds, portraitUses, sameFrame, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
+import { avatarKeys, avatarPhoto, clipPrefix, readDetails, readVoiceCatalog, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
 import { meetingLanguage } from '@/lib/meetingPresentation';
 import { synthesize } from '@/lib/smartPlayNarration.server';
@@ -95,7 +95,7 @@ export async function makeAvatarClip(accountId: number, id: string, kind: Avatar
   const details = await readDetails(keys.details);
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return 'missing';
-  if (!details.sex || !avatarVoices[details.sex].includes(line.voice)) return 'voice';
+  if (!details.sex || !(await readVoiceCatalog(accountId))[details.sex].includes(line.voice)) return 'voice';
   // Persist the limit so existing ten-second jobs keep their original object keys.
   line = { ...line, maxSeconds: avatarSampleSeconds };
   const clip = talking(accountId, keys.ref, photo, line);
@@ -134,7 +134,7 @@ export async function editSamples(accountId: number, id: string, data: {
     if (!photo) return 'invalid';
     const line = [details.test, details.sample].find(candidate => candidate &&
       talking(accountId, keys.ref, photo, candidate).Key === clipPrefix(accountId, keys.ref) + data.token);
-    if (!line || !avatarVoices[details.sex].includes(line.voice) || !data.token ||
+    if (!line || !(await readVoiceCatalog(accountId))[details.sex].includes(line.voice) || !data.token ||
       !await stored(clipPrefix(accountId, keys.ref) + data.token)) return 'invalid';
     details.saved = [...saved, { id: randomUUID(), layout: data.layout, frame, name, voice: line.voice, language: spokenLanguage(line), token: data.token }];
   }
