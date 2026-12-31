@@ -35,15 +35,16 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
-it('leaves playback read-only and starts the selected narration sections after saving', async () => {
+it('leaves playback read-only and starts the opening section after saving', async () => {
   expect((await GET(request('GET'))).status).toBe(200);
   expect(hooks.after).not.toHaveBeenCalled();
   expect((await POST(request('POST'))).status).toBe(200);
   await hooks.after.mock.calls[0][0]();
   const [id, write] = hooks.render.mock.calls[0];
   expect(id).toBe('8/legacy-3');
-  expect(write.sections).toHaveLength(2);
-  expect(await write.sections[1].audioUrl()).toBe('https://storage.test/audio-2');
+  expect(write.sections).toHaveLength(1);
+  expect(write.sections[0].index).toBe(0);
+  expect(await write.sections[0].audioUrl()).toBe('https://storage.test/audio-0');
   expect(await write.imageUrl()).toBe('https://storage.test/photo');
   expect((await DELETE(request('DELETE'))).status).toBe(200);
   expect(hooks.stop).toHaveBeenCalledWith(8, 'legacy-3');

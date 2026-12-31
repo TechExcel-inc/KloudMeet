@@ -56,3 +56,43 @@ export function lipDrift(audioTime: number, videoTime: number, videoSeconds: num
 export function speechEndpoint(recording: string, write: string) {
   return '/api/account/company/avatars/speech?' + new URLSearchParams({ recording, write });
 }
+
+/**
+ * The narrator talks for only this many seconds, at the start of the first section; then the
+ * still photo carries on. WaveSpeed bills per second of audio, so a write costs a few cents.
+ */
+export const LIP_SYNC_SECONDS = 10;
+
+/**
+ * The first `seconds` of a PCM WAV file, as a WAV file. Returns the file unchanged when it is
+ * already short enough, and null when it is not a WAV this can cut.
+ */
+export function trimWav(bytes: Uint8Array, seconds: number): Uint8Array | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (at: number) => String.fromCharCode(bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]);
+  if (bytes.length < 12 || tag(0) !== 'RIFF' || tag(8) !== 'WAVE') return null;
+  let byteRate = 0;
+  let blockAlign = 0;
+  for (let at = 12; at + 8 <= bytes.length;) {
+    const size = view.getUint32(at + 4, true);
+    if (tag(at) === 'fmt ' && at + 24 <= bytes.length) {
+      byteRate = view.getUint32(at + 16, true);
+      blockAlign = view.getUint16(at + 20, true);
+    }
+    if (tag(at) === 'data') {
+      if (!byteRate || !blockAlign) return null;
+      const start = at + 8;
+      // Streamed WAVs may leave the data size unset (0 or 0xFFFFFFFF): the data runs to the end.
+      const available = size && size !== 0xffffffff ? Math.min(size, bytes.length - start) : bytes.length - start;
+      const keep = Math.min(available, Math.floor((byteRate * seconds) / blockAlign) * blockAlign);
+      if (keep >= available && size === available) return bytes;
+      const out = bytes.slice(0, start + keep);
+      const edit = new DataView(out.buffer);
+      edit.setUint32(4, out.length - 8, true);
+      edit.setUint32(at + 4, keep, true);
+      return out;
+    }
+    at += 8 + size + (size % 2);
+  }
+  return null;
+}

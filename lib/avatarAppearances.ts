@@ -77,3 +77,13 @@ export function avatarAppearances(slides: readonly Passage[], source: Source): n
   }
   return [...selected].sort((a, b) => a - b);
 }
+
+/**
+ * Where the narrator's avatar appears now: only the opening, the first narrated section, where it
+ * talks for its first LIP_SYNC_SECONDS (lib/lipSync.ts). `avatarAppearances` above is the earlier
+ * pick of one to three sections, kept for when appearances widen again.
+ */
+export function avatarOpening(slides: readonly Pick<PresentationSlide, 'narration'>[]): number[] {
+  const first = slides.findIndex(slide => slide.narration.trim());
+  return first < 0 ? [] : [first];
+}

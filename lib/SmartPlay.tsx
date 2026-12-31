@@ -41,7 +41,7 @@ import { ChapterCard, EndCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionS
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { effectiveMotion, pickLook, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
-import { avatarAppearances } from './avatarAppearances';
+import { avatarOpening } from './avatarAppearances';
 import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
 import { highlightSections, readRenderQuery } from '@/lib/videoExport';
@@ -695,9 +695,8 @@ export function SmartPlay({
     ? shotTransition(look, writingId, motionSettings.shuffle, shotCount.current.n) : undefined;
   // A small target (a button, an icon) gets the magnifier: the rest dims; a pointer glides to it and clicks first.
   const pointTo = box && motionLevel === 'standard' && (box[2] - box[0]) * (box[3] - box[1]) < 0.012;
-  const appearances = useMemo(() => new Set(avatar?.appearances ??
-    avatarAppearances(savedPresentation.slides, { scenes, shots: meetingShots, livedoc: liveDoc })),
-    [avatar?.appearances, savedPresentation.slides, scenes, meetingShots, liveDoc]);
+  const appearances = useMemo(() => new Set(avatar?.appearances ?? avatarOpening(savedPresentation.slides)),
+    [avatar?.appearances, savedPresentation.slides]);
   const nextIndex = nextSection(selection.index);
   const upcoming = nextClip && nextClip.index === nextIndex ? nextClip.clip : undefined;
   const nextFace = avatar?.enabled && appearances.has(nextIndex)
