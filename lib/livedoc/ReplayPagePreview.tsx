@@ -13,14 +13,17 @@ export function ReplayPagePreview({ src, recordingId, frame, ms, onJump }: {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const origin = new URL(src).origin;
+    let requested = false;
     const receive = (event: MessageEvent) => {
       const target = viewer.current?.contentWindow;
       if (!target || event.source !== target || event.origin !== origin) return;
       const type = event.data?.type;
       if (type === 'Kloud-ReplayReady') {
+        requested = true;
         target.postMessage({ type: 'Kloud-ReplayTime', requestViewport: true, seek: true,
           ms, playing: false, rate: 1 }, origin);
-      } else if (type === 'Kloud-ReplayViewport') {
+      } else if (requested && (type === 'Kloud-ReplayViewport' ||
+          (type === 'Kloud-ReplayPage' && frame.startsWith('legacy:')))) {
         setVisible(previewMatches(event.data, recordingId, frame, ms));
       } else if (type === 'Kloud-ReplayError' || (type === 'Kloud-ReplayPage' && !event.data.ready)) {
         setVisible(false);

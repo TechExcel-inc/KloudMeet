@@ -18,7 +18,8 @@ export function replayPageMessage(message: unknown, recordingId: number) {
   if (data.recordingId != null && String(data.recordingId) !== String(recordingId)) return;
   const positive = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
   const visible = data.ready === true && positive(data.itemId) && positive(data.page);
-  return { kind: 'page' as const, visible, number: visible ? Number(data.page) : undefined };
+  return { kind: 'page' as const, visible, number: visible ? Number(data.page) : undefined,
+    frame: visible ? ['legacy', recordingId, data.itemId, data.page].join(':') : undefined };
 }
 
 export function nextPageState(state: PageState, event: ReturnType<typeof replayPageMessage>): PageState {
@@ -34,5 +35,8 @@ export function nextPageState(state: PageState, event: ReturnType<typeof replayP
  * page and paused instant shown on stage. Ready alone can mean a blank page. */
 export function previewMatches(message: unknown, recordingId: number, frame: string, ms: number) {
   const event = replayPageMessage(message, recordingId);
+  // A legacy page has an item and page identity, but no revision or media clock.
+  // Never use this weaker match for a viewport-based preview.
+  if (frame.startsWith('legacy:')) return event?.kind === 'page' && event.frame === frame;
   return event?.kind === 'viewport' && event.view?.frame === frame && Math.abs(event.view.ms - ms) <= 1;
 }

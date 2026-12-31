@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { nextPageState, replayPageMessage, type PageState } from '../livedoc/replayPage';
+import { previewMatches, nextPageState, replayPageMessage, type PageState } from '../livedoc/replayPage';
 
 const page = { type: 'Kloud-ReplayPage', itemId: 34, page: 2, ready: true };
 const empty = { ...page, itemId: 0, page: 0 };
@@ -40,4 +40,14 @@ test('a placeholder viewport cannot replace the passage even when it has dimensi
   expect(send('page', { ...viewport, page: 0 })).toBe('noViewport');
   expect(send('page', { ...viewport, documentId: '0' })).toBe('noViewport');
   expect(replayPageMessage(page,7)).toMatchObject({ visible: true, number: 2 });
+});
+
+test('legacy thumbnails require the same recording, document item and page', () => {
+  const check = (event: unknown) => previewMatches(event, 7, 'legacy:7:34:2', 100);
+  expect(check(page)).toBe(true);
+  expect(check({ ...page, recordingId: 9 })).toBe(false);
+  expect(check({ ...page, itemId: 42 })).toBe(false);
+  expect(check({ ...page, page: 3 })).toBe(false);
+  expect(check(empty)).toBe(false);
+  expect(previewMatches(page, 7, 'doc:7:34:v1:2', 100)).toBe(false);
 });

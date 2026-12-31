@@ -380,6 +380,7 @@ export function SmartPlay({
     && (!scene || scene.kind === 'document')
     && sourceSeconds * 1000 + liveDoc.offsetMs >= 0 ? liveDoc : null;
   const [docVisible, setDocVisible] = useState(false);
+  const [legacyPage, setLegacyPage] = useState<string>();
   const [viewport, setViewport] = useState<ReplayViewport | null>(null);
   const liveContent = !!availableLiveDoc && docVisible &&
     (!holdPage || !viewport || viewport.frame.endsWith(':' + cue!.page));
@@ -769,6 +770,19 @@ export function SmartPlay({
     const item: Moment = { kind: 'doc', page: number, at: progress, text: observedText };
     setObserved(old => old[selection.index] ? old : { ...old, [selection.index]: { item, frame: page.frame, ms: page.ms } });
   }, [canPreview, page, holdPage, hideDocument, progress, observedText, selection.index]);
+  const pageClock = useRef({ progress, observedText, docMs });
+  pageClock.current = { progress, observedText, docMs };
+  useEffect(() => {
+    if (!canPreview || !legacyPage || hideDocument || !availableLiveDoc || seen) return;
+    // Let seek notifications settle before remembering a page from a legacy viewer.
+    const timer = window.setTimeout(() => {
+      const { progress, observedText, docMs } = pageClock.current;
+      const item: Moment = { kind: 'doc', page: Number(legacyPage.split(':').pop()), at: progress, text: observedText };
+      setObserved(old => old[selection.index] ? old : { ...old,
+        [selection.index]: { item, frame: legacyPage, ms: Math.round(docMs) } });
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [canPreview, legacyPage, hideDocument, availableLiveDoc, seen, selection.index, seekId]);
   const inlinePage = holdPage && page ? { frame: page.frame, ms: Math.round(docMs), number: cue?.page }
     : seen?.item.kind === 'doc' && seen.frame && seen.ms != null ? { frame: seen.frame, ms: seen.ms, number: seen.item.page } : null;
   const previews = useMemo(() => {
@@ -798,6 +812,7 @@ export function SmartPlay({
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
+              onLegacyPage={setLegacyPage}
               onScreenFrame={canPreview ? captureScreen : undefined}
               preview={inlinePage && pageHost && !hideDocument ? {
                 host: pageHost, frame: inlinePage.frame, ms: inlinePage.ms,
