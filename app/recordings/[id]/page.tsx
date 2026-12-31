@@ -2,9 +2,8 @@
 
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
+import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
-import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
@@ -87,36 +86,6 @@ interface SummaryHead {
   todos: { task: string; owner: string | null; due: string | null; sec: number }[] | null;
   /** Internal staff only: which model wrote it, and why DeepSeek was skipped (null when it wasn't) */
   generation?: { model: string | null; fallbackReason: string | null; at: string } | null;
-}
-
-/** Internal note above the summary: who wrote it, and why DeepSeek was skipped if it was. */
-function InternalNote({ generation }: { generation: NonNullable<SummaryHead['generation']> }) {
-  const { t, locale } = useI18n();
-  const model = /^gpt-/i.test(generation.model || '') ? `OpenAI ${generation.model}` : generation.model || '?';
-  const time = new Date(generation.at).toLocaleString(locale, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const reason = generation.fallbackReason;
-  const why =
-    reason === 'timeout'
-      ? t('replay.fallbackTimeout')
-      : reason === 'no-key'
-        ? t('replay.fallbackNoKey')
-        : reason
-          ? t('replay.fallbackError', { detail: reason })
-          : '';
-  return (
-    <p className={reason ? s.internalNoteWarn : s.internalNote} role="note">
-      <span className={s.internalTag}>{t('replay.internalTag')}</span>
-      <span>
-        {why && `${why}${t('replay.fallbackJoin')}`}
-        {t(reason ? 'replay.fallbackModel' : 'replay.generatedBy', { model, time })}
-      </span>
-    </p>
-  );
 }
 
 interface Transcript {
@@ -421,317 +390,6 @@ function SpeakerSegmentTimeline({
 
 /* ─── Sub-components ─────────────────────────────────────── */
 
-/** "一、" in Chinese, "1." elsewhere — section numbers for the summary. */
-function sectionNumber(n: number, locale: string): string {
-  if (locale !== 'zh') return `${n}.`;
-  const d = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
-  const word =
-    n <= 10 ? d[n] : n < 20 ? `十${d[n - 10]}` : n < 100 ? `${d[Math.floor(n / 10)]}十${n % 10 ? d[n % 10] : ''}` : String(n);
-  return `${word}、`;
-}
-
-/** 章节摘要面板 */
-function SummaryPanel({
-  items,
-  currentTime,
-  onSeek,
-  meetingId,
-  kloudMeetingId,
-  focus,
-  canManage,
-  head,
-}: {
-  items: SummaryItem[];
-  currentTime: number;
-  onSeek: (secs: number) => void;
-  meetingId: number;
-  kloudMeetingId: number | null;
-  /** 点击章节卡片时展开并滚动到对应摘要；n 让重复点同一章也生效 */
-  focus?: { id: number; n: number } | null;
-  /** 只有能管理录制的人才能去拉取 / 生成纪要 */
-  canManage: boolean;
-  head?: SummaryHead | null;
-}) {
-  const { t, locale } = useI18n();
-  const [loading, setLoading] = useState(false);
-  const [summaryNotice, setSummaryNotice] = useState('');
-  const [localItems, setLocalItems] = useState<SummaryItem[]>(items);
-  // 默认全部展开，方便直接阅读；只记录被收起的条目
-  const [collapsed, setCollapsed] = useState<Set<number>>(() => new Set());
-  const itemRefs = useRef<Record<number, HTMLElement | null>>({});
-  const [overviewOpen, setOverviewOpen] = useState(false);
-
-  useEffect(() => setLocalItems(items), [items]);
-
-  // 外部点击章节卡片时展开并滚动到对应摘要
-  useEffect(() => {
-    if (!focus) return;
-    setCollapsed((prev) => {
-      if (!prev.has(focus.id)) return prev;
-      const next = new Set(prev);
-      next.delete(focus.id);
-      return next;
-    });
-    itemRefs.current[focus.id]?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-  }, [focus]);
-
-  const toggle = (itemId: number) =>
-    setCollapsed((prev) => {
-      const next = new Set(prev);
-      if (next.has(itemId)) next.delete(itemId);
-      else next.add(itemId);
-      return next;
-    });
-
-  // 高亮当前所在章节
-  const activeIdx = localItems.reduce((acc, item, idx) => {
-    const start = offsetToSecs(item.timeOffset);
-    return start <= currentTime ? idx : acc;
-  }, -1);
-
-  if (!localItems.length) {
-    return (
-      <div className={s.empty}>
-        <span className={s.emptyIcon} aria-hidden="true">
-          <DocGlyph />
-        </span>
-        <p className={s.emptyTitle}>{meetingId ? t('replay.noSummary') : t('replay.noSummaryData')}</p>
-        {!!meetingId && canManage && (
-          <p className={s.muted}>{kloudMeetingId ? t('replay.summaryHint') : t('replay.summaryNoSource')}</p>
-        )}
-        {summaryNotice && <CuteConfirmPopup badge="AI Write" title={t('replay.write.group.summary')}
-          message={summaryNotice} onCancel={() => setSummaryNotice('')} />}
-        {!!meetingId && kloudMeetingId && canManage ? (
-          <button
-            type="button"
-            className={s.primaryBtn}
-            disabled={loading}
-            onClick={async () => {
-              setLoading(true);
-              try {
-                const stored =
-                  typeof window !== 'undefined' ? localStorage.getItem('kloudUser') : null;
-                const token = stored ? JSON.parse(stored).token || '' : '';
-                const res = await fetch(`/api/meeting-summary/${meetingId}`, {
-                  headers: token ? { Authorization: `Bearer ${token}` } : {},
-                });
-                const data = await res.json();
-                if (data.items?.length) {
-                  setLocalItems(data.items);
-                } else {
-                  setSummaryNotice(t('replay.summaryEmpty'));
-                }
-              } catch {
-                setSummaryNotice(t('replay.summaryFailed'));
-              } finally {
-                setLoading(false);
-              }
-            }}
-          >
-            {loading ? t('replay.fetchingSummary') : t('replay.fetchSummary')}
-          </button>
-        ) : null}
-      </div>
-    );
-  }
-
-  const structured = localItems.some((item) => Array.isArray(item.points) && item.points.length > 0);
-  if (!structured) return renderLegacy();
-
-  // The point being played: the last one whose time has passed
-  const allPoints = localItems.flatMap((item) => item.points ?? []);
-  const nowSec = allPoints.reduce((acc, p) => (p.sec <= currentTime && p.sec > acc ? p.sec : acc), -1);
-  const speakers = head?.speakers ?? [];
-  const todos = head?.todos ?? [];
-  const overview = head?.overview ?? '';
-  const longOverview = overview.length > 140;
-  const timeButton = (sec: number) => (
-    <button type="button" className={s.timeLink} onClick={() => onSeek(sec)} title={t('replay.jumpHere')}>
-      {fmtTime(sec)}
-    </button>
-  );
-
-  return (
-    <div className={s.tabBody}>
-      <div className={s.scroll}>
-        {head?.generation && <InternalNote generation={head.generation} />}
-        {(head?.topic || speakers.length > 0 || overview) && (
-          <dl className={s.summaryMeta}>
-            {head?.topic && (
-              <>
-                <dt>{t('replay.topic')}</dt>
-                <dd>{head.topic}</dd>
-              </>
-            )}
-            {speakers.length > 0 && (
-              <>
-                <dt>{t('replay.speakers')}</dt>
-                <dd className={s.speakerChips}>
-                  {speakers.map((name) => (
-                    <span key={name} className={s.speakerChip}>
-                      <Avatar name={name} className={s.chipAvatar} />
-                      {name}
-                    </span>
-                  ))}
-                </dd>
-              </>
-            )}
-            {overview && (
-              <>
-                <dt>{t('replay.overview')}</dt>
-                <dd>
-                  <span className={longOverview && !overviewOpen ? s.overviewClamp : undefined}>{overview}</span>
-                  {longOverview && (
-                    <button type="button" className={s.moreBtn} onClick={() => setOverviewOpen((v) => !v)}>
-                      {overviewOpen ? t('replay.showLess') : t('replay.showMore')}
-                    </button>
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
-        )}
-
-        {localItems.map((item, idx) => {
-          const start = offsetToSecs(item.timeOffset);
-          const isOpen = !collapsed.has(item.id);
-          const points = item.points ?? [];
-          return (
-            <section
-              key={item.id}
-              ref={(el) => {
-                itemRefs.current[item.id] = el;
-              }}
-              className={s.section}
-            >
-              <div className={s.summaryHead}>
-                <button type="button" className={s.summaryTitle} onClick={() => onSeek(start)}>
-                  <span className={s.summaryNo}>{sectionNumber(idx + 1, locale)}</span>
-                  {item.title}
-                </button>
-                {item.speaker && (
-                  <span className={s.sectionWho}>
-                    <Avatar name={item.speaker} className={s.chipAvatar} />
-                    {item.speaker}
-                  </span>
-                )}
-                {!isOpen && timeButton(start)}
-                <button
-                  type="button"
-                  className={s.foldBtn}
-                  aria-expanded={isOpen}
-                  aria-label={isOpen ? t('replay.collapseItem') : t('replay.expandItem')}
-                  title={isOpen ? t('replay.collapseItem') : t('replay.expandItem')}
-                  onClick={() => toggle(item.id)}
-                >
-                  <svg className={isOpen ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M6 9l6 6 6-6" />
-                  </svg>
-                </button>
-              </div>
-              {isOpen && (
-                <ul className={s.points}>
-                  {points.map((point, pi) => (
-                    <li key={pi} className={point.sec === nowSec ? s.pointNow : s.point}>
-                      {point.text}
-                      {timeButton(point.sec)}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
-
-        {todos.length > 0 && (
-          <section className={s.todos}>
-            <h3 className={s.todosTitle}>
-              {t('replay.todos')} <span className={s.todosCount}>{todos.length}</span>
-            </h3>
-            {todos.map((todo, ti) => (
-              <div key={ti} className={s.todo}>
-                {todo.owner ? (
-                  <Avatar name={todo.owner} className={s.chipAvatar} />
-                ) : (
-                  <span className={`${s.chipAvatar} ${s.noOwnerAvatar}`} aria-hidden="true">?</span>
-                )}
-                <div className={s.todoBody}>
-                  <div className={s.todoTask}>{todo.task}</div>
-                  <div className={s.todoMeta}>
-                    {todo.owner ? <span>{todo.owner}</span> : <span className={s.noOwner}>{t('replay.noOwner')}</span>}
-                    {todo.due && <span className={s.due}>{todo.due}</span>}
-                  </div>
-                </div>
-                {timeButton(todo.sec)}
-              </div>
-            ))}
-          </section>
-        )}
-      </div>
-      <p className={s.panelFoot}>{t('replay.aiNote')}</p>
-    </div>
-  );
-
-  /** 旧版摘要（只有分章，没有要点时间）照原样显示 */
-  function renderLegacy() {
-    return (
-      <div className={s.tabBody}>
-        <div className={s.scroll}>
-          {canManage && <p className={s.legacyNote}><SparkGlyph />{t('replay.legacySummary')}</p>}
-          {localItems.map((item, idx) => {
-            const start = offsetToSecs(item.timeOffset);
-            const isOpen = !collapsed.has(item.id);
-            const timeLink = (
-              <button type="button" className={s.timeLink} onClick={() => onSeek(start)} title={t('replay.jumpHere')}>
-                {fmtTime(start)}
-              </button>
-            );
-            return (
-              <article
-                key={item.id}
-                ref={(el) => {
-                  itemRefs.current[item.id] = el;
-                }}
-                className={idx === activeIdx ? s.noteOn : s.note}
-              >
-                <div className={s.summaryHead}>
-                  <button type="button" className={s.summaryTitle} onClick={() => onSeek(start)}>
-                    <span className={s.summaryNo}>{sectionNumber(idx + 1, locale)}</span>
-                    {item.title}
-                  </button>
-                  {item.content && (
-                    <button
-                      type="button"
-                      className={s.foldBtn}
-                      aria-expanded={isOpen}
-                      aria-label={isOpen ? t('replay.collapseItem') : t('replay.expandItem')}
-                      title={isOpen ? t('replay.collapseItem') : t('replay.expandItem')}
-                      onClick={() => toggle(item.id)}
-                    >
-                      <svg className={isOpen ? s.summaryChevronOpen : s.summaryChevron} width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M6 9l6 6 6-6" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-                {isOpen && item.content ? (
-                  <p className={s.summaryText}>
-                    {item.content}
-                    {timeLink}
-                  </p>
-                ) : (
-                  <div className={s.summaryFoot}>{timeLink}</div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-        <p className={s.panelFoot}>{t('replay.aiNote')}</p>
-      </div>
-    );
-  }
-}
-
 function TranscriptPanel({
   transcripts,
   currentTime,
@@ -968,7 +626,7 @@ export default function ReplayPage() {
   const [blocked, setBlocked] = useState<RecordingBlocked | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const [infoView, setInfoView] = useState<'info' | 'notes' | null>(null);
+  const [infoView, setInfoView] = useState<'info' | null>(null);
   const infoDialog = useRef<HTMLDialogElement>(null);
   const [transcribeRequest, requestTranscript] = useState(0);
   useEffect(() => {
@@ -1834,17 +1492,11 @@ export default function ReplayPage() {
         aria-labelledby="meeting-info-title" onClose={() => setInfoView(null)}
         onClick={event => { if (event.target === event.currentTarget) infoDialog.current?.close(); }}>
         <header className={s.writingDialogHeader}>
-          <h2 id="meeting-info-title">{t(infoView === 'notes' ? 'replay.structuredNotes' : 'replay.meetingInfo')}</h2>
+          <h2 id="meeting-info-title">{t('replay.meetingInfo')}</h2>
           <button type="button" className={s.iconBtn} aria-label={t('replay.write.close')}
             onClick={() => infoDialog.current?.close()}><X size={16} aria-hidden /></button>
         </header>
-        {infoView === 'notes' ? <>
-          <button className={s.writingSwitch} type="button" onClick={() => setInfoView('info')}>← {t('replay.meetingInfo')}</button>
-          <SummaryPanel items={summaryItems} currentTime={currentTime}
-            onSeek={seconds => { setInfoView(null); seekTo(seconds); }}
-            meetingId={meeting?.id ?? 0} kloudMeetingId={meeting?.kloudMeetingId ?? null}
-            canManage={canManage} head={meeting?.summary && recording.segmentTitle ? { ...meeting.summary, topic: recording.segmentTitle } : meeting?.summary ?? null} />
-        </> : <InfoPanel meeting={meeting && replayTitle ? { ...meeting, title: replayTitle } : meeting} recording={recording} preferences={<>
+        <InfoPanel meeting={meeting && replayTitle ? { ...meeting, title: replayTitle } : meeting} recording={recording} preferences={<>
           {notesOnly && canManage && <label className={s.transcriptControl}>
             <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />
@@ -1854,12 +1506,10 @@ export default function ReplayPage() {
         </>} actions={<>
           <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('link'); }}><Link2 size={16} aria-hidden /><span>{t('replay.accessUrl')}</span></button>
           {canManage && <button type="button" className={s.replayBtn} onClick={() => { setInfoView(null); setMeetingDialog('edit'); }}><Pencil size={16} aria-hidden /><span>{t('common.edit')}</span></button>}
-          {summaryItems.length > 0 && <button type="button" className={s.replayBtn}
-            onClick={() => setInfoView('notes')}><NotebookText size={16} aria-hidden /><span>{t('replay.structuredNotes')}</span></button>}
           {regenerateAction}
           {recording.hasMedia !== false && smartPlay && recording.streamUrl &&
             <a className={s.replayBtn} href={recording.streamUrl} download={recording.fileName}><Download size={16} aria-hidden /><span>{t('replay.download')}</span></a>}
-        </>} />}
+        </>} />
       </dialog>}
 
       {meetingDialog && (
@@ -1915,15 +1565,6 @@ function SparkGlyph({ size = 13 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
       <path d="M12 2l1.9 6.1L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.9z" />
-    </svg>
-  );
-}
-
-function DocGlyph() {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z" />
-      <path d="M14 3v5h5M9 13h6M9 17h4" />
     </svg>
   );
 }
