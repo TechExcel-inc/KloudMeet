@@ -51,7 +51,7 @@ import s from '@/styles/Replay.module.css';
 
 type Selection = { index: number; fraction: number; revision: number; refresh?: boolean; point?:number };
 
-export type SmartPlayControls = { play: () => void; playing: () => boolean; sourceSeconds: number | null };
+export type SmartPlayControls = { play: () => void; pause: () => void; playing: () => boolean; sourceSeconds: number | null };
 
 export function SmartPlay({
   recordingKey, writingId, writingType, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, onPlayPressed, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
@@ -589,7 +589,11 @@ export function SmartPlay({
   }
 
   // The selected write may already be mounted and paused when Play is chosen from its menu.
-  useImperativeHandle(playRef, () => ({ play: startPlayback, playing: isRunning, sourceSeconds }));
+  useImperativeHandle(playRef, () => ({ play: startPlayback, pause: pausePlayback, playing: isRunning, sourceSeconds }));
+  function pausePlayback() {
+    wantsPlayback.current = false;
+    audio.current?.pause();
+  }
   function startPlayback() {
     if (playing || error === 'signIn') return;
     refreshAvatar();

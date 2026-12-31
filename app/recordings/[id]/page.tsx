@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, RefreshCw, Download } from 'lucide-react';
 import { useParams } from 'next/navigation';
@@ -32,6 +32,7 @@ import { watchMediaExpiry } from '@/lib/replayMedia';
 import { ReplayBrief } from '@/lib/ReplayBrief';
 import { captionAt, timedLines } from '@/lib/notesReplay/captions';
 import { CaptionIcon, ReplayCaption } from '@/lib/ReplayCaption';
+import { shownSpeaker, transcriptParts, type ShownName } from '@/lib/meetingCorrections';
 import { SmartPlay, type SmartPlayControls } from '@/lib/SmartPlay';
 import type { MeetingPresentation } from '@/lib/meetingPresentation';
 import { SharedWritingView } from '@/lib/SharedWritingView';
@@ -393,9 +394,11 @@ function SpeakerSegmentTimeline({
 function TranscriptPanel({
   transcripts,
   currentTime,
+  names,
   onSeek,
 }: {
   transcripts: Transcript[];
+  names: readonly ShownName[];
   currentTime: number;
   onSeek: (secs: number) => void;
 }) {
@@ -494,7 +497,9 @@ function TranscriptPanel({
                           : undefined
                       }
                     >
-                      {row.content}
+                      {transcriptParts(row.content, names).map((part, index) => part.correct
+                        ? <React.Fragment key={index}><span className={s.heardWrong}>{part.text}</span><span className={s.heardRight}>{part.correct}</span></React.Fragment>
+                        : part.text)}
                     </span>
                     {gap}
                   </React.Fragment>
@@ -659,6 +664,9 @@ export default function ReplayPage() {
   const smartPlay = writingPlayback;
   const [editionTitle, setEditionTitle] = useState<string>();
   const playSelectedWrite = useRef<SmartPlayControls | null>(null);
+  const [correctedNames, setCorrectedNames] = useState<readonly ShownName[]>([]);
+  const showCorrectedNames = useCallback((names: ShownName[]) =>
+    setCorrectedNames(current => JSON.stringify(current) === JSON.stringify(names) ? current : names), []);
   const selectedWriteId = useRef<string | null>(null);
   const selectedWriteType = useRef<string | undefined>(undefined);
   const [chartHost, setChartHost] = useState<HTMLDivElement | null>(null);
@@ -954,6 +962,19 @@ export default function ReplayPage() {
     else if (resume === false) media.pause();
   }, []);
 
+  // A corrected person has the right name all over this replay. What was heard stays as it is.
+  // Kept stable between renders: AI Play works from these lists.
+  const savedTranscripts = data?.meeting?.transcripts;
+  const savedParticipants = data?.meeting?.participants;
+  const transcripts = useMemo(() => (savedTranscripts ?? []).map(row => {
+    const speakerName = shownSpeaker(row.speakerName, row.speakerKey, correctedNames);
+    return speakerName === row.speakerName ? row : { ...row, speakerName };
+  }), [savedTranscripts, correctedNames]);
+  const participants = useMemo(() => (savedParticipants ?? []).map(person => {
+    const displayName = shownSpeaker(person.displayName, person.member ? 'member:' + person.member.id : undefined, correctedNames);
+    return displayName === person.displayName ? person : { ...person, displayName };
+  }), [savedParticipants, correctedNames]);
+
   /* ── Loading ── */
   if (loading) {
     return (
@@ -992,8 +1013,6 @@ export default function ReplayPage() {
 
   const { recording, meeting } = data;
   const summaryItems = meeting?.summaryItems || [];
-  const transcripts = meeting?.transcripts || [];
-  const participants = meeting?.participants || [];
   const replayTitle = recording.segmentNumber
     ? recording.segmentTitle || t('dash.segmentTitle', { n: recording.segmentNumber }) : undefined;
   const meetingTitle = meeting?.title || meeting?.roomName || t('replay.loading');
@@ -1197,7 +1216,7 @@ export default function ReplayPage() {
   if (sharedWritingId && sharedWritingView) {
     return <SharedWritingView recordingKey={id} writingId={sharedWritingId} view={sharedWritingView}
       shots={recording.shots ?? []} transcript={transcripts} meetingSeconds={meetingSeconds} meetingId={meeting?.id ?? null} liveDoc={linkedLiveDoc}
-      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting} members={meeting?.participants}
+      viewerName={userInfo?.displayName ?? ''} canManage={canEditWriting} members={participants}
       scenes={recording.scenes} visualVideoUrl={!notesPlayback ? recording.streamUrl ?? undefined : undefined} />;
   }
 
@@ -1307,7 +1326,7 @@ export default function ReplayPage() {
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
               <SmartPlay playRef={playSelectedWrite} onPlayPressed={playLarge} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId} writingType={smartPlay.type}
-                presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
+                presentation={smartPlay.presentation} members={participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
                 renderSpeakerChart={source => (
@@ -1428,7 +1447,7 @@ export default function ReplayPage() {
               recordingShareKey={recording.shareKey || id} sharedWritingId={sharedWritingId}
               canManage={canManage} canEditWriting={canEditWriting} signedIn={sessionOn} onSignIn={signIn} hasTranscript={hasTranscripts}
               transcript={showTranscript && hasTranscripts ?
-                <TranscriptPanel transcripts={transcripts} currentTime={currentTime} onSeek={seekTo} /> : undefined}
+                <TranscriptPanel transcripts={transcripts} names={correctedNames} currentTime={currentTime} onSeek={seekTo} /> : undefined}
               transcriptEnabled={showTranscript}
               onOpenTranscript={() => {
                 selectedWriteId.current = null;
@@ -1451,6 +1470,9 @@ export default function ReplayPage() {
               }}
               onReturn={() => setSmartPlay(null)} onSelectionChange={selectWritingPlayback}
               shots={recording.shots ?? []} onSeek={seekTo}
+              onCorrectedNames={showCorrectedNames}
+              onPausePlayback={() => { pauseClock(); playSelectedWrite.current?.pause(); }}
+              onPlayFrom={recording.hasMedia === false ? undefined : secs => { seekTo(secs); resumeClock(); }}
               onMeetingTitle={title => {
                 if (recording.segmentNumber) segmentTitleRevision.current++;
                 setData(current => {
@@ -1509,7 +1531,7 @@ export default function ReplayPage() {
           <button type="button" className={s.iconBtn} aria-label={t('replay.write.close')}
             onClick={() => infoDialog.current?.close()}><X size={16} aria-hidden /></button>
         </header>
-        <InfoPanel meeting={meeting && replayTitle ? { ...meeting, title: replayTitle } : meeting} recording={recording} preferences={<>
+        <InfoPanel meeting={meeting && { ...meeting, participants, ...(replayTitle ? { title: replayTitle } : {}) }} recording={recording} preferences={<>
           {notesOnly && canManage && <label className={s.transcriptControl}>
             <input type="checkbox" checked={pendingTab ?? viewersSeeTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />

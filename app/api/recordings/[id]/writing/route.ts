@@ -21,6 +21,9 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { dropAllWritingVersions, dropWritingVersion, keepWritingVersion, pruneWritingVersions, restoreWritingVersion } from '@/lib/writingVersions.server';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
+import { correctionDirection, shownNames } from '@/lib/meetingCorrections';
+import { loadMeetingCorrections } from '@/lib/meetingCorrectionStore.server';
+import { followCorrections } from '@/lib/meetingCorrections.server';
 import { queueLipSync, stopLipSync } from '@/lib/lipSync.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
@@ -51,13 +54,14 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (isRecordingResponse(access)) return access;
     if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
     try {
-      const [writings, meeting] = await Promise.all([
+      const [writings, corrections, meeting] = await Promise.all([
         loadWritings(recording.id),
+        loadMeetingCorrections(recording.meetingId).then(shownNames),
         prisma.meeting.findUnique({ where: { id: recording.meetingId }, select: { title: true, _count: { select: { recordings: true } } } }),
       ]);
       if (meeting && meeting._count.recordings > 1) {
         const segmentTitle = (await recordingTitles([recording.id])).get(recording.id);
-        return apiJson({ writings, segmentTitle }, { headers });
+        return apiJson({ writings, corrections, segmentTitle }, { headers });
       }
       let meetingTitle = meeting?.title ?? null;
       if (typeof access.memberId === 'number' && await canManageRecording(access.memberId, recording)) {
@@ -65,7 +69,7 @@ export async function GET(req: NextRequest, { params }: Params) {
         const next = summaryMeetingTitle(writings.filter(item => item.status === 'READY'), stored);
         meetingTitle = await applySuggestedMeetingTitle(recording.meetingId, next, stored).catch(() => undefined) ?? meetingTitle;
       }
-      return apiJson({ writings, meetingTitle }, { headers });
+      return apiJson({ writings, corrections, meetingTitle }, { headers });
     } catch {
       return apiJson({ error: 'Could not load AI writings' }, { status: 500, headers });
     }
@@ -280,7 +284,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       const areas = source && Array.isArray(body.areas) ? body.areas.filter((a:unknown)=>['terms','speakers','visuals','other','product'].includes(String(a))).slice(0,5) : [];
       if (body.pilotPrepare === true) {
         await readMeetingScreens(recording, evidence, detailed);
-        const transcript = writingTranscript(evidence, 35000, true);
+        // The local assistant drafts from this text, so what people corrected leads it.
+        const transcript = [correctionDirection(await loadMeetingCorrections(recording.meetingId)), writingTranscript(evidence, 35000, true)].filter(Boolean).join('\n');
         const context = body.exploreProducts === true
           ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, transcript, product?.id) : undefined;
         return apiJson({
@@ -372,6 +377,13 @@ async function settleWritingVersion(recordingId: number, writeId: string, kept: 
   else if (row?.status !== 'GENERATING') await dropWritingVersion(prisma, recordingId, kept.versionId);
 }
 
+/** The write as it stands after the meeting's corrections: an earlier version may still hold a corrected name. */
+async function currentPresentation(recording: { id: number; meetingId: number }, id: string) {
+  await followCorrections(recording);
+  const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id } } });
+  return row && readPresentation(row.content);
+}
+
 async function applyRepair(recordingId: number, repairId: string, discardCopy = false) {
   return prisma.$transaction(async tx => {
     const key = (id: string) => ({ recordingId_id: { recordingId, id } });
@@ -417,9 +429,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       try {
         const applied = await applyRepair(recording.id, body.id, body.discardCopy === true);
         if (!applied) return apiJson({ error: 'The original changed or this repair was already applied' }, { status: 409, headers });
+        const fixed = await currentPresentation(recording, applied.id) ?? applied.presentation;
         after(async () => {
-          const speak = await loadReplaySpokenNames(recording.meetingId, applied.presentation.language);
-          await prepareSmartPlayVoice(recording.id, applied.presentation, applied.voice, speak);
+          const speak = await loadReplaySpokenNames(recording.meetingId, fixed.language);
+          await prepareSmartPlayVoice(recording.id, fixed, applied.voice, speak);
           await queueLipSync(recording.id, applied.id);
         });
         return apiJson({ writings: await loadWritings(recording.id), selectedId: applied.id }, { headers });
@@ -431,7 +444,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
       try {
         const restored = await restoreWritingVersion(recording.id, body.id);
-        const presentation = restored && readPresentation(restored.content);
+        const presentation = restored && (await currentPresentation(recording, restored.id) ?? readPresentation(restored.content));
         if (!restored || !presentation) return apiJson({ error: 'There is no earlier version to restore' }, { status: 409, headers });
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);

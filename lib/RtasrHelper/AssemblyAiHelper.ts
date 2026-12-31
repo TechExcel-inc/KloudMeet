@@ -30,6 +30,8 @@ export class AssemblyAiHelper implements CaptionEngine {
   public OnMessage?: (msg: RtasrMessage) => void;
   public OnDropped?: (err: CaptionEngineError) => void;
   public micSource?: CaptionMicSource;
+  /** Asks for the one-time ticket outside a meeting, where there is no LiveKit token (lib/useVoiceInput.ts). */
+  public requestToken?: () => Promise<Response>;
   public languageCode = 'zh';
 
   private _running = false;
@@ -49,10 +51,10 @@ export class AssemblyAiHelper implements CaptionEngine {
     this._running = true;
 
     try {
-      const res = await fetch('/api/transcripts/assemblyai-token', {
+      const res = await (this.requestToken?.() ?? fetch('/api/transcripts/assemblyai-token', {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.getToken()}` },
-      });
+      }));
       if (gen !== this._gen) return;
       if (!res.ok) throw new CaptionEngineError(httpFailure(res.status), `AssemblyAI token failed: ${res.status}`);
       const data: unknown = await res.json();
