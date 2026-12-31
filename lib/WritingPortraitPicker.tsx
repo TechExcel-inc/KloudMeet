@@ -6,7 +6,7 @@ import { Check, ScanFace } from 'lucide-react';
 import { authFetch, getKloudSessionBearer } from './kloudSession';
 import { useI18n } from './i18n';
 import { PortraitLibrary } from './PortraitLibrary';
-import { companyAvatarEndpoint, replayAvatarLibrary, type Portrait } from './portraits';
+import { companyAvatarEndpoint, portraitLabel, replayAvatarLibrary, type Portrait } from './portraits';
 import { myPortraitFaces, usePortraitFace } from './portraitFace.client';
 import { FaceBadge, FaceHint, faceAnchor } from './PortraitFaceHint';
 import type { FaceVerdict } from './portraitFace';
@@ -116,7 +116,7 @@ export function WritingPortraitPicker({
                         key={ref}
                         className={faceAnchor}
                         aria-pressed={value === ref}
-                        title={item.name}
+                        title={portraitLabel(item)}
                         onClick={() => {
                           setUnavailable(false);
                           onChange(ref);
@@ -124,7 +124,7 @@ export function WritingPortraitPicker({
                       >
                         <img src={item.url} alt="" loading="lazy" />
                         <PortraitFace id={item.id} onVerdict={verdict => setFaces(known => known[ref] === verdict ? known : { ...known, [ref]: verdict })} />
-                        <span>{item.name}</span>
+                        <span>{portraitLabel(item)}</span>
                         {value === ref && <Check size={15} aria-hidden="true" />}
                       </button>
                     );

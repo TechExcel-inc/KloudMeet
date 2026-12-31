@@ -8,27 +8,51 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { managedCompanies } from '@/lib/companyBackgrounds.server';
-import { portraitCompanies, portraitFaceImage, portraitPrefix } from '@/lib/writingPortrait.server';
-import { isRecordingResponse, loadWritingEditor } from '@/lib/recordingShare';
+import { portraitFaceImage, portraitPrefix } from '@/lib/writingPortrait.server';
+import { allowedCompanies, error } from '@/lib/portraitAccess.server';
+import {
+  avatarId as idPattern,
+  avatarKeys,
+  avatarPhoto,
+  nameInKey,
+  readDetails,
+  writeDetails,
+  type AvatarDetails,
+} from '@/lib/portraitStore.server';
+import { deleteAvatarClips } from '@/lib/avatarClips.server';
 import sharp from 'sharp';
-import { requireSession, isAuthError } from '@/lib/apiAuth';
 import { storeClient } from '@/lib/objectStore';
 import {
+  frameRect,
   portraitLimits as limits,
+  readFrames,
+  sameFrame,
+  wideFrame,
+  type Frame,
   portraitMaxSide,
   portraitTypes,
-  validCrop,
   portraitSizeError,
   validPortraitDimensions,
 } from '@/lib/portraits';
 
 const store = storeClient();
 const Bucket = process.env.S3_BUCKET;
-const idPattern = /^c[1-9]\d*-\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.jpg$/;
 
-function error(code: string, status = 400) {
-  return NextResponse.json({ error: code }, { status });
+const jpeg = (Key: string, Body: Buffer, more: { Metadata?: Record<string, string>; IfMatch?: string } = {}) =>
+  new PutObjectCommand({ Bucket, Key, Body, ContentType: 'image/jpeg', CacheControl: 'private, no-store', ...more });
+
+async function read(Key: string) {
+  const source = await store.send(new GetObjectCommand({ Bucket, Key }));
+  return source.Body ? { bytes: Buffer.from(await source.Body.transformToByteArray()), source } : null;
+}
+
+/** The part of the photo AI Play shows. */
+async function cut(photo: Buffer, frame: Frame, width: number, height: number) {
+  return sharp(photo).extract(frameRect(frame, width, height)).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+}
+
+function cleanText(value: unknown) {
+  return typeof value === 'string' && value.trim().length <= limits.name ? value.trim() : undefined;
 }
 
 async function normalize(bytes: Buffer) {
@@ -50,80 +74,37 @@ async function normalize(bytes: Buffer) {
   }
 }
 
-// In proxy mode the remote API owns sessions and company membership. Never accept
-// company IDs from the browser without checking the same source as Camera backgrounds.
-async function allowedCompanies(request: NextRequest) {
-  const recording = request.nextUrl.searchParams.get('recording');
-  const remote = process.env.NEXT_PUBLIC_REMOTE_API?.trim().replace(/\/$/, '');
-  if (remote) {
-    const authorization = request.headers.get('authorization');
-    if (!authorization?.startsWith('Bearer ')) return error('unauthorized', 401);
-    const read = (path: string) => fetch(remote + path, {
-      headers: { authorization }, cache: 'no-store', redirect: 'error',
-    });
-    if (recording !== null) {
-      if (!/^[a-zA-Z0-9_-]+$/.test(recording)) return error('invalid');
-      const replay = await read('/api/recordings/' + encodeURIComponent(recording) + '/summary');
-      if (!replay.ok) return error('access', replay.status);
-      const { recording: permissions, meeting } = await replay.json();
-      if ((permissions?.canEditWriting ?? permissions?.canManage) !== true) return error('forbidden', 403);
-      if (!Number.isSafeInteger(meeting?.id)) return [];
-      let accountId = meeting.accountId;
-      // Older summary servers omit accountId. A reused room can point to another session.
-      if (accountId === undefined) {
-        if (!meeting.roomName || /^\.{1,2}$/.test(meeting.roomName)) return [];
-        const detail = await read('/api/meetings/' + encodeURIComponent(meeting.roomName));
-        if (!detail.ok) return error('access', detail.status);
-        const session = await detail.json();
-        if (session.id !== meeting.id) return [];
-        accountId = session.accountId;
-      }
-      if (!Number.isSafeInteger(accountId) || accountId <= 0) return [];
-      const membership = await read('/api/account/teams?team=' + accountId);
-      if (!membership.ok) return error('access', membership.status);
-      const { teams } = await membership.json();
-      const team = teams?.find((row: { id: number }) => row.id === accountId);
-      return team ? [{ id: accountId as number, name: String(team.name) }] : [];
-    }
-    const backgrounds = await read('/api/account/company/backgrounds');
-    const member = backgrounds.status === 403;
-    const response = member ? await read('/api/account/teams') : backgrounds;
-    if (!response.ok) return error('access', response.status);
-    const data = await response.json();
-    const rows: { id: number; name: string }[] = member ? data.teams : data.companies;
-    if (!Array.isArray(rows)) return error('invalidResponse', 502);
-    return rows.map(({ id, name }) => ({ id, name }));
-  }
-
-  const user = await requireSession(request);
-  if (isAuthError(user)) return user;
-  if (recording !== null) {
-    const editor = await loadWritingEditor(request, recording);
-    if (isRecordingResponse(editor)) return editor;
-    return portraitCompanies(user.id, editor.recording.meetingId);
-  }
-  const managed = await managedCompanies(user.id);
-  return managed.length ? managed : portraitCompanies(user.id);
-}
-
 async function handle(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const accountId = Number(params.get('accountId'));
   const Prefix = portraitPrefix(accountId);
-  async function item(id: string, prefix = Prefix) {
-    const name = Buffer.from(id.slice(id.indexOf('_') + 1, -4), 'base64url').toString();
-    const url = await getSignedUrl(store, new GetObjectCommand({ Bucket, Key: prefix + id }), {
-      expiresIn: 3600,
-    });
-    return { id, name, url };
+  async function item(id: string, companyId = accountId, details: AvatarDetails = {}) {
+    const keys = avatarKeys(companyId, id);
+    const sign = (Key: string) =>
+      getSignedUrl(store, new GetObjectCommand({ Bucket, Key }), { expiresIn: 3600 });
+    const { person, frames } = details;
+    return {
+      id,
+      name: details.name || nameInKey(id),
+      url: await sign(keys.shown),
+      ...(person ? { person } : {}),
+      // Frames are only ever stored together with the whole photo.
+      ...(frames ? { frames, photo: await sign(keys.photo) } : {}),
+      ...(details.photo ? { version: details.photo } : {}),
+      ...(details.sample ? { sampled: true } : {}),
+    };
   }
 
   async function list(companyId: number) {
     const prefix = portraitPrefix(companyId);
     const result = await store.send(new ListObjectsV2Command({ Bucket, Prefix: prefix }));
-    return (result.Contents ?? [])
-      .map(row => row.Key?.startsWith(prefix) ? row.Key.slice(prefix.length) : '')
-      .filter(id => id.startsWith('c' + companyId + '-') && idPattern.test(id));
+    const files = new Set(
+      (result.Contents ?? []).map(row => row.Key?.startsWith(prefix) ? row.Key.slice(prefix.length) : ''),
+    );
+    return {
+      ids: [...files].filter(id => id.startsWith('c' + companyId + '-') && idPattern.test(id)),
+      described: (id: string) => files.has(id.slice(0, id.indexOf('_')) + '.json'),
+    };
   }
 
   try {
@@ -134,13 +115,16 @@ async function handle(request: NextRequest) {
       if (face) {
         if (!companies.some(company => company.id === accountId)) return error('forbidden', 403);
         if (!face.startsWith('c' + accountId + '-') || !idPattern.test(face)) return error('invalid');
-        return faceImageResponse(await portraitFaceImage(Prefix + face));
+        if (!params.has('whole')) return faceImageResponse(await portraitFaceImage(Prefix + face));
+        const photo = await avatarPhoto(accountId, face, {});
+        return photo ? faceImageResponse(await portraitFaceImage(photo.Key)) : error('missing', 404);
       }
       const selected = !params.has('recording') && params.has('accountId')
         ? companies.filter(company => company.id === accountId) : companies;
       const groups = await Promise.all(selected.map(async company => {
-        const ids = await list(company.id);
-        const items = await Promise.all(ids.sort().reverse().map(id => item(id, portraitPrefix(company.id))));
+        const { ids, described } = await list(company.id);
+        const items = await Promise.all(ids.sort().reverse().map(async id =>
+          item(id, company.id, described(id) ? await readDetails(avatarKeys(company.id, id).details) : {})));
         return { ...company, items };
       }));
       return NextResponse.json(params.has('library') ? groups : groups.flatMap(group => group.items), {
@@ -151,64 +135,128 @@ async function handle(request: NextRequest) {
     if (request.method === 'DELETE') {
       const id = request.nextUrl.searchParams.get('id') ?? '';
       if (!id.startsWith('c' + accountId + '-') || !idPattern.test(id)) return error('invalid');
-      await store.send(new DeleteObjectCommand({ Bucket, Key: Prefix + id }));
+      const keys = avatarKeys(accountId, id);
+      await deleteAvatarClips(accountId, keys.ref);
+      for (const Key of [keys.photo, keys.details, keys.shown])
+        await store.send(new DeleteObjectCommand({ Bucket, Key }));
       return NextResponse.json({ ok: true });
     }
 
-    const ids = await list(accountId);
+    const { ids } = await list(accountId);
     if (request.method === 'PATCH') {
       const data = await request.json().catch(() => null);
       if (!data || !idPattern.test(data.id) || !ids.includes(data.id)) return error('invalid');
-      const Key = Prefix + data.id;
-      const source = await store.send(new GetObjectCommand({ Bucket, Key }));
-      if (!source.Body) return error('missing', 404);
-      const image = sharp(await source.Body.transformToByteArray());
-      const meta = await image.metadata();
-      if (!data.crop || !validCrop(data.crop, meta.width ?? 0, meta.height ?? 0))
-        return error('dimensions');
-      const { left, top, width, height } = data.crop;
-      const Body = await image
-        .extract({ left, top, width, height })
-        .jpeg({ quality: 92, mozjpeg: true })
-        .toBuffer();
-      if (portraitSizeError(Body.length)) return error('size', 413);
-      await store.send(
-        new PutObjectCommand({
-          Bucket,
-          Key,
-          Body,
-          ContentType: 'image/jpeg',
-          CacheControl: 'private, no-store',
-          Metadata: { ...source.Metadata, crop: randomUUID() },
-          IfMatch: source.ETag,
-        }),
-      );
-      return NextResponse.json(await item(data.id));
+      const name = data.name === undefined ? undefined : cleanText(data.name);
+      const person = data.person === undefined ? undefined : cleanText(data.person);
+      if ((data.name !== undefined && !name) || (data.person !== undefined && person === undefined))
+        return error('name');
+      const keys = avatarKeys(accountId, data.id);
+      const details = await readDetails(keys.details);
+      const next = { ...details, ...(name ? { name } : {}), ...(person !== undefined ? { person } : {}) };
+      if (data.frames !== undefined) {
+        const shown = await read(keys.shown);
+        const whole = details.frames ? await read(keys.photo) : shown;
+        if (!shown || !whole) return error('missing', 404);
+        const { width = 0, height = 0 } = await sharp(whole.bytes).metadata();
+        const frames = readFrames(data.frames, width, height);
+        if (!frames) return error('dimensions');
+        if (!details.frames) {
+          // The first framing keeps the photo as it is now, so it can always be framed again.
+          await store.send(jpeg(keys.photo, whole.bytes));
+          next.photo ??= 'first' + (shown.source.Metadata?.crop ?? '');
+        }
+        // Rewriting the picture retires its talking opening, so leave it when it looks the same.
+        if (!sameFrame(frames.window, details.frames?.window ?? wideFrame('window', width, height)))
+          await store.send(
+            jpeg(keys.shown, await cut(whole.bytes, frames.window, width, height), {
+              Metadata: { ...shown.source.Metadata, crop: randomUUID() },
+              IfMatch: shown.source.ETag,
+            }),
+          );
+        next.frames = frames;
+      }
+      await writeDetails(keys.details, next);
+      return NextResponse.json(await item(data.id, accountId, next));
     }
-    if (ids.length >= limits.count) return error('full', 409);
+
+    const create = (name: string) =>
+      `c${accountId}-${Date.now()}-${randomUUID()}_${Buffer.from(name).toString('base64url')}.jpg`;
+    if (request.headers.get('content-type')?.startsWith('application/json')) {
+      // Another avatar from the same photo.
+      const data = await request.json().catch(() => null);
+      const name = cleanText(data?.name);
+      if (!data || !ids.includes(data.copyOf)) return error('invalid');
+      if (!name) return error('name');
+      if (ids.length >= limits.count) return error('full', 409);
+      const from = avatarKeys(accountId, data.copyOf);
+      const { person, frames, photo } = await readDetails(from.details);
+      const shown = await read(from.shown);
+      if (!shown) return error('missing', 404);
+      const id = create(name);
+      const to = avatarKeys(accountId, id);
+      const details = { name, person: person || nameInKey(data.copyOf), frames, photo };
+      if (frames) {
+        const whole = await read(from.photo);
+        if (!whole) return error('missing', 404);
+        await store.send(jpeg(to.photo, whole.bytes));
+      }
+      await writeDetails(to.details, details);
+      await store.send(jpeg(to.shown, shown.bytes));
+      return NextResponse.json(await item(id, accountId, details), { status: 201 });
+    }
+
     if (Number(request.headers.get('content-length')) > limits.mb * 1024 * 1024 + 65536)
       return error('size', 413);
     const data = await request.formData().catch(() => null);
+    const replaced = data?.get('replace');
+    if (replaced ? typeof replaced !== 'string' || !ids.includes(replaced) : ids.length >= limits.count)
+      return replaced ? error('invalid') : error('full', 409);
     const file = data?.get('file');
     const name = data?.get('name');
     if (!file || typeof file === 'string' || !portraitTypes.includes(file.type))
       return error('format');
-    if (typeof name !== 'string' || !name.trim() || name.length > limits.name) return error('name');
+    if (!replaced && (typeof name !== 'string' || !name.trim() || name.length > limits.name)) return error('name');
     if (portraitSizeError(file.size)) return error('size', 413);
     const Body = await normalize(Buffer.from(await file.arrayBuffer()));
     if (typeof Body === 'string') return error(Body);
 
-    const id = `c${accountId}-${Date.now()}-${randomUUID()}_${Buffer.from(name.trim()).toString('base64url')}.jpg`;
-    const portrait = await item(id);
-    await store.send(
-      new PutObjectCommand({
-        Bucket,
-        Key: Prefix + id,
-        Body,
-        ContentType: 'image/jpeg',
-        CacheControl: 'private, no-store',
-      }),
-    );
+    let framed: Pick<AvatarDetails, 'frames'> = {};
+    let shown = Body;
+    const sent = data?.get('frames');
+    if (sent || replaced) {
+      const { width = 0, height = 0 } = await sharp(Body).metadata();
+      let parsed: unknown = null;
+      try {
+        parsed = JSON.parse(String(sent));
+      } catch {}
+      const frames = readFrames(parsed, width, height);
+      if (!frames) return error('dimensions');
+      framed = { frames };
+      shown = await cut(Body, frames.window, width, height);
+    }
+    if (typeof replaced === 'string') {
+      const keys = avatarKeys(accountId, replaced);
+      const { name: called, person } = await readDetails(keys.details);
+      const details = { ...(called ? { name: called } : {}), ...(person ? { person } : {}), ...framed, photo: randomUUID() };
+      await store.send(jpeg(keys.photo, Body));
+      await store.send(jpeg(keys.shown, shown, { Metadata: { crop: randomUUID() } }));
+      await writeDetails(keys.details, details);
+      return NextResponse.json(await item(replaced, accountId, details));
+    }
+
+    const id = create(String(name).trim());
+    const keys = avatarKeys(accountId, id);
+    const person = cleanText(data?.get('person'));
+    const details: AvatarDetails = framed.frames
+      ? { ...framed, photo: randomUUID(), ...(person ? { person } : {}) }
+      : {};
+    if (framed.frames) {
+      await store.send(jpeg(keys.photo, Body));
+      await writeDetails(keys.details, details);
+    }
+    // Last: the avatar is listed once this exists.
+    await store.send(jpeg(keys.shown, shown));
+    const portrait = await item(id, accountId, details);
     return NextResponse.json(portrait, { status: 201 });
   } catch (e) {
     console.error('[portraits]', request.method, e instanceof Error ? e.name : 'unknown');

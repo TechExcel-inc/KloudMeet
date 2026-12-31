@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CompanyPicker } from './CompanyPicker';
-import { PortraitCrop } from './PortraitCrop';
+import { AvatarPage, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
 import {
+  ArrowLeft,
   Building2,
   ChevronDown,
+  ChevronRight,
   Crop,
   ImageOff,
   ImagePlus,
@@ -14,8 +16,8 @@ import {
   Lightbulb,
   List,
   LoaderCircle,
-  ScanFace,
-  Trash2,
+  Play,
+  Plus,
   Upload,
   UserRound,
   X,
@@ -25,38 +27,45 @@ import {
   Portrait,
   companyAvatarEndpoint as endpoint,
   replayAvatarLibrary,
-  CropRect,
+  Frames,
   portraitLimits as limits,
   portraitTypes,
   portraitMaxSide,
+  portraitPerson,
   portraitSizeError,
   portraitUploadQuality,
   shrinkSize,
   validPortraitDimensions,
 } from './portraits';
-import { localPhotoFaces, myPortraitFaces, usePortraitFace } from './portraitFace.client';
+import { avatarPhotoFaces, localPhotoFaces, usePortraitFace } from './portraitFace.client';
 import { FaceBadge, FaceHint } from './PortraitFaceHint';
 import s from '../styles/PortraitLibrary.module.css';
 
-/** Whether a photo not saved yet can lip sync (board 28C); after cropping, the cropped photo. */
+/** Whether a photo not saved yet can lip sync (board 28C). */
 function DraftFace({ url }: { url: string }) {
   return <FaceHint use="save" verdict={usePortraitFace(() => localPhotoFaces(url), url)} />;
 }
 
-/** "Photo only" on a saved portrait that can't lip sync (board 28C). */
-function SavedFace({ id }: { id: string }) {
-  return <FaceBadge verdict={usePortraitFace(() => myPortraitFaces(id), id)} />;
-}
-
-/** While cropping: whether the part kept can lip sync, updated as the frame moves (board 28C). */
-function CropFace({ item, crop }: { item: Portrait | Draft; crop: CropRect | undefined }) {
-  const saved = 'id' in item ? item.id : undefined;
-  const verdict = usePortraitFace(
-    () => (saved ? myPortraitFaces(saved) : localPhotoFaces(item.url)),
-    saved ?? item.url,
-    crop,
+/** A saved avatar in the library: its picture, and whether it can talk (board 28C). */
+function Tile({ item, disabled, onOpen }: { item: Portrait; disabled: boolean; onOpen: () => void }) {
+  const { t } = useI18n();
+  const verdict = usePortraitFace(() => avatarPhotoFaces(item), item.id + (item.version ?? ''));
+  const note = !verdict ? '' : verdict !== 'ok' ? t('portraits.face.reason.' + verdict)
+    : t(item.sampled ? 'portraits.face.ready' : 'portraits.page.noSample');
+  return (
+    <button type="button" disabled={disabled} className={s.tile} onClick={onOpen} title={item.name}>
+      <span className={s.portrait}>
+        <img src={item.url} loading="lazy" alt="" />
+        <FaceBadge verdict={verdict} />
+        {item.sampled && verdict === 'ok' && <span className={s.talks} aria-hidden="true"><Play size={12} fill="currentColor" /></span>}
+      </span>
+      <span className={s.caption}>
+        <strong>{item.name}</strong>
+        {note && <small>{note}</small>}
+      </span>
+      <ChevronRight className={s.go} size={18} aria-hidden="true" />
+    </button>
   );
-  return <FaceHint use="crop" verdict={verdict} />;
 }
 
 interface Draft {
@@ -64,9 +73,8 @@ interface Draft {
   url: string;
   name: string;
   error?: string;
-  crop?: CropRect;
-  preview?: string;
-  cropped?: File;
+  person: string;
+  frames?: Frames;
 }
 
 async function check(file: File) {
@@ -85,15 +93,11 @@ async function check(file: File) {
 /** Re-encodes a photo for upload without losing clarity: same pixels (only past the size the server
  * keeps anyway), near-lossless WebP, or JPEG where the browser cannot write WebP. The smaller of
  * that and the original is sent, so a photo that is already compact goes as it is. */
-async function compress(file: File, crop?: CropRect): Promise<File> {
+async function compress(file: File): Promise<File> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
     try {
-      const { width, height } = shrinkSize(
-        crop?.width ?? bitmap.width,
-        crop?.height ?? bitmap.height,
-        portraitMaxSide,
-      );
+      const { width, height } = shrinkSize(bitmap.width, bitmap.height, portraitMaxSide);
       const canvas = document.createElement('canvas');
       canvas.width = width;
       canvas.height = height;
@@ -101,32 +105,31 @@ async function compress(file: File, crop?: CropRect): Promise<File> {
       if (!context) throw new Error();
       context.fillStyle = '#fff';
       context.fillRect(0, 0, width, height);
-      context.drawImage(
-        bitmap,
-        crop?.left ?? 0,
-        crop?.top ?? 0,
-        crop?.width ?? bitmap.width,
-        crop?.height ?? bitmap.height,
-        0,
-        0,
-        width,
-        height,
-      );
+      context.drawImage(bitmap, 0, 0, width, height);
       const encode = (type: string) =>
         new Promise<Blob | null>((done) => canvas.toBlob(done, type, portraitUploadQuality));
       let blob = await encode('image/webp');
       if (blob?.type !== 'image/webp') blob = await encode('image/jpeg');
       if (!blob) throw new Error();
-      if (!crop && blob.size >= file.size) return file;
+      if (blob.size >= file.size) return file;
       const ext = blob.type === 'image/webp' ? '.webp' : '.jpg';
       return new File([blob], file.name.replace(/\.[^.]+$/, '') + ext, { type: blob.type });
     } finally {
       bitmap.close();
     }
   } catch {
-    if (crop) throw new Error();
     return file;
   }
+}
+
+/** Frames a new photo for the three places by the face in it; the browser's size is the upright one. */
+async function frameFile(file: File, url: string) {
+  const [faces, bitmap] = await Promise.all([
+    localPhotoFaces(url), createImageBitmap(file, { imageOrientation: 'from-image' }),
+  ]);
+  const frames = framePhoto(faces, bitmap.width, bitmap.height);
+  bitmap.close();
+  return frames;
 }
 
 export function PortraitLibrary({
@@ -149,6 +152,7 @@ export function PortraitLibrary({
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const header = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
   const [groups, setGroups] = useState<{ id: number; name: string; items: Portrait[] }[]>([]);
@@ -180,49 +184,81 @@ export function PortraitLibrary({
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [message, setMessage] = useState('');
-  const [selected, setSelected] = useState<Portrait | Draft>();
-  const [crop, setCrop] = useState<CropRect>();
-  function edit(item: Portrait | Draft) {
+  const [selectedKey, setSelectedKey] = useState('');
+  // A replaced photo starts the page over; saving does not.
+  const [replaced, setReplaced] = useState(0);
+  const selected: Portrait | Draft | undefined =
+    items.find((p) => p.id === selectedKey) ?? drafts.find((d) => d.url === selectedKey);
+  // Whose avatar the next photos are, when they were added from a person's own row.
+  const adding = useRef('');
+  const scrolled = useRef(0);
+  function edit(key: string) {
     setMessage('');
-    setSelected(item);
-    setCrop('file' in item ? item.crop : undefined);
+    scrolled.current = scroller()?.scrollTop ?? 0;
+    setSelectedKey(key);
   }
-  async function applyCrop() {
-    if (!selected) return;
+  function scroller() {
+    return embedded ? document.scrollingElement : body.current;
+  }
+  async function change(id: string, init: RequestInit) {
     setBusy(true);
     setMessage('');
     try {
-      if ('file' in selected) {
-        const cropped = crop ? await compress(selected.file, crop) : undefined;
-        if (cropped && portraitSizeError(cropped.size)) {
-          setMessage('size');
-          return;
-        }
-        if (!header.current) return;
-        const preview = cropped ? URL.createObjectURL(cropped) : undefined;
-        if (preview) urls.current.add(preview);
-        if (selected.preview) release(selected.preview);
-        setDrafts((prev) =>
-          prev.map((d) => (d === selected ? { ...d, crop, cropped, preview } : d)),
-        );
-      } else {
-        const res = await fetch(mutationUrl, {
-          method: 'PATCH',
-          headers: { ...headers, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: selected.id, crop }),
-        });
-        if (!res.ok) throw new Error();
-        const updated = await res.json();
-        setItems((prev) => prev.map((p) => (p.id === selected.id ? updated : p)));
+      const res = await fetch(mutationUrl, init);
+      const data = res.status === 413 ? { error: 'size' } : await res.json();
+      if (!res.ok) {
+        setMessage(['format', 'dimensions', 'size', 'full'].includes(data.error) ? data.error : 'failed');
+        return null;
       }
-      back();
+      setItems((prev) => prev.some((p) => p.id === data.id)
+        ? prev.map((p) => (p.id === id ? data : p)) : [data, ...prev]);
+      return data as Portrait;
     } catch {
       setMessage('failed');
+      return null;
     } finally {
       setBusy(false);
     }
   }
-  const [confirming, setConfirming] = useState(false);
+  const json = (method: string, value: object) => ({
+    method, headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+  });
+  async function saveSelected(changes: AvatarChanges) {
+    if (!selected) return false;
+    if ('file' in selected) {
+      setDrafts((prev) => prev.map((d) => (d.url === selected.url ? { ...d, frames: changes.frames ?? d.frames } : d)));
+      return true;
+    }
+    return !!(await change(selected.id, json('PATCH', { id: selected.id, ...changes })));
+  }
+  async function replacePhoto(id: string, file: File) {
+    const problem = await check(file);
+    if (problem) {
+      setMessage(problem);
+      return;
+    }
+    setBusy(true);
+    const url = URL.createObjectURL(file);
+    try {
+      const form = new FormData();
+      form.set('replace', id);
+      form.set('file', await compress(file));
+      form.set('frames', JSON.stringify(await frameFile(file, url)));
+      if (await change(id, { method: 'POST', headers, body: form })) setReplaced((n) => n + 1);
+    } catch {
+      setMessage('failed');
+    } finally {
+      URL.revokeObjectURL(url);
+      setBusy(false);
+    }
+  }
+  async function copyAvatar(item: Portrait) {
+    const taken = new Set(items.filter((p) => portraitPerson(p) === portraitPerson(item)).map((p) => p.name));
+    let name = item.name;
+    for (let n = 2; taken.has(name); n++) name = item.name.slice(0, limits.name - 4) + ' ' + n;
+    const made = await change('', json('POST', { copyOf: item.id, name }));
+    if (made) setSelectedKey(made.id);
+  }
   const [dragging, setDragging] = useState(false);
   const headers = { Authorization: `Bearer ${token}` };
 
@@ -270,8 +306,6 @@ export function PortraitLibrary({
   }
   function remove(url: string) {
     release(url);
-    const preview = drafts.find((d) => d.url === url)?.preview;
-    if (preview) release(preview);
     setDrafts((prev) => prev.filter((d) => d.url !== url));
   }
 
@@ -286,11 +320,11 @@ export function PortraitLibrary({
     try {
       for (const file of files) {
         const error = await check(file);
-        if (!header.current) return;
+        if (!body.current) return;
         const url = URL.createObjectURL(file);
         urls.current.add(url);
         const name = file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
-        setDrafts((prev) => [...prev, { file, url, name, error }]);
+        setDrafts((prev) => [...prev, { file, url, name, person: adding.current, error }]);
       }
     } catch {
       setMessage('failed');
@@ -307,10 +341,12 @@ export function PortraitLibrary({
     setMessage('');
     for (const draft of ready) {
       try {
-        const body = new FormData();
-        body.set('file', draft.cropped ?? (await compress(draft.file)));
-        body.set('name', draft.name.trim());
-        const res = await fetch(mutationUrl, { method: 'POST', headers, body });
+        const form = new FormData();
+        form.set('file', await compress(draft.file));
+        form.set('name', draft.name.trim());
+        form.set('person', draft.person.trim());
+        form.set('frames', JSON.stringify(draft.frames ?? (await frameFile(draft.file, draft.url))));
+        const res = await fetch(mutationUrl, { method: 'POST', headers, body: form });
         // A proxy in front of the app answers a too-large upload with its own page, not JSON.
         const data = res.status === 413 ? { error: 'size' } : await res.json();
         if (!res.ok) {
@@ -333,10 +369,17 @@ export function PortraitLibrary({
   }
 
   function back() {
-    setSelected(undefined);
-    setConfirming(false);
+    setSelectedKey('');
     setMessage('');
   }
+  // Back in the list, return to where it was.
+  useLayoutEffect(() => {
+    if (!selectedKey && scrolled.current) {
+      scroller()?.scrollTo({ top: scrolled.current });
+      scrolled.current = 0;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedKey]);
 
   async function deletePortrait(id: string) {
     setBusy(true);
@@ -355,21 +398,26 @@ export function PortraitLibrary({
     }
   }
 
-  const saving = busy;
-  const close = selected ? back : onClose;
+  const people = [...new Set(items.map(portraitPerson))].sort((a, b) => a.localeCompare(b));
+  function choose(person = '') {
+    adding.current = person;
+    picker.current?.click();
+  }
   const choices = companies ?? groups;
   const canSwitch = onPickCompany && selectedId !== undefined && choices.length > 1;
   const content = (
     <>
-      <header ref={header}>
-        {!embedded && <ScanFace size={24} aria-hidden="true" />}
+      {!selected && <header ref={header}>
+        {!embedded && (
+          <button disabled={busy} onClick={onClose} aria-label={t('common.back')} title={t('common.back')}>
+            <ArrowLeft size={20} />
+          </button>
+        )}
         <div className={s.heading}>
-          <h2 id="portrait-title">
-            {selected ? t('portraits.crop') + ' · ' + selected.name : t('portraits.title')}
-          </h2>
-          {!selected && <p className={s.intro}>{t('portraits.intro')}</p>}
+          <h2 id="portrait-title">{t('portraits.title')}</h2>
+          <p className={s.intro}>{t('portraits.intro')}</p>
         </div>
-        {!selected && canSwitch && (
+        {canSwitch && (
           <CompanyPicker
             companies={choices}
             value={selectedId}
@@ -380,30 +428,53 @@ export function PortraitLibrary({
             }}
           />
         )}
-        {!selected && !canSwitch && company && (
+        {!canSwitch && company && (
           <span className={s.company} title={company.name}>
             <Building2 size={15} aria-hidden="true" />
             {company.name}
           </span>
         )}
-        {(!embedded || selected) && (
-          <button disabled={saving} onClick={close} aria-label={t('common.close')}>
-            <X size={20} />
-          </button>
-        )}
-      </header>
-      <div key={selected ? 'editor' : 'gallery'} className={s.body}>
-        {selected ? (
-          <PortraitCrop
-            url={selected.url}
+      </header>}
+      <div key={selectedKey ? 'editor' : 'gallery'} ref={body} className={s.body}>
+        {selected && ('file' in selected ? (
+          <AvatarPage
+            key={selected.url}
+            id={selected.url}
             name={selected.name}
-            initial={'file' in selected ? selected.crop : undefined}
-            saved={'id' in selected}
-            onChange={setCrop}
-            disabled={busy}
+            person={selected.person}
+            people={people}
+            url={selected.url}
+            photo={selected.url}
+            frames={selected.frames}
+            faces={() => localPhotoFaces(selected.url)}
+            busy={busy}
+            message={message && t('portraits.' + message, limits)}
+            onBack={back}
+            onSave={saveSelected}
           />
-        ) : null}
-        {selected && <CropFace item={selected} crop={crop} />}
+        ) : (
+          <AvatarPage
+            key={selected.id + ':' + replaced}
+            id={selected.id}
+            name={selected.name}
+            person={selected.person ?? ''}
+            people={people}
+            url={selected.url}
+            photo={selected.photo ?? selected.url}
+            frames={selected.frames}
+            faces={() => avatarPhotoFaces(selected)}
+            busy={busy}
+            message={message && t('portraits.' + message, limits)}
+            onBack={back}
+            onSave={saveSelected}
+            clips={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(selected.id)}
+            headers={headers}
+            onSampled={() => setItems((prev) => prev.map((p) => (p.id === selected.id ? { ...p, sampled: true } : p)))}
+            onReplace={(file) => void replacePhoto(selected.id, file)}
+            onCopy={() => void copyAvatar(selected)}
+            onDelete={() => void deletePortrait(selected.id)}
+          />
+        ))}
         {!selected && (
           <>
             <input
@@ -422,7 +493,7 @@ export function PortraitLibrary({
               className={s.drop}
               data-active={dragging}
               disabled={busy}
-              onClick={() => picker.current?.click()}
+              onClick={() => choose()}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragging(true);
@@ -431,6 +502,7 @@ export function PortraitLibrary({
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
+                adding.current = '';
                 void add(Array.from(e.dataTransfer.files));
               }}
             >
@@ -474,6 +546,11 @@ export function PortraitLibrary({
                     {uploading ? t('common.loading') : t('common.save') + ' (' + ready.length + ')'}
                   </button>
                 </div>
+                <datalist id="avatar-people">
+                  {people.map((p) => (
+                    <option key={p} value={p} />
+                  ))}
+                </datalist>
                 <ul className={s.pending}>
                   {drafts.map((d) => (
                     <li key={d.url} className={s.row}>
@@ -486,10 +563,10 @@ export function PortraitLibrary({
                           type="button"
                           className={s.thumbnail}
                           disabled={busy}
-                          onClick={() => edit(d)}
+                          onClick={() => edit(d.url)}
                           aria-label={t('portraits.crop') + ' ' + d.name}
                         >
-                          <img src={d.preview ?? d.url} alt="" />
+                          {d.frames ? <Framed frame={d.frames.window}><img src={d.url} alt="" /></Framed> : <img src={d.url} alt="" />}
                         </button>
                       )}
                       <div className={s.draftInfo}>
@@ -511,7 +588,20 @@ export function PortraitLibrary({
                                 )
                               }
                             />
-                            <DraftFace url={d.preview ?? d.url} />
+                            <input
+                              value={d.person}
+                              disabled={busy}
+                              maxLength={limits.name}
+                              list="avatar-people"
+                              aria-label={t('portraits.page.person')}
+                              placeholder={t('portraits.page.person')}
+                              onChange={(e) =>
+                                setDrafts(
+                                  drafts.map((x) => (x === d ? { ...x, person: e.target.value } : x)),
+                                )
+                              }
+                            />
+                            <DraftFace url={d.url} />
                           </>
                         )}
                       </div>
@@ -520,7 +610,7 @@ export function PortraitLibrary({
                           type="button"
                           className={s.crop}
                           disabled={busy}
-                          onClick={() => edit(d)}
+                          onClick={() => edit(d.url)}
                         >
                           <Crop size={15} />
                           {t('portraits.crop')}
@@ -597,74 +687,29 @@ export function PortraitLibrary({
                 </p>
               )
             )}
-            <div className={listView ? s.list : s.grid}>
-              {items.map((p) => (
-                <button
-                  type="button"
-                  disabled={busy}
-                  key={p.id}
-                  className={s.tile}
-                  onClick={() => edit(p)}
-                  title={p.name}
-                  aria-label={t('portraits.crop') + ' ' + p.name}
-                >
-                  <span className={s.portrait}>
-                    <img src={p.url} loading="lazy" alt="" />
-                    <SavedFace id={p.id} />
-                  </span>
-                  <span className={s.caption}>
-                    <strong>{p.name}</strong>
-                    <span className={s.edit}>
-                      <Crop size={15} aria-hidden="true" />
-                      {listView && t('portraits.crop')}
-                    </span>
-                  </span>
-                </button>
-              ))}
-            </div>
+            {people.map((person) => {
+              const own = items.filter((p) => portraitPerson(p) === person);
+              return (
+                <section key={person} className={s.owner} aria-label={person}>
+                  <div className={s.ownerHead}>
+                    <h4>{person}</h4>
+                    <small>{t(own.length === 1 ? 'portraits.page.one' : 'portraits.page.many', { count: own.length })}</small>
+                    <button type="button" disabled={busy || items.length + drafts.length >= limits.count} onClick={() => choose(person)}>
+                      <Plus size={16} aria-hidden="true" />
+                      {t('portraits.page.new')}
+                    </button>
+                  </div>
+                  <div className={listView ? s.list : s.grid}>
+                    {own.map((p) => (
+                      <Tile key={p.id} item={p} disabled={busy} onOpen={() => edit(p.id)} />
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </>
         )}
       </div>
-      {selected && message && (
-        <div className={s.alert} role="alert">
-          {t('portraits.' + message, limits)}
-        </div>
-      )}
-      {selected && (
-        <footer>
-          {busy ? (
-            <span role="status">{t('common.loading')}…</span>
-          ) : confirming && 'id' in selected ? (
-            <>
-              <span>{t('portraits.confirm')}</span>
-              <button onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
-              <button className={s.danger} onClick={() => deletePortrait(selected.id)}>
-                {t('common.delete')}
-              </button>
-            </>
-          ) : (
-            <>
-              {'id' in selected && (
-                <button
-                  className={s.remove}
-                  onClick={() => setConfirming(true)}
-                  aria-label={t('common.delete')}
-                >
-                  <Trash2 size={17} />
-                </button>
-              )}
-              <button onClick={back}>{t('common.cancel')}</button>
-              <button
-                className={s.primary}
-                disabled={'id' in selected && !crop}
-                onClick={applyCrop}
-              >
-                {t('portraits.apply')}
-              </button>
-            </>
-          )}
-        </footer>
-      )}
     </>
   );
   if (embedded)
@@ -673,13 +718,6 @@ export function PortraitLibrary({
         className={`${s.panel} ${s.embedded}`}
         aria-busy={busy}
         aria-labelledby="portrait-title"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && selected) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (!busy) back();
-          }
-        }}
       >
         {content}
       </section>
@@ -687,12 +725,13 @@ export function PortraitLibrary({
   return (
     <dialog
       ref={dialog}
-      className={s.panel}
+      className={`${s.panel} ${s.full}`}
       aria-labelledby="portrait-title"
       onCancel={(e) => {
         e.stopPropagation();
         e.preventDefault();
-        if (!saving) close();
+        // On an avatar's page its own Escape asks about unsaved changes first.
+        if (!busy && !selected) onClose();
       }}
     >
       {content}

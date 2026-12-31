@@ -37,12 +37,10 @@
   backdrop-filter: blur(4px);
 }
 .panel header,
-.panel footer,
 .sectionHead,
 .company,
 .views,
-.caption,
-.edit {
+.caption {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -331,7 +329,6 @@
 }
 .draftInfo [role='alert'],
 .invalid,
-.alert,
 .panel .notice {
   overflow-wrap: anywhere;
   color: var(--km-danger-text);
@@ -432,15 +429,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.edit {
-  flex: none;
-  gap: 6px;
-  color: var(--km-text-muted);
-  font-size: 13px;
-}
-.tile:is(:hover, :focus-visible) .edit {
-  color: var(--km-primary);
-}
 .list .tile {
   padding: 10px 14px;
   gap: 14px;
@@ -472,9 +460,6 @@
   flex: 1;
   overflow-wrap: anywhere;
 }
-.list .edit {
-  order: 2;
-}
 .empty {
   display: flex;
   align-items: center;
@@ -494,183 +479,93 @@
 .spinner {
   animation: rotate 1s linear infinite;
 }
-.alert {
-  padding: 0 var(--gutter) 16px;
+/* Opened from a replay it takes the whole window, like a page, instead of floating over it. */
+.panel.full {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
 }
-.panel footer {
-  padding: 14px var(--gutter);
-  border-top: 1px solid var(--km-border);
-  justify-content: flex-end;
-  flex-wrap: wrap;
+.full > * {
+  width: min(1120px, 100%);
+  margin-inline: auto;
 }
-.panel footer button {
-  padding: 10px 18px;
+.full .body {
+  width: 100%;
+  padding-inline: max(var(--gutter), (100% - 1120px) / 2 + var(--gutter));
+  flex: 1;
+}
+.owner + .owner {
+  margin-top: 24px;
+}
+.ownerHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.ownerHead h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ownerHead small {
+  color: var(--km-text-muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.panel .ownerHead button {
+  margin-inline-start: auto;
+  flex: none;
+  border: 1px solid var(--km-border);
+  padding: 7px 12px;
+  font-size: 13px;
   font-weight: 600;
 }
-.panel .danger,
-.panel .danger:hover {
-  color: white;
-  background: #c53542;
-}
-.panel footer .remove {
-  margin-right: auto;
-  color: var(--km-danger-text);
-  padding: 10px;
-}
-.controls p,
-.controls small {
+.caption small {
+  font-size: 12px;
   color: var(--km-text-muted);
-  font-size: 13px;
-  line-height: 1.6;
 }
-.editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 222px;
-  gap: 22px;
-}
-.stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: #161b2b;
-  border-radius: 16px;
-  min-height: 320px;
-  padding: 16px;
-  user-select: none;
-  color: white;
-}
-.photo {
-  position: relative;
-  max-width: 100%;
-  overflow: hidden;
-}
-.photo > img {
-  display: block;
-  max-width: 100%;
-  max-height: 54dvh;
-}
-.frame {
-  position: absolute;
-  box-sizing: border-box;
-  box-shadow:
-    0 0 0 2000px #080d22a8,
-    inset 0 0 0 1px white;
-  cursor: move;
-  touch-action: none;
-}
-.frame:focus-visible {
-  outline: 2px solid var(--km-primary);
-  outline-offset: -5px;
-}
-.frame::after {
-  content: '';
-  position: absolute;
-  inset: 33.333%;
-  border: 1px solid #ffffff85;
-  pointer-events: none;
-}
-.frame {
-  background:
-    linear-gradient(
-      90deg,
-      transparent 33.2%,
-      #ffffff66 33.33%,
-      transparent 33.6%,
-      transparent 66.4%,
-      #ffffff66 66.66%,
-      transparent 67%
-    ),
-    linear-gradient(
-      transparent 33.2%,
-      #ffffff66 33.33%,
-      transparent 33.6%,
-      transparent 66.4%,
-      #ffffff66 66.66%,
-      transparent 67%
-    );
-}
-.frame i {
-  position: absolute;
-  width: min(28px, 40%);
-  height: min(28px, 40%);
-  box-sizing: border-box;
-  border: solid white;
-  border-width: 4px 0 0 4px;
-  cursor: nwse-resize;
-  filter: drop-shadow(0 1px 2px #0006);
-}
-.frame i[data-corner='ne'] {
-  right: 0;
-  transform: rotate(90deg);
-  cursor: nesw-resize;
-}
-.frame i[data-corner='sw'] {
-  bottom: 0;
-  transform: rotate(-90deg);
-  cursor: nesw-resize;
-}
-.frame i[data-corner='se'] {
-  right: 0;
-  bottom: 0;
-  transform: rotate(180deg);
-}
-.controls {
-  display: flex;
+.grid .caption {
   flex-direction: column;
-  gap: 13px;
-  justify-content: center;
   align-items: flex-start;
+  gap: 1px;
 }
-.sample,
-.fields,
-.ratios {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.grid .caption > * {
+  max-width: 100%;
 }
-.sample {
-  gap: 14px;
+.grid .go {
+  display: none;
 }
-.sample > div {
-  position: relative;
-  width: 84px;
-  height: 84px;
-  border-radius: 50%;
-  overflow: hidden;
-  box-shadow:
-    0 0 0 3px var(--km-surface),
-    0 0 0 5px color-mix(in srgb, var(--km-primary) 25%, transparent);
-  margin: 5px;
+.go {
+  color: var(--km-text-muted);
+  order: 3;
 }
-.sample img {
+.talks {
   position: absolute;
-  max-width: none;
-  height: auto;
+  inset-inline-end: 8px;
+  bottom: 8px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #0a0d22d1;
+  color: #fff;
 }
-.ratios {
-  flex-wrap: wrap;
-  gap: 5px;
+.list .talks {
+  position: static;
+  width: 24px;
+  height: 24px;
 }
-.ratios button,
-.fields input {
-  background: var(--km-bg-subtle);
-  border: 1px solid var(--km-border);
-  border-radius: 8px;
-  font-size: 13px;
+.thumbnail {
+  position: relative;
 }
-.ratios button[aria-pressed='true'] {
-  color: var(--km-primary);
-  border-color: currentColor;
-}
-.fields input {
-  width: 66px;
-  color: inherit;
-  padding: 9px;
-}
-.controls > button {
-  color: var(--km-primary);
-  padding: 4px;
-}
+
 @container portraits (max-width: 650px) {
   .panel header {
     padding-block: 16px;
@@ -707,30 +602,12 @@
   .instructions span {
     text-wrap: balance;
   }
+  .panel .ownerHead button {
+    min-height: 44px;
+  }
   .grid {
     grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
     gap: 12px;
-  }
-  .editor {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-  .stage {
-    min-height: 180px;
-    padding: 10px;
-  }
-  .photo > img {
-    max-height: 35dvh;
-  }
-  .sample > div {
-    width: 52px;
-    height: 52px;
-  }
-  .controls {
-    gap: 9px;
-  }
-  .panel footer button {
-    padding: 10px;
   }
   .row {
     gap: 9px;
@@ -799,10 +676,6 @@
   .list .portrait img {
     width: 40px;
     height: 40px;
-  }
-  .list .edit {
-    font-size: 0;
-    gap: 0;
   }
   .views button {
     width: 32px;

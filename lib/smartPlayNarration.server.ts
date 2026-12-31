@@ -96,7 +96,7 @@ function synthesizeRealtime(key: string, narration: string, language: string, vo
   });
 }
 
-async function synthesize(narration: string, language: string, voice: WritingVoice): Promise<Buffer> {
+export async function synthesize(narration: string, language: string, voice: WritingVoice): Promise<Buffer> {
   const key = process.env.OPENAI_TTS_API_KEY || process.env.OPENAI_API_KEY;
   if (!key) throw new Error('OpenAI voice is not configured');
   try {
