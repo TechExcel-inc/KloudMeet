@@ -1029,3 +1029,11 @@
   background: #fff;
   pointer-events: none;
 }
+
+/* Phones: the pen alone, or the words push the player's last buttons off the screen.
+   The button keeps its name for screen readers. */
+@media (max-width: 480px) {
+  .enter > span {
+    display: none;
+  }
+}

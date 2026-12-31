@@ -1159,8 +1159,9 @@ export default function ReplayPage() {
   const playerButtons = (
     <>
       {!smartPlay && notesPlayback && !presenting && (
-        <button type="button" className={s.presentSwitch} onClick={() => setStageMode('presentation')}>
-          <SparkIcon size={14} />{t('replay.present.modePresentation')}
+        <button type="button" className={s.presentSwitch} aria-label={t('replay.present.modePresentation')}
+          title={t('replay.present.modePresentation')} onClick={() => setStageMode('presentation')}>
+          <SparkIcon size={14} /><span>{t('replay.present.modePresentation')}</span><span aria-hidden="true">AI</span>
         </button>
       )}
       {(smartPlay || showCaptionOverlay) && (
