@@ -289,6 +289,17 @@
     align-self: center;
     width: min(100%, calc((100cqh - min(80px, 16cqh)) * 16 / 9));
   }
+  /* With the reading panel closed the player takes the whole width instead of leaving both sides empty.
+     A page that is not as wide sits centred on the player's own dark ground, as in full screen. */
+  .layoutWide .stage[data-writing] .videoCard:not([data-fullscreen]) {
+    width: 100%;
+    height: min(100cqh - min(80px, 16cqh), 100cqw * 9 / 16);
+  }
+  .layoutWide .stage[data-writing] .videoCard:not([data-fullscreen]) > .smartVisual {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+  }
   .writingSpeakers {
     min-height: 0;
     overflow-y: auto;

@@ -54,7 +54,7 @@ type Selection = { index: number; fraction: number; revision: number; refresh?: 
 export type SmartPlayControls = { play: () => void; playing: () => boolean; sourceSeconds: number | null };
 
 export function SmartPlay({
-  recordingKey, writingId, writingType, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
+  recordingKey, writingId, writingType, presentation: savedPresentation, shots: meetingShots, transcript, members, liveDoc, viewerName, scriptHost, captionsOpen, children, onJump, visualVideoUrl, scenes, autoPlay, playRef, onPlayPressed, chartHost, playbackHost, annotationHost, annotationPanelHost, annotationTimelineHost, renderSpeakerChart, origin,
 }: {
   recordingKey: string;
   writingId: string;
@@ -74,6 +74,8 @@ export function SmartPlay({
   scenes?: Scene[];
   autoPlay: boolean;
   playRef?: Ref<SmartPlayControls>;
+  /** The viewer pressed play. Called inside the click, so the page may still ask for full screen. */
+  onPlayPressed?: () => void;
   chartHost: HTMLElement | null;
   playbackHost: HTMLElement | null;
   annotationHost: HTMLElement | null;
@@ -603,6 +605,7 @@ export function SmartPlay({
       audio.current?.pause();
       return;
     }
+    onPlayPressed?.();
     refreshAvatar();
     wantsPlayback.current = true;
     if (ended) select(0);
