@@ -910,6 +910,15 @@ export default function ReplayPage() {
     }
   };
 
+  // AI Play opens at its largest the first time it is started. Whoever leaves full screen keeps the
+  // smaller view when they pause and resume. Narrow windows, where the panel sits below, play in place.
+  const openedLarge = useRef(false);
+  const playLarge = () => {
+    if (openedLarge.current || !window.matchMedia('(min-width: 961px)').matches) return;
+    openedLarge.current = true;
+    enterFullscreen();
+  };
+
   const toggleFullscreen = () => {
     if (fullscreen === 'native') void document.exitFullscreen().catch(() => undefined);
     else if (fullscreen === 'fallback') setFullscreen(null);
@@ -1297,7 +1306,7 @@ export default function ReplayPage() {
         <section className={s.stage} data-writing={!!smartPlay || undefined}>
           <div className={s.videoCard} data-fullscreen={fullscreen ?? undefined}>
             {smartPlay && (
-              <SmartPlay playRef={playSelectedWrite} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId} writingType={smartPlay.type}
+              <SmartPlay playRef={playSelectedWrite} onPlayPressed={playLarge} onJump={seekTo} annotationHost={annotationHost} annotationPanelHost={annotationPanelHost} annotationTimelineHost={annotationTimelineHost} key={`${id}:${smartPlay.writingId}`} recordingKey={id} writingId={smartPlay.writingId} writingType={smartPlay.type}
                 presentation={smartPlay.presentation} members={meeting?.participants} shots={recording.shots ?? []} transcript={transcripts} liveDoc={linkedLiveDoc}
                 viewerName={userInfo?.displayName || ''} scriptHost={scriptHost}
                 captionsOpen={captionsOpen} autoPlay={smartPlay.autoPlay} chartHost={chartHost} playbackHost={playbackHost}
@@ -1434,6 +1443,7 @@ export default function ReplayPage() {
               meetingSeconds={meetingSeconds}
               activeWriting={writingPlayback?.writingId} scriptHostRef={setScriptHost} playbackHostRef={setPlaybackHost}
               onSmartPlay={(writingId, recap) => {
+                playLarge();
                 pauseClock();
                 if (smartPlay?.writingId === writingId && playSelectedWrite.current) playSelectedWrite.current.play();
                 else setSmartPlay({ writingId, presentation: recap, autoPlay: true,
