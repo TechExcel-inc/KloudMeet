@@ -6,7 +6,20 @@ export const portraitMaxSide = 4096;
 /** Near-lossless quality for re-encoding in the browser: the photo looks the same, only smaller. */
 export const portraitUploadQuality = 0.92;
 
+export type AvatarSex = 'male' | 'female';
+export function isAvatarSex(value: unknown): value is AvatarSex {
+  return value === 'male' || value === 'female';
+}
+export const avatarVoices: Record<AvatarSex, readonly string[]> = {
+  female: ['marin', 'alloy', 'coral', 'sage', 'shimmer'],
+  male: ['cedar', 'ash', 'ballad', 'echo', 'verse'],
+};
+export const sampleLimit = 3;
+export const sampleNameLimit = 24;
+export type SavedSample = { id: string; name: string; layout: PortraitUse; frame: Frame; voice: string; url: string };
+
 export interface Portrait {
+  sex?: AvatarSex;
   id: string;
   name: string;
   /** What AI Play shows today: the photo framed for the small window. */
@@ -140,12 +153,13 @@ export function readFrames(value: unknown, width: number, height: number): Frame
 export const avatarLineLimit = 200;
 export type AvatarClipKind = 'sample' | 'test';
 export type AvatarClip = {
+  token?: string;
   state: 'none' | 'running' | 'ready' | 'failed';
   text?: string;
   voice?: string;
   url?: string;
 };
-export type AvatarClips = { available: boolean; sample: AvatarClip; test: AvatarClip };
+export type AvatarClips = { saved?: SavedSample[]; available: boolean; sample: AvatarClip; test: AvatarClip };
 
 /** Roughly how long a line takes to say, in whole seconds. */
 export function spokenSeconds(text: string) {

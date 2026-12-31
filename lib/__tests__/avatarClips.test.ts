@@ -27,9 +27,11 @@ vi.mock('@/lib/portraitAccess.server', () => ({
   allowedCompanies: allowed, error: (code: string, code2 = 400) => Response.json({ error: code }, { status: code2 }),
 }));
 import { GET, POST } from '@/app/api/account/company/avatars/clips/route';
+import { autoFrames } from '@/lib/portraits';
 import { dailyClips } from '@/lib/avatarClips.server';
 
 const ref = 'c42-1700000000000-11111111-1111-4111-8111-111111111111';
+const details = 'portraits/company/42/' + ref + '.json';
 const id = ref + '_YQ.jpg';
 const url = 'https://meet.test/api/account/company/avatars/clips?accountId=42&id=' + id;
 const say = (text: string, more = {}) => POST(new NextRequest(url, { method: 'POST', body: JSON.stringify({ kind: 'test', text, voice: 'marin', ...more }) }));
@@ -40,6 +42,7 @@ describe('talking clips of an avatar', () => {
     files.clear();
     running.clear();
     files.set('portraits/company/42/' + id, 'photo');
+    files.set(details, JSON.stringify({ sex: 'female', frames: autoFrames(1600, 1200) }));
     allowed.mockReset().mockResolvedValue([{ id: 42, name: 'Example' }]);
     configured.mockReset().mockReturnValue(true);
     render.mockReset().mockImplementation(async (job: string) => void running.add(job));
@@ -59,8 +62,41 @@ describe('talking clips of an avatar', () => {
     expect((await (await say(' Hello ')).json()).test).toMatchObject({ state: 'ready', url: expect.any(String) });
     expect(render).toHaveBeenCalledTimes(1);
     expect((await (await GET(new NextRequest(url))).json()).test.state).toBe('ready');
-    await say('Hello', { voice: 'cedar' });
+    await say('Hello', { voice: 'coral' });
     expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects incompatible or unset voices before starting any job', async () => {
+    expect((await say('Hi', { voice: 'cedar' })).status).toBe(400);
+    files.set(details, '{}');
+    expect((await say('Hi')).status).toBe(400);
+    files.set(details, JSON.stringify({ sex: 'male' }));
+    expect((await say('Hi')).status).toBe(400);
+    expect(render).not.toHaveBeenCalled();
+    expect((await say('Hi', { voice: 'cedar' })).status).toBe(200);
+  });
+
+  it('saves three named clips per layout, retaining the crop and video across new jobs', async () => {
+    await say('Hello');
+    finish();
+    const read = async () => (await GET(new NextRequest(url))).json();
+    const { token } = (await read()).test;
+    const save = (layout: string, name: string, key = token) => say('', { action: 'save', layout, name, token: key });
+    expect((await save('half', 'invalid', 'other.mp4')).status).toBe(400);
+    expect((await save('unknown', 'test')).status).toBe(400);
+    expect((await save('half', '  ')).status).toBe(400);
+    for (const layout of ['half', 'full', 'window']) {
+      for (const name of ['A', 'B', 'C']) expect((await save(layout, name)).status).toBe(200);
+      expect((await save(layout, 'D')).status).toBe(400);
+    }
+    expect(render).toHaveBeenCalledTimes(1);
+    await say('Next');
+    const { saved } = await read();
+    expect(saved).toHaveLength(9);
+    expect(saved[0]).toMatchObject({ name: 'A', layout: 'half', frame: autoFrames(1600, 1200).half });
+    expect(saved[0].url).toContain(token);
+    expect((await say('', { action: 'remove', layout: 'half', sampleId: saved[0].id })).status).toBe(200);
+    expect((await read()).saved).toHaveLength(8);
   });
 
   it('stops new clips at the daily limit but still plays finished ones', async () => {

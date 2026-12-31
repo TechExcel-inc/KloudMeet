@@ -3,7 +3,7 @@ import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectC
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { lipSyncConfigured, lipSyncModel, renderTalkingWrite, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
 import { storeClient } from '@/lib/objectStore';
-import type { AvatarClip, AvatarClipKind, AvatarClips } from '@/lib/portraits';
+import { avatarVoices, portraitUses, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
 import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
 import { synthesize } from '@/lib/smartPlayNarration.server';
@@ -52,7 +52,7 @@ async function clipOf(accountId: number, ref: string, photo: Photo, line: Avatar
   if (status.interrupted) void renderTalkingWrite(id, write, false, true);
   const url = status.faces[0];
   const state = url ? 'ready' : status.running || status.interrupted ? 'running' : 'failed';
-  return { ...line, state, ...(url ? { url } : {}) };
+  return { ...line, state, ...(url ? { url, token: write.sections[0].lip.Key.split('/').pop() } : {}) };
 }
 
 export async function avatarClips(accountId: number, id: string, known?: AvatarDetails): Promise<AvatarClips | null> {
@@ -63,16 +63,23 @@ export async function avatarClips(accountId: number, id: string, known?: AvatarD
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return null;
   const [sample, test] = await Promise.all([details.sample, details.test].map(line => clipOf(accountId, keys.ref, photo, line)));
-  return { available, sample, test };
+  const saved = await Promise.all((details.saved ?? []).map(async ({ token, ...entry }) => ({
+    ...entry,
+    url: await getSignedUrl(storeClient(), new GetObjectCommand({
+      Bucket, Key: clipPrefix(accountId, keys.ref) + token,
+    }), { expiresIn: 3600 }),
+  })));
+  return { available, sample, test, ...(saved.length ? { saved } : {}) };
 }
 
 /** Starts a clip someone asked for. Only a clip that does not exist yet counts towards the day. */
-export async function makeAvatarClip(accountId: number, id: string, kind: AvatarClipKind, line: AvatarLine): Promise<AvatarClips | 'missing' | 'limit' | 'unavailable'> {
+export async function makeAvatarClip(accountId: number, id: string, kind: AvatarClipKind, line: AvatarLine): Promise<AvatarClips | 'missing' | 'limit' | 'unavailable' | 'voice'> {
   if (!lipSyncConfigured()) return 'unavailable';
   const keys = avatarKeys(accountId, id);
   const details = await readDetails(keys.details);
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return 'missing';
+  if (!details.sex || !avatarVoices[details.sex].includes(line.voice)) return 'voice';
   const clip = talking(accountId, keys.ref, photo, line);
   const running = (await talkingStatus(clip.id, clip.write)).running;
   if (!running && !await stored(clip.Key)) {
@@ -84,6 +91,36 @@ export async function makeAvatarClip(accountId: number, id: string, kind: Avatar
   const next = { ...details, [kind]: line };
   await writeDetails(keys.details, next);
   return avatarClips(accountId, id, next).then(clips => clips ?? 'missing');
+}
+
+// Only bookmark completed clips belonging to this avatar. Playback never resubmits a job.
+export async function editSamples(accountId: number, id: string, data: {
+  action: 'save' | 'remove'; layout: PortraitUse; name?: string; token?: string; sampleId?: string;
+}) {
+  if (!portraitUses.includes(data.layout)) return 'invalid';
+  const keys = avatarKeys(accountId, id);
+  const details = await readDetails(keys.details);
+  const saved = details.saved ?? [];
+  const group = saved.filter(item => item.layout === data.layout);
+  if (data.action === 'remove') {
+    if (!group.some(item => item.id === data.sampleId)) return 'invalid';
+    details.saved = saved.filter(item => item.id !== data.sampleId);
+  } else {
+    const name = typeof data.name === 'string' ? data.name.trim() : '';
+    const frame = details.frames?.[data.layout];
+    if (!name || name.length > sampleNameLimit || !frame || !details.sex) return 'invalid';
+    if (group.length >= sampleLimit) return 'full';
+    if (group.some(item => item.name.toLowerCase() === name.toLowerCase())) return 'duplicate';
+    const photo = await avatarPhoto(accountId, id, details);
+    if (!photo) return 'invalid';
+    const line = [details.test, details.sample].find(candidate => candidate &&
+      talking(accountId, keys.ref, photo, candidate).Key === clipPrefix(accountId, keys.ref) + data.token);
+    if (!line || !avatarVoices[details.sex].includes(line.voice) || !data.token ||
+      !await stored(clipPrefix(accountId, keys.ref) + data.token)) return 'invalid';
+    details.saved = [...saved, { id: randomUUID(), layout: data.layout, frame, name, voice: line.voice, token: data.token }];
+  }
+  await writeDetails(keys.details, details);
+  return avatarClips(accountId, id, details);
 }
 
 /** Deleting an avatar takes its clips along. */

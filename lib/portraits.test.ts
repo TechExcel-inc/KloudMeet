@@ -308,6 +308,13 @@ describe('portrait library', () => {
       expect(writes()).not.toContain(item.id);
     });
 
+    it('persists the chosen sex and rejects other values', async () => {
+      const item = await (await upload(await png())).json();
+      expect((await patch({ id: item.id, sex: 'unknown' })).status).toBe(400);
+      expect((await patch({ id: item.id, sex: 'female' })).status).toBe(200);
+      expect((await listed())[0].sex).toBe('female');
+    });
+
     it('names an avatar and its person without touching the picture', async () => {
       const item = await (await upload(await png())).json();
       send.mockClear();
@@ -322,8 +329,10 @@ describe('portrait library', () => {
       body.set('file', new Blob([new Uint8Array(await png())], { type: 'image/png' }), 'a.png');
       body.set('name', 'Office');
       body.set('person', 'Ying');
+      body.set('sex', 'female');
       body.set('frames', JSON.stringify(autoFrames(600, 800)));
       const item = await (await POST(new NextRequest(url, { method: 'POST', body }))).json();
+      expect(item.sex).toBe('female');
       expect(item).toMatchObject({ name: 'Office', person: 'Ying', photo: expect.any(String), frames: autoFrames(600, 800) });
 
       const copy = await (await POST(new NextRequest(url, {
@@ -339,6 +348,7 @@ describe('portrait library', () => {
       next.set('frames', JSON.stringify(autoFrames(1200, 800)));
       const replaced = await (await POST(new NextRequest(url, { method: 'POST', body: next }))).json();
       expect(replaced).toMatchObject({ id: item.id, name: 'Office', person: 'Ying' });
+      expect(replaced.sex).toBeUndefined();
       expect(replaced.version).not.toBe(item.version);
       expect(await size(item.id.split('_')[0] + '.orig.jpg')).toEqual([1200, 800]);
       expect(await size(copy.id.split('_')[0] + '.orig.jpg')).toEqual([600, 800]);

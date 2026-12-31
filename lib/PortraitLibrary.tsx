@@ -69,6 +69,7 @@ function Tile({ item, disabled, onOpen }: { item: Portrait; disabled: boolean; o
 }
 
 interface Draft {
+  sex?: Portrait['sex'];
   file: File;
   url: string;
   name: string;
@@ -229,7 +230,7 @@ export function PortraitLibrary({
   async function saveSelected(changes: AvatarChanges) {
     if (!selected) return false;
     if ('file' in selected) {
-      setDrafts((prev) => prev.map((d) => (d.url === selected.url ? { ...d, frames: changes.frames ?? d.frames } : d)));
+      setDrafts((prev) => prev.map((d) => (d.url === selected.url ? { ...d, ...changes } : d)));
       return true;
     }
     return !!(await change(selected.id, json('PATCH', { id: selected.id, ...changes })));
@@ -254,13 +255,6 @@ export function PortraitLibrary({
       URL.revokeObjectURL(url);
       setBusy(false);
     }
-  }
-  async function copyAvatar(item: Portrait) {
-    const taken = new Set(items.filter((p) => portraitPerson(p) === portraitPerson(item)).map((p) => p.name));
-    let name = item.name;
-    for (let n = 2; taken.has(name); n++) name = item.name.slice(0, limits.name - 4) + ' ' + n;
-    const made = await change('', json('POST', { copyOf: item.id, name }));
-    if (made) setSelectedKey(made.id);
   }
   const [dragging, setDragging] = useState(false);
   const headers = { Authorization: `Bearer ${token}` };
@@ -348,6 +342,7 @@ export function PortraitLibrary({
         form.set('file', await compress(draft.file));
         form.set('name', draft.name.trim());
         form.set('person', draft.person.trim());
+        if (draft.sex) form.set('sex', draft.sex);
         form.set('frames', JSON.stringify(draft.frames ?? (await frameFile(draft.file, draft.url))));
         const res = await fetch(mutationUrl, { method: 'POST', headers, body: form });
         // A proxy in front of the app answers a too-large upload with its own page, not JSON.
@@ -444,6 +439,7 @@ export function PortraitLibrary({
             key={selected.url}
             id={selected.url}
             name={selected.name}
+            sex={selected.sex}
             person={selected.person}
             people={people}
             url={selected.url}
@@ -460,6 +456,7 @@ export function PortraitLibrary({
             key={selected.id + ':' + replaced}
             id={selected.id}
             name={selected.name}
+            sex={selected.sex}
             person={selected.person ?? ''}
             people={people}
             url={selected.url}
@@ -472,9 +469,8 @@ export function PortraitLibrary({
             onSave={saveSelected}
             clips={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(selected.id)}
             headers={headers}
-            onSampled={() => setItems((prev) => prev.map((p) => (p.id === selected.id ? { ...p, sampled: true } : p)))}
+            onSampled={sampled => setItems((prev) => prev.map((p) => (p.id === selected.id ? { ...p, sampled } : p)))}
             onReplace={(file) => void replacePhoto(selected.id, file)}
-            onCopy={() => void copyAvatar(selected)}
             onDelete={() => void deletePortrait(selected.id)}
           />
         ))}

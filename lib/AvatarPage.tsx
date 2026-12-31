@@ -1,16 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Check, Copy, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { LOCALE_OPTIONS, type Locale, useI18n } from './i18n';
 import { FaceHint } from './PortraitFaceHint';
 import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
 import { useLipSyncAvailable, type PhotoFaces } from './portraitFace.client';
-import { DEFAULT_WRITING_VOICE, WRITING_VOICES, isWritingVoice } from './replayWriting';
 import {
-  autoFrames, avatarLineLimit, frameWidths, zoomFrame, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
-  type AvatarClip, type AvatarClipKind, type AvatarClips, type Frame, type Frames, type PortraitUse,
+  autoFrames, avatarLineLimit, frameRect, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
+  type AvatarSex, type AvatarClips, type Frame, type Frames, type PortraitUse,
 } from './portraits';
 import s from '../styles/AvatarPage.module.css';
 
@@ -43,17 +42,17 @@ function sizeOf(url: string) {
 }
 
 /** A page of AI Play with the avatar in one of its three places; plays the clip there when there is one. */
-function Place({ use, photo, frame, clip, playing, onPlaying, label }: {
-  use: PortraitUse; photo: string; frame: Frame; clip?: string; playing: boolean; onPlaying: (on: boolean) => void; label: string;
+function Place({ use, photo, frame, clip, playing = false, onPlaying, label }: {
+  use: PortraitUse; photo: string; frame: Frame; clip?: string; playing?: boolean; onPlaying?: (on: boolean) => void; label: string;
 }) {
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    if (playing) void video.current?.play().catch(() => onPlaying(false));
+    if (playing) void video.current?.play().catch(() => onPlaying?.(false));
     else video.current?.pause();
     // Only starting and stopping matters here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing]);
+  }, [playing, clip]);
   return (
     <div className={s.preview}>
       <div className={s.place} data-use={use}>
@@ -64,25 +63,25 @@ function Place({ use, photo, frame, clip, playing, onPlaying, label }: {
           <Framed frame={frame}><img src={photo} alt="" draggable={false} /></Framed>
           {clip && <span className={s.moving} data-on={playing}>
             <Framed frame={frame}>
-              <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => onPlaying(false)} onError={() => onPlaying(false)} />
+              <video ref={video} src={clip} playsInline preload="metadata" onEnded={() => onPlaying?.(false)} onError={() => onPlaying?.(false)} />
             </Framed>
           </span>}
         </div>
       </div>
-      {clip && <button type="button" className={s.play} onClick={() => onPlaying(!playing)} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}>
+      {clip && <button type="button" className={s.play} onClick={() => onPlaying?.(!playing)} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}>
         {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
       </button>}
     </div>
   );
 }
 
-export type AvatarChanges = { name?: string; person?: string; frames?: Frames };
+export type AvatarChanges = { sex?: AvatarSex; name?: string; person?: string; frames?: Frames };
 
 /**
  * One avatar (board 36a): how it looks in the three places it can appear, and short clips of it
  * talking. A photo not saved yet has no `clips` and only sets its framing.
  */
-export function AvatarPage({ id, name, person, people, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, onCopy, onDelete }: {
+export function AvatarPage({ id, name, person, people, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, onDelete }: {
   id: string;
   name: string;
   person: string;
@@ -99,9 +98,9 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   onSave: (changes: AvatarChanges) => Promise<boolean>;
   clips?: string;
   headers?: Record<string, string>;
-  onSampled?: () => void;
+  onSampled?: (hasSamples: boolean) => void;
   onReplace?: (file: File) => void;
-  onCopy?: () => void;
+  sex?: AvatarSex;
   onDelete?: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
@@ -117,8 +116,8 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   const [start, setStart] = useState<Frames | undefined>(saved);
   const [frames, setFrames] = useState<Frames | undefined>(saved);
   const [use, setUse] = useState<PortraitUse>('window');
-  const [playing, setPlaying] = useState<PortraitUse>();
-  const [renaming, setRenaming] = useState(false);
+  const [sex, setSex] = useState(initialSex);
+  const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(name);
   const [owner, setOwner] = useState(person);
   const [asking, setAsking] = useState<'leave' | 'delete'>();
@@ -141,22 +140,28 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   }, [id]);
   useEffect(() => { top.current?.scrollIntoView({ block: 'start' }); }, []);
 
-  const limits = size && frameWidths(use, size.width, size.height);
+  const crop = frames && size && frameRect(frames[use], size.width, size.height);
   const moved = !!frames && !!start && portraitUses.some(key => !sameFrame(frames[key], start[key]));
   const renamed = title.trim() !== name || owner.trim() !== person;
-  const dirty = moved || renamed;
+  const dirty = moved || renamed || sex !== initialSex;
   const auto = size && framePhoto(found ?? null, size.width, size.height);
-  const verdict = canTalk && found && frames ? judgeFaces(found.faces, frames.window) : undefined;
+  const verdict = canTalk && found && frames ? judgeFaces(found.faces, frames[use]) : undefined;
   const places = portraitUses.map(key => ({ key, label: t('portraits.use.' + key), about: t('portraits.use.' + key + '.about') }));
   const label = places.find(place => place.key === use)!.label;
 
   async function save() {
-    if (!title.trim()) { setRenaming(true); return false; }
+    if (!title.trim() || !sex) {
+      setAsking(undefined);
+      setEditing(true);
+      top.current?.scrollIntoView({ block: 'start' });
+      return false;
+    }
     const ok = await onSave({
+      sex,
       ...(renamed ? { name: title.trim(), person: owner.trim() } : {}),
       ...((moved || !saved) && frames ? { frames } : {}),
     });
-    if (ok) { setStart(frames); setRenaming(false); setAsking(undefined); }
+    if (ok) { setStart(frames); setEditing(false); setAsking(undefined); }
     return ok;
   }
   function leave() {
@@ -167,7 +172,6 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   const act = (work?: () => void) => () => { if (menu.current) menu.current.open = false; work?.(); };
   const more = clipsUrl && <>
     <button type="button" disabled={busy} onClick={act(() => file.current?.click())} title={t('portraits.page.replacePhoto')}><ImagePlus size={16} />{t('portraits.page.replacePhoto')}</button>
-    <button type="button" disabled={busy} onClick={act(onCopy)}><Copy size={16} />{t('portraits.page.copy')}</button>
     <button type="button" disabled={busy} className={s.remove} onClick={act(() => setAsking('delete'))} aria-label={t('common.delete')}>
       <Trash2 size={17} aria-hidden="true" /><span>{t('common.delete')}</span>
     </button>
@@ -185,18 +189,12 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
       <div className={s.head}>
         <button type="button" className={s.icon} onClick={leave} disabled={busy} aria-label={t('portraits.page.back')} title={t('portraits.page.back')}><ArrowLeft size={20} /></button>
         <div className={s.names}>
-          {renaming ? <div className={s.rename}>
-            <label>{t('portraits.page.name')}<input autoFocus value={title} maxLength={portraitLimits.name} disabled={busy} onChange={e => setTitle(e.target.value)} aria-invalid={!title.trim()} /></label>
-            <label>{t('portraits.page.person')}<input value={owner} maxLength={portraitLimits.name} list="avatar-people" disabled={busy} onChange={e => setOwner(e.target.value)} /></label>
-            <datalist id="avatar-people">{people.map(p => <option key={p} value={p} />)}</datalist>
-          </div> : <>
-            <h2 id="portrait-title"><span>{title || name}</span>
-              {clipsUrl && <button type="button" className={s.icon} disabled={busy} onClick={() => setRenaming(true)} aria-label={t('portraits.page.rename')} title={t('portraits.page.rename')}><Pencil size={16} /></button>}
-            </h2>
-            {owner && <p>{owner}</p>}
-          </>}
+          <h2 id="portrait-title"><span>{title || name}</span></h2>
+          {owner && <p>{owner}</p>}
         </div>
         <div className={s.actions}>
+          <button className={s.edit} type="button" disabled={busy} aria-expanded={editing}
+            onClick={() => setEditing(!editing)}><Pencil size={15} />{t('portraits.page.adjust')}</button>
           {more && <>
             <div className={s.wide}>{more}</div>
             <details className={s.menu} ref={menu} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}>
@@ -215,6 +213,17 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
         </label>
         <input ref={file} hidden type="file" accept={portraitTypes.join(',')} onChange={e => { const [next] = Array.from(e.target.files ?? []); e.target.value = ''; if (next && window.confirm(t('portraits.page.confirmPhoto', { name }))) onReplace?.(next); }} />
       </div>
+      {editing && <div className={s.rename}>
+            <label>{t('portraits.page.name')}<input autoFocus value={title} maxLength={portraitLimits.name} disabled={busy} onChange={e => setTitle(e.target.value)} aria-invalid={!title.trim()} /></label>
+            <label>{t('portraits.page.person')}<input value={owner} maxLength={portraitLimits.name} list="avatar-people" disabled={busy} onChange={e => setOwner(e.target.value)} /></label>
+            <datalist id="avatar-people">{people.map(p => <option key={p} value={p} />)}</datalist>
+            <label>{t('portraits.page.sex')}
+              <select required disabled={busy} value={sex ?? ''} onChange={e => setSex(e.target.value as AvatarSex)}>
+                <option disabled value="">{t('portraits.page.unset')}</option>
+                {(['male','female'] as const).map(value => <option key={value} value={value}>{t('portraits.page.' + value)}</option>)}
+              </select>
+            </label>
+          </div>}
       {asking && <div className={s.ask} role="alertdialog" aria-label={t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}>
         <span>{t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}</span>
         {asking === 'leave' ? <>
@@ -229,17 +238,19 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
       {broken ? <p className={s.error} role="alert">{t('portraits.loadFailed')}</p> : !frames || !size ? (
         <p className={s.loading} role="status"><LoaderCircle className={s.spinner} size={18} />{t('common.loading')}</p>
       ) : <>
-        <Talk clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} blocked={!!verdict && verdict !== 'ok'} photo={photo} frames={frames} person={owner || title} onSampled={onSampled}>
-          {(clip, samples) => <>
+        <div className={s.meta}>
+          <span>{t('portraits.page.photo')} <b>{size.width} × {size.height} px</b></span>
+          <button type="button" onClick={() => setEditing(true)} disabled={busy}>{t('portraits.page.sex')} <b>{t('portraits.page.' + (sex || 'unset'))}</b></button>
+        </div>
+        <Talk layout={use} sex={sex} pending={busy || dirty || !saved} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} blocked={!!verdict && verdict !== 'ok'} photo={photo} frames={frames} person={owner || title} onSampled={onSampled}>
+          {samples => <>
             <h3>{t('portraits.page.where')}</h3>
-            <p className={s.hint}>{t(clip ? 'portraits.page.whereClip' : 'portraits.page.whereHint')}</p>
+            <p className={s.hint}>{t('portraits.page.whereHint')}</p>
             <div className={s.places}>
               {places.map(place => <div key={place.key} className={s.choice} data-on={use === place.key}>
-                <Place use={place.key} photo={photo} frame={frames[place.key]} clip={clip} label={place.label}
-                  playing={playing === place.key} onPlaying={on => setPlaying(now => on ? place.key : now === place.key ? undefined : now)} />
-                <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => { setPlaying(undefined); setUse(place.key); }}>
+                <Place use={place.key} photo={photo} frame={frames[place.key]} label={place.label} />
+                <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => setUse(place.key)}>
                   <span><b>{place.label}</b><small>{place.about}</small></span>
-                  <em>{use === place.key ? <Check size={15} /> : <Pencil size={13} />}{t(use === place.key ? 'portraits.page.adjusting' : 'portraits.page.adjust')}</em>
                 </button>
               </div>)}
             </div>
@@ -249,23 +260,16 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
                   onChange={frame => setFrames({ ...frames, [use]: frame })} />
               </div>
               <div className={s.side}>
-                <h3 aria-live="polite">{t('portraits.page.adjustPlace', { place: label })}</h3>
-                <p>{t('portraits.drag')} {t('portraits.page.shape')}</p>
-                {limits && limits.max > limits.min && <label className={s.zoom}>
-                  <span>{t('portraits.page.zoom')}<b>{Math.round(100 * limits.max / (frames[use].width * size.width))}%</b></span>
-                  <input type="range" min={1} max={limits.max / limits.min} step="any" disabled={busy}
-                    value={limits.max / (frames[use].width * size.width)}
-                    onChange={e => setFrames({ ...frames, [use]: zoomFrame(use, size.width, size.height, frames[use], e.target.valueAsNumber) })} />
-                </label>}
-                {frameSoft(use, frames[use], size.width)
-                  ? <p className={s.warn}><AlertTriangle size={16} aria-hidden="true" />{t('portraits.page.soft')}</p>
-                  : <p className={s.good}><Check size={16} aria-hidden="true" />{t('portraits.page.sharp')}</p>}
+                <h3 aria-live="polite">{label} · {crop?.width} × {crop?.height} px</h3>
+                <p>{t('portraits.drag')}</p>
+                {frameSoft(use, frames[use], size.width) && <p className={s.warn}><AlertTriangle size={16} aria-hidden="true" />{t('portraits.page.soft')}</p>}
+                {auto && !sameFrame(auto[use], frames[use]) &&
+                  <button type="button" disabled={busy} onClick={() => setFrames({ ...frames, [use]: auto[use] })}>{t('portraits.reset')}</button>}
                 <FaceHint use="crop" verdict={verdict} />
-                <button type="button" disabled={busy || !auto || sameFrame(auto[use], frames[use])} onClick={() => auto && setFrames({ ...frames, [use]: auto[use] })}>{t('portraits.reset')}</button>
+                {samples}
                 {clipsUrl && <small>{t('portraits.replace')}</small>}
               </div>
             </div>
-            {samples}
           </>}
         </Talk>
       </>}
@@ -273,103 +277,145 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   );
 }
 
-/** The clips of a saved avatar: a sample for the three places, and a line of your own. */
-function Talk({ clipsUrl, headers, blocked, photo, frames, person, onSampled, children }: {
-  clipsUrl?: string; headers?: Record<string, string>; blocked: boolean; photo: string; frames: Frames; person: string; onSampled?: () => void;
-  children: (sample: string | undefined, samples: React.ReactNode) => React.ReactNode;
+function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames, person, onSampled, children }: {
+  clipsUrl?: string; headers?: Record<string, string>; blocked: boolean; pending: boolean;
+  sex?: AvatarSex; layout: PortraitUse; photo: string; frames: Frames; person: string;
+  onSampled?: (hasSamples: boolean) => void;
+  children: (samples: React.ReactNode) => React.ReactNode;
 }) {
   const { t } = useI18n();
   const [clips, setClips] = useState<AvatarClips>();
   const [text, setText] = useState('');
-  const [voice, setVoice] = useState<string>(DEFAULT_WRITING_VOICE);
-  const [asking, setAsking] = useState<AvatarClipKind>();
-  const [problem, setProblem] = useState<{ kind: AvatarClipKind; code: 'limit' | 'failed' }>();
-  const [playing, setPlaying] = useState(false);
-  const video = useRef<HTMLVideoElement>(null);
+  const [preferred, setPreferred] = useState('');
+  const [name, setName] = useState('');
+  const [asking, setAsking] = useState('');
+  const [problem, setProblem] = useState('');
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 3500);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  const [playing, setPlaying] = useState('');
+  const [retry, setRetry] = useState(0);
   const started = useRef(false);
   const running = clips?.sample.state === 'running' || clips?.test.state === 'running';
+  const voices = sex ? avatarVoices[sex] : [];
+  const voice = voices.includes(preferred) ? preferred : voices[0] ?? '';
+  const label = t('portraits.use.' + layout);
 
-  function take(next: AvatarClips) {
-    setClips(before => {
-      // A new signature is the same clip: keep the address, or a playing video would start over.
-      const keep = (old: AvatarClip | undefined, now: AvatarClip) =>
-        old?.url && now.url && old.url.split('?')[0] === now.url.split('?')[0] ? { ...now, url: old.url } : now;
-      return { ...next, sample: keep(before?.sample, next.sample), test: keep(before?.test, next.test) };
-    });
-    if (!started.current) {
-      started.current = true;
-      if (next.test.text) setText(next.test.text);
-      if (isWritingVoice(next.test.voice)) setVoice(next.test.voice);
-    }
-  }
+  useEffect(() => { setPlaying(''); setProblem(''); }, [layout, sex]);
   useEffect(() => {
-    if (!clipsUrl) return;
-    const controller = new AbortController();
-    const load = () => fetch(clipsUrl, { headers, cache: 'no-store', signal: controller.signal })
-      .then(async res => { if (res.ok && !controller.signal.aborted) take(await res.json()); }).catch(() => {});
-    if (!clips) void load();
-    const timer = running ? window.setInterval(load, 4000) : 0;
-    return () => { controller.abort(); window.clearInterval(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clipsUrl, running]);
-
-  async function make(kind: AvatarClipKind) {
     if (!clipsUrl || asking) return;
-    setAsking(kind);
-    setProblem(undefined);
-    setPlaying(false);
-    try {
-      const line = kind === 'sample' ? { text: t('portraits.page.sampleLine', { name: person }).slice(0, avatarLineLimit), voice: DEFAULT_WRITING_VOICE } : { text: text.trim(), voice };
-      const res = await fetch(clipsUrl, {
-        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, ...line }),
-      });
-      if (!res.ok) { setProblem({ kind, code: res.status === 429 ? 'limit' : 'failed' }); return; }
-      take(await res.json());
-      if (kind === 'sample') onSampled?.();
-    } catch {
-      setProblem({ kind, code: 'failed' });
-    } finally {
-      setAsking(undefined);
-    }
-  }
-  const trouble = (kind: AvatarClipKind) => problem?.kind === kind
-    ? t(problem.code === 'limit' ? 'portraits.page.limit' : 'portraits.page.clipFailed')
-    : clips?.[kind].state === 'failed' ? t('portraits.page.clipFailed') : '';
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch(clipsUrl, { headers, cache: 'no-store', signal: controller.signal });
+        if (!res.ok) throw new Error();
+        const next: AvatarClips = await res.json();
+        if (controller.signal.aborted) return;
+        setClips(next);
+        setProblem('');
+        if (!started.current) {
+          started.current = true;
+          const last = next.test.text ? next.test : next.sample;
+          setText(last.text || '');
+          setPreferred(last.voice || '');
+        }
+      } catch { if (!controller.signal.aborted) setProblem('failed'); }
+    };
+    if (!started.current) void load();
+    const timer = window.setInterval(load, running ? 4000 : 3000000);
+    return () => { controller.abort(); window.clearInterval(timer); };
+    // The parent creates a new headers object on each edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clipsUrl, running, asking, retry]);
 
-  if (!clipsUrl || !clips?.available) return <>{children(undefined, null)}</>;
-  const { sample, test } = clips;
+  async function submit(action: 'generate' | 'save' | 'remove', data: object) {
+    if (!clipsUrl || asking) return;
+    setAsking(action);
+    setProblem('');
+    setPlaying('');
+    try {
+      const res = await fetch(clipsUrl, {
+        method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, layout, ...data }),
+      });
+      const next = await res.json();
+      if (!res.ok) {
+        setProblem(['limit', 'duplicate', 'full'].includes(next.error) ? next.error : 'failed');
+        return;
+      }
+      setClips(next);
+      if (action !== 'generate') onSampled?.(!!next.saved?.length || !!next.sample.url);
+      if (action === 'save') {
+        setName('');
+        setNotice(t('portraits.page.savedAs', { name: name.trim(), place: label }));
+      }
+    } catch { setProblem('failed'); }
+    finally { setAsking(''); }
+  }
+
+  if (!clipsUrl || !clips?.available) return <>{children(null)}
+    {problem && <button type="button" onClick={() => { setProblem(''); setRetry(n => n + 1); }}>{t('portraits.page.again')}</button>}
+  </>;
+  const samples = clips.saved?.filter(entry => entry.layout === layout) ?? [];
+  const selected = samples.find(entry => entry.id === playing);
+  const latest = clips.test.state === 'none' ? clips.sample : clips.test;
+  const making = asking === 'generate' || running;
+  const matches = latest.voice === voice && latest.text === text.trim();
   const seconds = spokenSeconds(text);
-  const making = asking === 'test' || test.state === 'running';
+  const full = samples.length >= sampleLimit;
   return <>
-    {children(sample.url, sample.url ? null : <div className={s.samples}>
-      {asking === 'sample' || sample.state === 'running'
-        ? <p role="status"><LoaderCircle className={s.spinner} size={16} aria-hidden="true" />{t('portraits.page.making')}</p>
-        : <><p role={trouble('sample') ? 'alert' : undefined} data-bad={!!trouble('sample')}>{trouble('sample') || t('portraits.page.noSamples')}</p>
-          <button type="button" className={s.primary} disabled={blocked || !!asking} onClick={() => void make('sample')}>{t(sample.state === 'failed' ? 'portraits.page.again' : 'portraits.page.makeSamples')}</button></>}
+    {children(<div className={s.library}>
+      <h3>{t('portraits.page.saved')} <small>{samples.length} / {sampleLimit}</small></h3>
+      {!samples.length && <small>{t('portraits.page.empty', { place: label })}</small>}
+      {samples.map(entry => <div key={entry.id} className={s.entry}>
+        <button type="button" aria-pressed={playing === entry.id} onClick={() => setPlaying(playing === entry.id ? '' : entry.id)}>
+          {playing === entry.id ? <Pause size={15} /> : <Play size={15} />}
+          <b>{entry.name}</b><small>{t('replay.write.voice.' + entry.voice)}</small>
+        </button>
+        <button type="button" disabled={!!asking || pending} aria-label={t('portraits.page.remove', { name: entry.name })}
+          onClick={() => { if (window.confirm(t('portraits.page.remove', { name: entry.name }))) void submit('remove', { sampleId: entry.id }); }}>
+          <Trash2 size={15} />
+        </button>
+      </div>)}
+      {selected && <Place key={selected.id} use={layout} photo={photo} frame={selected.frame} label={selected.name}
+        clip={selected.url} playing onPlaying={on => { if (!on) setPlaying(''); }} />}
     </div>)}
     <div className={s.card}>
       <div className={s.say}>
         <h3><label htmlFor="avatar-say">{t('portraits.page.try')}</label></h3>
-        <p className={s.hint}>{t('portraits.page.tryHint')}</p>
-        <textarea id="avatar-say" rows={3} maxLength={avatarLineLimit} value={text} placeholder={t('portraits.page.sampleLine', { name: person })} onChange={e => setText(e.target.value)} />
+        <p className={s.hint}>{t(!sex ? 'portraits.page.choose' : pending ? 'portraits.page.saveFirst' : 'portraits.page.tryHint')}</p>
+        <textarea id="avatar-say" rows={3} maxLength={avatarLineLimit} value={text}
+          placeholder={t('portraits.page.sampleLine', { name: person })} onChange={e => { setPlaying(''); setText(e.target.value); }} />
         <div className={s.sayRow}>
-          <label className={s.voice}><span>{t('portraits.page.voice')}</span>
-            <select value={voice} onChange={e => setVoice(e.target.value)}>{WRITING_VOICES.map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}</select>
+          <label className={s.voice}>{t('portraits.page.voice')}
+            <select disabled={!sex} value={voice} onChange={e => { setPlaying(''); setPreferred(e.target.value); }}>
+              {!sex && <option value="">—</option>}
+              {voices.map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
+            </select>
           </label>
           {seconds > 0 && <small data-bad={seconds > CLIP_SECONDS}>{t(seconds > CLIP_SECONDS ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: CLIP_SECONDS })}</small>}
-          <button type="button" className={s.primary} disabled={blocked || !text.trim() || making || !!asking} onClick={() => void make('test')}>{t('portraits.page.generate')}</button>
+          <button type="button" className={s.primary} disabled={!voice || blocked || pending || !text.trim() || making || !!asking || (matches && !!latest.url)}
+            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice })}>{t('portraits.page.generate')}</button>
         </div>
+        {notice && <p role="status">{notice}</p>}
+        {problem && <p role="alert" className={s.error}>{t('portraits.page.' + problem)}</p>}
       </div>
-      <div className={s.result}>
-        {making ? <p role="status"><LoaderCircle className={s.spinner} size={20} aria-hidden="true" /><b>{t('portraits.page.making')}</b></p>
-          : trouble('test') ? <p role="alert">{trouble('test')}</p>
-          : test.url ? <>
-            <Framed frame={frames.full}><video ref={video} src={test.url} playsInline preload="metadata" onEnded={() => setPlaying(false)} onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} /></Framed>
-            <button type="button" className={s.play} aria-label={t(playing ? 'portraits.page.pause' : 'portraits.page.play', { place: t('portraits.page.try') })}
-              onClick={() => { if (playing) video.current?.pause(); else void video.current?.play().catch(() => {}); }}>
-              {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
-            </button></>
-          : <Framed frame={frames.full}><img src={photo} alt="" /></Framed>}
+      <div className={s.say}>
+        <h3>{label}</h3>
+        {making ? <p role="status">{t('portraits.page.making')}</p>
+          : latest.state === 'failed' ? <p role="alert">{t('portraits.page.clipFailed')}</p>
+          : <Place use={layout} photo={photo} frame={frames[layout]} label={label} clip={matches ? latest.url : undefined}
+              playing={playing === 'preview'} onPlaying={on => setPlaying(on ? 'preview' : '')} />}
+        {latest.url && matches && !making && (full ? <small>{t('portraits.page.full')}</small> :
+          <div className={s.bookmark}>
+            <input maxLength={sampleNameLimit} value={name} onChange={e => setName(e.target.value)}
+              aria-label={t('portraits.page.sampleName')} placeholder={t('portraits.page.sampleName')} />
+            <button type="button" className={s.primary} disabled={pending || !!asking || !name.trim()}
+              onClick={() => void submit('save', { name: name.trim(), token: latest.token })}>{t('portraits.page.saveSample')}</button>
+          </div>)}
       </div>
     </div>
   </>;

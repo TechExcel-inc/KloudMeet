@@ -1,7 +1,7 @@
 import { GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
 import { portraitPrefix } from '@/lib/writingPortrait.server';
-import type { Frames } from '@/lib/portraits';
+import type { Frames, AvatarSex, SavedSample } from '@/lib/portraits';
 
 /*
  * One avatar in storage, all under the company's prefix:
@@ -14,6 +14,8 @@ export const avatarId = /^c[1-9]\d*-\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.j
 
 export type AvatarLine = { text: string; voice: string };
 export type AvatarDetails = {
+  sex?: AvatarSex;
+  saved?: (Omit<SavedSample, 'url'> & { token: string })[];
   name?: string;
   person?: string;
   frames?: Frames;

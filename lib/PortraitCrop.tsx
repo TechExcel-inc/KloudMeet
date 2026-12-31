@@ -2,7 +2,7 @@
 
 import React, { useRef } from 'react';
 import { useI18n } from './i18n';
-import { frameWidths, useRatio, type Frame, type PortraitUse } from './portraits';
+import { zoomFrame, frameWidths, useRatio, type Frame, type PortraitUse } from './portraits';
 import s from '../styles/AvatarPage.module.css';
 
 const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(v, high));
@@ -63,9 +63,7 @@ export function PortraitCrop({ url, name, use, frame, width, height, disabled, o
             e.preventDefault();
             const a = px(frame);
             const w = clamp(a.width + (e.key === '-' ? -4 : 4) * n, limits.min, limits.max);
-            onChange(parts(
-              clamp(a.left + (a.width - w) / 2, 0, width - w),
-              clamp(a.top + (a.height - w / ratio) / 2, 0, height - w / ratio), w));
+            onChange(zoomFrame(use, width, height, frame, limits.max / w));
           }
         }}
         onPointerDown={(e) => {
