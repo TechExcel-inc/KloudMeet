@@ -6,6 +6,7 @@ import { workflowTrack } from './replayFlow';
 import { phraseFraction, type replayScript } from './replayScript';
 
 export type Moment = { at: number; text: string } & (
+  | { kind: 'screen'; frame: HTMLCanvasElement }
   | { kind: 'shot'; shot: ViewShot }
   | { kind: 'doc'; page: number }
   | { kind: 'avatar'; url: string }
@@ -15,12 +16,12 @@ export type Moment = { at: number; text: string } & (
 type Input = {
   slide: PresentationSlide; page?: TopicPage; script: ReturnType<typeof replayScript>;
   shots: ViewShot[]; placed: { shot: ViewShot; fraction: number }[];
-  recapAt?: number; lines?: LineShow[]; ends?: number[]; avatar?: string; excluded: ReadonlySet<string>;
+  observed?: Moment; recapAt?: number; lines?: LineShow[]; ends?: number[]; avatar?: string; excluded: ReadonlySet<string>;
 };
 
 // Prefer directed evidence, then variety, then widely separated moments.
 // Times are fractions of AI narration, never timestamps on the original recording.
-export function themeVisuals({ slide, page, script, shots, placed, lines, ends, avatar, excluded, recapAt }: Input) {
+export function themeVisuals({ slide, page, script, shots, placed, lines, ends, avatar, excluded, recapAt, observed }: Input) {
   const candidates: Moment[] = [];
   const seen = new Set<string>();
   function add(key: string, m: Moment) {
@@ -40,6 +41,7 @@ export function themeVisuals({ slide, page, script, shots, placed, lines, ends, 
     const p = phrases.findIndex(item => item.sentence === i);
     if (p >= 0) image(shots.find(s => s.key === line.shot), time(p), phrases[p].text);
   });
+  if (observed) add(observed.kind === 'doc' ? 'doc:' + observed.page : 'screen', observed);
   const cues = slide.visualCues ?? [];
   cues.forEach((cue, i) => {
     const start = cue.phrase ? slide.narration.indexOf(cue.phrase) : -1;
@@ -62,6 +64,8 @@ export function themeVisuals({ slide, page, script, shots, placed, lines, ends, 
       add('step:' + step, { kind: 'step', index: step, text: slide.workflow[step], at });
     else if (page?.layout === 'list' && page.points.length) {
       const index = activePoint(page, slide.narration, end);
+      // activePoint defaults to zero before the first highlighted phrase is spoken.
+      if (slide.narration.indexOf(page.points[index]) >= end) return;
       add('point:' + page.points[index], { kind: 'point', index, at, text: page.points[index] });
     }
   });
@@ -80,7 +84,7 @@ export function themeVisuals({ slide, page, script, shots, placed, lines, ends, 
     const score = (m: Moment) => {
       const unique = !chosen.some(c => c.kind === m.kind);
       const distance = Math.min(1, ...chosen.map(c => Math.abs(c.at - m.at)));
-      const source = m.kind === 'doc' || m.kind === 'shot' || m.kind === 'avatar';
+      const source = m.kind === 'screen' || m.kind === 'doc' || m.kind === 'shot' || m.kind === 'avatar';
       return (source ? 4 : 0) + (unique ? 2 : 0) + distance;
     };
     candidates.sort((a, b) => score(b) - score(a));

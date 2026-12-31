@@ -8,7 +8,7 @@ import type { TopicLook } from './playMotionSettings';
 import type { Moment } from './themeVisuals';
 import s from '@/styles/ThemePreviews.module.css';
 
-const icons = { recap: CheckCircle, doc: FileText, shot: Monitor, step: Route, avatar: UserRound, art: ImageIcon, point: ImageIcon };
+const icons = { screen: Monitor, recap: CheckCircle, doc: FileText, shot: Monitor, step: Route, avatar: UserRound, art: ImageIcon, point: ImageIcon };
 
 export function ThemePreviews({ items, page, look, language, start, duration, progress, seek, recordingKey, livePage, host }: {
   items: Moment[]; page?: TopicPage; look: TopicLook; language: string; start: number; duration: number;
@@ -21,7 +21,7 @@ export function ThemePreviews({ items, page, look, language, start, duration, pr
     {items.map((m, i) => {
       const Icon = icons[m.kind];
       const time = formatClock(start + m.at * duration);
-      const name = m.kind === 'doc' ? 'LiveDoc · ' + m.page : m.kind === 'recap' ? t('replay.motion.recap') : t('replay.visuals.' + m.kind);
+      const name = m.kind === 'doc' ? 'LiveDoc · ' + m.page : m.kind === 'recap' ? t('replay.motion.recap') : t('replay.visuals.' + (m.kind === 'screen' ? 'shot' : m.kind));
       const live = m.kind === 'doc' && m.page === livePage;
       const label = time + ' · ' + (name === m.text ? name : name + ' · ' + m.text);
       const caption = <span className={s.caption}><Icon size={13} aria-hidden /><span>{name}</span><time>{time}</time></span>;
@@ -32,7 +32,8 @@ export function ThemePreviews({ items, page, look, language, start, duration, pr
       return <div className={s.card} key={m.kind + i} data-current={i === current || undefined} data-kind={m.kind}>
         <button type="button" onClick={() => seek(m.at)} aria-label={label} title={label}>
           <span className={s.frame}>
-            {m.kind === 'shot' ? <CheckedReplayImage shot={m.shot} recordingKey={recordingKey}>{onError =>
+            {m.kind === 'screen' ? <canvas width={m.frame.width} height={m.frame.height}
+              ref={node => { node?.getContext('2d')?.drawImage(m.frame, 0, 0); }} /> : m.kind === 'shot' ? <CheckedReplayImage shot={m.shot} recordingKey={recordingKey}>{onError =>
               /* eslint-disable-next-line @next/next/no-img-element */
               <img src={m.shot.url} alt="" loading="lazy" onError={onError}
                 onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />

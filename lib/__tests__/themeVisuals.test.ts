@@ -40,3 +40,11 @@ test('shows a decision in place of points that fall during the recap', () => {
   const items = themeVisuals({ ...input, slide: { ...slide, decisions: ['Ship on Monday'] }, recapAt: .6, ends: [.2, .7, 1] });
   expect(items[items.length - 1]).toMatchObject({ kind: 'recap', text: 'Ship on Monday', at: .6 });
 });
+
+test('waits for the first selected phrase and includes a verified older LiveDoc page', () => {
+  const page = topicPage({ ...slide, visualPhrases: ['Compare models'] });
+  const items = themeVisuals({ ...input, page, ends: [.3, .7, 1],
+    observed: { kind: 'doc', page: 5, at: .1, text: 'Family' } });
+  expect(items.map(m => m.kind)).toEqual(['doc', 'point']);
+  expect(items[1].at).toBeCloseTo(.3);
+});

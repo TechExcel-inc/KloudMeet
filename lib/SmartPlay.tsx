@@ -9,7 +9,7 @@ import { displayPhrases, sentenceCase } from './replayTypography';
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
 import { CheckedReplayImage } from './CheckedReplayImage';
 import { TopicIllustration } from './TopicIllustration';
-import { themeVisuals } from './themeVisuals';
+import { themeVisuals, type Moment } from './themeVisuals';
 import { ThemePreviews } from './ThemePreviews';
 import { activePoint } from './topicPage';
 import { ReplayBrief } from './ReplayBrief';
@@ -418,7 +418,10 @@ export function SmartPlay({
     if (video.readyState < 2 || video.seeking ||
         (!force && Math.abs(lastSample.current - video.currentTime) < .8)) return;
     lastSample.current = video.currentTime;
-    setBlankVideo(scene?.kind !== 'camera' && inspectReplayFrame(video) === true);
+    const blank = scene?.kind !== 'camera' && inspectReplayFrame(video) === true;
+    setBlankVideo(blank);
+    if (!blank && showReplayVisual && scene?.kind === 'screen' && sourceSeconds != null &&
+        Math.abs(video.currentTime - sourceSeconds) < .4) captureScreen(video);
   };
   const shotKey = shot ? String(shot.id ?? shot.url) : null;
   const upcomingSmartShots = useMemo(
@@ -742,6 +745,32 @@ export function SmartPlay({
   const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index > selection.index) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
+  // Older writes have no page cues. Remember one verified view per theme,
+  // without starting another video download or polling an iframe for pixels.
+  const [observed, setObserved] = useState<Record<number, { item: Moment; frame?: string; ms?: number }>>({});
+  const seen = observed[selection.index];
+  const canPreview = !!scriptHost && !seen && !poster && !recap && !shot && !diagram && !cameraTime && !momentUse;
+  const observedText = excerpt || topic;
+  const captureScreen = (video: HTMLVideoElement) => {
+    if (!canPreview || !video.videoWidth || !video.videoHeight) return;
+    const frame = document.createElement('canvas');
+    frame.width = 360;
+    frame.height = Math.min(640, Math.max(1, Math.round(360 * video.videoHeight / video.videoWidth)));
+    const ctx = frame.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, frame.width, frame.height);
+    const item: Moment = { kind: 'screen', frame, at: progress, text: observedText };
+    setObserved(old => old[selection.index] ? old : { ...old, [selection.index]: { item } });
+  };
+  useEffect(() => {
+    if (!canPreview || !page || holdPage || hideDocument) return;
+    const number = Number(page.frame.split(':').pop());
+    if (!(number > 0)) return;
+    const item: Moment = { kind: 'doc', page: number, at: progress, text: observedText };
+    setObserved(old => old[selection.index] ? old : { ...old, [selection.index]: { item, frame: page.frame, ms: page.ms } });
+  }, [canPreview, page, holdPage, hideDocument, progress, observedText, selection.index]);
+  const inlinePage = holdPage && page ? { frame: page.frame, ms: Math.round(docMs), number: cue?.page }
+    : seen?.item.kind === 'doc' && seen.frame && seen.ms != null ? { frame: seen.frame, ms: seen.ms, number: seen.item.page } : null;
   const previews = useMemo(() => {
     if (!scriptHost) return [];
     return slides.map((part, index) => {
@@ -751,7 +780,7 @@ export function SmartPlay({
       const length = timestamps[index + 1] - timestamps[index];
       const recapAt = motionLevel === 'standard' && length >= RECAP_SECONDS + 2
         ? (length - RECAP_SECONDS + recapPointAt(0) + .1) / length : undefined;
-      const items = themeVisuals({ recapAt, slide: part, script: scripts[index], page: sections[index].page,
+      const items = themeVisuals({ observed: observed[index]?.item, recapAt, slide: part, script: scripts[index], page: sections[index].page,
         shots: viewed, placed: sectionShots[index], lines: marks?.sections[String(index)],
         ends: timings[index], avatar: avatarUrl, excluded });
       // Seek past the title so the first preview actually reveals its subject.
@@ -760,7 +789,7 @@ export function SmartPlay({
       }
       return items;
     });
-  }, [scriptHost, timestamps, motionLevel, slides, scripts, sections, viewed, sectionShots, marks, timings, moments, avatarChoice, avatar, appearances, portraitUrl, excluded]);
+  }, [scriptHost, observed, timestamps, motionLevel, slides, scripts, sections, viewed, sectionShots, marks, timings, moments, avatarChoice, avatar, appearances, portraitUrl, excluded]);
 
   return (
     <>
@@ -769,8 +798,9 @@ export function SmartPlay({
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}
-              preview={holdPage && page && pageHost && !hideDocument ? {
-                host: pageHost, frame: page.frame, ms: Math.round(docMs),
+              onScreenFrame={canPreview ? captureScreen : undefined}
+              preview={inlinePage && pageHost && !hideDocument ? {
+                host: pageHost, frame: inlinePage.frame, ms: inlinePage.ms,
                 onJump: onJump && sourceSeconds !== null ? () => onJump(sourceSeconds) : undefined,
               } : undefined}
               onFailure={onLiveDocFailure} onViewport={setViewport} onContentChange={setDocVisible}
@@ -967,7 +997,7 @@ export function SmartPlay({
             <ThemePreviews items={previews[index]} page={sections[index].page} language={presentation.language}
               start={timestamps[index]} duration={timestamps[index + 1] - timestamps[index]} look={look}
               recordingKey={recordingKey} seek={at => seekTopic(index, at)} progress={active ? progress : undefined}
-              host={setPageHost} livePage={active && holdPage ? cue?.page : undefined} />
+              host={setPageHost} livePage={active ? inlinePage?.number : undefined} />
             </div>
           </section>
         );

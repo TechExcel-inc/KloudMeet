@@ -65,7 +65,7 @@ export function LiveDocReplayStage({
   fill = false,
   fillClass,
   boxClass,
-  onViewport, onContentChange, voiceTitle, voiceName, voiceText, recordingKey, cameraClock,
+  onScreenFrame, onViewport, onContentChange, voiceTitle, voiceName, voiceText, recordingKey, cameraClock,
   children,
 }: {
   info: LiveDocReplayInfo | null;
@@ -84,6 +84,7 @@ export function LiveDocReplayStage({
   fillClass?: string;
   /** 与普通回放视频同高，下面留出章节 */
   boxClass?: string;
+  onScreenFrame?: (video: HTMLVideoElement) => void;
   onContentChange?: (visible: boolean) => void;
   voiceTitle?: string;
   voiceName?: string;
@@ -264,7 +265,10 @@ export function LiveDocReplayStage({
     if (!screen || video.readyState < 2 || video.seeking) return;
     if (!force && Math.abs(video.currentTime - lastCheck.current) < .8) return;
     lastCheck.current = video.currentTime;
-    setLoadedScreen(inspectReplayFrame(video) === true ? undefined : screen.url);
+    const usable = inspectReplayFrame(video) !== true;
+    setLoadedScreen(usable ? screen.url : undefined);
+    if (usable && Math.abs(video.currentTime - (onscreenMs - screen.startMs) / 1000) <= SCREEN_DRIFT_S)
+      onScreenFrame?.(video);
   };
   const showBrief = !contentVisible;
   React.useEffect(() => {
