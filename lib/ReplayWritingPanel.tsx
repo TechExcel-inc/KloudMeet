@@ -1611,8 +1611,6 @@ export function ReplayWritingPanel({
         ) : showingTranscript ? <button className={s.writingSwitch} type="button"
           onClick={() => setReadingTranscript(false)}>← {t('replay.write.suggestions')}</button>
           : <h2 className={s.suggestionsTitle}>{t(canCreate ? 'replay.write.suggestions' : 'replay.write.tab')}</h2>}
-        {!showingTranscript && current?.presentation && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel + ' ' + s.writingShareBtn}
-          onClick={openShare}><Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span></button>}
         {!showingTranscript && (current || (canManage && usedPilot) || !hasSavedWrite) && <details ref={actions} className={s.writingPicker + ' ' + s.writingActionPicker}
           onToggle={event => setActionsOpen(event.currentTarget.open)}
           onKeyDown={event => {
@@ -1669,6 +1667,7 @@ export function ReplayWritingPanel({
             {current?.presentation && <>
               {canEditWriting && <hr />}
               <p className={s.savedHeading}><span>{t('replay.write.menuGroupPlay')}</span></p>
+              <button type="button" onClick={openShare}><Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span></button>
               <button type="button" onClick={() => {
                 closeActions();
                 playDocument(current, 'md');

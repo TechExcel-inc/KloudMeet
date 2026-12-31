@@ -677,3 +677,26 @@
     font-size: 16px;
   }
 }
+
+/* The same, for the host's "wants to join" card: Deny sits next to Admit, so a miss matters. */
+@media (max-width: 640px), (pointer: coarse) {
+  .prompt .smallBtn,
+  .prompt .smallPrimary {
+    height: 44px;
+    padding: 0 20px;
+  }
+
+  .prompt .iconBtn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .promptMore {
+    padding: 0 4px 0 16px;
+  }
+
+  .promptMore .linkBtn {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+}

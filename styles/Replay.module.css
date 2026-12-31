@@ -2391,14 +2391,6 @@
   transform: rotate(180deg);
 }
 
-.writingShareBtn {
-  margin-inline-start: auto;
-}
-
-.writingShareBtn + .writingActionPicker {
-  margin-inline-start: 0;
-}
-
 .motionMenu {
   display: grid;
   gap: 2px;
@@ -5975,16 +5967,16 @@
 .writingToolbar:has(.writingSavedPicker) {
   position: relative;
 }
-.writingToolbar:has(.writingSavedPicker):not(:has(> .writingShareBtn)) > .writingActionPicker {
+.writingToolbar:has(.writingSavedPicker) > .writingActionPicker {
   position: absolute;
   top: 8px;
   inset-inline-end: 12px;
 }
-:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.writingSavedPicker):not(:has(> .writingShareBtn)) > .writingActionPicker {
+:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.writingSavedPicker) > .writingActionPicker {
   top: 12px;
   inset-inline-end: 18px;
 }
-.writingToolbar:has(> .writingActionPicker):not(:has(> .writingShareBtn)) .writingSavedPicker {
+.writingToolbar:has(> .writingActionPicker) .writingSavedPicker {
   margin-inline-end: 56px;
 }
 .writingToolbar:has(.writingSavedPicker) > .writingActionPicker > summary.writingNew {
@@ -7281,13 +7273,10 @@
   font-weight: 600;
 }
 
-/* Share and the menu stand side by side at the top right, equally tall. The menu used to be
-   placed on its own there and covered half of Share. */
-.page .writingToolbar:has(> .writingShareBtn) { align-items: flex-start; }
-.page .writingToolbar > .writingShareBtn + .writingActionPicker { align-self: flex-start; }
-.page .writingToolbar:has(.writingSavedPicker) > .writingShareBtn { min-height: 46px; }
-.page .writingToolbar:not(:has(.writingSavedPicker)) > .writingShareBtn { min-height: 40px; }
-.page .writingToolbar:not(:has(.writingSavedPicker)) > .writingShareBtn + .writingActionPicker > summary.writingNew { width: 40px; height: 40px; }
+/* Without a write picker, the menu lines up with the language chips. */
+.page .writingToolbar:not(:has(.writingSavedPicker)):has(.editionTags) { align-items: flex-start; }
+.page .writingToolbar:has(.editionTags) > .writingActionPicker { align-self: flex-start; }
+.page .writingToolbar:not(:has(.writingSavedPicker)):has(.editionTags) > .writingActionPicker > summary.writingNew { width: 40px; height: 40px; }
 .page .writingToolbar:not(:has(.writingSavedPicker)) .editionTags { min-height: 40px; margin-top: 0; }
 @media (max-width: 640px) {
   .page .writingActionMenu button { min-height: 44px; }
