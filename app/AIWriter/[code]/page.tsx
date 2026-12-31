@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { FileX, TriangleAlert } from 'lucide-react';
 import ReplayPage from '@/app/recordings/[id]/page';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
@@ -31,8 +32,15 @@ export default function AIWriterPage() {
     return () => controller.abort();
   }, [code]);
 
+  // Same loading spinner and notice card as the replay page this link opens.
   if (!link) return <main className={s.center}>
-    <p role="status">{t(failed === 'missing' ? 'replay.write.sharedUnavailable' : failed ? 'replay.write.loadFailed' : 'replay.loading')}</p>
+    {failed ? <div className={s.notice} role="alert">
+      <span className={s.emptyIcon} aria-hidden="true">{failed === 'missing' ? <FileX /> : <TriangleAlert />}</span>
+      <p className={s.emptyTitle}>{t(failed === 'missing' ? 'replay.write.sharedUnavailable' : 'replay.write.loadFailed')}</p>
+    </div> : <>
+      <div className={s.spinner} aria-hidden="true" />
+      <p className={s.muted} role="status">{t('replay.loading')}</p>
+    </>}
   </main>;
   return <ReplayLinkContext.Provider value={link}><ReplayPage key={code} /></ReplayLinkContext.Provider>;
 }
