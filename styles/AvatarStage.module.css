@@ -14,6 +14,8 @@
 
 .person { position: absolute; overflow: hidden; background: #1c1f48; }
 .person img, .person video { max-width: none; }
+/* A wider stage, or more than half of it, still gets filled: the player's own rule would leave a gap beside the picture. The head stays in. */
+.stage .person :is(img, video) { object-fit: cover; object-position: 50% 8%; }
 .person { transform-origin: calc(100% - 20px) 20px; }
 .stage[data-use='window'] .person {
   /* Under the speaker's name when the page shows it there. */
