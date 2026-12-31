@@ -583,6 +583,13 @@
   color: var(--km-text-muted);
 }
 
+/* iPhone Safari zooms the page into any field under 16px when it is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+  .search input {
+    font-size: 16px;
+  }
+}
+
 .clearBtn {
   display: grid;
   place-items: center;
@@ -1970,11 +1977,28 @@
   }
 }
 
+/* Phones: the title gets a row of its own under the back button and controls. Sharing one row
+   with Help, Kloud Pilot and the avatar left it about 90px, so it read "Weekly pr…". */
 @media (max-width: 480px) {
+  .header {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
   .titleBlock {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
+    order: 1;
+    flex: 1 0 100%;
+  }
+
+  .headerRight {
+    margin-left: auto;
+  }
+
+  /* With the full width, when, how long and who fit beside the recording type again. */
+  .titleMeta .recordingMeta {
+    display: block;
+    flex: 0 1 auto;
+    min-width: 0;
   }
 }
 
@@ -6753,6 +6777,11 @@
 .laneTicks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
 .laneTicks span:first-child { transform: none; }
 .laneTicks span:last-child { transform: translateX(-100%); }
+/* Phones: the time axis is under 200px wide, so five labels ran together ("0:00 1:00"). Keep the
+   start, the middle and the end. */
+@media (max-width: 480px) {
+  .laneTicks span:is(:nth-child(2), :nth-child(4)):not(:last-child) { display: none; }
+}
 .laneRows { position: relative; display: flex; flex-direction: column; gap: 2px; }
 .lanePlayhead {
   position: absolute;
