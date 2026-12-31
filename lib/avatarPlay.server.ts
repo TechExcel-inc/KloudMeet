@@ -11,6 +11,7 @@ import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { storeClient } from '@/lib/objectStore';
 import { avatarKeys, clipPrefix, readDetails, stored } from '@/lib/portraitStore.server';
 import { frameSoft, portraitUses, wideFrame, type Frames } from '@/lib/portraits';
+import { planOwnVoices } from '@/lib/ownVoice.server';
 import { portraitCompany, portraitKey, portraitPrefix } from '@/lib/writingPortrait.server';
 
 const Bucket = process.env.S3_BUCKET;
@@ -100,7 +101,12 @@ export async function planAvatars(recordingId: number, writingId: string) {
   const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
   const avatars = writingAvatars(row?.content);
   if (!row || !presentation || !avatars.length || 'avatarPlan' in presentation) return;
-  const plan = await chooseMoments(presentation, avatars).catch(error => {
+  // Their own words first. Without a usable recording, the narrator's words with their face, as before.
+  const own = await planOwnVoices(recordingId, presentation, avatars, pageLeads).catch(error => {
+    console.warn('[avatars] no own voices:', error instanceof Error ? error.message : 'unknown');
+    return [];
+  });
+  const plan = own.length ? own : await chooseMoments(presentation, avatars).catch(error => {
     console.warn('[avatars] AI chose no moments, using the rules:', error instanceof Error ? error.name : 'unknown');
     return null;
   });

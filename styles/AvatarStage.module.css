@@ -1,11 +1,20 @@
 /* A speaker's avatar in AI Play (board 36b): small window, right half or full screen. */
 .stage { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0; }
-.stage[data-ready] { opacity: 1; animation: arrive .45s cubic-bezier(.22, 1, .36, 1); }
-.stage[data-still] { animation: none; }
-.stage:is([data-use='half'], [data-use='full']) { background: linear-gradient(140deg, #141d40, #171738); color: #fff; }
+.stage[data-ready] { opacity: 1; }
+.stage[data-ready] .words { animation: arrive .4s .3s ease backwards; }
+/* The person grows out of the speaker's name at the top right, and goes back there. */
+.stage[data-ready] .person { animation: grow .6s cubic-bezier(.22, 1, .36, 1); }
+.stage[data-ready]:not([data-use='window'])::before { animation: arrive .35s ease; }
+.stage[data-leaving] .person { animation: shrink .55s cubic-bezier(.5, 0, .75, .4) forwards; }
+.stage[data-leaving] .words, .stage[data-leaving]:not([data-use='window'])::before { opacity: 0; transition: opacity .3s ease; animation: none; }
+.stage[data-still] :is(.person, .words), .stage[data-still]::before { animation: none; }
+.stage[data-still][data-leaving] { opacity: 0; }
+.stage:is([data-use='half'], [data-use='full']) { color: #fff; }
+.stage:is([data-use='half'], [data-use='full'])::before { content: ''; position: absolute; inset: 0; background: linear-gradient(140deg, #141d40, #171738); }
 
 .person { position: absolute; overflow: hidden; background: #1c1f48; }
 .person img, .person video { max-width: none; }
+.person { transform-origin: calc(100% - 20px) 20px; }
 .stage[data-use='window'] .person {
   /* Under the speaker's name when the page shows it there. */
   top: var(--avatar-top, 7%); right: 4%; width: 17%; aspect-ratio: 1; border-radius: 14%;
@@ -20,5 +29,16 @@
   position: absolute; left: 6%; width: 39%; top: 8%; bottom: 24%; display: flex; align-items: center; text-align: start;
   font-size: clamp(13px, 3.3cqw, 46px); line-height: 1.32; font-weight: 700; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere;
 }
+/* Their own words: a lit word is said, a dim one is still to come. */
+.words span { opacity: .45; transition: opacity .18s ease; }
+.words span[data-lit] { opacity: 1; }
+.words[data-long] { font-size: clamp(11px, 2.5cqw, 36px); }
+/* Beside someone talking there is no hard edge: the photo runs into the words. */
+.stage[data-say][data-use='half'] .person { width: 58%; mask-image: linear-gradient(to right, transparent, #000 26%); }
+.stage[data-say][data-use='full'] .person::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, #11152ee0, #11152e8c 32%, transparent 62%); }
+.stage[data-say][data-use='full'] .words { z-index: 1; top: auto; bottom: 13%; width: 62%; text-shadow: 0 1px 12px #11152e99; }
+
 @keyframes arrive { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .stage, .clip { animation: none; transition: none; } }
+@keyframes grow { from { opacity: 0; transform: scale(.06); } 40% { opacity: 1; } }
+@keyframes shrink { 60% { opacity: 1; } to { opacity: 0; transform: scale(.06); } }
+@media (prefers-reduced-motion: reduce) { .stage, .stage::before, .stage .person, .stage .words, .clip { animation: none !important; transition: none; } .stage[data-leaving] { opacity: 0; } }

@@ -1,5 +1,6 @@
 import { portraitUses, type Frames, type PortraitUse } from './portraits';
 import { LIP_SYNC_SECONDS } from './lipSync';
+import { readOwnVoice, SAY_LIMIT, type OwnVoice } from './ownVoice';
 import { isFaceVerdict, type FaceVerdict } from './portraitFace';
 
 /**
@@ -22,6 +23,8 @@ export type AvatarMoment = {
   key: string;
   /** The words beside a person in the right half: always the narration's own */
   line?: string;
+  /** The person's own words from the recording, played before the narration (board 37) */
+  say?: OwnVoice;
 };
 /** What a viewer's player gets: one framed picture per avatar, and nothing about the library. */
 export type PlayAvatar = { url: string; frames: Frames; soft: PortraitUse[] };
@@ -43,6 +46,8 @@ type Slide = {
   visualCues?: readonly unknown[];
   decisions?: readonly string[];
   importance?: number;
+  startSec?: number | null;
+  endSec?: number | null;
 };
 
 const field = (content: unknown, name: string): unknown =>
@@ -129,14 +134,24 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
   const budget = momentBudget(slides);
   const out = new Map<number, AvatarMoment>();
   let full = 0;
+  let told = 0;
   for (const raw of value.slice(0, 40)) {
     const { index, use, line } = (raw ?? {}) as Record<string, unknown>;
-    if (out.size >= budget) break;
+    const say = readOwnVoice((raw as { say?: unknown } | null)?.say);
+    if (say ? out.size - told >= SAY_LIMIT : told >= budget) continue;
     if (!Number.isSafeInteger(index) || out.has(index as number)) continue;
     const slide = slides[index as number];
     const who = slide && slideAvatar(slide, avatars);
     if (!who || !portraitUses.includes(use as PortraitUse)) continue;
     const place = use === 'full' && ++full > 2 ? 'half' : use as PortraitUse;
+    if (say) {
+      // A section edited to tell another part of the meeting no longer goes with these words.
+      const from = slide.startSec;
+      if (from != null && (say.end < from - 30 || say.start > Math.max(from, slide.endSec ?? from) + 60)) continue;
+      out.set(index as number, { index: index as number, use: place, key: who.key, say });
+      continue;
+    }
+    told++;
     const words = typeof line === 'string' ? line.trim() : '';
     out.set(index as number, { index: index as number, use: place, key: who.key,
       ...(words && words.length <= LINE_LIMIT && slide.narration.includes(words) ? { line: words } : {}) });

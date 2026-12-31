@@ -1,6 +1,7 @@
 'use client';
 
-import { AvatarPreload, AvatarStage } from '@/lib/AvatarStage';
+import { AvatarPreload, AvatarStage, LEAVE_SECONDS } from '@/lib/AvatarStage';
+import { saidLength } from '@/lib/ownVoice';
 import { momentEnd, placeFor, wordsBeside } from '@/lib/avatarMoments';
 import { displayPhrases, sentenceCase } from './replayTypography';
 
@@ -237,7 +238,7 @@ export function SmartPlay({
     const controller = new AbortController();
     void authFetch('/api/recordings/' + encodeURIComponent(recordingKey) + '/writing/narration', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ writingId, section: 0, lengthsOnly: true }),
+      body: JSON.stringify({ writingId, section: 0, lengthsOnly: true, voices: true }),
       signal: controller.signal,
     }).then(response => response.ok ? response.json() : null).then(body => {
       if (!controller.signal.aborted && body?.lengths) {
@@ -257,7 +258,7 @@ export function SmartPlay({
     if (existing) return existing;
     const controller = new AbortController();
     clipRequests.current.add(controller);
-    const request = fetchNarrationClip(recordingKey, writingId, index, refresh, controller.signal)
+    const request = fetchNarrationClip(recordingKey, writingId, index, refresh, controller.signal, true)
       .finally(() => clipRequests.current.delete(controller));
     clips.current.set(index, request);
     void request.catch(() => { if (clips.current.get(index) === request) clips.current.delete(index); });
@@ -321,18 +322,25 @@ export function SmartPlay({
 
   const progress = clip && pendingSeek.current === null
     ? Math.min(1, seconds / clip.seconds) : selection.fraction;
+  // A section can open with the speaker's own words (board 37). `told` is how far the narration after them is,
+  // and `spot` turns a point of the narration into a point of the whole sound.
+  const lead = clip?.lead ?? 0;
+  const narrated = (clip?.seconds ?? 0) - lead;
+  const told = lead && clip ? Math.max(0, (progress * clip.seconds - lead) / narrated) : progress;
+  const spot = (fraction: number) => lead + fraction * narrated;
+  const saying = lead > 0 && progress * clip!.seconds < lead ? clip!.say : undefined;
   // The sentence being read, and what the AI chose to show for it: a screenshot, and where to look.
   const playSection = queue.find(item => item.index === selection.index);
-  const ends = useMemo(() => alignedEnds(playSection?.lines.map(item => item.end) ?? [], clip?.seconds ?? 0, clip?.pauses), [playSection, clip]);
+  const ends = useMemo(() => alignedEnds(playSection?.lines.map(item => item.end) ?? [], narrated, clip?.pauses), [playSection, narrated, clip?.pauses]);
   useEffect(() => {
-    if (clip) setTimings(old => ({...old, [selection.index]: ends}));
-  }, [clip, ends, selection.index]);
-  const position = scriptPosition(scripts[selection.index], progress, ends);
+    if (clip) setTimings(old => ({...old, [selection.index]: lead ? ends.map(end => (lead + end * narrated) / clip.seconds) : ends}));
+  }, [clip, ends, selection.index, lead, narrated]);
+  const position = scriptPosition(scripts[selection.index], told, ends);
   const tokenIndex = boundaries.findIndex(boundary => boundary > position + 1e-7);
   const cueIndex = tokenIndex === -1 ? tokens.length - 1 : tokenIndex;
   const phraseIndex = phrases.findIndex(({ first, last }) => cueIndex >= first && cueIndex <= last);
   const phrase = phrases[phraseIndex];
-  const found = ends.findIndex(end => progress < end);
+  const found = ends.findIndex(end => told < end);
   const line = playSection ? (found < 0 ? playSection.lines.length - 1 : found) : 0;
   const shows = marks?.sections[String(selection.index)];
   const chosen = shows?.[line]?.shot;
@@ -354,12 +362,12 @@ export function SmartPlay({
   const spoken = playSection?.lines[line];
   const block = spoken ? blocks[spoken.block] : undefined;
   const excerpt = phrase?.passage ?? (spoken && block && block.kind !== 'image' ? blockSentences(block)[spoken.sentence] : undefined);
-  const cue = passageCue(slide.visualCues, slide.narration, progress, excerpt ?? '');
+  const cue = passageCue(slide.visualCues, slide.narration, told, excerpt ?? '');
   const localizedNote = presentation.localized && motionLevel !== 'off'
     ? cue?.phrase || (focusPoint != null && illustration?.points[focusPoint]) || topic : undefined;
   const from = writingSourceSeconds(slide, ends[line - 1] ?? 0);
   const to = writingSourceSeconds(slide, ends[line] ?? 1);
-  const moment = writingSourceSeconds(slide, progress);
+  const moment = writingSourceSeconds(slide, told);
   const scene = sceneAt(scenes, moment);
   // Hold the captured page or a legible frame of a compressed screen demo for a sentence.
   const holdPage = !!(cue?.page && liveDoc && !liveDocFailed && (!scene || scene.kind === 'document'));
@@ -452,8 +460,8 @@ export function SmartPlay({
   const stageFrame = stageSurface ? `stage:${stageSurface}:${selection.index}` : null;
   const drawing = useReplayDrawing({
     audio, seconds, starts: timestamps, inkSeconds: rawPlan?.inkSeconds ?? 0,
-    lineStart: (ends[line - 1] ?? 0) * (clip?.seconds ?? 0),
-    lineEnd: (ends[line] ?? 1) * (clip?.seconds ?? 0),
+    lineStart: spot(ends[line - 1] ?? 0),
+    lineEnd: spot(ends[line] ?? 1),
     jump:(index,time)=>{
       wantsPlayback.current=false;
       const media=audio.current;
@@ -474,8 +482,8 @@ export function SmartPlay({
   });
   const plan = matched && (!render || render.marks) ? replayPlan(rawPlan, drawing) : null;
   const clock = useMemo(() => clip ? {
-    audio, start: (ends[line-1] ?? 0) * clip.seconds, end: (ends[line] ?? 1) * clip.seconds,
-  } : undefined, [clip, ends, line]);
+    audio, start: lead + (ends[line-1] ?? 0) * narrated, end: lead + (ends[line] ?? 1) * narrated,
+  } : undefined, [clip, ends, line, lead, narrated]);
   const lineMarks = plan ? plan.marks.filter(mark => mark.line === line) : [];
   const marked = drawing.active.length || lineMarks.length || plan?.ink.length || cue?.box;
   const poster = cover && !drawing.editing && (sectionElapsed === 0 || (!marked && line === 0))
@@ -503,18 +511,18 @@ export function SmartPlay({
   const activeNames = speakerLanes.flatMap(lane =>
     lane.segments.some(([from, to]) => elapsed >= from && (elapsed < to || (totalSeconds > 0 && elapsed >= totalSeconds && to >= totalSeconds)))
       ? [lane.name] : []);
-  const cueName = phrase?.speaker?.name ?? [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', ');
+  const cueName = (saying && slide.attribution?.name) || (phrase?.speaker?.name ?? [...new Set(activeNames.length ? activeNames : originalSpeakers)].join(', '));
   // Board 26: a speaker's job title, from their profile, under the name on the plate and chapter card.
   const titleOf = useMemo(() => speakerTitles(members ?? []), [members]);
   const cueTitle = titleOf(phrase?.speaker ?? { name: cueName });
-  const sourceSpan = holdPage || holdScreen ? 0 : Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
+  const sourceSpan = holdPage || holdScreen || saying ? 0 : Math.max(0, (slide.endSec ?? 0) - (slide.startSec ?? 0));
 
   useEffect(() => {
     if (selection.index === 0 && !selection.revision && !playing) return;
     activePhrase.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [phraseIndex, selection.index, selection.revision, scriptHost, playing]);
 
-  const visualRate = Math.max(0.1, Math.min(4, sourceSpan * rate / sectionSeconds));
+  const visualRate = Math.max(0.1, Math.min(4, sourceSpan * rate / Math.max(1, sectionSeconds - lead)));
   const syncReplayVisual = useCallback(() => {
     const video = replayVisual.current;
     if (!video || video.readyState < 1) return;
@@ -618,8 +626,9 @@ export function SmartPlay({
     else if (audio.current) playMedia(audio.current);
   }
 
-  const cueText = labels[selection.index][phraseIndex]?.trimEnd() ?? '';
-  const cueSaid = phrase ? tokens.slice(phrase.first, cueIndex + 1).join('').length : 0;
+  // While someone says their own words, the caption is those words.
+  const cueText = saying ? saying.text : labels[selection.index][phraseIndex]?.trimEnd() ?? '';
+  const cueSaid = saying ? saidLength(saying, seconds) : phrase ? tokens.slice(phrase.first, cueIndex + 1).join('').length : 0;
   const stripped = cueName ? withoutLeadingName(cueText, cueName.split(', ')) : cueText;
   const cueShown = stripped !== cueText ? show(stripped) : cueText;
   // Words already read stand out; those still to come wait in dim.
@@ -666,7 +675,7 @@ export function SmartPlay({
   const recap = effects && (!render || render.recap) && recapPoints > 0 && recapStart >= 2 && sectionElapsed >= recapStart;
   const cameraTime = availableLiveDoc && !drawing.editing && !drawing.active.length &&
     !recap && !diagram && !shot && !poster
-    ? narratedCameraTime(availableLiveDoc.cameras, availableLiveDoc.offsetMs, slide, sectionElapsed)
+    ? narratedCameraTime(availableLiveDoc.cameras, availableLiveDoc.offsetMs, slide, Math.max(0, sectionElapsed - lead))
     : null;
   const recapShown = recap ? Array.from({ length: recapPoints }, (_, i) => i).filter(i => sectionElapsed >= recapStart + recapPointAt(i)).length : 0;
   const soundOn = motionSettings.sound && playing && !buffering && !drawing.editing;
@@ -685,7 +694,10 @@ export function SmartPlay({
   // A topic page plays its entrance once, when playback reaches the start of
   // that topic. Pausing freezes it; seeking into the middle shows it settled.
   const [entered, setEntered] = useState(-1);
-  const starting = playing && !buffering && sectionElapsed < 1.5;
+  // Beside a small window the page is already in view while the person talks; behind a larger one it waits.
+  const behind = avatar?.moments?.find(item => item.index === selection.index)?.use;
+  const pageAt = behind === 'window' || avatarChoice === 'corner' ? 0 : lead;
+  const starting = playing && !buffering && sectionElapsed >= pageAt && sectionElapsed < pageAt + 1.5;
   useEffect(() => {
     if (starting) setEntered(selection.index);
   }, [starting, selection.index]);
@@ -715,14 +727,16 @@ export function SmartPlay({
   // Several speakers (board 36b): each appears where AI placed them, for about as long as their clip talks.
   const moments = avatar?.moments;
   const appearing = moments?.find(item => item.index === selection.index);
-  const picture = appearing && avatar?.pictures?.[appearing.ref];
-  const momentStop = clip && picture ? momentEnd(ends.map(end => end * clip.seconds), clip.seconds) : 0;
+  // A clip of their own words belongs only to a sound that has those words.
+  const picture = appearing && !!appearing.say === lead > 0 ? avatar?.pictures?.[appearing.ref] : undefined;
+  const momentStop = !clip || !picture ? 0 : lead || momentEnd(ends.map(end => end * clip.seconds), clip.seconds);
   const landscape = !render || render.aspect === '16:9';
   const sectionUse = !picture || avatarChoice === 'off' || drawing.editing ? undefined
     : !landscape || avatarChoice === 'corner' ? 'window' as const
-    : placeFor(avatarChoice === 'side' ? 'half' : appearing.use, picture.soft);
+    : placeFor(avatarChoice === 'side' ? 'half' : appearing!.use, picture.soft);
   // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
-  const momentUse = recap || !clip || sectionElapsed >= momentStop ? undefined : sectionUse;
+  // It stays mounted for a moment after that, to go back to the name instead of vanishing.
+  const momentUse = recap || !clip || !momentStop || sectionElapsed >= momentStop + (momentStop < clip.seconds ? LEAVE_SECONDS : 0) ? undefined : sectionUse;
   const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index === nextIndex) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
@@ -819,7 +833,8 @@ export function SmartPlay({
           face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
         {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse}
-          line={show(wordsBeside(appearing.line, slide.narration, momentStop, clip?.seconds ?? 0) ?? '')} waiting={!!poster} name={slide.attribution?.name ?? slide.speaker ?? undefined}
+          leaving={sectionElapsed >= momentStop} say={saying ?? (lead ? clip?.say : undefined)}
+          line={lead ? undefined : show(wordsBeside(appearing.line, slide.narration, momentStop, clip?.seconds ?? 0) ?? '')} waiting={!!poster} name={slide.attribution?.name ?? slide.speaker ?? undefined}
           audio={audio} still={motionLevel === 'off'}
           face={avatar?.enabled ? avatar.faces[selection.index] : undefined} />}
         {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}
@@ -832,7 +847,7 @@ export function SmartPlay({
               frame => shots.find(item => frame === 'shot:' + (item.id ?? 'at-' + item.startMs))?.url,
               section => show(slides[section]?.title ?? ''))} />
         )}
-        {!drawing.editing && captionsOpen && cueIndex >= 0 && (playing || elapsed > 0) && (
+        {!drawing.editing && captionsOpen && cueIndex >= 0 && !(saying && momentUse && momentUse !== 'window') && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
             {cueName && (!brief || recap) && !cueShown.toLowerCase().includes(cueName.toLowerCase()) && <span className={s.cueWho}>{show(cueName)}</span>}
             {plan && lineMarks.map(mark => (
