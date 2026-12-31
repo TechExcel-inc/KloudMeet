@@ -14,7 +14,11 @@
   --r-live: #22c55e;
   --r-danger: #dc362e;
   --r-warn: #f5b84a;
-  min-height: 100dvh;
+  /* html and body never scroll on this site (the meeting room locks them), so the remote
+     scrolls itself: on a 667px-tall phone "Leave meeting on TV" was below the screen. */
+  height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 0 16px calc(120px + env(safe-area-inset-bottom));
   background: var(--r-bg);
   color: var(--r-text);
@@ -22,6 +26,10 @@
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
+  /* body is a flex row: without width and min-width the remote grew to its longest line
+     (a long recent meeting name), pushing Join and Disconnect off a phone screen. */
+  width: 100%;
+  min-width: 0;
   max-width: 560px;
   margin: 0 auto;
 }
@@ -581,6 +589,28 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Phones: icon over label, so "LiveDoc" and "Screen share" read in full instead of
+   "Live…" / "Scre…" (up to four views share one row). */
+@media (max-width: 430px) {
+  .seg {
+    flex: 1 1 0;
+    min-width: min-content;
+    flex-direction: column;
+    gap: 3px;
+    height: auto;
+    min-height: 54px;
+    padding: 6px 3px;
+    font-size: 12px;
+  }
+
+  .seg span {
+    max-width: 100%;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
 }
 
 .segOn {
