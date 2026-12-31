@@ -1958,6 +1958,25 @@ export function ReplayWritingPanel({
 
       {showingTranscript ? transcript : current?.presentation ? (
         <div className={s.scroll + ' ' + s.writingContent}>
+          {/* AI Play leads the write, right under its language and Share row, so it is seen before the text. */}
+          {presenting ? <>
+            <div className={s.writingPlayRow}>
+              {/* SmartPlay mounts its AI Play / Pause button here, beside how long it plays. */}
+              <div ref={playbackHostRef} className={s.writingPlayHost} />
+              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
+                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
+            </div>
+          </> : (
+            <div className={s.writingPlayRow}>
+              <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {
+                if (current.presentation) onSmartPlay(current.id, current.presentation);
+              }}><Play aria-hidden="true" /><span>{t('replay.write.aiPlay')}</span></button>
+              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
+                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
+            </div>
+          )}
           {/* Board 34: a summary written by older rules says so, with the way to rewrite it right here. */}
           {canEditWriting && isSummaryLevel(current.type) && !current.editionOf && !current.sourceId &&
             (current.presentation.summaryRules ?? 0) < SUMMARY_RULES && !outdatedHidden.includes(current.id) && hasTranscript &&
@@ -2011,24 +2030,6 @@ export function ReplayWritingPanel({
             onClick={() => openDraft(current, current, 'apply')}>
             <Check aria-hidden="true" /><span>{t('replay.write.applyRepair')}</span>
           </button>}
-          {presenting ? <>
-            <div className={s.writingPlayRow}>
-              {/* SmartPlay mounts its AI Play / Pause button here, beside how long it plays. */}
-              <div ref={playbackHostRef} className={s.writingPlayHost} />
-              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
-                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
-              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
-            </div>
-          </> : (
-            <div className={s.writingPlayRow}>
-              <button type="button" className={s.primaryBtn + ' ' + s.writingIconLabel} onClick={() => {
-                if (current.presentation) onSmartPlay(current.id, current.presentation);
-              }}><Play aria-hidden="true" /><span>{t('replay.write.aiPlay')}</span></button>
-              {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
-                onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
-              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
-            </div>
-          )}
           {presenting ? (
             <div ref={scriptHostRef} className={s.smartScript} aria-label={t('replay.write.script')} />
           ) : currentDocument && <WritingDocumentView recordingKey={recordingKey} doc={currentDocument} images="thumbnail" onSeek={onSeek} />}
