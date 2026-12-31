@@ -7281,3 +7281,67 @@
 @media (max-width: 640px) {
   .page .writingActionMenu button { min-height: 44px; }
 }
+
+/* Dialogs of a write (2027-01) */
+/* The page follows its own theme, the system's radio did not: an empty choice was a solid black dot. */
+:global(html:not([data-theme='dark'])) .improveTarget input[type='radio'] { color-scheme: light; }
+:global(html[data-theme='dark']) .improveTarget input[type='radio'] { color-scheme: dark; }
+/* Tick boxes are square, not round like a single choice. */
+.writingFields label > input[type=checkbox] { border-radius: 4px; }
+.writingFields label > input[type=checkbox]:not(:checked) { border-color: var(--km-text-muted); }
+:global(html[data-theme='dark']) .writingFields :is(.improveCard, .languageGrid) input[type=checkbox] { color-scheme: dark; }
+/* Every list has the same arrow, clear of the edge. */
+.writingDialog :not(.writingSelect) > select {
+  appearance: none;
+  padding-inline-end: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%238a90a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  text-overflow: ellipsis;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .writingDialog .writingDialogHeader > button { width: 44px; height: 44px; }
+  .writingDialog .replayBtn { min-height: 44px; }
+  .writingDialog .writingActions button,
+  .writingDialog .writingSuggestActions button { min-height: 44px; }
+  .writingDialog .writingSuggestAgain { min-height: 44px; }
+  .writingDialog select,
+  .writingFields .improveCard textarea { font-size: 16px; }
+}
+
+/* The shared document on a phone: the way back to the meeting is a bar of its own above the text,
+   not a floating button that covered the line under the title and the pictures. */
+@media (max-width: 640px) {
+  .docDrawingBar {
+    top: 0;
+    box-sizing: border-box;
+    height: auto;
+    min-height: 52px;
+    margin: 0;
+    padding: 10px 16px 9px;
+    background: var(--km-bg-subtle);
+    border-bottom: 1px solid var(--km-border);
+  }
+
+  .docDrawingBar [data-ink-row] {
+    top: 100%;
+  }
+
+  .docDrawingBar:has([data-ink-row]) {
+    margin-bottom: 46px;
+  }
+
+  .docPlayPage {
+    padding-top: 16px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 800px) {
+  .docDrawingBar {
+    top: 74px;
+  }
+
+  .docPlayPage {
+    padding-top: 122px;
+  }
+}
