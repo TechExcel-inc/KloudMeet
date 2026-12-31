@@ -1172,6 +1172,10 @@ a.dropdownItem:focus-visible {
   color: var(--km-text-muted);
 }
 
+.authForm:empty {
+  display: none;
+}
+
 .authForm {
   flex: 1 1 400px;
   min-width: 0;
@@ -3300,6 +3304,7 @@ a.dropdownItem:focus-visible {
   }
 
   .authCard {
+    min-height: 0;
     border-radius: 24px;
   }
 

@@ -336,6 +336,11 @@ export function ReplayWritingPanel({
       menu.style.maxWidth = Math.max(0, Math.min(rect.right, clientWidth) - left - 8) + 'px';
       menu.style.maxHeight = Math.max(0, bottom - rect.top - 8) + 'px';
     };
+    // Near the bottom of a phone screen only a sliver of the menu fits: bring it into view first.
+    const room = (panel?.getBoundingClientRect().bottom ?? Infinity) - menu.getBoundingClientRect().top - 8;
+    menu.style.maxHeight = Math.max(0, Math.min(room, document.documentElement.clientHeight - 160)) + 'px';
+    menu.style.scrollMarginBottom = '8px';
+    menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     fitMenu();
     const observer = new ResizeObserver(fitMenu);
     observer.observe(menu);
@@ -2041,8 +2046,8 @@ export function ReplayWritingPanel({
               <WritingPortraitPicker recordingKey={recordingKey} key={draft.id} value={draft.portraitRef ?? null}
                 onChange={portraitRef => setDraft({ ...draft, portraitRef })} />}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
-              <label><span><input type="checkbox" checked={!!draft.rebuildTranslation}
-                onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /> {t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
+              <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
+                onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /><span>{t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
             )}
             {draft.mode === 'edit' ? (!draft.section || draft.section === 'languages') && <PlaybackLanguages languages={draft.languages ?? []}
               onChange={languages => setDraft({ ...draft, languages })} /> : draft.mode === 'new' && (

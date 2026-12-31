@@ -1982,6 +1982,22 @@
   accent-color: #a9a4ff;
 }
 
+/* Phones: when a long recording's time leaves too little room, the buttons take a second row
+   rather than running off the screen. */
+@media (max-width: 480px) {
+  .transportRow {
+    flex-wrap: wrap;
+  }
+
+  .transportRight {
+    gap: 1px;
+  }
+
+  .replayControl {
+    width: 32px;
+  }
+}
+
 @media (max-width: 375px) {
   .replayControl {
     width: 30px;
@@ -1989,6 +2005,12 @@
 
   .transportRight {
     gap: 1px;
+  }
+}
+
+@media (max-width: 340px) {
+  .replayControl {
+    width: 26px;
   }
 }
 
@@ -5490,6 +5512,10 @@
 .editionTags { align-items: center; font-size: 12px; color: var(--km-text-muted); }
 .languageGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .writingFields .languageGrid input[type=checkbox] { appearance: auto; }
+/* A tick box beside its words; as a text field it was an empty bar across the dialog. */
+.writingFields .rebuildTranslation { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+.writingFields .rebuildTranslation input { width: 16px; height: 16px; min-height: 0; margin-top: 2px; padding: 0; border: 1.5px solid var(--km-text-muted); border-radius: 4px; }
+.writingFields .rebuildTranslation input:checked { border-color: var(--km-primary); background: var(--km-primary); }
 
 .languageFields { padding: 0; margin: 0; border: 0; min-width: 0; }
 .playbackLanguage {
@@ -5949,16 +5975,16 @@
 .writingToolbar:has(.writingSavedPicker) {
   position: relative;
 }
-.writingToolbar:has(.writingSavedPicker) > .writingActionPicker {
+.writingToolbar:has(.writingSavedPicker):not(:has(> .writingShareBtn)) > .writingActionPicker {
   position: absolute;
   top: 8px;
   inset-inline-end: 12px;
 }
-:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.writingSavedPicker) > .writingActionPicker {
+:global(html:not([data-theme='dark'])) .page .writingToolbar:has(.writingSavedPicker):not(:has(> .writingShareBtn)) > .writingActionPicker {
   top: 12px;
   inset-inline-end: 18px;
 }
-.writingToolbar:has(> .writingActionPicker) .writingSavedPicker {
+.writingToolbar:has(> .writingActionPicker):not(:has(> .writingShareBtn)) .writingSavedPicker {
   margin-inline-end: 56px;
 }
 .writingToolbar:has(.writingSavedPicker) > .writingActionPicker > summary.writingNew {
@@ -6754,6 +6780,12 @@
 @media (max-width: 560px) {
   .presentSwitch { padding: 0 9px; font-size: 12px; }
 }
+/* Phones: just "AI", so the last button (speed, volume, download) stays on the screen. */
+.presentSwitch > span[aria-hidden] { display: none; }
+@media (max-width: 480px) {
+  .presentSwitch > span { display: none; }
+  .presentSwitch > span[aria-hidden] { display: inline; }
+}
 
 /* Lighter controls: an "on" button shows a tinted icon and a short underline, not a grey block,
    so light recordings behind the bar don't turn the buttons into slabs. */
@@ -7247,4 +7279,16 @@
   color: var(--km-on-tonal);
   font-size: 0.92em;
   font-weight: 600;
+}
+
+/* Share and the menu stand side by side at the top right, equally tall. The menu used to be
+   placed on its own there and covered half of Share. */
+.page .writingToolbar:has(> .writingShareBtn) { align-items: flex-start; }
+.page .writingToolbar > .writingShareBtn + .writingActionPicker { align-self: flex-start; }
+.page .writingToolbar:has(.writingSavedPicker) > .writingShareBtn { min-height: 46px; }
+.page .writingToolbar:not(:has(.writingSavedPicker)) > .writingShareBtn { min-height: 40px; }
+.page .writingToolbar:not(:has(.writingSavedPicker)) > .writingShareBtn + .writingActionPicker > summary.writingNew { width: 40px; height: 40px; }
+.page .writingToolbar:not(:has(.writingSavedPicker)) .editionTags { min-height: 40px; margin-top: 0; }
+@media (max-width: 640px) {
+  .page .writingActionMenu button { min-height: 44px; }
 }
