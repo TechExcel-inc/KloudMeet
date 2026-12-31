@@ -55,6 +55,13 @@ describe('talking clips of an avatar', () => {
   });
   const finish = () => { for (const job of running) files.set(job.replace(/^avatar\//, ''), 'video'); running.clear(); };
 
+  it('returns the render stage and original start time on a later poll', async () => {
+    await say('Hello');
+    const progress = { phase: 'generating', startedAt: Date.now() - 12000 };
+    status.mockResolvedValueOnce({ running: true, faces: {}, ...progress });
+    expect((await (await GET(new NextRequest(url))).json()).test).toMatchObject({ state: 'running', ...progress });
+  });
+
   it('pays once for a line: asking again while it runs or after it is ready is free', async () => {
     expect(await (await GET(new NextRequest(url))).json()).toEqual({ available: true, sample: { state: 'none' }, test: { state: 'none' } });
     expect(render).not.toHaveBeenCalled();

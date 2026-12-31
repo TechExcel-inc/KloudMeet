@@ -60,7 +60,7 @@ async function clipOf(accountId: number, ref: string, photo: Photo, line: Avatar
   if (status.interrupted) void renderTalkingWrite(id, write, false, true);
   const url = status.faces[0];
   const state = url ? 'ready' : status.running || status.interrupted ? 'running' : 'failed';
-  return { ...line, state, ...(url ? { url, token: write.sections[0].lip.Key.split('/').pop() } : {}) };
+  return { ...line, state, ...(state === 'running' ? { phase: status.phase, startedAt: status.startedAt } : {}), ...(url ? { url, token: write.sections[0].lip.Key.split('/').pop() } : {}) };
 }
 
 export async function avatarClips(accountId: number, id: string, known?: AvatarDetails): Promise<AvatarClips | null> {

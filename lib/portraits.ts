@@ -33,6 +33,7 @@ export interface Portrait {
   frames?: Frames;
   /** A talking sample was asked for. */
   sampled?: boolean;
+  samples?: Omit<SavedSample, 'url' | 'frame'>[];
 }
 
 /** The only three ways an avatar appears (board 36a). */
@@ -154,6 +155,8 @@ export const avatarLineLimit = 800;
 export const avatarSampleSeconds = 30;
 export type AvatarClipKind = 'sample' | 'test';
 export type AvatarClip = {
+  phase?: import('./lipSync').LipSyncStatus['phase'];
+  startedAt?: number;
   token?: string;
   maxSeconds?: number;
   language?: string;

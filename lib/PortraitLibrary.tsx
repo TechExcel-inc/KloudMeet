@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CompanyPicker } from './CompanyPicker';
-import { AvatarPage, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
+import { AvatarPage, Place, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
 import {
   ArrowLeft,
   Building2,
@@ -17,7 +17,6 @@ import {
   List,
   LoaderCircle,
   Play,
-  Plus,
   Upload,
   UserRound,
   X,
@@ -31,7 +30,7 @@ import {
   portraitLimits as limits,
   portraitTypes,
   portraitMaxSide,
-  portraitPerson,
+  type AvatarClips,
   portraitSizeError,
   portraitUploadQuality,
   shrinkSize,
@@ -46,27 +45,99 @@ function DraftFace({ url }: { url: string }) {
   return <FaceHint use="save" verdict={usePortraitFace(() => localPhotoFaces(url), url)} />;
 }
 
-/** A saved avatar in the library: its picture, and whether it can talk (board 28C). */
-function Tile({ item, disabled, onOpen }: { item: Portrait; disabled: boolean; onOpen: () => void }) {
+function GalleryDialog({ title, close, children }: {
+  title: string; close: () => void; children: React.ReactNode;
+}) {
   const { t } = useI18n();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return <dialog ref={ref} className={s.popup} aria-label={title}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
+    onClick={event => { if (event.target === event.currentTarget) close(); }}>
+    <div className={s.popupInner}>
+      <div className={s.popupTitle}><strong>{title}</strong>
+        <button type="button" onClick={close} aria-label={t('common.close')}><X size={20} /></button>
+      </div>
+      {children}
+    </div>
+  </dialog>;
+}
+
+function SampleViewer({ item, sampleId, clipsUrl, token }: {
+  item: Portrait; sampleId: string; clipsUrl: string; token: string;
+}) {
+  const { t } = useI18n();
+  const [clips, setClips] = useState<AvatarClips | null>();
+  const [playing, setPlaying] = useState(true);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(clipsUrl, { headers: { Authorization: 'Bearer ' + token }, signal: controller.signal, cache: 'no-store' })
+      .then(async response => response.ok ? response.json() : null)
+      .then(data => { if (!controller.signal.aborted) setClips(data); })
+      .catch(() => { if (!controller.signal.aborted) setClips(null); });
+    return () => controller.abort();
+  }, [clipsUrl, token]);
+  if (clips === undefined) return <p role="status">{t('common.loading')}</p>;
+  const saved = clips?.saved?.find(entry => entry.id === sampleId);
+  const sample = sampleId === 'legacy' ? clips?.sample : saved;
+  if (!sample?.url) return <p role="alert">{t('portraits.loadFailed')}</p>;
+  const layout = saved?.layout ?? 'full';
+  return <>
+    <Place use={layout} photo={item.photo ?? item.url} label={saved?.name ?? item.name}
+      frame={saved?.frame ?? item.frames?.full ?? { left: 0, top: 0, width: 1, height: 1 }}
+      clip={sample.url} playing={playing} onPlaying={setPlaying} />
+    <small>{[t('portraits.use.' + layout), sample.voice && t('replay.write.voice.' + sample.voice),
+      sample.language && t('replay.write.language.' + sample.language)].filter(Boolean).join(' · ')}</small>
+  </>;
+}
+
+function Tile({ item, disabled, onOpen, token, clipsUrl, users }: {
+  item: Portrait; disabled: boolean; onOpen: () => void; token: string; clipsUrl: string;
+  users?: string[] | null;
+}) {
+  const { t } = useI18n();
+  const [popup, setPopup] = useState('');
   const verdict = usePortraitFace(() => avatarPhotoFaces(item), item.id + (item.version ?? ''));
-  const note = !verdict ? '' : verdict !== 'ok' ? t('portraits.face.reason.' + verdict)
-    : t(item.sampled ? 'portraits.face.ready' : 'portraits.page.noSample');
-  return (
+  const note = !verdict ? '' : verdict !== 'ok' ? t('portraits.face.reason.' + verdict) : t('portraits.face.ready');
+  const samples = item.samples?.length ? item.samples : item.sampled
+    ? [{ id: 'legacy', name: t('portraits.gallery.play'), layout: 'full' as const }] : [];
+  const active = samples.find(entry => entry.id === popup);
+  return <article className={s.galleryCard}>
     <button type="button" disabled={disabled} className={s.tile} onClick={onOpen} title={item.name}>
       <span className={s.portrait}>
         <img src={item.url} loading="lazy" alt="" />
         <FaceBadge verdict={verdict} />
-        {item.sampled && verdict === 'ok' && <span className={s.talks} aria-hidden="true"><Play size={12} fill="currentColor" /></span>}
       </span>
-      <span className={s.caption}>
-        <strong>{item.name}</strong>
-        {note && <small>{note}</small>}
-      </span>
+      <span className={s.caption}><strong>{item.name}</strong>{note && <small>{note}</small>}</span>
       <ChevronRight className={s.go} size={18} aria-hidden="true" />
     </button>
-  );
+    <div className={s.sampleList}>
+      <strong>{t('portraits.page.saved')} · {samples.length}</strong>
+      {!samples.length && <small>{t('portraits.page.noSample')}</small>}
+      {samples.map(entry => <button key={entry.id} type="button" aria-haspopup="dialog" onClick={() => setPopup(entry.id)}>
+        <Play size={14} fill="currentColor" /><span>{entry.name}</span><small>{t('portraits.use.' + entry.layout)}</small>
+      </button>)}
+    </div>
+    {users !== undefined && <div className={s.usage}>
+      <strong>{t('portraits.gallery.used')}</strong>
+      <small>{users === null ? t('portraits.gallery.unavailable') : users.slice(0, 5).join(', ') || t('portraits.gallery.none')}</small>
+      {users && users.length > 5 && <button type="button" aria-haspopup="dialog" onClick={() => setPopup('members')}>
+        {t('portraits.gallery.all', { count: users.length })}
+      </button>}
+    </div>}
+    {active && <GalleryDialog title={item.name + ' · ' + active.name} close={() => setPopup('')}>
+      <SampleViewer item={item} sampleId={active.id} clipsUrl={clipsUrl} token={token} />
+    </GalleryDialog>}
+    {popup === 'members' && users && <GalleryDialog title={item.name + ' · ' + t('portraits.gallery.used')} close={() => setPopup('')}>
+      <ul className={s.memberList}>{users.map((member, index) => <li key={index}><UserRound size={16} />{member}</li>)}</ul>
+    </GalleryDialog>}
+  </article>;
 }
+
 
 interface Draft {
   sex?: Portrait['sex'];
@@ -193,8 +264,17 @@ export function PortraitLibrary({
   const [replaced, setReplaced] = useState(0);
   const selected: Portrait | Draft | undefined =
     items.find((p) => p.id === selectedKey) ?? drafts.find((d) => d.url === selectedKey);
-  // Whose avatar the next photos are, when they were added from a person's own row.
-  const adding = useRef(person);
+  const [usage, setUsage] = useState<{ account: number; names: Record<string, string[]> | null }>();
+  useEffect(() => {
+    if (!embedded || !selectedId || recordingQuery) return;
+    const controller = new AbortController();
+    fetch(endpoint + '?usage=1&accountId=' + selectedId, {
+      headers: { Authorization: 'Bearer ' + token }, signal: controller.signal, cache: 'no-store',
+    }).then(response => response.ok ? response.json() : null).catch(() => null).then(names => {
+      if (!controller.signal.aborted) setUsage({ account: selectedId, names });
+    });
+    return () => controller.abort();
+  }, [embedded, selectedId, recordingQuery, token, retry]);
   const scrolled = useRef(0);
   function edit(key: string) {
     setMessage('');
@@ -320,8 +400,8 @@ export function PortraitLibrary({
         if (!body.current) return;
         const url = URL.createObjectURL(file);
         urls.current.add(url);
-        const name = file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
-        setDrafts((prev) => [...prev, { file, url, name, person: adding.current, error }]);
+        const name = person || file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
+        setDrafts((prev) => [...prev, { file, url, name, person, error }]);
       }
     } catch {
       setMessage('failed');
@@ -396,9 +476,7 @@ export function PortraitLibrary({
     }
   }
 
-  const people = [...new Set(items.map(portraitPerson))].sort((a, b) => a.localeCompare(b));
-  function choose(who = person) {
-    adding.current = who;
+  function choose() {
     picker.current?.click();
   }
   const choices = companies ?? groups;
@@ -440,8 +518,6 @@ export function PortraitLibrary({
             id={selected.url}
             name={selected.name}
             sex={selected.sex}
-            person={selected.person}
-            people={people}
             url={selected.url}
             photo={selected.url}
             frames={selected.frames}
@@ -457,8 +533,6 @@ export function PortraitLibrary({
             id={selected.id}
             name={selected.name}
             sex={selected.sex}
-            person={selected.person ?? ''}
-            people={people}
             url={selected.url}
             photo={selected.photo ?? selected.url}
             frames={selected.frames}
@@ -469,7 +543,7 @@ export function PortraitLibrary({
             onSave={saveSelected}
             clips={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(selected.id)}
             headers={headers}
-            onSampled={sampled => setItems((prev) => prev.map((p) => (p.id === selected.id ? { ...p, sampled } : p)))}
+            onSampled={(samples, legacy) => setItems((prev) => prev.map((p) => (p.id === selected.id ? { ...p, samples, sampled: legacy || !!samples?.length } : p)))}
             onReplace={(file) => void replacePhoto(selected.id, file)}
             onDelete={() => void deletePortrait(selected.id)}
           />
@@ -501,7 +575,6 @@ export function PortraitLibrary({
               onDrop={(e) => {
                 e.preventDefault();
                 setDragging(false);
-                adding.current = person;
                 void add(Array.from(e.dataTransfer.files));
               }}
             >
@@ -545,11 +618,6 @@ export function PortraitLibrary({
                     {uploading ? t('common.loading') : t('common.save') + ' (' + ready.length + ')'}
                   </button>
                 </div>
-                <datalist id="avatar-people">
-                  {people.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
                 <ul className={s.pending}>
                   {drafts.map((d) => (
                     <li key={d.url} className={s.row}>
@@ -584,19 +652,6 @@ export function PortraitLibrary({
                               onChange={(e) =>
                                 setDrafts(
                                   drafts.map((x) => (x === d ? { ...x, name: e.target.value } : x)),
-                                )
-                              }
-                            />
-                            <input
-                              value={d.person}
-                              disabled={busy}
-                              maxLength={limits.name}
-                              list="avatar-people"
-                              aria-label={t('portraits.page.person')}
-                              placeholder={t('portraits.page.person')}
-                              onChange={(e) =>
-                                setDrafts(
-                                  drafts.map((x) => (x === d ? { ...x, person: e.target.value } : x)),
                                 )
                               }
                             />
@@ -686,26 +741,13 @@ export function PortraitLibrary({
                 </p>
               )
             )}
-            {people.map((person) => {
-              const own = items.filter((p) => portraitPerson(p) === person);
-              return (
-                <section key={person} className={s.owner} aria-label={person}>
-                  <div className={s.ownerHead}>
-                    <h4>{person}</h4>
-                    <small>{t(own.length === 1 ? 'portraits.page.one' : 'portraits.page.many', { count: own.length })}</small>
-                    <button type="button" disabled={busy || items.length + drafts.length >= limits.count} onClick={() => choose(person)}>
-                      <Plus size={16} aria-hidden="true" />
-                      {t('portraits.page.new')}
-                    </button>
-                  </div>
-                  <div className={listView ? s.list : s.grid}>
-                    {own.map((p) => (
-                      <Tile key={p.id} item={p} disabled={busy} onOpen={() => edit(p.id)} />
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
+            <div className={listView ? s.list : s.grid}>
+              {items.map(p => (
+                <Tile key={p.id} item={p} disabled={busy} onOpen={() => edit(p.id)} token={token}
+                  clipsUrl={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(p.id)}
+                  users={usage?.account === selectedId && usage ? usage.names ? usage.names[p.id] ?? [] : null : undefined} />
+              ))}
+            </div>
           </>
         )}
       </div>

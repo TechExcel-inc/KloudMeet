@@ -19,6 +19,7 @@ import {
   writeDetails,
   type AvatarDetails,
 } from '@/lib/portraitStore.server';
+import { avatarUsage } from '@/lib/avatarUsage.server';
 import { deleteAvatarClips } from '@/lib/avatarClips.server';
 import sharp from 'sharp';
 import { storeClient } from '@/lib/objectStore';
@@ -94,6 +95,8 @@ async function handle(request: NextRequest) {
       ...(frames ? { frames, photo: await sign(keys.photo) } : {}),
       ...(details.photo ? { version: details.photo } : {}),
       ...(details.sample || details.saved?.length ? { sampled: true } : {}),
+      ...(details.saved?.length ? { samples: details.saved.map(({ id, name, layout, language, voice }) =>
+        ({ id, name, layout, language, voice })) } : {}),
     };
   }
 
@@ -113,6 +116,10 @@ async function handle(request: NextRequest) {
     const companies = await allowedCompanies(request);
     if (!Array.isArray(companies)) return companies;
     if (request.method === 'GET') {
+      if (params.has('usage')) {
+        if (params.has('recording') || !companies.some(company => company.id === accountId)) return error('forbidden', 403);
+        return NextResponse.json(await avatarUsage(accountId), { headers: { 'Cache-Control': 'private, no-store' } });
+      }
       const face = params.get('face');
       if (face) {
         if (!companies.some(company => company.id === accountId)) return error('forbidden', 403);

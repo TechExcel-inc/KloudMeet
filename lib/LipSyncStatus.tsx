@@ -141,7 +141,7 @@ export function WritingLipSync({ recordingKey, writingId, portraitRef, checked, 
     onChangePhoto={onChangePhoto} onForce={() => void sync.force()} />;
 }
 
-function LipSyncProgress({ status }: { status?: LipSyncStatus }) {
+export function LipSyncProgress({ status }: { status?: Pick<LipSyncStatus, 'running' | 'phase' | 'startedAt'> }) {
   const { t } = useI18n();
   const [firstSeen] = useState(Date.now);
   const [now, setNow] = useState(Date.now);

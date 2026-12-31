@@ -690,3 +690,66 @@
     animation: none;
   }
 }
+
+.panel .grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 245px), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+.galleryCard {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.panel .grid .tile { border: 0; border-radius: 0; }
+.panel .galleryCard .tile:focus-visible { outline-offset: -3px; }
+.galleryCard:focus-within, .galleryCard:hover { border-color: var(--km-primary); }
+.sampleList, .usage {
+  display: grid;
+  align-content: start;
+  padding: 12px;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.sampleList { max-height: 235px; overflow-y: auto; }
+.galleryCard small { color: var(--km-text-muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.panel .sampleList button {
+  justify-content: flex-start;
+  min-width: 0;
+  text-align: start;
+  background: var(--km-bg-subtle);
+  border: 1px solid var(--line);
+  padding: 8px;
+}
+.panel .sampleList button:hover { border-color: var(--km-primary); }
+.sampleList button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sampleList button small { margin-inline-start: auto; flex: none; }
+.sampleList svg { color: var(--km-primary); flex: none; }
+.panel .usage button { color: var(--km-primary); font-weight: 600; justify-self: start; padding: 4px 0; }
+.list .galleryCard + .galleryCard { margin-top: 10px; }
+.list .galleryCard .caption { display: grid; min-width: 0; flex: 1; }
+@container portraits (min-width: 740px) {
+  .list .galleryCard { grid-template-columns: 1fr 1.15fr .85fr; }
+  .list .sampleList, .list .usage { border-top: 0; border-inline-start: 1px solid var(--line); }
+}
+.popup {
+  margin: auto;
+  width: min(700px, 94vw);
+  max-height: 90dvh;
+  padding: 0;
+  color: inherit;
+  background: var(--km-surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: auto;
+}
+.popup::backdrop { background: #020416b8; }
+.popupInner { padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.popupTitle { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 16px; overflow-wrap: anywhere; }
+.memberList { list-style: none; margin: 0; padding: 0; max-height: 60dvh; overflow: auto; }
+.memberList li { padding: 10px; display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
