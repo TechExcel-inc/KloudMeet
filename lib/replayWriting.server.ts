@@ -1,4 +1,5 @@
 import { lipSyncEnabled } from './lipSync';
+import { withoutAvatars, writingAvatars } from './avatarMoments';
 import { pageDirection } from './topicPage';
 import { draftAssistant } from './writingImprovements';
 import { summaryDirection } from './replayScenes';
@@ -105,6 +106,7 @@ export function writingState(row: RecordingWriting): ReplayWriting | null {
       typeof row.content.portraitRef === 'string' ? row.content.portraitRef : undefined,
     portraitOwner: row.content && typeof row.content === 'object' && 'portraitOwner' in row.content &&
       Number.isSafeInteger(row.content.portraitOwner) ? row.content.portraitOwner as number : undefined,
+    ...(writingAvatars(row.content).length ? { avatars: writingAvatars(row.content) } : {}),
     ...(lipSyncEnabled(row.content) ? {} : { lipSyncOff: true }),
     editionOf: row.content && typeof row.content === 'object' && 'editionOf' in row.content &&
       isWritingId(row.content.editionOf) ? row.content.editionOf : undefined,
@@ -164,7 +166,7 @@ export async function loadWritings(recordingId: number, forPlayback = true): Pro
   if (!forPlayback) return writings;
   for (const entry of writings) {
     for (const holder of [entry, entry.repairOriginal, entry.previous]) {
-      if (holder?.presentation) holder.presentation = withoutCorrectionData(holder.presentation);
+      if (holder?.presentation) holder.presentation = withoutAvatars(withoutCorrectionData(holder.presentation));
     }
   }
   const hidden = rows.flatMap(row => row.status === 'LANGUAGE_OFF'
@@ -307,6 +309,7 @@ export async function generateReplayWriting(
     editionOf?: string;
     portraitRef?: string;
     portraitOwner?: number;
+    avatars?: ReplayWriting['avatars'];
     /** The manager turned lip sync off for this write: writing it again keeps it off. */
     lipSyncOff?: boolean;
     disableAfterSuccess?: string[];
@@ -456,8 +459,9 @@ export async function generateReplayWriting(
         .map(term => term.trim().slice(0, 160)).filter(Boolean))].slice(0, 20)
       : translated?.presentation.reviewTerms ?? options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
-    const draftContent = { ...withoutCorrectionData(presentation), title: savedName, reviewTerms, languagePreference,
+    const draftContent = { ...withoutAvatars(withoutCorrectionData(presentation)), title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
+      ...(options.avatars ? { avatars: options.avatars } : {}),
       ...(options.lipSyncOff ? { lipSyncOff: true } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
@@ -508,7 +512,7 @@ export async function generateReplayWriting(
       const title = summaryMeetingTitle([{ type: options.type, name: corrected.name }], stored);
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);
     }
-    if (saved.count && options.portraitRef) await queueLipSync(recording.id, id);
+    if (saved.count && (options.portraitRef || options.avatars?.length)) await queueLipSync(recording.id, id);
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
   } catch (error) {
     console.warn('[ai-write] Generation failed', error instanceof Error ? error.name : 'Unknown');

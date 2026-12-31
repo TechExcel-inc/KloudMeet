@@ -5,7 +5,7 @@ import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
-import { canUseWritingPortrait } from '@/lib/writingPortrait.server';
+import { canUseWritingPortrait, requestedAvatars } from '@/lib/writingPortrait.server';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
@@ -27,6 +27,7 @@ import { followCorrections } from '@/lib/meetingCorrections.server';
 import { queueLipSync, stopLipSync } from '@/lib/lipSync.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
+import { writingAvatars } from '@/lib/avatarMoments';
 import { canManageRecording } from '@/lib/apiAuth';
 import { writingAttendeeRoster, summaryBudget, canExtendDetail, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 import { SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
@@ -320,6 +321,9 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (body.portraitRef != null && !await canUseWritingPortrait(memberId, recording.meetingId, body.portraitRef)) {
         return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
       }
+      const chosen = await requestedAvatars(memberId, recording.meetingId, body.avatars);
+      if (chosen === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
+      const avatars = chosen ?? existing?.avatars ?? source?.avatars;
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       // Board 34 (G3): keep the version a rewrite replaces, so it can be read meanwhile and restored after.
@@ -337,7 +341,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const productContext = maps.length
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { preserveMeetingTitle: !loaded.canManage, productContext, editionOf, portraitRef: portraitRef ?? undefined, portraitOwner, lipSyncOff: regenerating ? existing?.lipSyncOff : undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { preserveMeetingTitle: !loaded.canManage, productContext, editionOf, portraitRef: portraitRef ?? undefined, portraitOwner, avatars, lipSyncOff: regenerating ? existing?.lipSyncOff : undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
         if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
@@ -358,11 +362,14 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   const content = { ...presentation, title } as MeetingPresentation & { sourceId?: string; sourceRevision?: string; originalPrompt?: string };
   delete content.sourceId;
   delete content.sourceRevision;
+  // An improvement that asked whose avatar may appear decides it, also when that is nobody's.
+  const chosen = 'avatars' in presentation;
+  if (!chosen && writing.avatars) Object.assign(content, { avatars: writing.avatars });
   if (writing.prompt) content.originalPrompt = writing.prompt;
   else delete content.originalPrompt;
   return { ...content,
     ...writingDurationMetadata(writing.minutes),
-    ...(writing.portraitRef ? { portraitRef: writing.portraitRef, ...(writing.portraitOwner ? { portraitOwner: writing.portraitOwner } : {}) } : {}),
+    ...(!chosen && writing.portraitRef ? { portraitRef: writing.portraitRef, ...(writing.portraitOwner ? { portraitOwner: writing.portraitOwner } : {}) } : {}),
     ...(writing.lipSyncOff ? { lipSyncOff: true } : {}),
     ...(writing.editionOf ? { editionOf: writing.editionOf } : {}),
     ...(writing.suggestedTopic ? { suggestedTopic: true } : {}),
@@ -472,7 +479,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         if (body.portraitRef != null && !await canUseWritingPortrait(loaded.memberId, recording.meetingId, body.portraitRef)) {
           return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
         }
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true);
+        const avatars = await requestedAvatars(loaded.memberId, recording.meetingId, body.avatars);
+        if (avatars === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true, avatars);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -494,7 +503,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, !edition, requestedLanguage, {type:existing.type});
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          preserveMeetingTitle: !loaded.canManage, editionOf: existing.editionOf, portraitRef: existing.portraitRef, portraitOwner: existing.portraitOwner, lipSyncOff: existing.lipSyncOff, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
+          preserveMeetingTitle: !loaded.canManage, editionOf: existing.editionOf, portraitRef: existing.portraitRef, portraitOwner: existing.portraitOwner, avatars: existing.avatars, lipSyncOff: existing.lipSyncOff, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: edition ? undefined : existing.sourceId,
             sourceRevision: !edition && typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));
@@ -506,7 +515,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         data: { ...details, voice, content: { ...metadata, title: details.name } },
       });
       if (!updated.count) return apiJson({ error: 'AI Write changed. Try again.' }, { status: 409, headers });
-      if (row.voice !== voice && metadata.portraitRef) after(() => queueLipSync(recording.id, id));
+      if (row.voice !== voice && (metadata.portraitRef || writingAvatars(metadata).length)) after(() => queueLipSync(recording.id, id));
       if (row.voice !== voice) {
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);

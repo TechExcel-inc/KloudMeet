@@ -15,7 +15,7 @@ export function notifyAvatarEdit(recording: string, selected: string) {
   window.dispatchEvent(new CustomEvent('narration-edit', { detail: { recording, selected } }));
 }
 
-export function useLipSync(recordingKey: string, writingId: string | undefined, portraitRef?: string) {
+export function useLipSync(recordingKey: string, writingId: string | undefined, portraitRef?: string, prechecked = false) {
   const [status, setStatus] = useState<LipSyncStatus | null>();
   const [unreachable, setUnreachable] = useState(false);
   const timer = useRef(0);
@@ -29,7 +29,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     let live = true;
     void (async () => {
       let face = '';
-      if (portraitRef && await lipSyncAvailable()) {
+      if (portraitRef && !prechecked && await lipSyncAvailable()) {
         const photo = await Promise.race([
           writingPortraitFaces(recordingKey, writingId, portraitRef),
           new Promise<null>(done => window.setTimeout(() => done(null), 20000)),
@@ -39,7 +39,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
       if (live && face) setChecked({ base, portraitRef, url: base + face });
     })();
     return () => { live = false; };
-  }, [base, recordingKey, writingId, portraitRef]);
+  }, [base, recordingKey, writingId, portraitRef, prechecked]);
   const checks = useRef(0);
   const completed = useRef<number | undefined>(undefined);
   const revision = useRef(0);
@@ -113,12 +113,14 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
 }
 
 // Render the same row on the first paint after Save, before any network or face check.
-export function WritingLipSync({ recordingKey, writingId, portraitRef, preparing, enabled, onChangePhoto }: {
+export function WritingLipSync({ recordingKey, writingId, portraitRef, checked, preparing, enabled, onChangePhoto }: {
   recordingKey: string; writingId: string; portraitRef: string; preparing: boolean;
+  /** The photos were checked when they were chosen */
+  checked?: boolean;
   enabled: boolean; onChangePhoto: () => void;
 }) {
   const { t } = useI18n();
-  const sync = useLipSync(recordingKey, preparing ? undefined : writingId, portraitRef);
+  const sync = useLipSync(recordingKey, preparing ? undefined : writingId, portraitRef, checked);
   if (preparing || sync.status === undefined) {
     return <div className={rs.writingPdfStatus}>
       <div className={rs.lipSyncLine} role="status" aria-busy={enabled}>
@@ -170,7 +172,8 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
   onForce?: () => void;
 }) {
   const { t } = useI18n();
-  if (!status.available || !status.total) return null;
+  // Nothing to make, unless it is because no photo can lip sync: that needs its reason and its way out.
+  if (!status.available || (!status.total && !status.blocked)) return null;
   const ready = status.done >= status.total;
   const failed = status.failed[0];
   return <div className={rs.writingPdfStatus}>

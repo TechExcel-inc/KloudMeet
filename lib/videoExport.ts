@@ -38,7 +38,7 @@ export type VideoOptions = {
 
 export const DEFAULT_VIDEO_OPTIONS: VideoOptions = {
   aspect: '16:9', length: 'short', quality: 1080, look: 'business', captions: 'burn',
-  cover: true, recap: true, marks: true, sound: false, end: false, avatar: 'corner',
+  cover: true, recap: true, marks: true, sound: false, end: false, avatar: 'auto',
 };
 
 /** Checks options sent by a browser. Anything missing keeps its default; anything invalid fails. */
@@ -92,7 +92,7 @@ export function renderQuery(options: VideoOptions): URLSearchParams {
   const query = new URLSearchParams({ render: options.aspect, captions: options.captions });
   for (const key of ['cover', 'recap', 'marks'] as const) if (!options[key]) query.set(key, '0');
   if (options.length === 'short') query.set('length', 'short');
-  if (options.avatar !== 'corner') query.set('avatar', options.avatar);
+  if (options.avatar !== 'auto') query.set('avatar', options.avatar);
   return query;
 }
 
@@ -111,7 +111,7 @@ export function readRenderQuery(search: string): RenderOptions | null {
     cover: query.get('cover') !== '0',
     recap: query.get('recap') !== '0',
     marks: query.get('marks') !== '0',
-    avatar: AVATAR_PLACES.find(place => place === query.get('avatar')) ?? 'corner',
+    avatar: AVATAR_PLACES.find(place => place === query.get('avatar')) ?? 'auto',
   };
 }
 

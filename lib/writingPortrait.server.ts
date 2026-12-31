@@ -4,6 +4,7 @@ import sharp from 'sharp';
 import { storeClient } from './objectStore';
 import { teamsFor } from './meetingTeam.server';
 import { prisma } from './db';
+import { readWritingAvatars, type WritingAvatar } from './avatarMoments';
 
 export async function portraitCompanies(memberId: number, meetingId?: number) {
   const rows = await prisma.kloudMeetAccount.findMany({
@@ -24,7 +25,13 @@ export function portraitPrefix(accountId: number) {
 const companyRef = /^c([1-9]\d*)-\d{13}-[a-f0-9-]{36}$/;
 const refPattern = /^\d{13}-[a-f0-9-]{36}$/;
 
-async function portraitKey(prefix: string, ref: string) {
+/** The company an avatar belongs to, read from its reference. */
+export function portraitCompany(ref: string) {
+  const match = companyRef.exec(ref);
+  return match ? Number(match[1]) : null;
+}
+
+export async function portraitKey(prefix: string, ref: string) {
   const Prefix = prefix + ref + '_';
   const result = await storeClient().send(
     new ListObjectsV2Command({
@@ -45,6 +52,18 @@ export async function canUseWritingPortrait(memberId: number, meetingId: number,
   const companies = await portraitCompanies(memberId, meetingId);
   if (!companies.some(company => company.id === accountId)) return false;
   return !!(await portraitKey(portraitPrefix(accountId), ref));
+}
+
+/**
+ * The people a request wants avatars for. Undefined when it does not say, so what is saved stays;
+ * null when one of them may not be used.
+ */
+export async function requestedAvatars(memberId: number, meetingId: number, value: unknown): Promise<WritingAvatar[] | undefined | null> {
+  if (value === undefined) return undefined;
+  const avatars = readWritingAvatars(value);
+  if (!avatars) return null;
+  const allowed = await Promise.all([...new Set(avatars.map(item => item.ref))].map(ref => canUseWritingPortrait(memberId, meetingId, ref)));
+  return allowed.every(Boolean) ? avatars : null;
 }
 
 /** A short-lived address for the portrait a write plays with, for people allowed to watch it.

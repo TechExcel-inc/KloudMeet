@@ -14,9 +14,9 @@ export { TOPIC_LOOKS, isLookChoice, pickLook, type CompanyPlayLook, type LookCho
  */
 export const MOTION_LEVELS = ['standard', 'simple', 'off'] as const;
 export type MotionLevel = (typeof MOTION_LEVELS)[number];
-/** Where a write's chosen portrait appears as its speaker: a corner bubble, a rail beside the
- * topic page, or not at all. Only writes with a portrait show it. */
-export const AVATAR_PLACES = ['corner', 'side', 'off'] as const;
+/** Where avatars appear: where AI placed them, always small, always beside the page, or not at all.
+ * A write with one narrator has nothing for AI to place, so `auto` is its corner bubble. */
+export const AVATAR_PLACES = ['auto', 'corner', 'side', 'off'] as const;
 export type AvatarPlace = (typeof AVATAR_PLACES)[number];
 export interface PlayMotionSettings {
   motion: MotionLevel;
@@ -24,13 +24,15 @@ export interface PlayMotionSettings {
   look: LookChoice;
   shuffle: number;
   avatar: AvatarPlace;
+  /** The person picked where avatars appear; before `auto` existed, `corner` was only the default */
+  ownAvatar: boolean;
   /** The person picked a look themselves (the menu or "Try another"); until then a company's look applies */
   ownLook: boolean;
 }
 
 const KEY = 'km.aiPlay.motion';
 const CHANGED = 'km-ai-play-motion';
-const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0, avatar: 'corner', ownLook: false };
+const DEFAULTS: PlayMotionSettings = { motion: 'standard', sound: false, look: 'auto', shuffle: 0, avatar: 'auto', ownAvatar: false, ownLook: false };
 
 export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
   try {
@@ -40,7 +42,8 @@ export function readPlayMotionSettings(raw: string | null): PlayMotionSettings {
       sound: value?.sound === true,
       look: value?.look === 'auto' || TOPIC_LOOKS.includes(value?.look) ? value.look : DEFAULTS.look,
       shuffle: Number.isSafeInteger(value?.shuffle) && value.shuffle >= 0 ? value.shuffle : 0,
-      avatar: AVATAR_PLACES.includes(value?.avatar) ? value.avatar : DEFAULTS.avatar,
+      avatar: AVATAR_PLACES.includes(value?.avatar) && (value.avatar !== 'corner' || value.ownAvatar === true) ? value.avatar : DEFAULTS.avatar,
+      ownAvatar: value?.ownAvatar === true,
       ownLook: value?.ownLook === true,
     };
   } catch {

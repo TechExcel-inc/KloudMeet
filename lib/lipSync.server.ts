@@ -1,4 +1,6 @@
 import { avatarOpening } from './avatarAppearances';
+import { avatarMoments, writingAvatars, type WritingAvatar } from './avatarMoments';
+import { planAvatars, playImage, signedPlayImage } from './avatarPlay.server';
 import { avatarSource } from './replayScenes.server';
 import { createHash, randomUUID } from 'node:crypto';
 import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -22,7 +24,8 @@ import { portraitVideoRef, writingPortraitUrl } from '@/lib/writingPortrait.serv
  *   GET  https://api.wavespeed.ai/api/v3/predictions/{id}/result → data.status, data.outputs[0], data.error
  * Billed per second of audio (Fast about $0.015/s, 480p $0.03/s, 720p $0.06/s), at most 10 minutes a job.
  * A submit is never retried by itself: each one is billed.
- * Only the opening is made: the first LIP_SYNC_SECONDS of the first narrated section (lib/lipSync.ts).
+ * Only openings are made: the first LIP_SYNC_SECONDS (lib/lipSync.ts) of the first narrated section, or of the
+ * few sections where the avatars of a write's speakers appear (lib/avatarMoments.ts).
  */
 const POLL_MS = Number(process.env.LIPSYNC_POLL_MS) || 3000;
 const JOB_LIMIT_MS = 20 * 60_000;
@@ -137,19 +140,20 @@ async function sectionsOf(recordingId: number, writingId: string) {
   const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: writingId } } });
   const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
   const content = row?.content as { portraitRef?: unknown; portraitOwner?: unknown } | null;
-  if (!row || !presentation || typeof content?.portraitRef !== 'string') return null;
+  const avatars = writingAvatars(content);
+  if (!row || !presentation || (!avatars.length && typeof content?.portraitRef !== 'string')) return null;
   const recording = await avatarSource(recordingId);
   if (!recording) return null;
   const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
   const voice = isWritingVoice(row.voice) ? row.voice : DEFAULT_WRITING_VOICE;
-  const portraitRef = content.portraitRef;
-  const videoRef = await portraitVideoRef(portraitRef);
-  const sections = avatarOpening(presentation.slides).map(index => {
+  const openings = avatars.length ? await speakerOpenings(row.content, presentation.slides, avatars)
+    : await portraitVideoRef(content!.portraitRef as string).then(videoRef => avatarOpening(presentation.slides).map(index => ({ index, videoRef, imageUrl: undefined })));
+  const sections = openings.map(({ index, videoRef, imageUrl }) => {
     const slide = presentation.slides[index];
     const text = speak(slide);
     if (!text.trim()) return null;
     const audio = narrationObject(recordingId, text, presentation.language, voice);
-    return { index, lip: lipObject(recordingId, audio.Key, videoRef), audioUrl: async () => {
+    return { index, lip: lipObject(recordingId, audio.Key, videoRef), ...(imageUrl ? { imageUrl } : {}), audioUrl: async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const clip = await smartPlayNarration(recordingId, text, presentation.language, true, { voice });
         if (typeof clip !== 'string') return clip.url;
@@ -159,14 +163,31 @@ async function sectionsOf(recordingId: number, writingId: string) {
       throw Error('Narration unavailable');
     } };
   }).filter(section => section !== null);
+  const still = avatars.find(item => item.still);
   return {
-    enabled: lipSyncEnabled(row.content), face: readPortraitFace(row.content), blocked: lipSyncBlocked(row.content), sections, language: presentation.language, portraitRef,
-    portraitOwners: [Number.isSafeInteger(content.portraitOwner) ? content.portraitOwner as number : null, (await prisma.meeting.findUnique({
+    enabled: lipSyncEnabled(row.content), sections, language: presentation.language,
+    // Several people: a photo that can't lip sync stays still while the others talk.
+    ...(avatars.length ? { portraitRef: '', face: still?.still ? { verdict: still.still, forced: false } : null, blocked: !!still && !sections.length }
+      : { portraitRef: content!.portraitRef as string, face: readPortraitFace(row.content), blocked: lipSyncBlocked(row.content) }),
+    portraitOwners: [Number.isSafeInteger(content!.portraitOwner) ? content!.portraitOwner as number : null, (await prisma.meeting.findUnique({
       where: { id: recording.meetingId }, select: { createdByMemberId: true } }))?.createdByMemberId],
   };
 }
 
-type Section = { index: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string> };
+/** The sections where a speaker's avatar talks, each with that person's picture. */
+async function speakerOpenings(content: unknown, slides: Parameters<typeof avatarMoments>[1], avatars: readonly WritingAvatar[]) {
+  const images = new Map<string, ReturnType<typeof playImage>>();
+  const found = await Promise.all(avatarMoments(content, slides).map(async ({ index, key }) => {
+    const who = avatars.find(item => item.key === key)!;
+    if (who.still) return null;
+    if (!images.has(who.ref)) images.set(who.ref, playImage(who.ref));
+    const image = await images.get(who.ref);
+    return image ? { index, videoRef: who.ref + ':' + image.version, imageUrl: () => signedPlayImage(image) } : null;
+  }));
+  return found.filter(item => item !== null);
+}
+
+type Section = { index: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string>; imageUrl?: () => Promise<string | null> };
 export type TalkingWrite = {
   enabled: boolean;
   blocked?: boolean;
@@ -361,7 +382,7 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
     await Promise.all(write.sections.map(async section => {
       if (stop.signal.aborted || failed.has(section.lip.Key)) return;
       try {
-        await renderSection(section, write.imageUrl, stop.signal, resumeOnly, retry);
+        await renderSection(section, section.imageUrl ?? write.imageUrl, stop.signal, resumeOnly, retry);
       } catch (error) {
         if (!stop.signal.aborted) {
           failed.add(section.lip.Key);
@@ -381,8 +402,9 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
 }
 
 export async function queueLipSync(recordingId: number, writingId: string, retry = false, resumeOnly = false) {
-  if (!lipSyncConfigured()) return;
   try {
+    if (!resumeOnly) await planAvatars(recordingId, writingId);
+    if (!lipSyncConfigured()) return;
     const write = await sectionsOf(recordingId, writingId);
     if (!write) return resumeOnly ? undefined : stopLipSync(recordingId, writingId);
     await renderTalkingWrite(recordingId + '/' + writingId, {
@@ -459,6 +481,18 @@ export async function savePortraitFace(recordingId: number, writingId: string, v
     const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: writingId } } });
     const content = row?.content;
     if (!content || typeof content !== 'object' || Array.isArray(content)) return false;
+    const avatars = writingAvatars(content);
+    if (avatars.length) {
+      // Each speaker's photo was checked when it was chosen. Making it anyway lets all of them talk.
+      if (!forced || avatars.every(item => !item.still)) return true;
+      const talking = avatars.map(({ still: _still, ...item }) => item);
+      const changed = await prisma.recordingWriting.updateMany({
+        where: { recordingId, id: writingId, content: { equals: content as Prisma.InputJsonObject } },
+        data: { content: { ...content, avatars: talking } as Prisma.InputJsonObject },
+      });
+      if (changed.count) return true;
+      continue;
+    }
     const portraitRef = (content as { portraitRef?: unknown }).portraitRef;
     if (typeof portraitRef !== 'string') return false;
     const stored = readPortraitFace(content);

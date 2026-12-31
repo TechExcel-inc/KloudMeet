@@ -6946,7 +6946,7 @@
   text-overflow: ellipsis;
 }
 .smartVisual[data-speaker][data-recap] > .centerPlay { top: 24%; }
-.smartVisual[data-speaker] { --topic-head-offset: 29px; }
+.smartVisual[data-speaker] { --topic-head-offset: 29px; --avatar-top: max(10.5%, 34px); }
 
 /* Board 14: each screenshot comes in with the look's next transition (lib/playMotionSettings.ts). */
 .smartShot[data-transition='push'] { animation: shot-push 560ms cubic-bezier(0.7, 0, 0.3, 1) both; }

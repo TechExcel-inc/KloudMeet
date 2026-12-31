@@ -2,11 +2,15 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { avatarPollDelay, lipDrift, type LipSyncStatus } from '@/lib/lipSync';
+import type { AvatarMoment, PlayAvatar } from '@/lib/avatarMoments';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
-type AvatarMedia = { signedAt: number; appearances?: number[]; key: string; url: string; faces: Record<number, string>; enabled: boolean };
+type AvatarMedia = { signedAt: number; appearances?: number[]; key: string; url: string; faces: Record<number, string>; enabled: boolean;
+  /** Several speakers (board 36b): when each appears, and their pictures by avatar */
+  moments?: PlayMoment[]; pictures?: Record<string, PlayAvatar> };
+export type PlayMoment = Omit<AvatarMoment, 'key'> & { ref: string };
 
 export function useWritingPortrait(recordingKey: string, writingId: string, wanted: boolean) {
   const [found, setFound] = useState<AvatarMedia>();
@@ -38,7 +42,7 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
           return;
         }
         if (res.status === 202) return schedule(null);
-        const data: LipSyncStatus & { url?: string } = await res.json();
+        const data: LipSyncStatus & { url?: string; moments?: PlayMoment[]; pictures?: Record<string, PlayAvatar> } = await res.json();
         if (controller.signal.aborted || revision !== request) return;
         if (data.url) {
           const url = data.url;
@@ -51,8 +55,10 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
             const faces: Record<number, string> = {};
             for (const [i, src] of Object.entries(data.faces ?? {})) faces[+i] = stable(same?.faces[+i], src);
             const unchanged = same && Object.keys(same.faces).every(i => faces[+i] === same.faces[+i]);
+            const pictures = data.pictures && Object.fromEntries(Object.entries(data.pictures).map(([ref, item]) =>
+              [ref, { ...item, url: stable(same?.pictures?.[ref]?.url, item.url) }]));
             return {
-              key, signedAt: same?.signedAt ?? now, appearances: data.appearances,
+              key, moments: data.moments, pictures, signedAt: same?.signedAt ?? now, appearances: data.appearances,
               url: unchanged ? stable(same.url, url) : url, faces, enabled: data.enabled !== false,
             };
           });
@@ -81,20 +87,8 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
   return { avatar: wanted && found?.key === key ? found : undefined, refreshAvatar: () => refreshNow.current() };
 }
 
-/** The write's chosen portrait as AI Play's narrator (board 23). It moves only while the narration
- * speaks; on the cover it stands large beside the title; beside a topic page it sits in a rail. */
-export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFace, audio }: {
-  url: string;
-  hidden?: boolean;
-  place: 'corner' | 'side';
-  cover: boolean;
-  speaking: boolean;
-  /** Board 28: the narrator's talking video for this section, kept in step with `audio` */
-  face?: string;
-  nextFace?: string;
-  audio?: RefObject<HTMLAudioElement | null>;
-}) {
-  const { t } = useI18n();
+/** Keeps a talking video in step with the narration it was made from. */
+export function useTalkingVideo(face: string | undefined, nextFace: string | undefined, audio: RefObject<HTMLAudioElement | null> | undefined) {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState<Set<string>>(new Set());
   const [broken, setBroken] = useState<string | null>(null);
@@ -135,21 +129,43 @@ export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFa
       events.forEach(name => media?.removeEventListener(name, follow));
     };
   }, [talking, face, audio]);
+  const clips = [...new Set([face, nextFace])].filter((src): src is string => !!src && src !== broken);
+  return {
+    clips,
+    /** Shows a clip only while it is loaded and still talking; the photo is under it. */
+    clip: (src: string) => ({
+      ref: src === face ? video : undefined, src, muted: true, playsInline: true, preload: 'auto' as const,
+      style: { opacity: src === face && ready.has(src) && over !== src ? 1 : 0 },
+      onLoadedData: () => setReady(previous => new Set([face, nextFace].filter(
+        (value): value is string => !!value && (value === src || previous.has(value))
+      ))),
+      onError: () => setBroken(src),
+    }),
+  };
+}
+
+/** The write's chosen portrait as AI Play's narrator (board 23). It moves only while the narration
+ * speaks; on the cover it stands large beside the title; beside a topic page it sits in a rail. */
+export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFace, audio }: {
+  url: string;
+  hidden?: boolean;
+  place: 'corner' | 'side';
+  cover: boolean;
+  speaking: boolean;
+  /** Board 28: the narrator's talking video for this section, kept in step with `audio` */
+  face?: string;
+  nextFace?: string;
+  audio?: RefObject<HTMLAudioElement | null>;
+}) {
+  const { t } = useI18n();
+  const { clips, clip } = useTalkingVideo(face, nextFace, audio);
   return <>
     {!hidden && place === 'side' && !cover && <div className={s.avatarRail} aria-hidden="true" />}
     <div className={s.replayAvatar} style={hidden ? { display: 'none' } : undefined} data-place={place} data-cover={cover || undefined} data-speaking={speaking || undefined}>
       <span className={s.avatarFace}>
         <span className={s.avatarRing} aria-hidden="true" />
         <img src={url} alt={t('replay.avatar.portrait')} draggable={false} />
-        {[...new Set([face, nextFace])].map(src => src && src !== broken && (
-          <video key={src} ref={src === face ? video : undefined} className={s.avatarTalk}
-            src={src} muted playsInline preload="auto" aria-hidden="true" poster={url}
-            style={{ opacity: src === face && ready.has(src) && over !== src ? 1 : 0 }}
-            onLoadedData={() => setReady(previous => new Set([face, nextFace].filter(
-              (value): value is string => !!value && (value === src || previous.has(value))
-            )))}
-            onError={() => setBroken(src)} />
-        ))}
+        {clips.map(src => <video key={src} className={s.avatarTalk} aria-hidden="true" poster={url} {...clip(src)} />)}
       </span>
       <span className={s.avatarPlate}>
         <span className={s.avatarBars} aria-hidden="true"><i /><i /><i /></span>

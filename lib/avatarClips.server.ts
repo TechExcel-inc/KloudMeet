@@ -4,7 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { lipSyncConfigured, lipSyncModel, renderTalkingWrite, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
 import { storeClient } from '@/lib/objectStore';
 import type { AvatarClip, AvatarClipKind, AvatarClips } from '@/lib/portraits';
-import { avatarKeys, avatarPhoto, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
+import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
 import { synthesize } from '@/lib/smartPlayNarration.server';
 
@@ -18,7 +18,6 @@ const Bucket = process.env.S3_BUCKET;
 /** New paid clips a company can make in a day (UTC). */
 export const dailyClips = Math.max(0, Math.floor(Number(process.env.AVATAR_CLIPS_PER_DAY ?? 20)) || 0);
 
-const clipPrefix = (accountId: number, ref: string) => `portraits/clips/${accountId}/${ref}/`;
 const dayPrefix = (accountId: number) => `portraits/clips/${accountId}/made/${new Date().toISOString().slice(0, 10)}/`;
 
 type Photo = NonNullable<Awaited<ReturnType<typeof avatarPhoto>>>;

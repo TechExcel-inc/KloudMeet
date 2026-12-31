@@ -6,6 +6,8 @@ import { isWritingId } from '@/lib/replayWriting';
 import { writingState } from '@/lib/replayWriting.server';
 import { writingPortraitFaceImage, writingPortraitUrl } from '@/lib/writingPortrait.server';
 import { faceImageResponse } from '@/lib/portraitFaceImage.server';
+import { avatarMoments } from '@/lib/avatarMoments';
+import { playAvatars } from '@/lib/avatarPlay.server';
 import { lipSyncStatus, resumeLipSync } from '@/lib/lipSync.server';
 
 type Params = { params: Promise<{ id: string }> };
@@ -23,6 +25,27 @@ export async function GET(req: NextRequest, { params }: Params) {
     if (!isWritingId(id)) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
     const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id } } });
     const writing = row && writingState(row);
+    if (row && writing?.avatars?.length && writing.presentation) {
+      // Several speakers: when each appears, where, and the picture framed for it. Names stay out of it.
+      try {
+        const { avatars, presentation } = writing;
+        const planned = avatarMoments(row.content, presentation.slides);
+        const [pictures, status] = await Promise.all([
+          playAvatars(planned, avatars), lipSyncStatus(recording.id, id, true).catch(() => null)]);
+        const moments = planned.flatMap(({ key, ...moment }) => {
+          const ref = avatars.find(item => item.key === key)?.ref;
+          return ref && pictures[ref] ? [{ ...moment, ref }] : [];
+        });
+        if (!moments.length) return apiJson({ error: 'No portrait' }, { status: 404, headers });
+        if (status?.interrupted) {
+          after(() => resumeLipSync(recording.id, id));
+          status.running = true;
+        }
+        return apiJson({ url: pictures[moments[0].ref].url, moments, pictures, ...status }, { headers });
+      } catch {
+        return apiJson({ error: 'Portrait unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+      }
+    }
     if (!writing?.portraitRef) return apiJson({ error: 'No portrait' }, { status: 404, headers });
     try {
       const meeting = writing.portraitOwner ? null

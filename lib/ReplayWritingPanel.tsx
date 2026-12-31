@@ -2,7 +2,8 @@
 
 import { sentenceCase } from './replayTypography';
 
-import { WritingPortraitPicker } from './WritingPortraitPicker';
+import type { TalkShare } from './talkShare';
+import { WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
 
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
@@ -114,6 +115,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   id: string;
   voice: WritingVoice;
   portraitRef?: string | null;
+  avatars: AvatarChoice['avatars'];
   language: WritingLanguage;
   languages?: string[];
   rebuildTranslation?: boolean;
@@ -134,12 +136,18 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   choices?: number[];
 };
 
+const NOBODY: readonly TalkShare[] = [];
 const OUTDATED_HIDDEN_KEY = 'kloudmeet.outdatedSummaryHidden';
 const IN_PLACE_KEY = 'kloudmeet.fixInPlace';
 const SECTION_TITLES = { name: 'replay.write.editTitle', voice: 'replay.write.menuVoice', languages: 'replay.write.menuLanguages' } as const;
 
+/** Identifies the avatars a write plays with, so its lip sync status follows a change. */
+function avatarsRef(item?: Pick<ReplayWriting, 'avatars'> & { portraitRef?: string | null }) {
+  return item?.avatars?.length ? 'speakers ' + item.avatars.map(({ key, ref }) => key + '=' + ref).join(' ') : item?.portraitRef ?? undefined;
+}
+
 export function ReplayWritingPanel({
-  transcript, transcriptEnabled, transcriptRunning, onOpenTranscript, onGenerateTranscript,
+  transcript, speakers = NOBODY, transcriptEnabled, transcriptRunning, onOpenTranscript, onGenerateTranscript,
   recordingKey, recordingShareKey, sharedWritingId, canManage, canEditWriting = canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, shots, onSeek, onMeetingTitle,
   onCorrectedNames, onPausePlayback, onPlayFrom,
 }: {
@@ -151,6 +159,8 @@ export function ReplayWritingPanel({
   signedIn: boolean;
   onSignIn: () => void;
   hasTranscript: boolean;
+  /** Who spoke, and how much of the meeting */
+  speakers?: readonly TalkShare[];
   transcript?: React.ReactNode;
   transcriptEnabled: boolean;
   transcriptRunning: boolean;
@@ -445,7 +455,7 @@ export function ReplayWritingPanel({
   // New writes may omit portraitRef until the presentation is ready.
   const [savedAvatar, setSavedAvatar] = useState<{ id: string; ref: string; revision: number }>();
   const avatarRef = current?.status === 'GENERATING' && savedAvatar?.id === current.id
-    ? savedAvatar.ref : current?.portraitRef;
+    ? savedAvatar.ref : avatarsRef(current);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -807,7 +817,8 @@ export function ReplayWritingPanel({
         ? combinePrompts(checks,prompts)
         : brief?.description ?? '',
       minutes: brief && choices.includes(brief.minutes) ? brief.minutes : 'auto',
-      portraitRef: item?.portraitRef ?? null,
+      portraitRef: item?.avatars?.length ? null : item?.portraitRef ?? null,
+      avatars: item?.avatars ?? [],
       voice: item?.voice ?? DEFAULT_WRITING_VOICE,
       language: item?.language ?? DEFAULT_WRITING_LANGUAGE,
       languages: mode === 'edit' ? groups.editions.map(editionLanguage) : undefined,
@@ -1003,18 +1014,19 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying || restoring ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
-              voice: entry.voice, portraitRef: entry.portraitRef, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
+              voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
               combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
       });
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
       if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
-      setSavedAvatar(previous => !deleting && entry.portraitRef
-        ? { id: selectedId ?? entry.id, ref: entry.portraitRef, revision: (previous?.revision ?? 0) + 1 }
+      const shownRef = avatarsRef(entry);
+      setSavedAvatar(previous => !deleting && shownRef
+        ? { id: selectedId ?? entry.id, ref: shownRef, revision: (previous?.revision ?? 0) + 1 }
         : undefined);
-      if (entry.portraitRef || writings.find(w => w.id === entry.id)?.portraitRef) {
+      if (shownRef || avatarsRef(writings.find(w => w.id === entry.id))) {
         notifyAvatarEdit(recordingKey, deleting ? entry.id : selectedId ?? entry.id);
       }
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
@@ -1696,7 +1708,7 @@ export function ReplayWritingPanel({
               <details className={s.playSettings}>
                 <summary><Settings2 aria-hidden="true" /><span>{t('replay.write.menuPlaySettings')}
                   <small>{t('replay.write.menuPlaySettingsHint')}</small></span><ChevronDown aria-hidden="true" /></summary>
-                <PlayMotionMenu avatar={!!current?.portraitRef} company={companyLook} />
+                <PlayMotionMenu avatar={!!avatarsRef(current)} company={companyLook} />
               </details>
             </>}
             {!canManage && !signedIn && <><hr /><button type="button" className={s.writingSignIn}
@@ -1776,13 +1788,13 @@ export function ReplayWritingPanel({
       </dialog>}
       {canEditWriting && current && avatarRef && (current.presentation || current.status === 'GENERATING') &&
         <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
-          recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef}
+          recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef} checked={avatarRef.includes(' ')}
           preparing={current.status === 'GENERATING'} enabled={!current.lipSyncOff}
           onChangePhoto={() => openSection(current, 'voice')} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
-      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!current.portraitRef} company={companyLook}
+      {current?.presentation && videoDialog && canManage && <VideoExportDialog presentation={current.presentation} writingId={current.id} writingType={current.type} avatar={!!avatarsRef(current)} company={companyLook}
         initial={video.lastOptions ?? video.status?.video?.options ?? video.status?.job?.options} failed={video.requestFailed}
         onStart={video.start} onClose={() => setVideoDialog(false)} />}
       {current && pdfExport?.writingId === current.id && <div className={s.writingPdfStatus}>
@@ -2041,9 +2053,9 @@ export function ReplayWritingPanel({
               {/* Board 34: Regenerate asks only for length and extra direction; voice, avatar and language stay as they are. */}
               {draft.mode === 'regenerate' && <p className={s.muted}>{t('replay.write.regenerateReplaces')}</p>}
             </>}
-            {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate') &&
-              <WritingPortraitPicker recordingKey={recordingKey} key={draft.id} value={draft.portraitRef ?? null}
-                onChange={portraitRef => setDraft({ ...draft, portraitRef })} />}
+            {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate' || (draft.mode === 'improve' && !isSpec(draft))) &&
+              <WritingAvatarPicker recordingKey={recordingKey} key={draft.id} speakers={speakers}
+                value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={choice => setDraft(old => old && { ...old, ...choice })} />}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
                 onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /><span>{t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>

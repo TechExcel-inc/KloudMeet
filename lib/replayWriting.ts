@@ -546,6 +546,8 @@ export interface ReplayWriting extends WritingBrief {
   portraitRef?: string;
   /** Legacy personal library owner for `portraitRef`. */
   portraitOwner?: number;
+  /** The speakers whose avatars may appear, one avatar each (lib/avatarMoments.ts). Replaces `portraitRef`. */
+  avatars?: import('./avatarMoments').WritingAvatar[];
   /** Lip sync turned off for this write (lib/lipSync.ts). */
   lipSyncOff?: boolean;
   type?: WritingType;
