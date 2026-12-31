@@ -3,7 +3,8 @@ import { DeleteObjectCommand, GetObjectCommand, ListObjectsV2Command, PutObjectC
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { lipSyncConfigured, lipSyncModel, renderTalkingWrite, talkingStatus, type TalkingWrite } from '@/lib/lipSync.server';
 import { storeClient } from '@/lib/objectStore';
-import { avatarVoices, portraitUses, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
+import { trimWav } from '@/lib/lipSync';
+import { avatarSampleSeconds, avatarVoices, portraitUses, sampleLimit, sampleNameLimit, type AvatarClip, type AvatarClipKind, type AvatarClips, type PortraitUse } from '@/lib/portraits';
 import { avatarKeys, avatarPhoto, clipPrefix, readDetails, stored, writeDetails, type AvatarDetails, type AvatarLine } from '@/lib/portraitStore.server';
 import { isWritingVoice } from '@/lib/replayWriting';
 import { meetingLanguage } from '@/lib/meetingPresentation';
@@ -11,8 +12,8 @@ import { synthesize } from '@/lib/smartPlayNarration.server';
 
 /*
  * Short talking clips of one avatar (board 36a): a sample line, and any line someone types. They use
- * the same paid service, queue and job receipts as AI Play's talking opening, and the same ten-second
- * cap. A clip shows the whole photo, so one clip plays in all three framings and is billed once.
+ * the same paid service, queue and job receipts as AI Play's talking opening, with a separate
+ * duration limit. A clip shows the whole photo, so one clip plays in all three framings and is billed once.
  */
 const Bucket = process.env.S3_BUCKET;
 
@@ -29,7 +30,7 @@ function spokenLanguage(line: AvatarLine) {
 
 function talking(accountId: number, ref: string, photo: Photo, line: AvatarLine): { id: string; write: TalkingWrite; Key: string } {
   if (!Bucket) throw new Error('Storage is not configured');
-  const hash = createHash('sha256').update(JSON.stringify([lipSyncModel(), photo.version, line.voice, line.text, ...(line.language ? [line.language] : [])])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify([lipSyncModel(), photo.version, line.voice, line.text, ...(line.language ? [line.language] : []), ...(line.maxSeconds ? [line.maxSeconds] : [])])).digest('hex');
   const lip = { Bucket, Key: clipPrefix(accountId, ref) + hash + '.mp4' };
   const sign = (Key: string) => getSignedUrl(storeClient(), new GetObjectCommand({ Bucket, Key }), { expiresIn: 3600 });
   return {
@@ -38,10 +39,12 @@ function talking(accountId: number, ref: string, photo: Photo, line: AvatarLine)
     write: {
       enabled: true,
       imageUrl: () => sign(photo.Key),
-      sections: [{ index: 0, lip, audioUrl: async () => {
+      sections: [{ index: 0, lip, whole: true, audioUrl: async () => {
         if (!isWritingVoice(line.voice)) throw new Error('Unknown voice');
         const voice = lip.Key.replace(/\.mp4$/, '-voice.wav');
-        const Body = await synthesize(line.text, line.language ?? 'the language the text is written in', line.voice);
+        const audio = await synthesize(line.text, line.language ?? 'the language the text is written in', line.voice);
+        const Body = trimWav(new Uint8Array(audio), line.maxSeconds ?? 10);
+        if (!Body) throw new Error('Invalid sample audio');
         await storeClient().send(new PutObjectCommand({ Bucket, Key: voice, Body, ContentType: 'audio/wav' }));
         return sign(voice);
       } }],
@@ -89,6 +92,8 @@ export async function makeAvatarClip(accountId: number, id: string, kind: Avatar
   const photo = await avatarPhoto(accountId, id, details);
   if (!photo) return 'missing';
   if (!details.sex || !avatarVoices[details.sex].includes(line.voice)) return 'voice';
+  // Persist the limit so existing ten-second jobs keep their original object keys.
+  line = { ...line, maxSeconds: avatarSampleSeconds };
   const clip = talking(accountId, keys.ref, photo, line);
   const running = (await talkingStatus(clip.id, clip.write)).running;
   if (!running && !await stored(clip.Key)) {

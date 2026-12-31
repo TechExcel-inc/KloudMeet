@@ -9,12 +9,12 @@ import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
 import { useLipSyncAvailable, type PhotoFaces } from './portraitFace.client';
 import {
-  autoFrames, avatarLineLimit, frameRect, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
+  autoFrames, avatarLineLimit, avatarSampleSeconds, frameRect, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
   type AvatarSex, type AvatarClips, type Frame, type Frames, type PortraitUse,
 } from './portraits';
 import s from '../styles/AvatarPage.module.css';
 
-const CLIP_SECONDS = 10;
+
 
 /** Frames a photo by the face in it. A saved avatar without frames keeps the picture it already shows. */
 export function framePhoto(photo: PhotoFaces | null, width: number, height: number, keepShown = false): Frames {
@@ -248,7 +248,7 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
           <span>{t('portraits.page.photo')} <b>{size.width} × {size.height} px</b></span>
           <button type="button" onClick={() => setEditing(true)} disabled={busy}>{t('portraits.page.sex')} <b>{t('portraits.page.' + (sex || 'unset'))}</b></button>
         </div>
-        <Talk layout={use} sex={sex} pending={busy || dirty || !saved} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} blocked={!!verdict && verdict !== 'ok'} photo={photo} frames={frames} person={owner || title} onSampled={onSampled}>
+        <Talk layout={use} sex={sex} busy={busy} pending={dirty || !saved} voiceChanged={sex !== initialSex} saveAvatar={save} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} blocked={!!verdict && verdict !== 'ok'} photo={photo} frames={frames} person={owner || title} onSampled={onSampled}>
           {samples => <>
             <h3>{t('portraits.page.where')}</h3>
             <p className={s.hint}>{t('portraits.page.whereHint')}</p>
@@ -283,8 +283,9 @@ export function AvatarPage({ id, name, person, people, url, photo: address, fram
   );
 }
 
-function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames, person, onSampled, children }: {
-  clipsUrl?: string; headers?: Record<string, string>; blocked: boolean; pending: boolean;
+function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAvatar, sex, layout, photo, frames, person, onSampled, children }: {
+  clipsUrl?: string; headers?: Record<string, string>; blocked: boolean; pending: boolean; busy: boolean;
+  voiceChanged: boolean; saveAvatar: () => Promise<boolean>;
   sex?: AvatarSex; layout: PortraitUse; photo: string; frames: Frames; person: string;
   onSampled?: (hasSamples: boolean) => void;
   children: (samples: React.ReactNode) => React.ReactNode;
@@ -340,11 +341,15 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
   }, [clipsUrl, running, asking, retry]);
 
   async function submit(action: 'generate' | 'save' | 'remove', data: object) {
-    if (!clipsUrl || asking) return;
+    if (!clipsUrl || asking || busy) return;
     setAsking(action);
     setProblem('');
     setPlaying('');
     try {
+      // The video uses the original photo. Only saving a bookmark needs the current crop persisted.
+      if ((action === 'generate' && voiceChanged) || (action === 'save' && pending)) {
+        if (!await saveAvatar()) { setProblem('failed'); return; }
+      }
       const res = await fetch(clipsUrl, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, layout, ...data }),
@@ -377,6 +382,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
   const languageLabel = (code?: string) => code ? t('replay.write.language.' + code) : t('portraits.page.unknown');
   const spoken = latest.language && latest.language !== 'auto' ? latest.language : (latest.text && meetingLanguage([{ content: latest.text, speakerName: '', offsetSeconds: null }]));
   const seconds = spokenSeconds(text);
+  const reusable = matches && ready && (latest.maxSeconds === avatarSampleSeconds || seconds <= 10);
   const full = samples.length >= sampleLimit;
   return <>
     {children(<div className={s.library}>
@@ -388,7 +394,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
           {playing === entry.id ? <Pause size={15} /> : <Play size={15} />}
           <span className={s.sampleInfo}><b>{entry.name}</b><small>{t('replay.write.voice.' + entry.voice)} · {languageLabel(entry.language)}</small></span>
         </button>
-        <button type="button" disabled={!!asking || pending} aria-label={t('portraits.page.remove', { name: entry.name })}
+        <button type="button" disabled={!!asking || busy} aria-label={t('portraits.page.remove', { name: entry.name })}
           onClick={() => { if (window.confirm(t('portraits.page.remove', { name: entry.name }))) void submit('remove', { sampleId: entry.id }); }}>
           <Trash2 size={15} />
         </button>
@@ -399,7 +405,7 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
     <div className={s.card}>
       <div className={s.say}>
         <h3><label htmlFor="avatar-say">{t('portraits.page.try')}</label></h3>
-        <p className={s.hint}>{t(!sex ? 'portraits.page.choose' : pending ? 'portraits.page.saveFirst' : 'portraits.page.tryHint')}</p>
+        <p className={s.hint}>{t(!sex ? 'portraits.page.choose' : blocked ? 'portraits.page.checkFace' : pending ? 'portraits.page.saveFirst' : 'portraits.page.tryHint')}</p>
         <textarea id="avatar-say" rows={3} maxLength={avatarLineLimit} value={text}
           placeholder={t('portraits.page.sampleLine', { name: person })} onChange={e => { setPlaying(''); setText(e.target.value); }} />
         <div className={s.sayRow}>
@@ -417,9 +423,11 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
           </label>
         </div>
         <div className={s.sayRow}>
-          {seconds > 0 && <small data-bad={seconds > CLIP_SECONDS}>{t(seconds > CLIP_SECONDS ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: CLIP_SECONDS })}</small>}
-          <button type="button" className={s.primary} disabled={!voice || blocked || pending || !text.trim() || making || !!asking || (matches && !!latest.url)}
-            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice, language })}>{t('portraits.page.generate')}</button>
+          {seconds > 0 && <small data-bad={seconds > avatarSampleSeconds}>{t(seconds > avatarSampleSeconds ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: avatarSampleSeconds })}</small>}
+          {reusable ? <button type="button" className={s.primary} onClick={() => setPlaying(playing === 'preview' ? '' : 'preview')}>
+            {t(playing === 'preview' ? 'portraits.page.pause' : 'portraits.page.play', { place: label })}
+          </button> : <button type="button" className={s.primary} disabled={!voice || blocked || busy || !text.trim() || making || !!asking}
+            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice, language })}>{t(voiceChanged ? 'portraits.page.saveGenerate' : 'portraits.page.generate')}</button>}
         </div>
         {notice && <p role="status">{notice}</p>}
         {problem && <p role="alert" className={s.error}>{t('portraits.page.' + problem)}</p>}
@@ -435,8 +443,8 @@ function Talk({ clipsUrl, headers, blocked, pending, sex, layout, photo, frames,
           <div className={s.bookmark}>
             <input maxLength={sampleNameLimit} value={name} onChange={e => setName(e.target.value)}
               aria-label={t('portraits.page.sampleName')} placeholder={t('portraits.page.sampleName')} />
-            <button type="button" className={s.primary} disabled={pending || !!asking || !name.trim()}
-              onClick={() => void submit('save', { name: name.trim(), token: latest.token })}>{t('portraits.page.saveSample')}</button>
+            <button type="button" className={s.primary} disabled={busy || !!asking || !name.trim()}
+              onClick={() => void submit('save', { name: name.trim(), token: latest.token })}>{t(pending ? 'portraits.page.saveBoth' : 'portraits.page.saveSample')}</button>
           </div>)}
       </div>
     </div>

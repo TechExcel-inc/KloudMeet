@@ -27,6 +27,8 @@ vi.mock('@/lib/portraitAccess.server', () => ({
   allowedCompanies: allowed, error: (code: string, code2 = 400) => Response.json({ error: code }, { status: code2 }),
 }));
 import { GET, POST } from '@/app/api/account/company/avatars/clips/route';
+import { synthesize } from '@/lib/smartPlayNarration.server';
+import { pcmToWav } from '@/lib/wav';
 import { autoFrames } from '@/lib/portraits';
 import { dailyClips } from '@/lib/avatarClips.server';
 
@@ -56,7 +58,7 @@ describe('talking clips of an avatar', () => {
   it('pays once for a line: asking again while it runs or after it is ready is free', async () => {
     expect(await (await GET(new NextRequest(url))).json()).toEqual({ available: true, sample: { state: 'none' }, test: { state: 'none' } });
     expect(render).not.toHaveBeenCalled();
-    expect((await (await say('Hello')).json()).test).toEqual({ state: 'running', text: 'Hello', voice: 'marin' });
+    expect((await (await say('Hello')).json()).test).toEqual({ state: 'running', text: 'Hello', voice: 'marin', maxSeconds: 30 });
     await say('Hello');
     finish();
     expect((await (await say(' Hello ')).json()).test).toMatchObject({ state: 'ready', url: expect.any(String) });
@@ -64,6 +66,16 @@ describe('talking clips of an avatar', () => {
     expect((await (await GET(new NextRequest(url))).json()).test.state).toBe('ready');
     await say('Hello', { voice: 'coral' });
     expect(render).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([17, 30, 38])('sends up to 30 seconds of a %i-second sample without the opening cut', async seconds => {
+    vi.mocked(synthesize).mockResolvedValueOnce(pcmToWav(Buffer.alloc(48000 * seconds), 24000));
+    expect((await say('Testing the sample duration. '.repeat(12))).status).toBe(200);
+    const section = render.mock.calls[0][1].sections[0];
+    expect(section.whole).toBe(true);
+    await section.audioUrl();
+    const wav = [...files].find(([key]) => key.endsWith('-voice.wav'))![1];
+    expect(wav.length).toBe(44 + 48000 * Math.min(seconds, 30));
   });
 
   it('rejects incompatible or unset voices before starting any job', async () => {
@@ -121,7 +133,7 @@ describe('talking clips of an avatar', () => {
 
   it('checks the company, the avatar, the line and the voice before paying', async () => {
     expect((await say('')).status).toBe(400);
-    expect((await say('x'.repeat(201))).status).toBe(400);
+    expect((await say('x'.repeat(801))).status).toBe(400);
     expect((await say('Hi', { voice: 'nobody' })).status).toBe(400);
     expect((await say('Hi', { kind: 'other' })).status).toBe(400);
     files.clear();

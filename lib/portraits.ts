@@ -149,11 +149,13 @@ export function readFrames(value: unknown, width: number, height: number): Frame
   return out;
 }
 
-/** A line an avatar says as a sample or a test: long enough for the ten seconds a clip lasts. */
-export const avatarLineLimit = 200;
+/** A generous text bound. The actual duration is enforced on synthesized audio. */
+export const avatarLineLimit = 800;
+export const avatarSampleSeconds = 30;
 export type AvatarClipKind = 'sample' | 'test';
 export type AvatarClip = {
   token?: string;
+  maxSeconds?: number;
   language?: string;
   state: 'none' | 'running' | 'ready' | 'failed';
   text?: string;
