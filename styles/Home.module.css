@@ -3778,3 +3778,11 @@ a.dropdownItem:focus-visible {
 :global(html[data-theme='dark']) .btnTonal:focus-visible {
   box-shadow: var(--km-focus-ring);
 }
+
+/* Phones and touch screens: iPhone Safari zooms the page in when a field under 16px is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+  .main .joinFieldInput,
+  .main .meetingSearchInput {
+    font-size: 16px;
+  }
+}

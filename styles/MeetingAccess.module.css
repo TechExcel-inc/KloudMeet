@@ -670,3 +670,10 @@
     animation: none;
   }
 }
+
+/* Phones and touch screens: iPhone Safari zooms the page in when a field under 16px is tapped. */
+@media (max-width: 640px), (pointer: coarse) {
+  .inviteInput {
+    font-size: 16px;
+  }
+}
