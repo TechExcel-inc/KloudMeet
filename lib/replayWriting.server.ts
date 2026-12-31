@@ -602,7 +602,8 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
     if ((item.type === 'brief' || item.type === 'detail') && !isWritingLength(item.minutes)) return [];
     if (item.type === 'recap' && ++topics > topicLimit) return [];
     const productId = Number.isSafeInteger(item.productId) ? item.productId as number : undefined;
-    const name = item.type === 'brief' || item.type === 'detail'
+    const edited = item.edited === true;
+    const name = !edited && (item.type === 'brief' || item.type === 'detail')
       ? summaryCardTitle(item.name, subject) || item.name
       : item.name;
     const sourceIds = Array.isArray(item.sourceIds) ? item.sourceIds.filter((n): n is number => typeof n === 'number' && Number.isSafeInteger(n)) : [];
@@ -614,7 +615,7 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
       productName: typeof item.productName === 'string' ? item.productName.slice(0, 140) : undefined,
       productReason: typeof item.productReason === 'string' ? item.productReason.slice(0, 200) : undefined,
       relatedProductIds: Array.isArray(item.relatedProductIds) ? item.relatedProductIds.filter((id): id is number => typeof id === 'number').slice(0, 2) : undefined,
-      description: item.description, ...menu, type: item.type,
+      description: item.description, ...menu, type: item.type, ...(edited ? { edited: true as const } : {}),
       ...(productId !== undefined ? { productId } : {}) }];
   });
   if (!suggestions.some(item => item.type === 'brief')) return null;
@@ -622,6 +623,25 @@ export async function loadWritingSuggestions(recordingId: number, products: stri
     subjectKey: typeof cached.subjectKey === 'string' ? cached.subjectKey : undefined,
     segmentTitle: typeof cached.segmentTitle === 'string' ? cached.segmentTitle : undefined,
     ...(typeof cached.meetingTitle === 'string' ? { meetingTitle: cached.meetingTitle } : {}) };
+}
+
+/** Saves the wording someone agreed on for a suggestion. False when it is not on the saved list. */
+export async function editWritingSuggestion(recordingId: number, id: string, { name, description }: { name: string; description: string }) {
+  return prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT id FROM Recording WHERE id = ${recordingId} FOR UPDATE`;
+    const key = { recordingId_id: { recordingId, id: WRITING_SUGGESTIONS_ID } };
+    const row = await tx.recordingWriting.findUnique({ where: key, select: { content: true } });
+    const cached = row?.content;
+    if (!cached || typeof cached !== 'object' || Array.isArray(cached) || !Array.isArray(cached.suggestions)) return false;
+    let found = false;
+    const suggestions = cached.suggestions.map(item => {
+      if (!item || typeof item !== 'object' || Array.isArray(item) || item.id !== id) return item;
+      found = true;
+      return { ...item, name, description, edited: true };
+    });
+    if (found) await tx.recordingWriting.update({ where: key, data: { content: { ...cached, suggestions } } });
+    return found;
+  });
 }
 
 export async function saveWritingSuggestions(

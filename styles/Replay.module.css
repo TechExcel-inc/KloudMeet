@@ -3824,8 +3824,14 @@
 
 .writingSuggestionChoice input {
   grid-area: 1 / 1;
-  align-self: center;
+  align-self: start;
+  margin-top: 3px;
   accent-color: var(--km-primary);
+}
+
+:global(html[data-theme='dark']) .writingSuggestionChoice input[type=checkbox]:not(:checked) {
+  border-color: var(--km-text-muted);
+  background: var(--km-bg-subtle);
 }
 
 .writingFields .writingSuggestionChoice input[type=checkbox] {
@@ -4231,6 +4237,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+/* Every group heading on the suggestions list is one size. */
+.writingContent h3.writingSuggestHead, .writingChooser h3.writingSuggestHead {
+  font-size: 14px;
 }
 .suggestionsTitle {
   margin: 0;

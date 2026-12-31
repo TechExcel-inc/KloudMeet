@@ -34,7 +34,8 @@ import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { EditWithAI } from '@/lib/EditWithAI';
-import type { ShownName } from '@/lib/meetingCorrections';
+import type { WritePlan } from '@/lib/editTalk';
+import { correctionForms, replaceForms, type ShownName } from '@/lib/meetingCorrections';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
 import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
@@ -198,6 +199,8 @@ export function ReplayWritingPanel({
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const review = reviews[0];
   function startReviews(items: ProductReview[]) {
+    setEditing(false);
+    setEditFromChooser(false);
     setDraft(undefined);
     setChooser(true);
     setReviews(items);
@@ -222,6 +225,12 @@ export function ReplayWritingPanel({
   const issueId = useId();
   const [suggestions, setSuggestions] = useState<WritingSuggestion[]>();
   const [maxCoverage, setMaxCoverage] = useState(meetingSeconds);
+  /** Names people corrected in this meeting: the suggestion cards show them right as well. */
+  const [correctedNames, setCorrectedNames] = useState<ShownName[]>([]);
+  /** The suggestion the Edit conversation is about, and whether it was opened from the New AI Write window. */
+  const [editSuggestion, setEditSuggestion] = useState<WritingSuggestion>();
+  const [editFromChooser, setEditFromChooser] = useState(false);
+  const [suggestionEdits, setSuggestionEdits] = useState<Record<string, WritePlan>>({});
   const [suggestionFailed, setSuggestionFailed] = useState(false);
   /** When the shown suggestions were made (ISO time), and whether the next analysis should make new ones. */
   const [suggestedAt, setSuggestedAt] = useState<string>();
@@ -496,7 +505,7 @@ export function ReplayWritingPanel({
     } = await response.json();
     if (!signal.aborted) {
       setWritings(saved);
-      if (names) namesListener.current?.(names);
+      if (names) { setCorrectedNames(names); namesListener.current?.(names); }
       if (revision === titleRevision.current) showMeetingTitle(segmentTitle ?? meetingTitle);
     }
     return saved;
@@ -529,17 +538,22 @@ export function ReplayWritingPanel({
   const availableSuggestions = useMemo(
     () => {
       const items = availableWritingSuggestions(suggestions ?? [], writings);
-      if (chooser && suggestions) {
+      if ((chooser || editFromChooser) && suggestions) {
         for (const w of writings) {
           if (isSummaryLevel(w.type) || w.status !== 'READY' || !w.presentation || w.sourceId || w.editionOf) continue;
           if (items.some(item => originalFor([w], item))) continue;
-          items.push({ id: w.id, name: w.name, description: w.prompt || w.description, type: w.type ?? 'recap',
+          // Its next version may have been changed in the Edit conversation.
+          const edits = suggestionEdits[w.id];
+          items.push({ id: w.id, name: edits?.name ?? w.name, description: edits?.description ?? (w.prompt || w.description), type: w.type ?? 'recap',
             productId: w.product?.id, productName: w.product?.name, minutes: w.minutes, choices: writingLengthChoices(maxCoverage, w.minutes) });
         }
       }
-      return items;
+      const names = correctedNames.filter(item => item.kind !== 'fact' && !item.onlyPerson);
+      if (!names.length) return items;
+      const right = (text: string) => names.reduce((value, item) => replaceForms(value, correctionForms(item), item.after).text, text);
+      return items.map(item => ({ ...item, name: right(item.name), description: right(item.description) }));
     },
-    [suggestions, writings, chooser, maxCoverage],
+    [suggestions, writings, chooser, editFromChooser, correctedNames, suggestionEdits, maxCoverage],
   );
   const summaries = (['brief', 'detail'] as const).flatMap(level => {
     const item = availableSuggestions.find(entry => entry.type === level);
@@ -667,7 +681,7 @@ export function ReplayWritingPanel({
       const subject = typeof result?.meetingTitle === 'string' ? result.meetingTitle : '';
       const list: WritingSuggestion[] = Array.isArray(result?.suggestions) ? result.suggestions : [];
       setSuggestions(list.filter(item => !isSpec(item) || !!item.productId || !!item.productName).map(item => {
-        if (item.type !== 'brief' && item.type !== 'detail') return item;
+        if (item.edited || (item.type !== 'brief' && item.type !== 'detail')) return item;
         const name = summaryCardTitle(item.name, subject) || item.name;
         return name === item.name ? item : { ...item, name };
       }));
@@ -727,6 +741,8 @@ export function ReplayWritingPanel({
     setSelected(id);
     setSharedWriteMissing(false);
     setChooser(false);
+    setEditing(false);
+    setEditFromChooser(false);
     setDraft(undefined);
     setRequestFailed(false);
   }
@@ -811,14 +827,44 @@ export function ReplayWritingPanel({
   if (editWrite && current?.presentation && current !== editWrite) setEditWrite(current);
   const uncertainTerms = useMemo(() =>
     [...new Set(writings.flatMap(item => item.presentation?.reviewTerms ?? []))].slice(0, 8), [writings]);
+  // Before anything is written, Edit in the menu is about the suggestion that is picked.
+  const menuSuggestion = !current && !hasSavedWrite && canCreate ? pickedSuggestions[0] ?? availableSuggestions[0] : undefined;
   function startEditing() {
-    if (!current?.presentation) return;
+    if (!current?.presentation) {
+      if (menuSuggestion) editSuggestionWithAI(menuSuggestion);
+      return;
+    }
     if (actions.current) actions.current.open = false;
+    setEditSuggestion(undefined);
     setEditWrite(current);
     setEditing(true);
   }
+  function editSuggestionWithAI(item: WritingSuggestion) {
+    if (actions.current) actions.current.open = false;
+    setEditFromChooser(chooser);
+    setChooser(false);
+    setEditWrite(undefined);
+    setEditSuggestion(item);
+    setEditing(true);
+  }
+  // The card may have been corrected or changed since; a card that is gone keeps what it said.
+  const talkSuggestion = editSuggestion && (availableSuggestions.find(item => item.id === editSuggestion.id) ?? editSuggestion);
+  function changeSuggestion(id: string, plan: WritePlan) {
+    setSuggestions(list => list?.map(item => item.id === id ? { ...item, name: plan.name, description: plan.description, edited: true } : item));
+    setSuggestionEdits(edits => ({ ...edits, [id]: plan }));
+    const item = availableSuggestions.find(entry => entry.id === id);
+    if (item && item.choices.includes(plan.minutes) && plan.minutes !== chosenMinutes(item)) pickMinutes(item, plan.minutes);
+  }
   function stopEditing() {
     setEditing(false);
+    if (editSuggestion) {
+      const { id } = editSuggestion;
+      setChooser(editFromChooser);
+      setEditFromChooser(false);
+      requestAnimationFrame(() => requestAnimationFrame(() =>
+        (document.querySelector<HTMLElement>(`[data-edit-suggestion="${id}"]`) ?? actions.current?.querySelector('summary'))?.focus()));
+      return;
+    }
     requestAnimationFrame(() => actions.current?.querySelector('summary')?.focus());
   }
   async function saveDetails(item: ReplayWriting, name: string, description: string) {
@@ -1016,7 +1062,8 @@ export function ReplayWritingPanel({
     const specs = pickedSuggestions.filter(isSpec).map(item => {
       const source = suggestionSource(item);
       return { ...item, id: source?.id ?? item.id, minutes: chosenMinutes(item),
-        productId: item.productId ?? source?.product?.id };
+        productId: item.productId ?? source?.product?.id,
+        ...(source && suggestionEdits[item.id] ? { initialPrompt: suggestionEdits[item.id].description } : {}) };
     });
     setFailedWrite('');
     setPilotFailed(false);
@@ -1074,10 +1121,10 @@ export function ReplayWritingPanel({
       products === null ? 'replay.write.catalogRetry' : 'replay.write.productsUnavailable')}</p>;
   }
 
-  function editSuggestion(item: WritingSuggestion) {
+  function editButton(item: WritingSuggestion) {
     return <button type="button" className={s.suggestionEdit} disabled={submitting}
       aria-label={t('replay.write.edit') + ' · ' + item.name}
-      onClick={() => openDraft({ ...item, minutes: chosenMinutes(item) }, undefined, 'new', [], item.type)}>
+      data-edit-suggestion={item.id} onClick={() => editSuggestionWithAI(item)}>
       <Pencil aria-hidden="true" size={13} />{t('replay.write.edit')}
     </button>;
   }
@@ -1137,7 +1184,7 @@ export function ReplayWritingPanel({
                     <span className={s.writingSuggestClamp} title={active.description}>{active.description}</span>
                   </label>
                   <div className={s.suggestionFooter}>
-                    {editSuggestion(active)}
+                    {editButton(active)}
                     <span className={s.durationPicker}>
                       <span aria-hidden="true">{t('replay.write.kind.' + active.type)} · ~{writingLengthLabel(chosenMinutes(active), t)}</span>
                       <ChevronDown aria-hidden="true" />
@@ -1191,7 +1238,7 @@ export function ReplayWritingPanel({
                   </label>
                   <div className={s.suggestionFooter}>
                     {isSpec(suggestion) && suggestion.productName && <span>{suggestion.productName}</span>}
-                    {editSuggestion(suggestion)}
+                    {editButton(suggestion)}
                     <span className={s.durationPicker}>
                       <span aria-hidden="true">~{writingLengthLabel(chosenMinutes(suggestion), t)}</span>
                       <ChevronDown aria-hidden="true" />
@@ -1417,21 +1464,25 @@ export function ReplayWritingPanel({
         (draft.mode === 'edit' ? draft.languages?.length && draft.name.trim() : draft.description.trim()));
   return (
     <div className={s.tabBody} data-editing={editing || undefined}>
-      {editWrite && <EditWithAI recordingKey={recordingKey} hidden={!editing} write={editWrite} writings={writings}
+      {(editWrite || talkSuggestion) && <EditWithAI key={talkSuggestion?.id ?? 'writes'} recordingKey={recordingKey} hidden={!editing} writings={writings}
+        write={talkSuggestion ? undefined : editWrite} suggestion={talkSuggestion && { ...talkSuggestion, minutes: chosenMinutes(talkSuggestion) }}
+        onPlan={plan => talkSuggestion && changeSuggestion(talkSuggestion.id, plan)}
+        onSettings={() => talkSuggestion && openDraft({ ...talkSuggestion, minutes: chosenMinutes(talkSuggestion) }, undefined, 'new', [], talkSuggestion.type)}
         labelOf={item => item.editionOf ? t('replay.edit.version', { language: t('replay.write.language.' + editionLanguage(item)) }) : writeName(item)}
         uncertain={uncertainTerms}
         onBack={stopEditing}
-        onSettled={(saved, names) => { setWritings(saved); onCorrectedNames?.(names); }}
+        onSettled={(saved, names) => { setWritings(saved); setCorrectedNames(names); onCorrectedNames?.(names); }}
         onMeetingTitle={title => showMeetingTitle(title, true)}
         onPausePlayback={() => onPausePlayback?.()} onPlayFrom={onPlayFrom}
         onImprove={request => {
+          if (!editWrite) return;
           setEditing(false);
           openDraft(editWrite, editWrite, 'improve', ['other']);
           setDraft(entry => entry && { ...entry, prompts: { ...entry.prompts, other: request }, checks: ['other'],
             description: combinePrompts(['other'], { ...entry.prompts, other: request }) });
         }}
-        onVoice={() => { setEditing(false); openSection(editWrite, 'voice'); }}
-        onSaveDetails={(name, description) => saveDetails(editWrite, name, description)}
+        onVoice={() => { if (!editWrite) return; setEditing(false); openSection(editWrite, 'voice'); }}
+        onSaveDetails={async (name, description) => !!editWrite && saveDetails(editWrite, name, description)}
         onExportAgain={canManage ? (id, kind) => {
           const item = writings.find(entry => entry.id === id);
           if (item) void (kind === 'pdf' ? generatePdf(item, false, true) : saveMarkdownDoc(item, true));
@@ -1580,7 +1631,7 @@ export function ReplayWritingPanel({
                 <Sparkles aria-hidden="true" /><span>{t('replay.write.improve')}</span>
               </button>
             )}
-            {canEditWriting && <button type="button" disabled={!current?.presentation}
+            {canEditWriting && <button type="button" disabled={!current?.presentation && !menuSuggestion}
               onClick={startEditing}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>}
             {canEditWriting && current?.previous && current.status !== 'GENERATING' && (
               <button type="button" onClick={() => current && openDraft(current, current, 'restore')}
