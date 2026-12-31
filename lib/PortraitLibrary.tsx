@@ -745,7 +745,7 @@ export function PortraitLibrary({
               {items.map(p => (
                 <Tile key={p.id} item={p} disabled={busy} onOpen={() => edit(p.id)} token={token}
                   clipsUrl={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(p.id)}
-                  users={usage?.account === selectedId && usage ? usage.names ? usage.names[p.id] ?? [] : null : undefined} />
+                  users={usage?.account === selectedId && usage ? usage.names ? usage.names[p.id.split('_')[0]] ?? [] : null : undefined} />
               ))}
             </div>
           </>
