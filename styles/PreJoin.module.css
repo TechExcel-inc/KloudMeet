@@ -1665,8 +1665,8 @@
   .selectHint {
     padding: 9px 14px 11px;
   }
-  .selectButton,
-  .rowInput {
+  /* The name field stays at 16px: iPhone Safari zooms the page into any field under 16px when it is tapped. */
+  .selectButton {
     font-size: 15px;
   }
   /* Phones are held upright: a square preview leaves room for status text above the toggles. */
