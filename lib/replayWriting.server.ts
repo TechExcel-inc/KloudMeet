@@ -19,6 +19,8 @@ import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
 import { Prisma, type Recording, type RecordingWriting } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { latestWritingVersions } from '@/lib/writingVersions.server';
+import { correctionDirection, correctWriting, withoutCorrectionData, writtenKnowing } from '@/lib/meetingCorrections';
+import { loadMeetingCorrections } from '@/lib/meetingCorrectionStore.server';
 import { writingIntent } from './writingIntent.mjs';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { meetingLanguage, readPresentation, SUMMARY_RULES, type MeetingPresentation } from '@/lib/meetingPresentation';
@@ -160,6 +162,11 @@ export async function loadWritings(recordingId: number, forPlayback = true): Pro
   }
   // Revision checks must see exactly the stored content. Only playback inherits visuals.
   if (!forPlayback) return writings;
+  for (const entry of writings) {
+    for (const holder of [entry, entry.repairOriginal, entry.previous]) {
+      if (holder?.presentation) holder.presentation = withoutCorrectionData(holder.presentation);
+    }
+  }
   const hidden = rows.flatMap(row => row.status === 'LANGUAGE_OFF'
     ? [writingState({ ...row, status: 'READY' })].filter((item): item is ReplayWriting => !!item) : []);
   return withEditionVisuals(writings, hidden);
@@ -335,6 +342,8 @@ export async function generateReplayWriting(
   const language = languagePreference === 'auto' ? meetingLanguage(lines) : languagePreference;
   const languageName = { en: 'English', zh: 'Chinese', ko: 'Korean', ja: 'Japanese' }[language] ?? language;
   try {
+    // Board 35: what people corrected in this meeting. The writer is told, and the text is checked again before saving.
+    const told = await loadMeetingCorrections(recording.meetingId);
     const meeting = await prisma.meeting.findUniqueOrThrow({
       where: { id: recording.meetingId },
       select: { title: true, roomName: true, _count: { select: { recordings: true } } },
@@ -384,7 +393,7 @@ export async function generateReplayWriting(
         ? 'Use one consistent language for requirements and tests. Preserve exact UI strings, error messages and quoted acceptance criteria in their original language where needed for verification.'
         : 'Retain meaningful passages in another language when the source uses it and the original wording matters. Do not add translations or duplicate content.');
     const summary = isSummaryLevel(options.type) || options.type === 'recap';
-    const system = `${improvement} ${WRITER_PROMPT} ${summary ? [openingDirection,summaryDirection,options.improveVisuals ? pageDirection : ''].join(' ') : ''} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${summaryLevel ? SUMMARY_TOPICS : ''} ${lines !== sourceLines ? LINE_LABELS : ''} ${scope}`;
+    const system = `${improvement} ${WRITER_PROMPT} ${summary ? [openingDirection,summaryDirection,options.improveVisuals ? pageDirection : ''].join(' ') : ''} ${outputLanguage} Preserve speaker tokens, IDs, and timestamps. ${target} ${metadata} ${revision} ${format} ${summaryLevel ? SUMMARY_TOPICS : ''} ${lines !== sourceLines ? LINE_LABELS : ''} ${scope} ${correctionDirection(told)}`;
     // A write longer than one AI answer can hold is written in parts, each from its own stretch of
     // the meeting, and the parts' sections are put together in order.
     // A summary is written in one piece, so a topic raised early and again late becomes one point.
@@ -447,7 +456,7 @@ export async function generateReplayWriting(
         .map(term => term.trim().slice(0, 160)).filter(Boolean))].slice(0, 20)
       : translated?.presentation.reviewTerms ?? options.edit?.presentation.reviewTerms ?? [];
     const originalPrompt = options.edit?.originalPrompt ?? (options.fromPrompt ? description : undefined);
-    const content = { ...presentation, title: savedName, reviewTerms, languagePreference,
+    const draftContent = { ...withoutCorrectionData(presentation), title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
       ...(options.lipSyncOff ? { lipSyncOff: true } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
@@ -460,8 +469,15 @@ export async function generateReplayWriting(
         ? {sourceId:options.source.id,sourceRevision:options.source.revision} : {}),
       ...(options.edit?.sourceId ? { sourceId: options.edit.sourceId } : {}),
       ...(options.edit?.sourceRevision ? { sourceRevision: options.edit.sourceRevision } : {}),
-    } as unknown as Prisma.InputJsonValue;
-    const written = { name: savedName, description: savedDescription, minutes: Math.ceil(savedMinutes), content, voice: writing.voice };
+    };
+    // Someone may have corrected more while this was being written, so the list is read again.
+    const list = await loadMeetingCorrections(recording.meetingId);
+    const corrected = correctWriting({ name: savedName, description: savedDescription,
+      content: writtenKnowing(draftContent, told) }, list, told.filter(item => !list.some(({ id }) => id === item.id)));
+    // The voice is made from the corrected words.
+    presentation = corrected.content;
+    const content = corrected.content as unknown as Prisma.InputJsonValue;
+    const written = { name: corrected.name, description: corrected.description, minutes: Math.ceil(savedMinutes), content, voice: writing.voice };
     if (options.prepare) {
       const drafted = await prisma.recordingWriting.updateMany({ where: held, data: written });
       if (!drafted.count) return;
@@ -489,7 +505,7 @@ export async function generateReplayWriting(
     }) : await prisma.recordingWriting.updateMany(publish);
     if (saved.count && !options.preserveMeetingTitle && singleRecording && !options.editionOf && !options.source && isSummaryLevel(options.type)) {
       const stored = await storedSuggestionTitle(recording.id).catch(() => undefined);
-      const title = summaryMeetingTitle([{ type: options.type, name: savedName }], stored);
+      const title = summaryMeetingTitle([{ type: options.type, name: corrected.name }], stored);
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);
     }
     if (saved.count && options.portraitRef) await queueLipSync(recording.id, id);

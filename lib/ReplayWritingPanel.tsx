@@ -33,6 +33,8 @@ import { writingDocument } from '@/lib/writingDocument';
 import { WritingDocumentView, viewShots } from '@/lib/WritingDocumentView';
 import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
+import { EditWithAI } from '@/lib/EditWithAI';
+import type { ShownName } from '@/lib/meetingCorrections';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
 import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
@@ -138,6 +140,7 @@ const SECTION_TITLES = { name: 'replay.write.editTitle', voice: 'replay.write.me
 export function ReplayWritingPanel({
   transcript, transcriptEnabled, transcriptRunning, onOpenTranscript, onGenerateTranscript,
   recordingKey, recordingShareKey, sharedWritingId, canManage, canEditWriting = canManage, signedIn, onSignIn, hasTranscript, meetingSeconds, activeWriting, onSmartPlay, onReturn, onSelectionChange, scriptHostRef, playbackHostRef, shots, onSeek, onMeetingTitle,
+  onCorrectedNames, onPausePlayback, onPlayFrom,
 }: {
   recordingKey: string;
   recordingShareKey: string;
@@ -163,6 +166,11 @@ export function ReplayWritingPanel({
   playbackHostRef: (element: HTMLDivElement | null) => void;
   shots?: readonly ShareShot[];
   onSeek?: (sec: number) => void;
+  /** Board 35: names people corrected in this meeting, for the speakers and the transcript. */
+  onCorrectedNames?: (names: ShownName[]) => void;
+  onPausePlayback?: () => void;
+  /** Plays the recording itself from a moment. */
+  onPlayFrom?: (sec: number) => void;
 }) {
   const { t, locale } = useI18n();
   const companyLook = useCompanyPlayLook(recordingKey);
@@ -468,6 +476,8 @@ export function ReplayWritingPanel({
     onSelectionChange(selectedPresentation ? selected : null, selectedPresentation, headerTitle, current?.type);
   }, [onSelectionChange, selected, selectedPresentation, headerTitle, current?.type]);
 
+  const namesListener = useRef(onCorrectedNames);
+  namesListener.current = onCorrectedNames;
   const meetingTitleListener = useRef(onMeetingTitle);
   meetingTitleListener.current = onMeetingTitle;
   // Ignore only requests started before a summary renamed the meeting.
@@ -481,11 +491,12 @@ export function ReplayWritingPanel({
     const revision = titleRevision.current;
     const response = await authFetch(endpoint, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Could not load AI Writes');
-    const { writings: saved, meetingTitle, segmentTitle }: {
-      writings: ReplayWriting[]; meetingTitle?: string | null; segmentTitle?: string;
+    const { writings: saved, corrections: names, meetingTitle, segmentTitle }: {
+      writings: ReplayWriting[]; corrections?: ShownName[]; meetingTitle?: string | null; segmentTitle?: string;
     } = await response.json();
     if (!signal.aborted) {
       setWritings(saved);
+      if (names) namesListener.current?.(names);
       if (revision === titleRevision.current) showMeetingTitle(segmentTitle ?? meetingTitle);
     }
     return saved;
@@ -791,6 +802,36 @@ export function ReplayWritingPanel({
   function openSection(item: ReplayWriting, section: NonNullable<Draft['section']>) {
     openDraft(item, item, 'edit');
     setDraft(prev => prev && { ...prev, section });
+  }
+
+  // Board 35: Edit is a conversation in this panel. It stays mounted, so it is still there on return, and what is
+  // behind it is only hidden, so AI Play goes on.
+  const [editing, setEditing] = useState(false);
+  const [editWrite, setEditWrite] = useState<ReplayWriting>();
+  if (editWrite && current?.presentation && current !== editWrite) setEditWrite(current);
+  const uncertainTerms = useMemo(() =>
+    [...new Set(writings.flatMap(item => item.presentation?.reviewTerms ?? []))].slice(0, 8), [writings]);
+  function startEditing() {
+    if (!current?.presentation) return;
+    if (actions.current) actions.current.open = false;
+    setEditWrite(current);
+    setEditing(true);
+  }
+  function stopEditing() {
+    setEditing(false);
+    requestAnimationFrame(() => actions.current?.querySelector('summary')?.focus());
+  }
+  async function saveDetails(item: ReplayWriting, name: string, description: string) {
+    try {
+      const response = await authFetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: item.id, name, description, voice: item.voice ?? DEFAULT_WRITING_VOICE, portraitRef: item.portraitRef ?? null,
+          languages: groups.editions.map(editionLanguage) }) });
+      const { writings: saved }: { writings: ReplayWriting[] } = await readWritingResponse(response);
+      setWritings(saved);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   function cancelDialog() {
@@ -1226,12 +1267,12 @@ export function ReplayWritingPanel({
     return () => { exportSelection.current = undefined; };
   }, [selected]);
 
-  async function generatePdf(item: ReplayWriting, play = false) {
+  async function generatePdf(item: ReplayWriting, play = false, again = false) {
     if (pdfBusy) return;
     const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'pdf', stage, play });
     setStage('render');
     try {
-      const query = new URLSearchParams({ write: item.id });
+      const query = new URLSearchParams({ write: item.id, ...(again ? { again: '1' } : {}) });
       let response = await authFetch(`${endpoint}/pdf?${query}`, { method: 'POST' });
       if (!response.ok) throw new Error('Could not generate PDF');
       if (response.headers.get('Content-Type')?.startsWith('application/pdf')) {
@@ -1259,12 +1300,12 @@ export function ReplayWritingPanel({
   }
 
   /** Saves the write in LiveDoc as a Markdown document: readable and editable there. */
-  async function saveMarkdownDoc(item: ReplayWriting) {
+  async function saveMarkdownDoc(item: ReplayWriting, again = false) {
     if (pdfBusy) return;
     const setStage = (stage: PdfExport['stage']) => setPdfExport({ writingId: item.id, kind: 'markdown', stage });
     setStage('render');
     try {
-      const query = new URLSearchParams({ write: item.id });
+      const query = new URLSearchParams({ write: item.id, ...(again ? { again: '1' } : {}) });
       let response = await authFetch(`${endpoint}/markdown?${query}`, { method: 'POST' });
       if (!response.ok) throw new Error('Could not prepare the Markdown');
       if (response.headers.get('Content-Type')?.startsWith('text/markdown')) {
@@ -1375,7 +1416,28 @@ export function ReplayWritingPanel({
       (draft.mode === 'delete' || draft.mode === 'apply' || draft.mode === 'restore' ||
         (draft.mode === 'edit' ? draft.languages?.length && draft.name.trim() : draft.description.trim()));
   return (
-    <div className={s.tabBody}>
+    <div className={s.tabBody} data-editing={editing || undefined}>
+      {editWrite && <EditWithAI recordingKey={recordingKey} hidden={!editing} write={editWrite} writings={writings}
+        labelOf={item => item.editionOf ? t('replay.edit.version', { language: t('replay.write.language.' + editionLanguage(item)) }) : writeName(item)}
+        uncertain={uncertainTerms}
+        onBack={stopEditing}
+        onSettled={(saved, names) => { setWritings(saved); onCorrectedNames?.(names); }}
+        onMeetingTitle={title => showMeetingTitle(title, true)}
+        onPausePlayback={() => onPausePlayback?.()} onPlayFrom={onPlayFrom}
+        onImprove={request => {
+          setEditing(false);
+          openDraft(editWrite, editWrite, 'improve', ['other']);
+          setDraft(entry => entry && { ...entry, prompts: { ...entry.prompts, other: request }, checks: ['other'],
+            description: combinePrompts(['other'], { ...entry.prompts, other: request }) });
+        }}
+        onVoice={() => { setEditing(false); openSection(editWrite, 'voice'); }}
+        onSaveDetails={(name, description) => saveDetails(editWrite, name, description)}
+        onExportAgain={canManage ? (id, kind) => {
+          const item = writings.find(entry => entry.id === id);
+          if (item) void (kind === 'pdf' ? generatePdf(item, false, true) : saveMarkdownDoc(item, true));
+        } : undefined}
+        exported={pdfExport && { id: pdfExport.writingId, kind: pdfExport.kind,
+          stage: pdfExport.stage === 'done' || pdfExport.stage === 'error' ? pdfExport.stage : 'busy' }} />}
       <dialog ref={approvalDialog} className={s.writingDialog + ' ' + s.pilotApproval}
         aria-labelledby="pilot-approval-title" aria-describedby={approvalUrl.endsWith('/inline') ? undefined : 'pilot-approval-help'}
         onCancel={event => { event.preventDefault(); timingRequest.current?.abort(); }}>
@@ -1519,7 +1581,7 @@ export function ReplayWritingPanel({
               </button>
             )}
             {canEditWriting && <button type="button" disabled={!current?.presentation}
-              onClick={() => current && openSection(current, 'name')}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>}
+              onClick={startEditing}><Pencil aria-hidden="true" /><span>{t('replay.write.edit')}</span></button>}
             {canEditWriting && current?.previous && current.status !== 'GENERATING' && (
               <button type="button" onClick={() => current && openDraft(current, current, 'restore')}
                 title={t('replay.write.restoreHint')}>

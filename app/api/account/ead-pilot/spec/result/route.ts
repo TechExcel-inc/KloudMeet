@@ -1,3 +1,4 @@
+import { followCorrections } from '@/lib/meetingCorrections.server';
 import { randomUUID, createHash } from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import { DeleteObjectCommand } from '@aws-sdk/client-s3';
@@ -208,6 +209,7 @@ export async function POST(req: NextRequest) {
         await tx.recordingWriting.update({ where, data: { content } });
       }
     });
+    await followCorrections(recording);
     return reply(200, result);
   } catch {
     const saved = await existing();

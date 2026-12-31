@@ -1,3 +1,4 @@
+import { followCorrections } from '@/lib/meetingCorrections.server';
 import { issueSpec } from '@/lib/pilotSpec.server';
 import { matchWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readMeetingScreens } from '@/lib/meetingEvidence.server';
@@ -365,6 +366,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     }
     return fail('Could not save the approved spec. Check AI Write before retrying.', 502);
   }
+  await followCorrections(recording);
   const origin = appOrigin(req);
   if (body.fileP1 === true) after(async () => {
     await fileP1Spec(req, recording, outputId, origin);

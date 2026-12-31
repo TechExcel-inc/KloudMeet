@@ -56,7 +56,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!meeting?.kloudMeetingId) return apiJson({ error: 'This meeting has no LiveDoc session' }, { status: 409, headers });
 
   const existing = readWritingPdf(row.content);
-  if (existing) return apiJson({ pdf: existing }, { headers });
+  // Board 35: after a correction the saved copy still has the old words, so it can be made again.
+  if (existing && req.nextUrl.searchParams.get('again') !== '1') return apiJson({ pdf: existing }, { headers });
   const title = write.name || write.presentation.title || 'AI Write';
   const name = (title.replace(/[\x00-\x1f\\/]/g, '').slice(0, 176).trim() || 'AI Write') + '.pdf';
   const revision = writingRevision(write);

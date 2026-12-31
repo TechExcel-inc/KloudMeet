@@ -80,7 +80,8 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (!meeting?.kloudMeetingId) return apiJson({ error: 'This meeting has no LiveDoc session' }, { status: 409, headers });
 
   const existing = readWritingAttachment(row.content, 'markdownDoc');
-  if (existing) return apiJson({ markdownDoc: existing }, { headers });
+  // Board 35: after a correction the saved copy still has the old words, so it can be made again.
+  if (existing && req.nextUrl.searchParams.get('again') !== '1') return apiJson({ markdownDoc: existing }, { headers });
   const revision = writingRevision(saved);
   try {
     const doc = await loadWritingDocument(recording, { ...saved, presentation });

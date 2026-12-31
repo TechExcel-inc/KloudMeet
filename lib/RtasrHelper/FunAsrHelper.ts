@@ -45,6 +45,8 @@ export class FunAsrHelper implements CaptionEngine {
   public OnMessage?: (msg: RtasrMessage) => void;
   public OnDropped?: (err: CaptionEngineError) => void;
   public micSource?: CaptionMicSource;
+  /** Asks for the one-time ticket outside a meeting, where there is no LiveKit token (lib/useVoiceInput.ts). */
+  public requestToken?: () => Promise<Response>;
   public languageCode = 'zh';
   public roomName?: string;
 
@@ -69,10 +71,10 @@ export class FunAsrHelper implements CaptionEngine {
       const tokenUrl = this.roomName
         ? `/api/transcripts/funasr-token?roomName=${encodeURIComponent(this.roomName)}`
         : '/api/transcripts/funasr-token';
-      const res = await fetch(tokenUrl, {
+      const res = await (this.requestToken?.() ?? fetch(tokenUrl, {
         method: 'POST',
         headers: { Authorization: `Bearer ${this.getToken()}` },
-      });
+      }));
       if (gen !== this._gen) return;
       if (!res.ok) throw new CaptionEngineError(httpFailure(res.status), `Fun-ASR token failed: ${res.status}`);
       const data: unknown = await res.json();

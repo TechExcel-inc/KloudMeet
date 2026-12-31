@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
@@ -10,11 +10,10 @@ import {
 } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingRevision, writingState } from '@/lib/replayWriting.server';
+import { writingInkId as inkId } from '@/lib/writingInk';
 import { carryMarks, cleanMarks } from '@/lib/replayAnnotations';
 import { readPresentation } from '@/lib/meetingPresentation';
 
-const inkId = (id: string, revision: string) =>
-  'ink-' + createHash('sha256').update(JSON.stringify([id, revision, null])).digest('hex').slice(0, 32);
 const objectOf = (value: Prisma.JsonValue | undefined) =>
   value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 const titlesOf = (value: Prisma.JsonValue | undefined) =>
