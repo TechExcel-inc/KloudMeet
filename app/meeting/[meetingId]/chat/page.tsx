@@ -263,8 +263,8 @@ export default function MeetingChatHistoryPage(): React.ReactElement {
           <h1>{t('chatHistory.title')}</h1>
           {meeting && (
             <p>
-              {meeting.title || meeting.roomName}
-              <span> · {messages.length} {t('chatHistory.messages')}</span>
+              <span className={styles.meetingName}>{meeting.title || meeting.roomName}</span>
+              <span className={styles.messageCount}> · {messages.length} {t('chatHistory.messages')}</span>
             </p>
           )}
         </div>
