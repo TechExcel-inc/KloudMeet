@@ -1054,8 +1054,11 @@ export default function ReplayPage() {
   const notesReplay = recording.hasMedia === false;
   const notesPlayback = notesOnly || notesReplay;
   const scene = sceneAt(recording.scenes, currentTime);
-  const showTranscript = !notesOnly || recording.transcriptTab === true;
   const canManage = recording.canManage === true;
+  // AI Taking Notes: the host and managers always have the Transcript tab; the Meeting info
+  // switch decides only whether other viewers see it.
+  const viewersSeeTranscript = !notesOnly || recording.transcriptTab === true;
+  const showTranscript = viewersSeeTranscript || canManage;
   const canEditWriting = canManage || recording.canEditWriting === true;
 
   async function changeTranscriptTab(enabled: boolean) {
@@ -1498,7 +1501,7 @@ export default function ReplayPage() {
         </header>
         <InfoPanel meeting={meeting && replayTitle ? { ...meeting, title: replayTitle } : meeting} recording={recording} preferences={<>
           {notesOnly && canManage && <label className={s.transcriptControl}>
-            <input type="checkbox" checked={pendingTab ?? showTranscript} disabled={pendingTab !== undefined}
+            <input type="checkbox" checked={pendingTab ?? viewersSeeTranscript} disabled={pendingTab !== undefined}
               onChange={e => void changeTranscriptTab(e.target.checked)} />
             {t('replay.showTranscriptTab')}
           </label>}

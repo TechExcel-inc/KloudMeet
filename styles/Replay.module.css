@@ -2544,6 +2544,11 @@
   gap: 8px 12px;
 }
 
+/* AI Play leads the write, so it keeps a gap above the summary text that follows */
+.writingContent > .writingPlayRow:first-child {
+  margin-bottom: 14px;
+}
+
 /* Holds SmartPlay's portalled AI Play button; its button lays out as a row item */
 .writingPlayHost {
   display: contents;
