@@ -170,7 +170,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (recommending && body?.refresh !== true) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
         if (saved && saved.subjectKey === subjectKey) {
-          const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
+          // A name someone gave one write is not the name of the meeting.
+          const next = summaryMeetingTitle(saved.suggestions.filter(item => !item.edited), saved.meetingTitle);
           const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : !loaded.canManage ? undefined : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
           return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
         }

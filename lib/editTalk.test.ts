@@ -4,7 +4,7 @@ import type { WritingTranscriptLine } from './replayWriting';
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 import { talkAboutEdits } from './editTalk.server';
-import { readTalkMessages } from './editTalk';
+import { readTalkMessages, readTalkPlan } from './editTalk';
 import { PRESENTATION_VERSION } from './meetingPresentation';
 
 const lines = [
@@ -53,6 +53,27 @@ describe('one turn of the Edit conversation', () => {
     expect(await talk({ action: 'improve', reply: 'Later' }).reply).toEqual({ reply: 'Later', handoff: 'improve' });
     expect((await talk({ action: 'answer', reply: '', title: 'Content' }).reply).title).toEqual({ from: 'Weekly', to: 'Content' });
     expect((await talk({ action: 'answer', reply: 'No', title: 'Content' }, false).reply).title).toBeUndefined();
+  });
+  it('changes a suggested write only within what can be written', async () => {
+    const plan = { name: 'Plan', description: 'Cover the plan.', minutes: 1, choices: [0.5, 1, 3] };
+    const ask = (raw: unknown) => {
+      const generate = vi.fn(async (_system: string, _prompt: string, _maxTokens: number) => ({ raw }));
+      return { generate, reply: talkAboutEdits({ messages: [{ role: 'user', text: 'Focus on export' }], lines, rows: [],
+        state: { list: [], removed: [] }, meetingTitle: 'Weekly', canRename: true, uncertain: [], plan }, generate) };
+    };
+    const { reply, generate } = ask({ action: 'plan', reply: 'Like this?', plan: { instructions: 'Cover export.', seconds: 170 } });
+    expect(await reply).toEqual({ reply: 'Like this?', plan: { from: { name: 'Plan', description: 'Cover the plan.', minutes: 1 }, to: { name: 'Plan', description: 'Cover export.', minutes: 3 } } });
+    expect(generate.mock.calls[0][1]).toContain('Planned AI Write');
+    // Nothing different is no change, and there is no Improve for a write that does not exist yet.
+    expect(await ask({ action: 'plan', reply: 'It already says so.', plan: { name: 'Plan' } }).reply).toEqual({ reply: 'It already says so.' });
+    expect((await ask({ action: 'improve', reply: 'Tell me more.' }).reply).handoff).toBeUndefined();
+    const both = await ask({ action: 'correct', reply: 'Both.', corrections: [{ kind: 'person', before: 'Ph', after: 'Prince', person: 'P1' }], plan: { name: 'Export' } }).reply;
+    expect(both.changes).toHaveLength(1);
+    expect(both.writes).toEqual([]);
+    expect(both.plan?.to.name).toBe('Export');
+    expect((await talk({ action: 'plan', reply: 'x', plan: { name: 'Export' } }).reply).plan).toBeUndefined();
+    expect(readTalkPlan({ ...plan, minutes: 9 })).toBeUndefined();
+    expect(readTalkPlan(plan)).toEqual(plan);
   });
   it('accepts only a conversation that ends with the person', () => {
     expect(readTalkMessages([{ role: 'ai', text: 'x' }])).toBeNull();

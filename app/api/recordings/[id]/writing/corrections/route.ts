@@ -4,13 +4,14 @@ import { prisma } from '@/lib/db';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
 import { talkAboutEdits, groundCorrection } from '@/lib/editTalk.server';
-import { readTalkMessages, type ListedCorrection } from '@/lib/editTalk';
+import { readTalkMessages, readTalkPlan, type ListedCorrection } from '@/lib/editTalk';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
 import { addCorrections, CORRECTION_LIMIT, correctionForms, readCorrection, removeCorrections, replaceForms, shownNames, type MeetingCorrection } from '@/lib/meetingCorrections';
 import { changeCorrections, loadCorrectionState, type CorrectionState } from '@/lib/meetingCorrectionStore.server';
 import { correctableRows, correctMeetingTitle, editableRecordings, refreshVoices, renameMeeting, syncMeeting } from '@/lib/meetingCorrections.server';
 import { isRecordingResponse, loadWritingEditor } from '@/lib/recordingShare';
-import { loadWritings, loadWritingTranscript } from '@/lib/replayWriting.server';
+import { editWritingSuggestion, loadWritings, loadWritingTranscript } from '@/lib/replayWriting.server';
+import { isWritingId, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -23,6 +24,7 @@ export const maxDuration = 120;
  *   POST { action: 'apply' }  adds confirmed corrections and corrects every AI Write of the meeting
  *   POST { action: 'undo' }   takes corrections back
  *   POST { action: 'retry' }  corrects the writes that could not be saved
+ *   POST { action: 'plan' }   saves the new name and instructions of a suggested AI Write
  *   POST { action: 'rename' } renames the meeting
  */
 
@@ -68,10 +70,11 @@ export async function POST(req: NextRequest, { params }: Params) {
         const [lines, rows, state, info] = await Promise.all([
           loadWritingTranscript(recording, memberId), correctableRows(recording.id), loadCorrectionState(meetingId), meeting(),
         ]);
+        const plan = readTalkPlan(body.plan);
         const uncertain = (Array.isArray(body.uncertain) ? body.uncertain : [])
           .filter((term: unknown): term is string => typeof term === 'string').map((term: string) => term.slice(0, 160)).slice(0, 20);
         try {
-          return apiJson(await talkAboutEdits({ messages, lines, rows: rows.filter(row => row.status === 'READY'), state, uncertain,
+          return apiJson(await talkAboutEdits({ messages, lines, rows: rows.filter(row => row.status === 'READY'), state, uncertain, plan,
             meetingTitle: info?.title ?? null, canRename: canManage && info?._count.recordings === 1 }, callSummaryAI), { headers });
         } catch (error) {
           console.warn('[edit with ai] No reply', error instanceof Error ? error.name : 'Unknown');
@@ -125,6 +128,16 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
 
       if (body?.action === 'retry') return await settle(await loadCorrectionState(meetingId));
+
+      if (body?.action === 'plan') {
+        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const description = typeof body.description === 'string' ? body.description.trim() : '';
+        if (!isWritingId(body.id) || !name || name.length > WRITING_NAME_LIMIT || !description || description.length > WRITING_DESCRIPTION_LIMIT) {
+          return apiJson({ error: 'Invalid AI Write settings' }, { status: 400, headers });
+        }
+        // A finished write offered again is not on the saved list. Its new wording is only used for the next version.
+        return apiJson({ saved: await editWritingSuggestion(recording.id, body.id, { name, description }) }, { headers });
+      }
 
       if (body?.action === 'rename') {
         const info = await meeting();

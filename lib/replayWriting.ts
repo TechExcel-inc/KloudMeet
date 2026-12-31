@@ -59,7 +59,7 @@ export function isWritingType(value: unknown): value is WritingType {
 }
 export type WritingProduct = { id: number; name: string; coding: boolean; testing: boolean };
 type Match = { productName?: string; localProductRef?: number; productReason?: string; relatedProductIds?: number[] };
-export type WritingSuggestion = WritingBrief & Match & { id: string; type?: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
+export type WritingSuggestion = WritingBrief & Match & { id: string; type?: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[]; /** Someone changed its name or instructions, so its name stands. */ edited?: true };
 /** A suggested write before it is saved: a Coding or Testing write may name the EAD Pilot product it is for. */
 export type SuggestedWriting = WritingBrief & Match & { type: WritingType; productId?: number; sourceIds?: number[]; choices: WritingLength[] };
 
@@ -335,7 +335,18 @@ export function conciseTitle(name: string): string {
   const words = text.split(' ').filter(Boolean);
   if (words.length > 1) {
     const short = words.slice(0, 4).join(' ');
-    return short.length <= 28 ? short : short.slice(0, 28).trim();
+    if (short.length <= 28) return short;
+    // Chinese and Japanese may be cut anywhere, a word such as "Markdown" may not: finish it, or leave it out.
+    const wordAt = /[A-Za-z0-9]/;
+    let end = 28;
+    if (wordAt.test(short[end - 1]) && wordAt.test(short[end])) {
+      while (end < short.length && end < 40 && wordAt.test(short[end])) end++;
+      if (end < short.length && wordAt.test(short[end])) {
+        end = 28;
+        while (end > 0 && wordAt.test(short[end - 1])) end--;
+      }
+    }
+    return short.slice(0, end || 28).trim();
   }
   return text.slice(0, 16);
 }

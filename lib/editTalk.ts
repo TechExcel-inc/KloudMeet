@@ -1,3 +1,4 @@
+import { WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from './replayWriting';
 import type { CorrectionKind, MeetingCorrection, TextEdit } from './meetingCorrections';
 
 /* Board 35: what the Edit conversation sends and receives. Shared by the API and the replay page. */
@@ -20,6 +21,9 @@ export type ProposedChange = {
   quote?: TalkQuote;
 };
 
+/** An AI Write that has not been made yet: a card under Suggested AI Writes. */
+export type WritePlan = { name: string; description: string; minutes: number };
+
 export type TalkReply = {
   reply: string;
   changes?: ProposedChange[];
@@ -30,6 +34,8 @@ export type TalkReply = {
   /** The options are different people with one name, so they may also turn out to be the same person. */
   people?: boolean;
   title?: { from: string; to: string };
+  /** What the suggested AI Write becomes. Only when the conversation is about one. */
+  plan?: { from: WritePlan; to: WritePlan };
   /** Asked for something that needs a new version: open Improve, or the narrator and avatar settings. */
   handoff?: 'improve' | 'voice';
 };
@@ -45,6 +51,16 @@ export function readTalkMessages(value: unknown): TalkMessage[] | null {
     return text ? [{ role: item.role, text, ...(Number.isSafeInteger(item.line) ? { line: item.line } : {}) }] : [];
   });
   return messages.length && messages[messages.length - 1].role === 'user' ? messages : null;
+}
+
+/** The suggested AI Write a conversation is about, with the lengths it can have. */
+export function readTalkPlan(value: unknown): (WritePlan & { choices: number[] }) | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const { name, description, minutes, choices } = value as Record<string, unknown>;
+  const lengths = Array.isArray(choices)
+    ? choices.filter((item): item is number => typeof item === 'number' && Number.isFinite(item) && item > 0).slice(0, 10) : [];
+  if (typeof name !== 'string' || !name.trim() || typeof description !== 'string' || typeof minutes !== 'number' || !lengths.includes(minutes)) return undefined;
+  return { name: name.trim().slice(0, WRITING_NAME_LIMIT), description: description.trim().slice(0, WRITING_DESCRIPTION_LIMIT), minutes, choices: lengths };
 }
 
 /** A correction as the page lists it. */

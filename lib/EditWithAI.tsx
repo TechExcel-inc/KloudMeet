@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronUp, Mic, Pause, Play, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, ChevronRight, ChevronUp, Mic, Pause, Play, X } from 'lucide-react';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { formatClock } from '@/lib/notesReplay/captions';
-import type { ListedCorrection, ProposedChange, TalkMessage, TalkQuote, TalkReply } from '@/lib/editTalk';
+import type { ListedCorrection, ProposedChange, TalkMessage, TalkQuote, TalkReply, WritePlan } from '@/lib/editTalk';
 import { TALK_HISTORY_LIMIT, TALK_MESSAGE_LIMIT } from '@/lib/editTalk';
 import type { ShownName } from '@/lib/meetingCorrections';
-import { WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, type ReplayWriting } from '@/lib/replayWriting';
+import { WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, writingLengthLabel, type ReplayWriting, type WritingSuggestion } from '@/lib/replayWriting';
 import { joinSpoken, useVoiceInput } from '@/lib/useVoiceInput';
 import s from '@/styles/EditWithAI.module.css';
 
@@ -38,6 +38,8 @@ type Entry = { key: number } & (
   | { kind: 'done'; names: string[]; writes: number; stale: Stale[]; undo?: Undo; open: boolean }
   | { kind: 'renamed'; from: string; to: string; open: boolean }
   | { kind: 'failed'; ids: string[]; correct: number; names: string[]; undo?: Undo; open: boolean }
+  | { kind: 'plan'; reply: string; from: WritePlan; to: WritePlan; open: boolean }
+  | { kind: 'planned'; from: WritePlan; open: boolean }
   | { kind: 'manual'; reason?: string; request: string; open: boolean }
 );
 /** Each member of a union without its key. */
@@ -54,12 +56,18 @@ class RequestFailed extends Error {
   constructor(readonly status: number, readonly code?: string, message = '') { super(message); }
 }
 
-export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, uncertain, onBack, onSettled, onMeetingTitle, onPausePlayback,
+export function EditWithAI({ recordingKey, hidden, write, suggestion, onPlan, onSettings, writings, labelOf, uncertain, onBack, onSettled, onMeetingTitle, onPausePlayback,
   onPlayFrom, onImprove, onVoice, onSaveDetails, onExportAgain, exported }: {
   recordingKey: string;
   /** Kept mounted while the summary is shown, so the conversation is still there on return. */
   hidden: boolean;
-  write: ReplayWriting;
+  /** What the conversation was opened from: a finished write, or a suggestion that has not been written yet. */
+  write?: ReplayWriting;
+  suggestion?: WritingSuggestion;
+  /** Shows the agreed name, instructions and length on the suggestion's card. */
+  onPlan: (plan: WritePlan) => void;
+  /** Opens the suggestion's form: name, instructions, length, voice, avatar and product. */
+  onSettings: () => void;
   writings: readonly ReplayWriting[];
   labelOf: (item: ReplayWriting) => string;
   uncertain: readonly string[];
@@ -203,6 +211,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
         case 'ai': return [{ role: 'ai', text: item.text }];
         case 'options': case 'handoff': return [{ role: 'ai', text: item.reply }];
         case 'changes': return [{ role: 'ai', text: `${item.reply}\n${item.changes.map(change => `${change.before} → ${change.after}`).join('\n')}` }];
+        case 'plan': return [{ role: 'ai', text: [item.reply, item.to.name, item.to.description].filter(Boolean).join('\n') }];
         case 'rename': return [{ role: 'ai', text: t('replay.edit.renameOffer', { from: item.from, to: item.to }) }];
         case 'done': return item.names.length ? [{ role: 'ai', text: t('replay.edit.doneMany', { names: item.names.join(', '), scope: '' }).trim() }] : [];
         default: return [];
@@ -216,17 +225,19 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
     const messages = [...history(), ...(again ? [] : [{ role: 'user' as const, text: words, ...(line ? { line } : {}) }])].slice(-TALK_HISTORY_LIMIT);
     setShowList(false);
     // Only the newest question can be answered with its buttons.
-    setThread(current => current.map(item => 'open' in item && item.kind !== 'done' && item.kind !== 'renamed' && item.kind !== 'failed' ? { ...item, open: false } : item));
+    setThread(current => current.map(item => 'open' in item && item.kind !== 'done' && item.kind !== 'planned' && item.kind !== 'renamed' && item.kind !== 'failed' ? { ...item, open: false } : item));
     if (!again) add({ kind: 'me', text: words, line });
     setThinking(true);
     try {
-      const reply = await post<TalkReply>({ action: 'talk', messages, uncertain });
+      const reply = await post<TalkReply>({ action: 'talk', messages, uncertain,
+        ...(suggestion ? { plan: { name: suggestion.name, description: suggestion.description, minutes: suggestion.minutes, choices: suggestion.choices } } : {}) });
       const items: NewEntry[] = [];
       if (reply.handoff) items.push({ kind: 'handoff', reply: reply.reply || t(reply.handoff === 'voice' ? 'replay.edit.handoffVoice' : 'replay.edit.handoff'), to: reply.handoff, request: words, open: true });
       else if (reply.changes?.length) items.push({ kind: 'changes', reply: reply.reply || t('replay.edit.willChange'), changes: reply.changes, writes: reply.writes ?? [], open: true });
       else if (reply.options?.length) items.push({ kind: 'options', reply: reply.reply, options: reply.options, people: reply.people, open: true });
       else if (reply.changes) items.push({ kind: 'ai', text: t('replay.edit.notFound') });
-      else if (reply.reply && !reply.title) items.push({ kind: 'ai', text: reply.reply });
+      else if (reply.reply && !reply.title && !reply.plan) items.push({ kind: 'ai', text: reply.reply });
+      if (reply.plan) items.push({ kind: 'plan', reply: reply.changes?.length ? '' : reply.reply, ...reply.plan, open: true });
       if (reply.title) items.push({ kind: 'rename', ...reply.title, open: true });
       add(...items);
     } catch (error) {
@@ -333,6 +344,27 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
     }
   }
 
+  /** Saves what a suggested write becomes. Nothing is generated. */
+  async function savePlan(from: WritePlan, to: WritePlan, key: number, back = false) {
+    if (busy || !suggestion) return;
+    close(key);
+    setSaving(true);
+    try {
+      if (to.name !== from.name || to.description !== from.description) {
+        await post({ action: 'plan', id: suggestion.id, name: to.name, description: to.description });
+      }
+      onPlan(to);
+      add(back ? { kind: 'ai', text: t('replay.edit.planUndone') } : { kind: 'planned', from, open: true });
+      // Only the newest version can be taken back.
+      setThread(current => current.map((item, index) => item.kind === 'planned' && index < current.length - 1 ? { ...item, open: false } : item));
+    } catch {
+      reopen(key);
+      add({ kind: 'ai', text: t('replay.edit.saveFailed') });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function dismiss(key: number, reply = t('replay.edit.nothingChanged')) {
     close(key);
     add({ kind: 'ai', text: reply });
@@ -340,7 +372,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
   }
 
   async function saveDetails() {
-    if (!details?.name.trim() || detailsState === 'saving') return;
+    if (!write || !details?.name.trim() || detailsState === 'saving') return;
     setDetailsState('saving');
     const saved = await onSaveDetails(details.name.trim(), details.description);
     setDetailsState(saved ? undefined : 'failed');
@@ -390,7 +422,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
             <div className={s.row}><p className={s.note}>{t('replay.edit.after')}</p><p className={s.ai}>{change.after}</p>{change.quote && quote(change.quote)}</div>
           </div> : <div key={index} className={s.row}>
             <div className={s.change}><s>{change.before}</s><ArrowRight aria-hidden="true" size={15} /><b>{change.after}</b>
-              <span>{kindName(change.kind)} · {t(change.places === 1 ? 'replay.edit.onePlace' : 'replay.edit.places', { n: change.places })}</span></div>
+              <span>{kindName(change.kind)}{change.places > 0 && ' · ' + t(change.places === 1 ? 'replay.edit.onePlace' : 'replay.edit.places', { n: change.places })}</span></div>
             {change.quote && quote(change.quote)}
             {!!change.also?.length && <p className={s.note}>{t('replay.edit.alsoHeard', { names: joined(change.also) })}</p>}
             {change.onlyPerson && <p className={s.note}>{t('replay.edit.onlyPerson')}</p>}
@@ -421,6 +453,30 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
           <button type="button" className={s.button} disabled={busy} onClick={() => dismiss(item.key)}>{t('replay.edit.notQuite')}</button>
         </div>}
       </>;
+      case 'plan': return <>
+        {item.reply && <p className={s.ai}>{item.reply}</p>}
+        <div className={s.card}>
+          <div className={s.row}><p className={s.note}>{t('replay.edit.planFor')}</p></div>
+          {item.to.name !== item.from.name && <div className={s.row}><p className={s.note}>{t('replay.write.name')}</p>
+            <p className={`${s.ai} ${s.wrong}`}>{item.from.name}</p><p className={s.ai}>{item.to.name}</p></div>}
+          {item.to.description !== item.from.description && <div className={s.row}><p className={s.note}>{t('replay.edit.planInstructions')}</p>
+            <p className={`${s.ai} ${s.wrong}`}>{item.from.description}</p><p className={s.ai}>{item.to.description}</p></div>}
+          {item.to.minutes !== item.from.minutes && <div className={s.row}><p className={s.note}>{t('replay.write.length')}</p>
+            <div className={s.change}><s>{writingLengthLabel(item.from.minutes, t)}</s><ArrowRight aria-hidden="true" size={15} /><b>{writingLengthLabel(item.to.minutes, t)}</b></div></div>}
+        </div>
+        {item.open && <div className={s.actions}>
+          <button type="button" className={s.primary} disabled={busy} onClick={() => savePlan(item.from, item.to, item.key)}>{t('replay.edit.planUpdate')}</button>
+          <button type="button" className={s.button} disabled={busy} onClick={() => dismiss(item.key)}>{t('replay.edit.notQuite')}</button>
+        </div>}
+      </>;
+      case 'planned': return <>
+        <p className={s.ai}>{t('replay.edit.planUpdated')}</p>
+        <div className={s.actions}>
+          <button type="button" className={s.button} onClick={onBack}>{t('replay.edit.toSuggestions')}</button>
+          {item.open && <button type="button" className={s.link} disabled={busy}
+            onClick={() => suggestion && savePlan(suggestion, item.from, item.key, true)}>{t('replay.edit.undo')}</button>}
+        </div>
+      </>;
       case 'renamed': return <>
         <p className={s.ai}>{t('replay.edit.renamed', { title: item.to })}</p>
         {item.open && <div><button type="button" className={s.link} disabled={busy} onClick={() => rename(item.to, item.from, item.key, true)}>{t('replay.edit.undo')}</button></div>}
@@ -428,8 +484,8 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
       case 'handoff': return <>
         <p className={s.ai}>{item.reply}</p>
         {item.open && <div className={s.actions}>
-          <button type="button" className={s.primary} onClick={() => { close(item.key); if (item.to === 'voice') onVoice(); else onImprove(item.request); }}>
-            {t(item.to === 'voice' ? 'replay.edit.openVoice' : 'replay.edit.openImprove')}</button>
+          <button type="button" className={s.primary} onClick={() => { close(item.key); if (suggestion) onSettings(); else if (item.to === 'voice') onVoice(); else onImprove(item.request); }}>
+            {t(suggestion ? 'replay.edit.openSettings' : item.to === 'voice' ? 'replay.edit.openVoice' : 'replay.edit.openImprove')}</button>
           <button type="button" className={s.button} onClick={() => { close(item.key); field.current?.focus(); }}>{t('replay.edit.stay')}</button>
         </div>}
       </>;
@@ -452,7 +508,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
           </div>;
         })}
         <div className={s.actions}>
-          <button type="button" className={s.button} onClick={onBack}>{t('replay.edit.seeSummary')}</button>
+          <button type="button" className={s.button} onClick={onBack}>{t(suggestion ? 'replay.edit.toSuggestions' : 'replay.edit.seeSummary')}</button>
           {item.open && item.undo && <button type="button" className={s.link} disabled={busy}
             onClick={() => undo(item.undo!.ids, item.undo!.restore, item.key)}>{t('replay.edit.undo')}</button>}
         </div>
@@ -487,16 +543,19 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
 
   return <div ref={slot} data-edit-talk className={s.slot}>{createPortal(<section className={s.panel} hidden={hidden} aria-label={t('replay.edit.title')}>
     <header className={s.head}>
-      <button ref={backButton} type="button" className={s.icon} aria-label={t('replay.edit.back')} title={t('replay.edit.back')}
+      <button ref={backButton} type="button" className={s.icon} aria-label={t(suggestion ? 'replay.edit.toSuggestions' : 'replay.edit.back')} title={t(suggestion ? 'replay.edit.toSuggestions' : 'replay.edit.back')}
         onClick={() => { if (showList) setShowList(false); else onBack(); }}><ArrowLeft aria-hidden="true" size={18} /></button>
-      <div><h2>{t('replay.edit.title')}</h2><p>{t('replay.edit.scope')}</p></div>
+      <div><h2>{t('replay.edit.title')}</h2><p>{t(suggestion ? 'replay.edit.planScope' : 'replay.edit.scope')}</p></div>
       {list.length > 0 && <button type="button" className={s.corrections} aria-pressed={showList}
         onClick={() => { setListError(false); setShowList(value => !value); }}>{t('replay.edit.corrections')} · {list.length}</button>}
     </header>
-    <button type="button" className={s.name} data-open={!!details} aria-expanded={!!details} aria-controls={detailsId}
+    {suggestion && <button type="button" className={s.name} disabled={busy} onClick={() => { stopVoice(); onSettings(); }}>
+      <b>{suggestion.name}</b><span>{t('replay.edit.planRow')}</span><ChevronRight aria-hidden="true" size={16} />
+    </button>}
+    {write && <button type="button" className={s.name} data-open={!!details} aria-expanded={!!details} aria-controls={detailsId}
       onClick={() => { setDetailsState(undefined); setDetails(details ? undefined : { name: write.name || labelOf(write), description: write.description ?? '' }); }}>
       <b>{write.name || labelOf(write)}</b><span>{t('replay.edit.nameRow')}</span>{details ? <ChevronUp aria-hidden="true" size={16} /> : <ChevronDown aria-hidden="true" size={16} />}
-    </button>
+    </button>}
     {details && <form id={detailsId} className={s.details} onSubmit={event => { event.preventDefault(); void saveDetails(); }}>
       <label className={s.field}>{t('replay.write.name')}
         <input required maxLength={WRITING_NAME_LIMIT} value={details.name} onChange={event => setDetails({ ...details, name: event.target.value })} /></label>
@@ -522,7 +581,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
         </li>)}</ul>
         <p className={s.note}>{t('replay.edit.listNote')}</p>
       </> : <>
-        <p className={s.ai}>{t('replay.edit.opening')}</p>
+        <p className={s.ai}>{t(suggestion ? 'replay.edit.planOpening' : 'replay.edit.opening')}</p>
         {uncertain.length > 0 && !thread.length && <>
           <p className={s.note}>{t('replay.edit.unsure')}</p>
           <div className={s.chips}>{uncertain.map(term => <button key={term} type="button" className={s.chip} title={term} onClick={() => {
@@ -544,7 +603,7 @@ export function EditWithAI({ recordingKey, hidden, write, writings, labelOf, unc
       {problem && !listening && <p className={`${s.warning} ${s.problem}`} role="alert">{problem}</p>}
       <div className={s.composer} data-tall={tall} data-listening={listening}>
         {listening ? <p className={s.heard}>{text || <span>{t(voice.state === 'starting' ? 'replay.edit.voice.starting' : 'replay.edit.voice.listening')}</span>}</p>
-          : <textarea ref={field} rows={tall ? 2 : 1} maxLength={TALK_MESSAGE_LIMIT} value={text} aria-label={t('replay.edit.message')} placeholder={t('replay.edit.placeholder')}
+          : <textarea ref={field} rows={tall ? 2 : 1} maxLength={TALK_MESSAGE_LIMIT} value={text} aria-label={t('replay.edit.message')} placeholder={t(suggestion ? 'replay.edit.planPlaceholder' : 'replay.edit.placeholder')}
             onChange={event => { setText(event.target.value); if (!event.target.value) setSpoken(false); }}
             onKeyDown={event => {
               // Enter that picks a Chinese or Japanese word must not send.

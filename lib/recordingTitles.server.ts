@@ -35,7 +35,7 @@ export async function recordingTitles(ids: number[]) {
         if (topicTime != null && !(analysisTime > topicTime)) continue;
         const cards = Array.isArray(content.suggestions) ? content.suggestions.flatMap(item =>
           item && typeof item === 'object' && !Array.isArray(item) &&
-          typeof item.type === 'string' && typeof item.name === 'string'
+          typeof item.type === 'string' && typeof item.name === 'string' && item.edited !== true
             ? [{ type: item.type, name: item.name }] : []) : [];
         const title = typeof content.segmentTitle === 'string' && content.segmentTitle.trim() || summaryMeetingTitle(cards, typeof content.meetingTitle === 'string' ? content.meetingTitle : undefined);
         if (title) titles.set(recordingId, title);
