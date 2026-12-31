@@ -1621,6 +1621,36 @@
   }
 }
 
+/* Phones held sideways: preview and form side by side, as on desktop. Stacked, the preview took
+   the whole width and "Join now" sat about 850px down a 375px-tall screen. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .toolbar {
+    height: 52px;
+  }
+  .layout {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 20px;
+    padding: 0 16px 16px;
+  }
+  .stage {
+    flex: 1 1 0;
+  }
+  /* The preview fills the height of the screen, so the status text (camera off, no camera)
+     stays clear of the toggles even on a 667px-wide phone. */
+  .preview {
+    aspect-ratio: auto;
+    height: calc(100dvh - 68px);
+    min-height: 240px;
+    border-radius: 12px;
+  }
+  .panel {
+    flex: 0 1 320px;
+    gap: 12px;
+    margin: 0;
+  }
+}
+
 @media (max-width: 600px) {
   .toolbar {
     height: 60px;
