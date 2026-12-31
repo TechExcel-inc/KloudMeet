@@ -110,6 +110,14 @@ export function myPortraitFaces(id: string) {
   return photoFaces('mine:' + id, () => authFetch('/api/account/portraits/face?id=' + encodeURIComponent(id)));
 }
 
+/** The whole photo of a saved avatar, which its frames are parts of. */
+export function avatarPhotoFaces({ id, version = '' }: { id: string; version?: string }) {
+  const company = /^c([1-9]\d*)-/.exec(id);
+  if (!company) return myPortraitFaces(id);
+  return photoFaces('photo:' + id + ':' + version, () => authFetch(
+    '/api/account/company/avatars?accountId=' + company[1] + '&face=' + encodeURIComponent(id) + '&whole=1&v=' + encodeURIComponent(version)));
+}
+
 /** A photo on this device that is not saved yet. */
 export function localPhotoFaces(url: string) {
   return photoFaces('local:' + url, () => fetch(url).then(response => response.blob()));

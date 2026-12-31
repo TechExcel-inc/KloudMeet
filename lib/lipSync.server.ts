@@ -48,6 +48,12 @@ export function lipSyncConfigured() {
   return !!service();
 }
 
+/** Names the model in use, so clips made with another one are not reused. */
+export function lipSyncModel() {
+  const model = service()?.model;
+  return (model?.path ?? '') + ':' + (model?.resolution ?? '');
+}
+
 /**
  * Submits (or, with `jobId`, picks up) one InfiniteTalk job and returns its MP4. `onJob` hears a new
  * job's id as soon as it is billed, so a server restart can pick the same job up instead of paying again.

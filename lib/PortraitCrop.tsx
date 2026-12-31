@@ -1,247 +1,93 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import React, { useRef } from 'react';
 import { useI18n } from './i18n';
-import { portraitLimits, portraitMaxSide, shrinkSize, type CropRect } from './portraits';
-import s from '../styles/PortraitLibrary.module.css';
+import { frameWidths, useRatio, type Frame, type PortraitUse } from './portraits';
+import s from '../styles/AvatarPage.module.css';
 
-const min = portraitLimits.minSide;
-const clamp = (v: number, max: number, low = 0) => Math.max(low, Math.min(Math.round(v), max));
+const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(v, high));
 
-export function PortraitCrop({
-  url,
-  name,
-  initial,
-  onChange,
-  disabled,
-  saved,
-}: {
+/** The whole photo with the frame for one use on it. The shape is fixed by the use (board 36a). */
+export function PortraitCrop({ url, name, use, frame, width, height, disabled, onChange }: {
   url: string;
   name: string;
-  initial?: CropRect;
-  onChange: (rect: CropRect | undefined) => void;
+  use: PortraitUse;
+  frame: Frame;
+  /** The photo's own size, in pixels */
+  width: number;
+  height: number;
   disabled: boolean;
-  saved: boolean;
+  onChange: (frame: Frame) => void;
 }) {
   const { t } = useI18n();
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const [error, setError] = useState(false);
-  const [typing, setTyping] = useState<{ key: 'width' | 'height'; value: string }>();
-  const [ratio, setRatio] = useState(0);
-  const [rect, setRect] = useState<CropRect>();
-  const drag = useRef<{
-    id: number;
-    x: number;
-    y: number;
-    scale: number;
-    rect: CropRect;
-    corner: string;
-  }>();
-  const { width: w, height: h } = size;
-  function update(next: CropRect) {
-    setRect(next);
-    onChange(next.width === w && next.height === h ? undefined : next);
+  const drag = useRef<{ id: number; x: number; y: number; scale: number; from: Frame; corner: string }>();
+  const ratio = useRatio[use];
+  const limits = frameWidths(use, width, height);
+  const px = (f: Frame) => ({ left: f.left * width, top: f.top * height, width: f.width * width, height: f.height * height });
+  const parts = (left: number, top: number, w: number) => ({
+    left: left / width, top: top / height, width: w / width, height: w / ratio / height,
+  });
+
+  function move(dx: number, dy: number, from: Frame) {
+    const a = px(from);
+    onChange(parts(clamp(a.left + dx, 0, width - a.width), clamp(a.top + dy, 0, height - a.height), a.width));
   }
-  function resize(key: 'width' | 'height', v: number) {
-    if (!rect || v === rect[key]) return;
-    setRatio(0);
-    const next = { ...rect, [key]: v };
-    update({
-      ...next,
-      left: Math.min(rect.left, w - next.width),
-      top: Math.min(rect.top, h - next.height),
-    });
+  function resize(dx: number, dy: number, from: Frame, corner: string) {
+    const a = px(from);
+    const west = corner.includes('w'), north = corner.includes('n');
+    // The corner across stays where it is.
+    const x = west ? a.left + a.width : a.left, y = north ? a.top + a.height : a.top;
+    const room = Math.min(west ? x : width - x, (north ? y : height - y) * ratio);
+    const byX = a.width + (west ? -dx : dx), byY = (a.height + (north ? -dy : dy)) * ratio;
+    const w = Math.min(room, clamp(Math.abs(byX - a.width) >= Math.abs(byY - a.width) ? byX : byY, limits.min, limits.max));
+    onChange(parts(west ? x - w : x, north ? y - w / ratio : y, w));
   }
-  function preset(r: number) {
-    setRatio(r);
-    const width = r ? Math.min(w, Math.round(h * r)) : w;
-    const height = r ? Math.min(h, Math.round(w / r)) : h;
-    update({ left: Math.floor((w - width) / 2), top: Math.floor((h - height) / 2), width, height });
-  }
-  function move(e: React.PointerEvent) {
-    const d = drag.current;
-    if (!d || d.id !== e.pointerId || disabled || !e.currentTarget.hasPointerCapture(e.pointerId))
-      return;
-    const a = d.rect;
-    const dx = (e.clientX - d.x) * d.scale,
-      dy = (e.clientY - d.y) * d.scale;
-    if (!d.corner) {
-      update({ ...a, left: clamp(a.left + dx, w - a.width), top: clamp(a.top + dy, h - a.height) });
-      return;
-    }
-    const west = d.corner.includes('w'),
-      north = d.corner.includes('n');
-    const x = west ? a.left + a.width : a.left,
-      y = north ? a.top + a.height : a.top;
-    const maxW = west ? x : w - x,
-      maxH = north ? y : h - y;
-    let width = clamp(a.width + (west ? -dx : dx), maxW, min);
-    let height = clamp(a.height + (north ? -dy : dy), maxH, min);
-    if (ratio) {
-      width = clamp(
-        Math.abs(dx) >= Math.abs(dy) ? width : height * ratio,
-        Math.min(maxW, Math.round(maxH * ratio)),
-        Math.max(min, Math.round(min * ratio)),
-      );
-      height = clamp(width / ratio, maxH, min);
-    }
-    update({ width, height, left: west ? x - width : x, top: north ? y - height : y });
-  }
-  const side = rect ? Math.min(rect.width, rect.height) : 1;
-  const output = rect && shrinkSize(rect.width, rect.height, portraitMaxSide);
+
   return (
-    <div className={s.editor}>
-      <div className={s.stage}>
-        {error && <span role="alert">{t('portraits.loadFailed')}</span>}
-        <div className={s.photo}>
-          <img
-            src={url}
-            alt={name}
-            draggable={false}
-            onError={() => setError(true)}
-            onLoad={(e) => {
-              const { naturalWidth: width, naturalHeight: height } = e.currentTarget;
-              setSize({ width, height });
-              setRect(initial ?? { left: 0, top: 0, width, height });
-            }}
-          />
-          {rect && (
-            <div
-              className={s.frame}
-              tabIndex={0}
-              aria-label={t('portraits.drag')}
-              style={{
-                left: (rect.left / w) * 100 + '%',
-                top: (rect.top / h) * 100 + '%',
-                width: (rect.width / w) * 100 + '%',
-                height: (rect.height / h) * 100 + '%',
-              }}
-              onKeyDown={(e) => {
-                if (
-                  disabled ||
-                  !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
-                )
-                  return;
-                e.preventDefault();
-                const n = e.shiftKey ? 10 : 1;
-                update({
-                  ...rect,
-                  left: clamp(
-                    rect.left + (e.key === 'ArrowRight' ? n : e.key === 'ArrowLeft' ? -n : 0),
-                    w - rect.width,
-                  ),
-                  top: clamp(
-                    rect.top + (e.key === 'ArrowDown' ? n : e.key === 'ArrowUp' ? -n : 0),
-                    h - rect.height,
-                  ),
-                });
-              }}
-              onPointerDown={(e) => {
-                if (disabled || !e.isPrimary) return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                drag.current = {
-                  id: e.pointerId,
-                  x: e.clientX,
-                  y: e.clientY,
-                  scale: w / e.currentTarget.parentElement!.getBoundingClientRect().width,
-                  rect,
-                  corner: (e.target as HTMLElement).dataset.corner ?? '',
-                };
-              }}
-              onPointerMove={move}
-              onLostPointerCapture={() => {
-                drag.current = undefined;
-              }}
-            >
-              {['nw', 'ne', 'sw', 'se'].map((c) => (
-                <i key={c} data-corner={c} />
-              ))}
-            </div>
-          )}
-        </div>
+    <div className={s.crop} style={{ aspectRatio: width + '/' + height, '--ratio': width / height } as React.CSSProperties}>
+      <img src={url} alt={name} draggable={false} />
+      <div
+        className={s.frame}
+        role="group"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={t('portraits.drag')}
+        style={{ left: frame.left * 100 + '%', top: frame.top * 100 + '%', width: frame.width * 100 + '%', height: frame.height * 100 + '%' }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          const n = e.shiftKey ? 10 : 1;
+          const step = { ArrowLeft: [-n, 0], ArrowRight: [n, 0], ArrowUp: [0, -n], ArrowDown: [0, n] }[e.key];
+          if (step) {
+            e.preventDefault();
+            move(step[0], step[1], frame);
+          } else if (['+', '=', '-'].includes(e.key)) {
+            e.preventDefault();
+            const a = px(frame);
+            const w = clamp(a.width + (e.key === '-' ? -4 : 4) * n, limits.min, limits.max);
+            onChange(parts(
+              clamp(a.left + (a.width - w) / 2, 0, width - w),
+              clamp(a.top + (a.height - w / ratio) / 2, 0, height - w / ratio), w));
+          }
+        }}
+        onPointerDown={(e) => {
+          if (disabled || !e.isPrimary) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = {
+            id: e.pointerId, x: e.clientX, y: e.clientY, from: frame,
+            scale: width / e.currentTarget.parentElement!.getBoundingClientRect().width,
+            corner: (e.target as HTMLElement).dataset.corner ?? '',
+          };
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current;
+          if (!d || d.id !== e.pointerId || disabled) return;
+          const dx = (e.clientX - d.x) * d.scale, dy = (e.clientY - d.y) * d.scale;
+          if (d.corner) resize(dx, dy, d.from, d.corner);
+          else move(dx, dy, d.from);
+        }}
+        onLostPointerCapture={() => { drag.current = undefined; }}
+      >
+        {['nw', 'ne', 'sw', 'se'].map((c) => <i key={c} data-corner={c} />)}
       </div>
-      {rect && output && (
-        <div className={s.controls}>
-          <div className={s.sample}>
-            <div>
-              <img
-                alt=""
-                src={url}
-                style={{
-                  width: (w / side) * 100 + '%',
-                  left: (-(rect.left + (rect.width - side) * 0.5) / side) * 100 + '%',
-                  top: (-(rect.top + (rect.height - side) * 0.22) / side) * 100 + '%',
-                }}
-              />
-            </div>
-            <strong>{t('portraits.preview')}</strong>
-          </div>
-          <p>{t('portraits.drag')}</p>
-          <div className={s.ratios}>
-            {[
-              [t('portraits.free'), 0],
-              ['1:1', 1],
-              ['4:5', 0.8],
-              ['3:4', 0.75],
-              ['16:9', 16 / 9],
-            ].map(([label, r]) => (
-              <button
-                type="button"
-                key={label}
-                disabled={
-                  disabled ||
-                  (!!r && (w < Math.round(min * Number(r)) || h < Math.round(min / Number(r))))
-                }
-                aria-pressed={ratio === r}
-                onClick={() => (r ? preset(Number(r)) : setRatio(0))}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className={s.fields}>
-            {(['width', 'height'] as const).map((key, i) => (
-              <React.Fragment key={key}>
-                {!!i && '×'}
-                <input
-                  type="number"
-                  aria-label={t('portraits.' + key)}
-                  disabled={disabled}
-                  min={min}
-                  max={i ? h : w}
-                  value={typing?.key === key ? typing.value : rect[key]}
-                  onChange={(e) => {
-                    setTyping({ key, value: e.target.value });
-                    const v = e.target.valueAsNumber;
-                    if (Number.isInteger(v) && v >= min && v <= (i ? h : w)) resize(key, v);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  onBlur={(e) => {
-                    const v = clamp(e.target.valueAsNumber || rect[key], i ? h : w, min);
-                    setTyping(undefined);
-                    resize(key, v);
-                  }}
-                />
-              </React.Fragment>
-            ))}{' '}
-            px
-          </div>
-          <small>
-            {t('portraits.output')} · {output.width} × {output.height} px
-          </small>
-          <button type="button" disabled={disabled} onClick={() => preset(0)}>
-            <RotateCcw size={14} />
-            {t('portraits.reset')}
-          </button>
-          {saved && <small>{t('portraits.replace')}</small>}
-        </div>
-      )}
     </div>
   );
 }

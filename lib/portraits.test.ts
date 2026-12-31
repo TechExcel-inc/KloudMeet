@@ -5,7 +5,16 @@ import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aw
 import { canUseWritingPortrait, portraitVideoRef, writingPortraitUrl } from './writingPortrait.server';
 import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
 import {
+  autoFrames,
   companyAvatarEndpoint,
+  frameSoft,
+  frameWidths,
+  portraitUses,
+  readFrames,
+  spokenSeconds,
+  useRatio,
+  wideFrame,
+  type Portrait,
   replayAvatarLibrary,
   portraitMaxSide,
   portraitSizeError,
@@ -237,39 +246,105 @@ describe('portrait library', () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('crops only the selected portrait and keeps the writing reference', async () => {
-    const item = await (await upload(await png())).json();
-    const Key = 'portraits/company/42/' + item.id;
-    const original = send.mock.calls[1][0].input.Body;
-    const crop = (left: number) =>
-      PATCH(
-        new NextRequest(url, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            id: item.id,
-            crop: { left, top: 25, width: 320, height: 400 },
-          }),
-        }),
-      );
-    expect((await crop(10)).status).toBe(400);
-    send.mockResolvedValue({
-      Contents: [{ Key }],
-      Body: { transformToByteArray: async () => original },
-      ETag: 'original',
+  describe('with stored photos', () => {
+    const files = new Map<string, { Body: Buffer; Metadata?: Record<string, string>; ETag: string }>();
+    const base = 'portraits/company/42/';
+    const writes = () => send.mock.calls.flatMap(([c]) => c instanceof PutObjectCommand ? [String(c.input.Key).slice(base.length)] : []);
+    beforeEach(() => {
+      files.clear();
+      send.mockImplementation(async (command: { input: Record<string, never>; constructor: { name: string } }) => {
+        const { Key, Prefix = '', Body, Metadata, IfMatch } = command.input as Record<string, string | undefined> & { Metadata?: Record<string, string> };
+        if (command instanceof ListObjectsV2Command)
+          return { Contents: [...files.keys()].filter(key => key.startsWith(Prefix)).map(name => ({ Key: name })) };
+        if (command instanceof PutObjectCommand) {
+          if (IfMatch && files.get(Key!)?.ETag !== IfMatch) throw Object.assign(new Error(), { name: 'PreconditionFailed' });
+          files.set(Key!, { Body: Buffer.from(Body as string), Metadata, ETag: 'e' + files.size + Math.random() });
+          return {};
+        }
+        if (command instanceof DeleteObjectCommand) { files.delete(Key!); return {}; }
+        const file = files.get(Key!);
+        if (!file) throw Object.assign(new Error(), { name: 'NoSuchKey' });
+        return { ...file, Body: { transformToByteArray: async () => file.Body, transformToString: async () => file.Body.toString() } };
+      });
     });
-    expect((await crop(281)).status).toBe(400);
-    expect((await crop(-1)).status).toBe(400);
-    expect((await crop(1.2)).status).toBe(400);
-    expect(await (await crop(10)).json()).toEqual(item);
-    const writes = send.mock.calls.filter(([command]) => command instanceof PutObjectCommand);
-    expect(writes).toHaveLength(2);
-    const put = writes[1][0].input;
-    expect(put).toMatchObject({ Key, IfMatch: 'original', Metadata: { crop: expect.any(String) } });
-    const ref = item.id.split('_')[0];
-    expect(await portraitVideoRef(ref)).toBe(ref);
-    send.mockResolvedValue({ Contents: [{ Key }], Metadata: put.Metadata });
-    expect(await portraitVideoRef(ref)).toBe(ref + ':' + put.Metadata.crop);
-    expect(await sharp(put.Body).metadata()).toMatchObject({ width: 320, height: 400 });
+    const patch = (body: object) => PATCH(new NextRequest(url, { method: 'PATCH', body: JSON.stringify(body) }));
+    const listed = async () => (await (await GET(new NextRequest(url))).json()) as Portrait[];
+    const size = async (Key: string) => {
+      const { width, height } = await sharp(files.get(base + Key)!.Body).metadata();
+      return [width, height];
+    };
+
+    it('frames an old avatar, keeps its whole photo and its writing reference', async () => {
+      const item = await (await upload(await png())).json();
+      const ref = item.id.split('_')[0];
+      const frames = autoFrames(600, 800);
+      frames.window = { left: 0.1, top: 0.1, width: 0.5, height: 0.375 };
+      expect((await patch({ id: item.id, frames: { ...frames, window: { left: 0.9, top: 0, width: 0.5, height: 0.375 } } })).status).toBe(400);
+      expect((await patch({ id: item.id, frames: { ...frames, half: frames.window } })).status).toBe(400);
+      expect(await portraitVideoRef(ref)).toBe(ref);
+      const saved = await (await patch({ id: item.id, frames })).json();
+      expect(saved).toMatchObject({ id: item.id, name: item.name, url: item.url, photo: 'https://store.test/' + base + ref + '.orig.jpg', frames });
+      expect(await size(item.id)).toEqual([300, 300]);
+      expect(await size(ref + '.orig.jpg')).toEqual([600, 800]);
+      expect(await listed()).toEqual([saved]);
+      // The picture changed, so AI Play makes its talking opening again.
+      const crop = files.get(base + item.id)!.Metadata!.crop;
+      expect(await portraitVideoRef(ref)).toBe(ref + ':' + crop);
+
+      // Framing again starts from the whole photo; other places leave the picture alone.
+      send.mockClear();
+      await patch({ id: item.id, frames: { ...frames, full: { left: 0, top: 0, width: 1, height: 0.421875 } } });
+      expect(writes()).toEqual([ref + '.json']);
+      await patch({ id: item.id, frames: { ...frames, window: { left: 0, top: 0, width: 1, height: 0.75 } } });
+      expect(await size(item.id)).toEqual([600, 600]);
+    });
+
+    it('leaves the picture alone when an old avatar keeps what it shows', async () => {
+      const item = await (await upload(await png())).json();
+      send.mockClear();
+      const frames = { ...autoFrames(600, 800), window: wideFrame('window', 600, 800) };
+      expect((await patch({ id: item.id, frames })).status).toBe(200);
+      expect(writes()).not.toContain(item.id);
+    });
+
+    it('names an avatar and its person without touching the picture', async () => {
+      const item = await (await upload(await png())).json();
+      send.mockClear();
+      expect(await (await patch({ id: item.id, name: 'Office', person: ' Ying ' })).json()).toMatchObject({ id: item.id, name: 'Office', person: 'Ying' });
+      expect(writes()).toEqual([item.id.split('_')[0] + '.json']);
+      expect((await patch({ id: item.id, name: ' ' })).status).toBe(400);
+      expect((await listed())[0]).toMatchObject({ name: 'Office', person: 'Ying' });
+    });
+
+    it('saves a framed upload, copies it, replaces the photo and deletes everything', async () => {
+      const body = new FormData();
+      body.set('file', new Blob([new Uint8Array(await png())], { type: 'image/png' }), 'a.png');
+      body.set('name', 'Office');
+      body.set('person', 'Ying');
+      body.set('frames', JSON.stringify(autoFrames(600, 800)));
+      const item = await (await POST(new NextRequest(url, { method: 'POST', body }))).json();
+      expect(item).toMatchObject({ name: 'Office', person: 'Ying', photo: expect.any(String), frames: autoFrames(600, 800) });
+
+      const copy = await (await POST(new NextRequest(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copyOf: item.id, name: 'Studio' }),
+      }))).json();
+      expect(copy).toMatchObject({ name: 'Studio', person: 'Ying', frames: item.frames });
+      expect(copy.id).not.toBe(item.id);
+
+      const next = new FormData();
+      next.set('replace', item.id);
+      next.set('file', new Blob([new Uint8Array(await png(1200))], { type: 'image/png' }), 'b.png');
+      expect((await POST(new NextRequest(url, { method: 'POST', body: next }))).status).toBe(400);
+      next.set('frames', JSON.stringify(autoFrames(1200, 800)));
+      const replaced = await (await POST(new NextRequest(url, { method: 'POST', body: next }))).json();
+      expect(replaced).toMatchObject({ id: item.id, name: 'Office', person: 'Ying' });
+      expect(replaced.version).not.toBe(item.version);
+      expect(await size(item.id.split('_')[0] + '.orig.jpg')).toEqual([1200, 800]);
+      expect(await size(copy.id.split('_')[0] + '.orig.jpg')).toEqual([600, 800]);
+
+      for (const { id } of [item, copy]) await DELETE(new NextRequest(url + '&id=' + id, { method: 'DELETE' }));
+      expect(files.size).toBe(0);
+    });
   });
 
   it('rejects path injection without accessing storage', async () => {
@@ -317,5 +392,43 @@ describe('compressing before upload', () => {
     expect(shrinkSize(3024, 4032, portraitMaxSide)).toEqual({ width: 3024, height: 4032 });
     expect(shrinkSize(6016, 4016, portraitMaxSide)).toEqual({ width: 4096, height: 2734 });
     expect(shrinkSize(800, 600, portraitMaxSide)).toEqual({ width: 800, height: 600 });
+  });
+});
+
+describe('framing a photo for its three places', () => {
+  it('keeps each shape and stays inside the photo, wherever the face is', () => {
+    for (const [w, h] of [[600, 800], [1600, 900], [256, 4096], [4096, 256]])
+      for (const face of [undefined, { left: 0.4, top: 0.1, width: 0.2, height: 0.3 }, { left: 0.9, top: 0.8, width: 0.1, height: 0.2 }]) {
+        const frames = autoFrames(w, h, face);
+        for (const use of portraitUses) {
+          const f = frames[use];
+          expect((f.width * w) / (f.height * h)).toBeCloseTo(useRatio[use], 3);
+          expect(Math.min(f.left, f.top)).toBeGreaterThanOrEqual(-1e-9);
+          expect(Math.max(f.left + f.width, f.top + f.height)).toBeLessThanOrEqual(1 + 1e-9);
+          expect(f.width * w).toBeLessThanOrEqual(frameWidths(use, w, h).max + 1e-6);
+        }
+        expect(readFrames(frames, w, h)).toBeTruthy();
+      }
+  });
+
+  it('keeps the hair above the face in the picture whenever the photo allows', () => {
+    const face = { left: 0.3, top: 0.3, width: 0.4, height: 0.25 };
+    const { window: small, half, full } = autoFrames(900, 1200, face);
+    for (const frame of [small, half]) {
+      expect(frame.top).toBeLessThanOrEqual(face.top - face.height * 0.6);
+      expect(frame.top + frame.height).toBeGreaterThan(face.top + face.height);
+    }
+    // A wide frame of a tall photo has less room: the chin comes first.
+    expect(full.top + full.height).toBeGreaterThan(face.top + face.height);
+  });
+
+  it('refuses broken frames, warns about soft ones and times a line', () => {
+    expect(readFrames({ ...autoFrames(600, 800), full: { left: 0, top: 0, width: NaN, height: 1 } }, 600, 800)).toBeNull();
+    expect(readFrames(null, 600, 800)).toBeNull();
+    const whole = { left: 0, top: 0, width: 1, height: 1 };
+    expect(frameSoft('full', whole, 400)).toBe(true);
+    expect(frameSoft('full', whole, 4000)).toBe(false);
+    expect(spokenSeconds('')).toBe(0);
+    expect(spokenSeconds('We agreed on the date. Will sends the notes by Friday.')).toBeGreaterThan(2);
   });
 });
