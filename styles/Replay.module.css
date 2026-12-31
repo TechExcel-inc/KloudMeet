@@ -7345,3 +7345,55 @@
     padding-top: 122px;
   }
 }
+
+/* Playback speed: the browser's own grey box did not belong in the glass menu. */
+.transportMenuOptions select {
+  appearance: none;
+  height: 30px;
+  padding: 0 28px 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23c9cde0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.transportMenuOptions select:focus-visible { outline: 2px solid #c4b5fd; outline-offset: 1px; }
+.transportMenuOptions option { background: #141722; }
+
+/* Phones: controls a finger can hit. The icons keep their size; only the area around them grows. */
+@media (max-width: 640px) {
+  .backBtn { position: relative; }
+  .backBtn::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+  .replayTransport .replayControl { height: 44px; }
+  .transportRight > button { min-height: 44px; }
+  .replayTransport .transportSeek { height: 28px; margin-block: -4px -8px; }
+  .transportMenuOptions label { min-height: 36px; }
+  .transportMenuOptions select { height: 36px; font-size: 16px; }
+  .replayTransport .replayControl[aria-pressed='true']::after { bottom: 8px; }
+  .writeTabs button { height: 40px; padding-inline: 4px; }
+
+  /* How much each person spoke sits under the name, so it no longer has to be left out. */
+  .laneName {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    row-gap: 0;
+  }
+  .laneName > :first-child { grid-row: 1 / span 2; }
+  .laneLabel { line-height: 1.25; }
+  .laneShare {
+    display: block;
+    margin-left: 0;
+    line-height: 1.25;
+  }
+}
+/* The narrowest phones: all three tabs fit without being cut off. */
+@media (max-width: 359px) {
+  .writeTabs { gap: 0; }
+  .writeTabs button { padding-inline: 2px; font-size: 12px; letter-spacing: -0.01em; }
+}
