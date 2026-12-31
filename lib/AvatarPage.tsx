@@ -11,7 +11,7 @@ import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
 import { useLipSyncAvailable, type PhotoFaces } from './portraitFace.client';
 import {
-  autoFrames, avatarLineLimit, avatarSampleSeconds, frameRect, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
+  autoFrames, avatarLineLimit, avatarSampleSeconds, frameRect, avatarDefaultVoice, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
   type AvatarSex, type AvatarClips, type Frame, type Frames, type PortraitUse,
 } from './portraits';
 import s from '../styles/AvatarPage.module.css';
@@ -85,13 +85,13 @@ export function Place({ use, photo, frame, clip, onPreview, label }: {
   );
 }
 
-export type AvatarChanges = { sex?: AvatarSex; name?: string; person?: string; frames?: Frames };
+export type AvatarChanges = { sex?: AvatarSex; defaultVoice?: string; name?: string; person?: string; frames?: Frames };
 
 /**
  * One avatar (board 36a): how it looks in the three places it can appear, and short clips of it
  * talking. A photo not saved yet has no `clips` and only sets its framing.
  */
-export function AvatarPage({ id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, onDelete }: {
+export function AvatarPage({ id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, defaultVoice: initialVoice, onDelete }: {
   id: string;
   name: string;
   /** The picture shown until the whole photo loads */
@@ -109,6 +109,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   onSampled?: (samples: AvatarClips['saved'], legacy: boolean) => void;
   onReplace?: (file: File) => void;
   sex?: AvatarSex;
+  defaultVoice?: string;
   onDelete?: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
@@ -125,6 +126,9 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   const [frames, setFrames] = useState<Frames | undefined>(saved);
   const [use, setUse] = useState<PortraitUse>('window');
   const [sex, setSex] = useState(initialSex);
+  const [chosenVoice, setChosenVoice] = useState(initialVoice);
+  const defaultVoice = avatarDefaultVoice(sex, chosenVoice);
+  const voiceChanged = sex !== initialSex || defaultVoice !== avatarDefaultVoice(initialSex, initialVoice);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(name);
   const [asking, setAsking] = useState<'leave' | 'delete'>();
@@ -150,7 +154,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   const crop = frames && size && frameRect(frames[use], size.width, size.height);
   const moved = !!frames && !!start && portraitUses.some(key => !sameFrame(frames[key], start[key]));
   const renamed = title.trim() !== name;
-  const dirty = moved || renamed || sex !== initialSex;
+  const dirty = moved || renamed || voiceChanged;
   const auto = size && framePhoto(found ?? null, size.width, size.height);
   const verdict = canTalk && found && frames ? judgeFaces(found.faces, frames[use]) : undefined;
   const places = portraitUses.map(key => ({ key, label: t('portraits.use.' + key), about: t('portraits.use.' + key + '.about') }));
@@ -164,7 +168,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
       return false;
     }
     const ok = await onSave({
-      sex,
+      sex, defaultVoice,
       ...(renamed ? { name: title.trim() } : {}),
       ...((moved || !saved) && frames ? { frames } : {}),
     });
@@ -227,7 +231,13 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
                 {(['male','female'] as const).map(value => <option key={value} value={value}>{t('portraits.page.' + value)}</option>)}
               </select>
             </label>
-          </div>}
+            <label>{t('portraits.page.defaultVoice')}
+              <select disabled={busy || !sex} value={defaultVoice ?? ''} onChange={e => setChosenVoice(e.target.value)}>
+                {!sex && <option value="">{t('portraits.page.unset')}</option>}
+                {sex && avatarVoices[sex].map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
+              </select>
+            </label>
+      </div>}
       {asking && <div className={s.ask} role="alertdialog" aria-label={t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}>
         <span>{t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}</span>
         {asking === 'leave' ? <>
@@ -245,8 +255,9 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
         <div className={s.meta}>
           <span>{t('portraits.page.photo')} <b>{size.width} × {size.height} px</b></span>
           <button type="button" onClick={() => setEditing(true)} disabled={busy}>{t('portraits.page.sex')} <b>{t('portraits.page.' + (sex || 'unset'))}</b></button>
+          {defaultVoice && <span>{t('portraits.page.defaultVoice')} <b>{t('replay.write.voice.' + defaultVoice)}</b></span>}
         </div>
-        <Talk layout={use} sex={sex} busy={busy} pending={dirty || !saved} voiceChanged={sex !== initialSex} saveAvatar={save} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} onChooseSex={!initialSex ? setSex : undefined}
+        <Talk layout={use} sex={sex} busy={busy} pending={dirty || !saved} voiceChanged={voiceChanged} defaultVoice={defaultVoice} saveAvatar={save} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} onChooseSex={!initialSex ? setSex : undefined}
           faceWarning={!!verdict && verdict !== 'ok'} lowResolution={frameSoft(use, frames[use], size.width)} photo={photo} frames={frames} person={title} onSampled={onSampled}>
           {samples => <>
             <h3>{t('portraits.page.where')}</h3>
@@ -282,9 +293,9 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   );
 }
 
-function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pending, busy, voiceChanged, saveAvatar, sex, layout, photo, frames, person, onSampled, children }: {
+function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pending, busy, voiceChanged, saveAvatar, defaultVoice, sex, layout, photo, frames, person, onSampled, children }: {
   clipsUrl?: string; headers?: Record<string, string>; onChooseSex?: (sex: AvatarSex) => void; faceWarning: boolean; lowResolution: boolean; pending: boolean; busy: boolean;
-  voiceChanged: boolean; saveAvatar: () => Promise<boolean>;
+  defaultVoice?: string; voiceChanged: boolean; saveAvatar: () => Promise<boolean>;
   sex?: AvatarSex; layout: PortraitUse; photo: string; frames: Frames; person: string;
   onSampled?: (samples: AvatarClips['saved'], legacy: boolean) => void;
   children: (samples: React.ReactNode) => React.ReactNode;
@@ -312,7 +323,8 @@ function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pend
   const job = [clips?.test, clips?.sample].find(clip => clip?.state === 'running');
   const running = !!job;
   const voices = sex ? avatarVoices[sex] : [];
-  const voice = voices.includes(preferred) ? preferred : voices[0] ?? '';
+  const voice = voices.includes(preferred) ? preferred : defaultVoice ?? '';
+  useEffect(() => { setPreferred(''); }, [defaultVoice]);
   const label = t('portraits.use.' + layout);
 
   useEffect(() => { setPlaying(''); setProblem(''); setNotice(''); }, [layout, sex]);
@@ -331,7 +343,6 @@ function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pend
           started.current = true;
           const last = next.test.text ? next.test : next.sample;
           setText(last.text || '');
-          setPreferred(last.voice || '');
           setLanguage(last.language || 'auto');
         }
       } catch { if (!controller.signal.aborted) setProblem('failed'); }
@@ -445,7 +456,7 @@ function Talk({ clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pend
               {(['male', 'female'] as const).map(value => <option key={value} value={value}>{t('portraits.page.' + value)}</option>)}
             </select>
           </label>}
-          {sex && <label className={s.voice}>{t('portraits.page.voice')}
+          {sex && <label className={s.voice}>{t('portraits.page.videoVoice')}
             <select value={voice} onChange={e => { setPlaying(''); setPreferred(e.target.value); }}>
               {voices.map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
             </select>

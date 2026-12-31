@@ -30,7 +30,7 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
   recordingKey: string;
   speakers: readonly TalkShare[];
   value: AvatarChoice;
-  onChange: (value: AvatarChoice) => void;
+  onChange: (value: AvatarChoice, defaultVoice?: string) => void;
 }) {
   const { t } = useI18n();
   const token = getKloudSessionBearer();
@@ -64,7 +64,7 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
   // Someone saved on this write whom the transcript no longer lists keeps a row, so they can be turned off.
   const people = useMemo(() => [...speakers, ...value.avatars.filter(item => !speakers.some(row => row.key === item.key))
     .map(({ key, name }) => ({ key, name, share: 0 }))], [speakers, value.avatars]);
-  const choose = (person: TalkShare, ref: string | null) => onChange({
+  const choose = (person: TalkShare, ref: string | null, library = items) => onChange({
     // Speakers with their own avatars take over from the write's one narrator.
     portraitRef: ref ? null : value.portraitRef,
     avatars: people.flatMap(({ key, name }) => {
@@ -72,7 +72,8 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
       const old = value.avatars.find(item => item.key === key);
       return old ? [old] : [];
     }),
-  });
+  }, ref && !value.avatars.some(entry => entry.key !== person.key)
+    ? library?.find(item => refOf(item) === ref)?.defaultVoice : undefined);
 
   async function closeLibrary() {
     const person = adding;
@@ -87,7 +88,7 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
       // The avatar just added for this person is the one they were missing.
       const made = person && (next.find(item => !before.has(refOf(item)) && same(portraitPerson(item), person.name))
         ?? next.find(item => !before.has(refOf(item))));
-      if (person && made) choose(person, refOf(made));
+      if (person && made) choose(person, refOf(made), next);
     } catch {
       setFailed(true);
     }
@@ -101,7 +102,7 @@ export function WritingAvatarPicker({ recordingKey, speakers, value, onChange }:
   const narrate = (ref: string) => {
     if (!ref) return setManaging(true);
     setLastNarrator(ref);
-    onChange({ avatars: [], portraitRef: ref });
+    onChange({ avatars: [], portraitRef: ref }, items?.find(item => refOf(item) === ref)?.defaultVoice);
   };
   return (
     <section className={s.box} aria-labelledby="writing-avatars">

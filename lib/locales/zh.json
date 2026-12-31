@@ -254,6 +254,8 @@
   "portraits.page.discard": "不保存",
   "portraits.page.delete": "删除“{name}”吗？用到它的 AI 写作将不再显示头像。",
   "portraits.page.confirmPhoto": "更换「{name}」的照片？所有布局将重置，性别、样片和未保存的修改将清除。",
+  "portraits.page.defaultVoice": "默认声音",
+  "portraits.page.videoVoice": "本视频声音",
   "portraits.page.sex": "性别",
   "portraits.page.male": "男",
   "portraits.page.female": "女",

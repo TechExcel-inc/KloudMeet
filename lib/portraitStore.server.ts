@@ -15,6 +15,7 @@ export const avatarId = /^c[1-9]\d*-\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.j
 export type AvatarLine = { maxSeconds?: number; language?: 'en' | 'zh' | 'ja' | 'ko'; text: string; voice: string };
 export type AvatarDetails = {
   sex?: AvatarSex;
+  defaultVoice?: string;
   saved?: (Omit<SavedSample, 'url'> & { token: string })[];
   name?: string;
   person?: string;

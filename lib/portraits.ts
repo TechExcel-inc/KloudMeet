@@ -14,12 +14,17 @@ export const avatarVoices: Record<AvatarSex, readonly string[]> = {
   female: ['marin', 'alloy', 'coral', 'sage', 'shimmer'],
   male: ['cedar', 'ash', 'ballad', 'echo', 'verse'],
 };
+export function avatarDefaultVoice(sex?: AvatarSex, voice?: string) {
+  if (!sex) return undefined;
+  return voice && avatarVoices[sex].includes(voice) ? voice : avatarVoices[sex][0];
+}
 export const sampleLimit = 5;
 export const sampleNameLimit = 24;
 export type SavedSample = { language?: string; id: string; name: string; layout: PortraitUse; frame: Frame; voice: string; url: string };
 
 export interface Portrait {
   sex?: AvatarSex;
+  defaultVoice?: string;
   id: string;
   name: string;
   /** What AI Play shows today: the photo framed for the small window. */

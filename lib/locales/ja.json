@@ -253,6 +253,8 @@
   "portraits.page.discard": "破棄",
   "portraits.page.delete": "「{name}」を削除しますか？使用中の AI ライトにはアバターが表示されなくなります。",
   "portraits.page.confirmPhoto": "「{name}」の写真を変更しますか？全レイアウト、性別、保存済みサンプル、未保存の変更がリセットされます。",
+  "portraits.page.defaultVoice": "デフォルトの音声",
+  "portraits.page.videoVoice": "この動画の音声",
   "portraits.page.sex": "性別",
   "portraits.page.male": "男性",
   "portraits.page.female": "女性",

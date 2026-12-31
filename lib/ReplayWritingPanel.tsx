@@ -2055,7 +2055,10 @@ export function ReplayWritingPanel({
             </>}
             {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate' || (draft.mode === 'improve' && !isSpec(draft))) &&
               <WritingAvatarPicker recordingKey={recordingKey} key={draft.id} speakers={speakers}
-                value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={choice => setDraft(old => old && { ...old, ...choice })} />}
+                value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={(choice, voice) => setDraft(old => old && {
+                  ...old, ...choice,
+                  voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new') ? voice : old.voice,
+                })} />}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
                 onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /><span>{t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>

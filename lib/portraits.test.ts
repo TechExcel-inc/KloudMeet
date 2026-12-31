@@ -312,7 +312,12 @@ describe('portrait library', () => {
       const item = await (await upload(await png())).json();
       expect((await patch({ id: item.id, sex: 'unknown' })).status).toBe(400);
       expect((await patch({ id: item.id, sex: 'female' })).status).toBe(200);
-      expect((await listed())[0].sex).toBe('female');
+      expect((await listed())[0]).toMatchObject({ sex: 'female', defaultVoice: 'marin' });
+      expect((await patch({ id: item.id, defaultVoice: 'cedar' })).status).toBe(400);
+      expect((await patch({ id: item.id, defaultVoice: 'coral' })).status).toBe(200);
+      expect((await listed())[0].defaultVoice).toBe('coral');
+      expect((await patch({ id: item.id, sex: 'male' })).status).toBe(200);
+      expect((await listed())[0].defaultVoice).toBe('cedar');
     });
 
     it('names an avatar and its person without touching the picture', async () => {
@@ -330,15 +335,18 @@ describe('portrait library', () => {
       body.set('name', 'Office');
       body.set('person', 'Ying');
       body.set('sex', 'female');
+      body.set('defaultVoice', 'sage');
       body.set('frames', JSON.stringify(autoFrames(600, 800)));
       const item = await (await POST(new NextRequest(url, { method: 'POST', body }))).json();
       expect(item.sex).toBe('female');
+      expect(item.defaultVoice).toBe('sage');
       expect(item).toMatchObject({ name: 'Office', person: 'Ying', photo: expect.any(String), frames: autoFrames(600, 800) });
 
       const copy = await (await POST(new NextRequest(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copyOf: item.id, name: 'Studio' }),
       }))).json();
       expect(copy).toMatchObject({ name: 'Studio', person: 'Ying', frames: item.frames });
+      expect(copy.defaultVoice).toBe('sage');
       expect(copy.id).not.toBe(item.id);
 
       const next = new FormData();

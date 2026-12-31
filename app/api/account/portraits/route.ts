@@ -25,7 +25,7 @@ import sharp from 'sharp';
 import { storeClient } from '@/lib/objectStore';
 import {
   frameRect,
-  isAvatarSex,
+  isAvatarSex, avatarDefaultVoice,
   portraitLimits as limits,
   readFrames,
   sameFrame,
@@ -90,7 +90,7 @@ async function handle(request: NextRequest) {
       name: details.name || nameInKey(id),
       url: await sign(keys.shown),
       ...(person ? { person } : {}),
-      ...(details.sex ? { sex: details.sex } : {}),
+      ...(details.sex ? { sex: details.sex, defaultVoice: avatarDefaultVoice(details.sex, details.defaultVoice) } : {}),
       // Frames are only ever stored together with the whole photo.
       ...(frames ? { frames, photo: await sign(keys.photo) } : {}),
       ...(details.photo ? { version: details.photo } : {}),
@@ -166,6 +166,11 @@ async function handle(request: NextRequest) {
         if (!isAvatarSex(data.sex)) return error('invalid');
         next.sex = data.sex;
       }
+      if (data.defaultVoice !== undefined || data.sex !== undefined) {
+        const voice = avatarDefaultVoice(next.sex, data.defaultVoice ?? details.defaultVoice);
+        if (data.defaultVoice !== undefined && data.defaultVoice !== voice) return error('invalid');
+        next.defaultVoice = voice;
+      }
       if (data.frames !== undefined) {
         const shown = await read(keys.shown);
         const whole = details.frames ? await read(keys.photo) : shown;
@@ -202,12 +207,12 @@ async function handle(request: NextRequest) {
       if (!name) return error('name');
       if (ids.length >= limits.count) return error('full', 409);
       const from = avatarKeys(accountId, data.copyOf);
-      const { person, frames, photo, sex } = await readDetails(from.details);
+      const { person, frames, photo, sex, defaultVoice } = await readDetails(from.details);
       const shown = await read(from.shown);
       if (!shown) return error('missing', 404);
       const id = create(name);
       const to = avatarKeys(accountId, id);
-      const details = { name, sex, person: person || nameInKey(data.copyOf), frames, photo };
+      const details = { name, sex, defaultVoice, person: person || nameInKey(data.copyOf), frames, photo };
       if (frames) {
         const whole = await read(from.photo);
         if (!whole) return error('missing', 404);
@@ -262,8 +267,11 @@ async function handle(request: NextRequest) {
     const person = cleanText(data?.get('person'));
     const sex = data?.get('sex');
     if (sex && !isAvatarSex(sex)) return error('invalid');
+    const defaultVoice = data?.get('defaultVoice');
+    if (defaultVoice != null && (typeof defaultVoice !== 'string' || !isAvatarSex(sex)
+      || avatarDefaultVoice(sex, defaultVoice) !== defaultVoice)) return error('invalid');
     const details: AvatarDetails = framed.frames
-      ? { ...framed, ...(isAvatarSex(sex) ? { sex } : {}), photo: randomUUID(), ...(person ? { person } : {}) }
+      ? { ...framed, ...(isAvatarSex(sex) ? { sex, defaultVoice: defaultVoice ?? undefined } : {}), photo: randomUUID(), ...(person ? { person } : {}) }
       : {};
     if (framed.frames) {
       await store.send(jpeg(keys.photo, Body));

@@ -106,7 +106,10 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
-        <WritingAvatarPicker recordingKey={recordingKey} speakers={speakers} value={choice} onChange={setChoice} />
+        <WritingAvatarPicker recordingKey={recordingKey} speakers={speakers} value={choice} onChange={(next, voice) => {
+          setChoice(next);
+          if (voice && isWritingVoice(voice)) setVoice(voice);
+        }} />
         <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>

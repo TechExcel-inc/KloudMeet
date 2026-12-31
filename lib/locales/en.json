@@ -229,6 +229,8 @@
   "portraits.page.discard": "Discard",
   "portraits.page.delete": "Delete {name}? AI Writes that use it will have no avatar.",
   "portraits.page.confirmPhoto": "Change the photo for {name}? This resets all layouts, clears the sex setting and saved samples, and discards unsaved edits.",
+  "portraits.page.defaultVoice": "Default voice",
+  "portraits.page.videoVoice": "Voice for this video",
   "portraits.page.sex": "Sex",
   "portraits.page.male": "Male",
   "portraits.page.female": "Female",

@@ -119,6 +119,7 @@ function Tile({ item, disabled, onOpen, token, clipsUrl, users }: {
 
 interface Draft {
   sex?: Portrait['sex'];
+  defaultVoice?: string;
   file: File;
   url: string;
   name: string;
@@ -400,6 +401,7 @@ export function PortraitLibrary({
         form.set('file', await compress(draft.file));
         form.set('name', draft.name.trim());
         form.set('person', draft.person.trim());
+        if (draft.defaultVoice) form.set('defaultVoice', draft.defaultVoice);
         if (draft.sex) form.set('sex', draft.sex);
         form.set('frames', JSON.stringify(draft.frames ?? (await frameFile(draft.file, draft.url))));
         const res = await fetch(mutationUrl, { method: 'POST', headers, body: form });
@@ -495,7 +497,7 @@ export function PortraitLibrary({
             key={selected.url}
             id={selected.url}
             name={selected.name}
-            sex={selected.sex}
+            sex={selected.sex} defaultVoice={selected.defaultVoice}
             url={selected.url}
             photo={selected.url}
             frames={selected.frames}
@@ -510,7 +512,7 @@ export function PortraitLibrary({
             key={selected.id + ':' + replaced}
             id={selected.id}
             name={selected.name}
-            sex={selected.sex}
+            sex={selected.sex} defaultVoice={selected.defaultVoice}
             url={selected.url}
             photo={selected.photo ?? selected.url}
             frames={selected.frames}

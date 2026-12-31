@@ -253,6 +253,8 @@
   "portraits.page.discard": "저장 안 함",
   "portraits.page.delete": "‘{name}’을(를) 삭제할까요? 이 아바타를 쓰는 AI 글에는 아바타가 표시되지 않습니다.",
   "portraits.page.confirmPhoto": "{name}의 사진을 변경할까요? 모든 레이아웃, 성별, 저장한 샘플 및 저장하지 않은 변경 사항이 초기화됩니다.",
+  "portraits.page.defaultVoice": "기본 음성",
+  "portraits.page.videoVoice": "이 동영상의 음성",
   "portraits.page.sex": "성별",
   "portraits.page.male": "남성",
   "portraits.page.female": "여성",
