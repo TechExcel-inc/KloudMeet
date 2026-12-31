@@ -205,3 +205,35 @@
   background: var(--km-bg, #fff);
   box-shadow: 0 12px 32px rgb(15 23 42 / 6%);
 }
+
+/* Phones: the card and its gutters took 100px of a 375px screen, so a command showed only its
+   first words behind Copy. Tighter gutters, and commands wrap so the whole line can be read. */
+@media (max-width: 560px) {
+  .page {
+    padding: 20px 16px 40px;
+  }
+
+  .pageTitle {
+    margin-bottom: 16px;
+    font-size: 26px;
+  }
+
+  .pageCard {
+    padding: 18px 16px;
+    border-radius: 14px;
+  }
+
+  .steps li {
+    padding-left: 30px;
+  }
+
+  .command {
+    align-items: flex-start;
+  }
+
+  .command code {
+    overflow-x: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
