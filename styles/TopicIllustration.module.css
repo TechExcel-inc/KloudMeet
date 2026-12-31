@@ -793,3 +793,29 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
 /* A speaker's window at the top right (AvatarStage): the page keeps clear of it for the whole section, so
    nothing moves when the person leaves. These two layouts already leave more room there. */
 :global([data-window]) .stage:not([data-look='poster']:not([data-layout='contrast']), [data-look='editorial'][data-layout='quote']) .sheet { right: 23%; }
+
+/* While a person covers the right half, the page tells itself in the left half. The padding halves the size its
+   container reports, so the square layouts and the small-stage sizes above apply; the background still fills the stage. */
+:global([data-overlay='on']) .stage { padding-right: 50%; }
+:global([data-overlay='on']) .stage[data-look][data-look] .sheet { left: 4%; right: 53.5%; }
+:global([data-overlay='on']) .stage[data-look][data-look] .contrast {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto calc(var(--u) * 7) auto;
+  align-content: center;
+}
+:global([data-overlay='on']) .stage[data-look][data-look] .arrow { width: calc(var(--u) * 7); justify-self: center; transform: rotate(90deg); }
+/* Half the width needs more lines, not fewer words. */
+:global([data-overlay='on']) .stage[data-look][data-look] .head { align-items: flex-start; }
+:global([data-overlay='on']) .stage[data-look][data-look] .head .topic { white-space: normal; overflow: visible; text-wrap: balance; line-height: 1.25; }
+:global([data-overlay='on']) .stage[data-look][data-look] :is(.itemText, .cText, .figureLabel) { -webkit-line-clamp: 3; }
+:global([data-overlay='on']) .stage[data-look][data-look] .headline { -webkit-line-clamp: 4; }
+/* Points along a road, and the list beside large type, need the whole width. */
+:global([data-overlay='on']) .stage[data-look][data-look] :is(.road, .traveller, .stop i, .kinetic ~ .list) { display: none; }
+:global([data-overlay='on']) .stage[data-look][data-look] .route { display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u) * 3); }
+:global([data-overlay='on']) .stage[data-look][data-look] .stop { position: relative; inset: auto; width: auto; max-width: none; transform: none; flex-direction: column; align-items: flex-start; text-align: start; }
+:global([data-overlay='on']) .stage[data-look][data-look] .nowText { max-width: 100%; -webkit-line-clamp: 3 !important; font-size: calc(var(--u) * 7) !important; }
+:global([data-overlay='on']) .stage[data-look][data-look='poster'] .quoteBody .headline { font-size: max(13px, calc(var(--u) * 5.2)); color: #fff; -webkit-line-clamp: 4; }
+:global([data-overlay='on']) .stage[data-look][data-look='editorial'][data-layout='figure'] .backdrop::before { display: none; }
+/* Back to the whole stage once the person has left. */
+:global([data-overlay='gone']) .stage .sheet { animation: ti-fade 320ms ease both; }
+@media (prefers-reduced-motion: reduce) { :global([data-overlay='gone']) .stage .sheet { animation: none; } }

@@ -163,3 +163,7 @@
 [data-look='editorial'] .body mark { color: #fff; background-image: linear-gradient(#e4322b, #e4322b); }
 [data-look='editorial'] .point { background: none; border: 0; border-bottom: 2px solid #1a1a1a; border-radius: 0; }
 [data-look='editorial'] .point svg { color: #e4322b; }
+
+/* While a person covers the right half, the text keeps to the left half. */
+:global([data-overlay='on']) .brief { padding-right: 50%; }
+:global([data-overlay='on']) .body { width: 84%; }
