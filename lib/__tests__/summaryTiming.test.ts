@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWritingLength, shapeWritingSuggestions, summaryLengthChoices, summaryLimits, writingSeconds, writingDurationMetadata } from '../replayWriting';
+import { improveLengthChoices, isWritingLength, shapeWritingSuggestions, summaryLengthChoices, summaryLimits, writingSeconds, writingDurationMetadata } from '../replayWriting';
 
 const dense = [{ id: 1, content: 'We agreed to test the new flow. '.repeat(480) }];
 const sparse = Array(100).fill({ content: 'We agreed to test the new flow.' });
@@ -129,4 +129,15 @@ it('combines separate changes and tests per product, keeping distinct products s
   expect(specs).toHaveLength(2);
   expect(specs[0]).toMatchObject({ productId: 1, sourceIds: [10,11,12], description: 'Fix playback Add export Test export' });
   expect(specs[1]).toMatchObject({ productId: 2, productName: 'Product 2', sourceIds: [13] });
+});
+
+it('offers Improve every five minutes the meeting has room for, and keeps the current length', () => {
+  expect(improveLengthChoices(1800, 3)).toEqual(expect.arrayContaining([3, 5, 10, 15, 20, 25, 30]));
+  expect(Math.max(...improveLengthChoices(789, 2))).toBeLessThanOrEqual(13);
+  for (const clock of [5, 45, 170, 789, 1800, 9000]) {
+    const choices = improveLengthChoices(clock);
+    expect(choices.length).toBeGreaterThan(0);
+    expect(choices).toEqual([...new Set(choices)].sort((a, b) => a - b));
+    expect(choices.every(n => isWritingLength(n) && writingSeconds(n) <= clock)).toBe(true);
+  }
 });
