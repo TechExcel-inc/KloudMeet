@@ -114,6 +114,33 @@ it('acknowledges preparation immediately and polls without starting another synt
 });
 
 
+it('starts a clip again when a poll finds the job gone after a restart', async () => {
+  voice.hold = true;
+  const tasks: Array<() => Promise<void>> = [];
+  const poll = () => smartPlayNarration(1, 'Cut short by a deploy.', 'en', true,
+    { poll: true, background: (task: () => Promise<void>) => tasks.push(task) });
+  // Nothing in memory and nothing stored: the process restarted while this clip was being made.
+  await expect(poll()).resolves.toBe('preparing');
+  await vi.waitFor(() => expect(voice.finish).toBeDefined());
+  await expect(poll()).resolves.toBe('preparing');
+  expect(connections.count).toBe(1);
+  voice.finish!();
+  await tasks[0]();
+  await expect(poll()).resolves.toMatchObject({ seconds: 1 });
+  expect(connections.count).toBe(1);
+});
+
+it('still reports a failure made in this process instead of trying again on every poll', async () => {
+  vi.stubEnv('OPENAI_TTS_API_KEY', '');
+  vi.stubEnv('OPENAI_API_KEY', '');
+  const tasks: Array<() => Promise<void>> = [];
+  const background = (task: () => Promise<void>) => tasks.push(task);
+  await expect(smartPlayNarration(1, 'No key configured.', 'en', true, { background })).resolves.toBe('preparing');
+  await tasks[0]();
+  await expect(smartPlayNarration(1, 'No key configured.', 'en', true, { poll: true, background })).resolves.toBe('failed');
+  expect(tasks).toHaveLength(1);
+});
+
 it('uses the dedicated speech endpoint and does not start a Realtime session when it succeeds', async () => {
   const speech = vi.fn(async () => new Response(new Uint8Array(96_000)));
   vi.stubGlobal('fetch', speech);
