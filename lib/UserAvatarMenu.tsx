@@ -3,10 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AvatarLanguageMenu } from './AvatarLanguageMenu';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import { companySettingsPath } from './companyNavigation';
 import Link from 'next/link';
 import { ArrowUpRight, Settings2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
-import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { CalendarSubscribeModal } from '@/lib/CalendarSubscribeModal';
 import { useBillingEnabled } from '@/lib/billing/useBillingSummary';
 import styles from '../styles/Home.module.css';
@@ -22,8 +23,6 @@ export interface UserAvatarMenuProps {
   onSignIn?: () => void;
   onMeetingInfo?: () => void;
   onEditMeeting?: () => void;
-  onOpenCompanySettings?: () => void;
-  onOpenMySettings?: () => void;
   onOpenProfile?: () => void;
   onOpenSettings?: (tab?: 'team' | 'general') => void;
   onOpenDesktopApp?: () => void;
@@ -39,8 +38,6 @@ export function UserAvatarMenu({
   onSignIn,
   onMeetingInfo,
   onEditMeeting,
-  onOpenCompanySettings,
-  onOpenMySettings,
   onOpenProfile,
   onOpenSettings,
   onOpenDesktopApp,
@@ -50,7 +47,7 @@ export function UserAvatarMenu({
   onOpenPilot,
 }: UserAvatarMenuProps) {
   const { t } = useI18n();
-  const isAccountAdmin = useIsAccountAdmin();
+  const router = useRouter();
   const billingEnabled = useBillingEnabled();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showCalendarSubscribe, setShowCalendarSubscribe] = useState(false);
@@ -149,10 +146,10 @@ export function UserAvatarMenu({
               aria-haspopup="dialog"
               onClick={() => {
                 closeMenu();
-                (onOpenMySettings ?? onOpenProfile)?.();
+                onOpenProfile?.();
               }}
             >
-              {t(onOpenMySettings ? 'nav.mySettings' : 'nav.myProfile')}
+              {t('nav.myProfile')}
             </button>
             {/* Hidden while BILLING_ENABLED is off (summary answers { enabled: false }). */}
             {billingEnabled && (
@@ -169,14 +166,12 @@ export function UserAvatarMenu({
               closeMenu();
               onOpenSettings('team');
             }}>{t('team.title')}</button>}
-            {onOpenCompanySettings && (onOpenMySettings || isAccountAdmin) && (
-              <button type="button" className={styles.orgDropdownItem} aria-haspopup="dialog"
-                onClick={() => { closeMenu(); onOpenCompanySettings(); }}>
-                {t('nav.companySettings')}
-              </button>
-            )}
+            <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); router.push(companySettingsPath()); }}>
+              {t('nav.companySettings')}
+            </button>
             {/* Account Settings: Kloud Integration for everyone; the site's keys inside stay staff-only (server-enforced). */}
-            {!onOpenMySettings && onOpenSettings && (
+            {onOpenSettings && (
               <button
                 className={styles.orgDropdownItem}
                 onClick={() => {

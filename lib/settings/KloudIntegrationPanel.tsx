@@ -7,6 +7,11 @@ import { useKloudCompany } from '../profile/useKloudCompany';
 /** Set before the Kloud sign-in round trip so the home page reopens Company settings on this tab. */
 export const REOPEN_ACCOUNT_SETTINGS_KEY = 'simeet.reopenAccountSettings';
 
+function rememberKloudTab() {
+  const entry = new URLSearchParams(window.location.search).get('entry');
+  sessionStorage.setItem(REOPEN_ACCOUNT_SETTINGS_KEY, entry ? 'kloud:' + entry : 'kloud');
+}
+
 type Methods = { kloud: { connected: boolean } };
 
 type SubsystemStatus =
@@ -83,7 +88,7 @@ export function KloudIntegrationPanel({
         return;
       }
       try {
-        sessionStorage.setItem(REOPEN_ACCOUNT_SETTINGS_KEY, 'kloud');
+        rememberKloudTab();
       } catch {
         // Without storage the person reopens Company settings themselves.
       }
@@ -97,7 +102,7 @@ export function KloudIntegrationPanel({
 
   const signInAgain = () => {
     try {
-      sessionStorage.setItem(REOPEN_ACCOUNT_SETTINGS_KEY, 'kloud');
+      rememberKloudTab();
     } catch {
       // ignore
     }

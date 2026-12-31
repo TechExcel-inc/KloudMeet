@@ -525,7 +525,7 @@ export interface ReplayWriting extends WritingBrief {
   code?: string;
   voice: WritingVoice;
   portraitRef?: string;
-  /** The member whose portrait library holds `portraitRef`. */
+  /** Legacy personal library owner for `portraitRef`. */
   portraitOwner?: number;
   /** Lip sync turned off for this write (lib/lipSync.ts). */
   lipSyncOff?: boolean;

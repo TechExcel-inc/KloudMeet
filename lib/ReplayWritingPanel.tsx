@@ -35,7 +35,7 @@ import s from '@/styles/Replay.module.css';
 import { PlayMotionMenu } from '@/lib/PlayMotionMenu';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { LipSyncLine, useLipSync } from '@/lib/LipSyncStatus';
+import { LipSyncLine, prepareAvatarEdits, useLipSync } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard } from 'lucide-react';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
@@ -421,7 +421,7 @@ export function ReplayWritingPanel({
   const otherWrites = [...groups.sections.topics, ...groups.sections.specs];
   const video = useVideoExport(recordingKey, current?.presentation ? current.id : undefined);
   // Board 28: lip sync for the write's narrator, only for who manages it and only with a portrait
-  const lipSync = useLipSync(recordingKey, canManage && current?.presentation && current.portraitRef ? current.id : undefined, current?.portraitRef ?? undefined);
+  const lipSync = useLipSync(recordingKey, canEditWriting && current?.presentation && current.portraitRef ? current.id : undefined, current?.portraitRef ?? undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -916,6 +916,9 @@ export function ReplayWritingPanel({
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
       if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
+      if (entry.portraitRef || writings.find(w => w.id === entry.id)?.portraitRef) {
+        prepareAvatarEdits(recordingKey, saved, deleting ? entry.id : selectedId ?? entry.id, !deleting && !!entry.portraitRef);
+      }
       if (editing && selectedId && selectedId !== selected && activeWriting) onReturn();
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
@@ -1901,8 +1904,8 @@ export function ReplayWritingPanel({
               {/* Board 34: Regenerate asks only for length and extra direction; voice, avatar and language stay as they are. */}
               {draft.mode === 'regenerate' && <p className={s.muted}>{t('replay.write.regenerateReplaces')}</p>}
             </>}
-            {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom)) &&
-              <WritingPortraitPicker key={draft.id} value={draft.portraitRef ?? null}
+            {((draft.mode === 'edit' && (!draft.section || draft.section === 'voice')) || (draft.mode === 'new' && !draft.custom) || draft.mode === 'regenerate') &&
+              <WritingPortraitPicker recordingKey={recordingKey} key={draft.id} value={draft.portraitRef ?? null}
                 onChange={portraitRef => setDraft({ ...draft, portraitRef })} />}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label><span><input type="checkbox" checked={!!draft.rebuildTranslation}

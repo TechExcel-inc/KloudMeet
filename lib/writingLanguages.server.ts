@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { queueLipSync, stopLipSync } from './lipSync.server';
 import { after } from 'next/server';
 import type { Recording, RecordingWriting } from '@prisma/client';
 import { prisma } from './db';
@@ -144,6 +145,11 @@ export async function editLanguages(
         },
       });
   });
+  if (portrait || source.portraitRef) {
+    for (const id of disabled) stopLipSync(recordingId, id);
+    if (portrait) after(() => Promise.all(enabled.map(id => queueLipSync(recordingId, id))).then(() => undefined));
+    else for (const id of enabled) stopLipSync(recordingId, id);
+  }
   if (jobs.length)
     after(async () => {
       await Promise.all(

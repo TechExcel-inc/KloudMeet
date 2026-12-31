@@ -6,7 +6,7 @@ import { Check, ScanFace } from 'lucide-react';
 import { authFetch, getKloudSessionBearer } from './kloudSession';
 import { useI18n } from './i18n';
 import { PortraitLibrary } from './PortraitLibrary';
-import type { Portrait } from './portraits';
+import { companyAvatarEndpoint, replayAvatarLibrary, type Portrait } from './portraits';
 import { myPortraitFaces, usePortraitFace } from './portraitFace.client';
 import { FaceBadge, FaceHint, faceAnchor } from './PortraitFaceHint';
 import type { FaceVerdict } from './portraitFace';
@@ -21,14 +21,17 @@ function PortraitFace({ id, onVerdict }: { id: string; onVerdict?: (verdict: Fac
 
 // null is off, an empty string is on but still waiting for a selection.
 export function WritingPortraitPicker({
+  recordingKey,
   value,
   onChange,
 }: {
+  recordingKey: string;
   value: string | null;
   onChange: (value: string | null) => void;
 }) {
   const { t } = useI18n();
   const enabled = value !== null;
+  const [company, setCompany] = useState<{ id: number; name: string }>();
   const [items, setItems] = useState<Portrait[]>();
   const [failed, setFailed] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
@@ -38,21 +41,25 @@ export function WritingPortraitPicker({
   const token = getKloudSessionBearer();
 
   useEffect(() => {
-    if (!enabled || manage) return;
+    if (!token || !enabled || manage) return;
     const controller = new AbortController();
     setFailed(false);
     setItems(undefined);
-    authFetch('/api/account/portraits', { signal: controller.signal })
+    setCompany(undefined);
+    authFetch(companyAvatarEndpoint + '?library=1&recording=' + encodeURIComponent(recordingKey), { signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error();
-        const list = await res.json();
-        if (!controller.signal.aborted) setItems(list);
+        const group = replayAvatarLibrary(await res.json());
+        if (!controller.signal.aborted) {
+          setCompany(group);
+          setItems(group?.items ?? []);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [enabled, manage, reload, token]);
+  }, [enabled, manage, reload, token, recordingKey]);
 
   const missing = value && items && !items.some((item) => item.id.split('_')[0] === value);
   useEffect(() => {
@@ -61,6 +68,7 @@ export function WritingPortraitPicker({
       onChange('');
     }
   }, [missing, enabled, manage, onChange]);
+  if (!token) return null;
   return (
     <section className={s.box}>
       <button
@@ -81,9 +89,9 @@ export function WritingPortraitPicker({
         <>
           <div className={s.info}>
             <span>{t('portraits.choose')}</span>
-            {token && (
+            {company && (
               <button type="button" onClick={() => setManage(true)}>
-                {t('portraits.saved')}
+                {company.name} · {t('portraits.saved')}
               </button>
             )}
           </div>
@@ -97,7 +105,7 @@ export function WritingPortraitPicker({
             <>
               {unavailable && !value && <span role="alert">{t('portraits.missing')}</span>}
               {!items.length ? (
-                <span>{t('portraits.uploadFirst')}</span>
+                <span>{t(company ? 'portraits.uploadFirst' : 'portraits.noMeetingCompany')}</span>
               ) : (
                 <div className={s.choices}>
                   {items.map((item) => {
@@ -127,10 +135,10 @@ export function WritingPortraitPicker({
             </>
           )}
           <small className={s.visible}>{t('portraits.visible')}</small>
-          {manage &&
+          {manage && company &&
             token &&
             createPortal(
-              <PortraitLibrary token={token} onClose={() => setManage(false)} />,
+              <PortraitLibrary accountId={company.id} recordingKey={recordingKey} token={token} onClose={() => setManage(false)} />,
               document.body,
             )}
         </>

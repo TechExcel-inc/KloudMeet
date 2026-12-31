@@ -53,7 +53,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   const apply = useCallback((item: ReplayWriting | null) => {
     setLatest(item);
     if (item?.presentation) {
-      const content = JSON.stringify([item.name, item.description, item.voice, item.presentation]);
+      const content = JSON.stringify([item.name, item.description, item.voice, item.portraitRef, item.presentation]);
       setShown(prior => prior?.content === content ? { ...prior, writing: item }
         : { writing: item, content, version: (prior?.version ?? 0) + 1 });
       if (replacing.current !== null) setNotice(replacing.current === content ? 'kept' : 'updated');
@@ -188,7 +188,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
-      {editing && <WritingEditDialog availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
+      {editing && <WritingEditDialog recordingKey={recordingKey} availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
         onClose={() => setEditing(false)} onSaved={(writings, regenerating, selectedId) => {
           setItems(writings);
           if (selectedId) setWritingId(selectedId);

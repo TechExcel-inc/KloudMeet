@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lipDrift, lipSyncEnabled } from '@/lib/lipSync';
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
-vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send: vi.fn() }) }));
+const send = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: vi.fn() }));
 vi.mock('@/lib/writingPortrait.server', () => ({ writingPortraitUrl: vi.fn() }));
 
@@ -90,6 +91,38 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     await expect(makeTalkingVideo(input, new AbortController().signal)).rejects.toThrow('Lip sync job failed');
     vi.stubGlobal('fetch', vi.fn(async () => answer({ message: 'unauthorized' }, 401)));
     await expect(makeTalkingVideo(input, new AbortController().signal)).rejects.toThrow('Lip sync request failed (401)');
+  });
+
+  it('runs two sections concurrently, coalesces repeated text and reuses saved video', async () => {
+    send.mockImplementation(async (command) => {
+      if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+      return {};
+    });
+    let started = 0;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('infinitetalk-fast')) {
+        const id = String(++started);
+        await gate;
+        return answer({ data: { id } });
+      }
+      if (url.includes('predictions')) return answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } });
+      return new Response(Buffer.alloc(4000));
+    }));
+    const { renderTalkingWrite, talkingStatus, lipObject } = await import('@/lib/lipSync.server');
+    const write = { enabled: true, imageUrl: async () => input.imageUrl,
+      sections: ['a', 'b', 'a', 'c'].map((key, index) => ({
+        index, lip: lipObject(18, key, 'photo'), audioUrl: async () => input.audioUrl,
+      })) };
+    const first = renderTalkingWrite('18/test', write);
+    expect(renderTalkingWrite('18/test', write)).toBe(first);
+    await vi.waitFor(() => expect(started).toBe(2));
+    release();
+    await first;
+    await renderTalkingWrite('18/test', write);
+    expect(started).toBe(3);
+    expect(await talkingStatus('18/test', write)).toMatchObject({ total: 4, done: 4, running: false, failed: [] });
   });
 
   it('stays off without a WaveSpeed key', async () => {

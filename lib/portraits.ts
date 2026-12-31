@@ -12,6 +12,16 @@ export interface Portrait {
   url: string;
 }
 
+export const companyAvatarEndpoint = '/api/account/company/avatars';
+
+export function replayAvatarLibrary(groups: { id: number; name: string; items: Portrait[] }[]) {
+  if (!Array.isArray(groups) || groups.length > 1) throw new Error('Expected one meeting company');
+  if (!groups.length) return undefined;
+  const group = groups[0];
+  if (!Number.isSafeInteger(group?.id) || !Array.isArray(group.items)) throw new Error('Invalid avatar library');
+  return group;
+}
+
 export function portraitSizeError(bytes: number) {
   return !bytes || bytes > portraitLimits.mb * 1024 * 1024;
 }

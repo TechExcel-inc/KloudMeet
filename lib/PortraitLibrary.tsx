@@ -1,11 +1,14 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { CompanyPicker } from './CompanyPicker';
 import { PortraitCrop } from './PortraitCrop';
 import { Crop, ImagePlus, UserRound, ScanFace, Trash2, X } from 'lucide-react';
 import { useI18n } from './i18n';
 import {
   Portrait,
+  companyAvatarEndpoint as endpoint,
+  replayAvatarLibrary,
   CropRect,
   portraitLimits as limits,
   portraitTypes,
@@ -40,7 +43,6 @@ function CropFace({ item, crop }: { item: Portrait | Draft; crop: CropRect | und
   return <FaceHint use="crop" verdict={verdict} />;
 }
 
-const endpoint = '/api/account/portraits';
 
 interface Draft {
   file: File;
@@ -116,17 +118,44 @@ export function PortraitLibrary({
   token,
   onClose,
   embedded = false,
+  accountId,
+  companies,
+  onPickCompany,
+  recordingKey,
 }: {
   token: string;
   onClose: () => void;
   embedded?: boolean;
+  accountId?: number;
+  companies?: { id: number; name: string }[];
+  onPickCompany?: (id: number) => void;
+  recordingKey?: string;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const header = useRef<HTMLElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const urls = useRef(new Set<string>());
-  const [items, setItems] = useState<Portrait[]>([]);
+  const [groups, setGroups] = useState<{ id: number; name: string; items: Portrait[] }[]>([]);
+  const [retry, setRetry] = useState(0);
+  const recordingQuery = recordingKey === undefined ? '' : '&recording=' + encodeURIComponent(recordingKey);
+  // Settings knows the active company even before its library has loaded.
+  const selectedId = accountId ?? groups[0]?.id;
+  const library = groups.find(group => group.id === selectedId);
+  const company = companies?.find(group => group.id === selectedId) ?? library;
+  const accountQuery = companies && accountId ? '&accountId=' + accountId : '';
+  const items = library?.items ?? [];
+  const mutationUrl = endpoint + '?accountId=' + selectedId + recordingQuery;
+  function setItems(update: (items: Portrait[]) => Portrait[]) {
+    if (!company) return;
+    setGroups(prev => {
+      if (!prev.some(group => group.id === selectedId)) {
+        return [...prev, { ...company, items: update([]) }];
+      }
+      return prev.map(group => group.id === selectedId
+        ? { ...group, items: update(group.items) } : group);
+    });
+  }
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -158,7 +187,7 @@ export function PortraitLibrary({
           prev.map((d) => (d === selected ? { ...d, crop, cropped, preview } : d)),
         );
       } else {
-        const res = await fetch(endpoint, {
+        const res = await fetch(mutationUrl, {
           method: 'PATCH',
           headers: { ...headers, 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: selected.id, crop }),
@@ -181,13 +210,19 @@ export function PortraitLibrary({
   useEffect(() => {
     const el = dialog.current;
     el?.showModal();
-    const previews = urls.current;
     const controller = new AbortController();
-    fetch(endpoint, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+    setLoading(true);
+    setLoadFailed(false);
+    fetch(endpoint + '?library=1' + recordingQuery + accountQuery, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error();
         const list = await res.json();
-        if (!controller.signal.aborted) setItems(list);
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(list) || list.some(group => !Array.isArray(group?.items))) throw new Error();
+        if (recordingKey !== undefined && replayAvatarLibrary(list)?.id !== accountId) {
+          throw new Error('Meeting company changed');
+        }
+        setGroups(list);
       })
       .catch(() => {
         if (!controller.signal.aborted) setLoadFailed(true);
@@ -197,10 +232,14 @@ export function PortraitLibrary({
       });
     return () => {
       controller.abort();
-      previews.forEach((url) => URL.revokeObjectURL(url));
       el?.close();
     };
-  }, [token]);
+  }, [token, recordingKey, recordingQuery, accountId, accountQuery, retry]);
+
+  useEffect(() => {
+    const previews = urls.current;
+    return () => previews.forEach(url => URL.revokeObjectURL(url));
+  }, []);
 
   function release(url: string) {
     URL.revokeObjectURL(url);
@@ -221,27 +260,33 @@ export function PortraitLibrary({
     }
     setMessage('');
     setBusy(true);
-    for (const file of files) {
-      const error = await check(file);
-      if (!header.current) return;
-      const url = URL.createObjectURL(file);
-      urls.current.add(url);
-      const name = file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
-      setDrafts((prev) => [...prev, { file, url, name, error }]);
+    try {
+      for (const file of files) {
+        const error = await check(file);
+        if (!header.current) return;
+        const url = URL.createObjectURL(file);
+        urls.current.add(url);
+        const name = file.name.replace(/\.[^.]+$/, '').slice(0, limits.name);
+        setDrafts((prev) => [...prev, { file, url, name, error }]);
+      }
+    } catch {
+      setMessage('failed');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
   const ready = drafts.filter((d) => !d.error && d.name.trim());
   async function save() {
+    if (!company || busy || loading) return;
     setBusy(true);
     setMessage('');
     for (const draft of ready) {
-      const body = new FormData();
-      body.set('file', draft.cropped ?? (await compress(draft.file)));
-      body.set('name', draft.name.trim());
       try {
-        const res = await fetch(endpoint, { method: 'POST', headers, body });
+        const body = new FormData();
+        body.set('file', draft.cropped ?? (await compress(draft.file)));
+        body.set('name', draft.name.trim());
+        const res = await fetch(mutationUrl, { method: 'POST', headers, body });
         // A proxy in front of the app answers a too-large upload with its own page, not JSON.
         const data = res.status === 413 ? { error: 'size' } : await res.json();
         if (!res.ok) {
@@ -271,7 +316,7 @@ export function PortraitLibrary({
   async function deletePortrait(id: string) {
     setBusy(true);
     try {
-      const res = await fetch(endpoint + '?id=' + encodeURIComponent(id), {
+      const res = await fetch(mutationUrl + '&id=' + encodeURIComponent(id), {
         method: 'DELETE',
         headers,
       });
@@ -294,6 +339,10 @@ export function PortraitLibrary({
         <h2 id="portrait-title">
           {selected ? t('portraits.crop') + ' · ' + selected.name : t('portraits.title')}
         </h2>
+        {!selected && selectedId !== undefined && onPickCompany && (
+          <CompanyPicker companies={companies ?? groups} value={selectedId} disabled={busy || drafts.length > 0}
+            onChange={id => { setMessage(''); onPickCompany(id); }} />
+        )}
         {(!embedded || selected) && (
           <button disabled={saving} onClick={close} aria-label={t('common.close')}>
             <X size={20} />
@@ -314,6 +363,9 @@ export function PortraitLibrary({
         {selected && <CropFace item={selected} crop={crop} />}
         {!selected && (
           <>
+            {company && (
+              <p className={s.company}>{t('company.company')} <strong>{company.name}</strong></p>
+            )}
             <p className={s.intro}>{t('portraits.intro')}</p>
             <input
               ref={picker}
@@ -397,9 +449,13 @@ export function PortraitLibrary({
                 {items.length} / {limits.count}
               </small>
             </h3>
-            {loading && <p role="status">{t('common.loading')}…</p>}
-            {loadFailed && <p role="alert">{t('portraits.loadFailed')}</p>}
-            {!loading && !loadFailed && !items.length && !busy && !message && (
+            {loading ? (
+              <p role="status">{t('common.loading')}</p>
+            ) : loadFailed ? (
+              <button type="button" onClick={() => setRetry(n => n + 1)}>{t('portraits.retry')}</button>
+            ) : !company ? (
+              <p className={s.tip}>{t(recordingKey ? 'portraits.noMeetingCompany' : 'portraits.noCompany')}</p>
+            ) : !items.length && !busy && !message && (
               <p className={s.tip}>{t('portraits.empty')}</p>
             )}
             <div className={s.grid}>
@@ -457,7 +513,7 @@ export function PortraitLibrary({
               </>
             )
           ) : (
-            <button className={s.primary} disabled={loading || !ready.length} onClick={save}>
+            <button className={s.primary} disabled={loading || !company || !ready.length} onClick={save}>
               {t('common.save')} ({ready.length})
             </button>
           )}

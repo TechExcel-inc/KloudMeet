@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   generate: vi.fn(),
   after: vi.fn(),
+  queue: vi.fn(),
+  stop: vi.fn(),
 }));
+vi.mock('../lipSync.server', () => ({ queueLipSync: mocks.queue, stopLipSync: mocks.stop }));
 vi.mock('next/server', () => ({ after: mocks.after }));
 vi.mock('../db', () => ({
   prisma: {
@@ -47,18 +50,22 @@ beforeEach(() => {
   mocks.findMany.mockResolvedValue([original, other]);
   mocks.updateMany.mockResolvedValue({ count: 1 });
 });
-it('saves and clears the portrait without regenerating narration', async () => {
+it('queues the saved portrait without rewriting the script and stops when cleared', async () => {
   for (const portraitRef of ['chosen', null]) {
-    await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en'], portraitRef);
+    const row = portraitRef ? original : { ...original, content: { ...original.content as object, portraitRef: 'chosen' } };
+    await editLanguages(recording, 1, row, { name: 'Demo', description: '' }, 'marin', ['en'], portraitRef);
+    if (portraitRef) await mocks.after.mock.calls[0][0]();
     expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ content: expect.objectContaining({ portraitRef, language: 'en' }) }),
     }));
   }
-  expect(mocks.after).not.toHaveBeenCalled();
+  expect(mocks.queue).toHaveBeenCalledWith(5, 'a');
+  expect(mocks.stop).toHaveBeenCalledWith(5, 'a');
+  expect(mocks.generate).not.toHaveBeenCalled();
 });
 it('passes the portrait to newly requested translations', async () => {
   await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en','zh'], 'chosen');
-  await mocks.after.mock.calls[0][0]();
+  await Promise.all(mocks.after.mock.calls.map(([task]) => task()));
   expect(mocks.generate.mock.calls[0][5].portraitRef).toBe('chosen');
 });
 it('rejects empty and ambiguous language lists before making any writes', async () => {

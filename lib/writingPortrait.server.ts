@@ -2,13 +2,30 @@ import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import sharp from 'sharp';
 import { storeClient } from './objectStore';
+import { teamsFor } from './meetingTeam.server';
+import { prisma } from './db';
 
+export async function portraitCompanies(memberId: number, meetingId?: number) {
+  const rows = await prisma.kloudMeetAccount.findMany({
+    where: {
+      ...teamsFor(memberId),
+      ...(meetingId === undefined ? {} : { meetings: { some: { id: meetingId } } }),
+    },
+    select: { id: true, accountName: true },
+    orderBy: { id: 'asc' },
+  });
+  return rows.map(row => ({ id: row.id, name: row.accountName }));
+}
+
+export function portraitPrefix(accountId: number) {
+  return 'portraits/company/' + accountId + '/';
+}
+
+const companyRef = /^c([1-9]\d*)-\d{13}-[a-f0-9-]{36}$/;
 const refPattern = /^\d{13}-[a-f0-9-]{36}$/;
 
-/** The stored key of a member's portrait, or null when they have no portrait with that reference. */
-async function portraitKey(memberId: number, ref: unknown) {
-  if (typeof ref !== 'string' || !refPattern.test(ref)) return null;
-  const Prefix = `portraits/${memberId}/${ref}_`;
+async function portraitKey(prefix: string, ref: string) {
+  const Prefix = prefix + ref + '_';
   const result = await storeClient().send(
     new ListObjectsV2Command({
       Bucket: process.env.S3_BUCKET,
@@ -20,21 +37,35 @@ async function portraitKey(memberId: number, ref: unknown) {
 }
 
 // Only the random reference belongs in the shared write. Names and signed URLs stay private.
-export async function ownsWritingPortrait(memberId: number, ref: unknown) {
-  return !!(await portraitKey(memberId, ref));
+export async function canUseWritingPortrait(memberId: number, meetingId: number, ref: unknown) {
+  if (typeof ref !== 'string') return false;
+  const match = companyRef.exec(ref);
+  if (!match) return false;
+  const accountId = Number(match[1]);
+  const companies = await portraitCompanies(memberId, meetingId);
+  if (!companies.some(company => company.id === accountId)) return false;
+  return !!(await portraitKey(portraitPrefix(accountId), ref));
 }
 
 /** A short-lived address for the portrait a write plays with, for people allowed to watch it.
  * Writes made before the owner was stored try the meeting's host, who usually chose it. */
-export async function writingPortraitUrl(ref: unknown, owners: readonly (number | null | undefined)[]) {
-  for (const owner of new Set(owners)) {
-    if (!owner) continue;
-    const Key = await portraitKey(owner, ref);
-    if (Key) {
-      return getSignedUrl(storeClient(), new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key }), { expiresIn: 3600 });
-    }
+async function writingPortraitKey(ref: unknown, owners: readonly (number | null | undefined)[]) {
+  if (typeof ref !== 'string') return null;
+  const company = companyRef.exec(ref);
+  if (!company && !refPattern.test(ref)) return null;
+  // Only existing writes may still play a legacy personal portrait.
+  const prefixes = company ? [portraitPrefix(Number(company[1]))]
+    : owners.filter(Boolean).map(id => 'portraits/' + id + '/');
+  for (const prefix of new Set(prefixes)) {
+    const Key = await portraitKey(prefix, ref);
+    if (Key) return Key;
   }
   return null;
+}
+
+export async function writingPortraitUrl(ref: unknown, owners: readonly (number | null | undefined)[]) {
+  const Key = await writingPortraitKey(ref, owners);
+  return Key ? getSignedUrl(storeClient(), new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key }), { expiresIn: 3600 }) : null;
 }
 
 /** The side the face check (board 28C) looks at: enough for the detector, a fraction of the photo. */
@@ -52,10 +83,6 @@ export async function portraitFaceImage(Key: string) {
 
 /** The face check copy of the portrait a write plays with, or null. */
 export async function writingPortraitFaceImage(ref: unknown, owners: readonly (number | null | undefined)[]) {
-  for (const owner of new Set(owners)) {
-    if (!owner) continue;
-    const Key = await portraitKey(owner, ref);
-    if (Key) return portraitFaceImage(Key);
-  }
-  return null;
+  const Key = await writingPortraitKey(ref, owners);
+  return Key ? portraitFaceImage(Key) : null;
 }

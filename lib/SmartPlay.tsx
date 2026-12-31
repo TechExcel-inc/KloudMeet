@@ -41,6 +41,7 @@ import { ChapterCard, EndCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionS
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { effectiveMotion, pickLook, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
 import { playSound } from '@/lib/playSounds';
+import { avatarAppearances } from './avatarAppearances';
 import { ReplayAvatar, useWritingPortrait } from '@/lib/ReplayAvatar';
 import { startRenderBridge, type RenderLive } from '@/lib/renderBridge';
 import { highlightSections, readRenderQuery } from '@/lib/videoExport';
@@ -101,7 +102,8 @@ export function SmartPlay({
   const look = resolveLook(pickLook(motionSettings, companyLook).choice, motionSettings.shuffle, writingId, writingType);
   // The write's chosen portrait as narrator: the viewer's choice here, the export's when rendering.
   const avatarChoice = render ? render.avatar : motionSettings.avatar;
-  const portraitUrl = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
+  const avatar = useWritingPortrait(recordingKey, writingId, avatarChoice !== 'off');
+  const portraitUrl = avatar?.url;
   const heard = useRef({ index: -1, line: -1, points: 0 });
   const clipRequests = useRef(new Set<AbortController>());
   const audio = useRef<HTMLAudioElement>(null);
@@ -111,7 +113,7 @@ export function SmartPlay({
   const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   const activePhrase = useRef<HTMLElement>(null);
   const clips = useRef(new Map<number, Promise<NarrationClip>>());
-  const didPreload = useRef(new Set<number>());
+  const [nextClip, setNextClip] = useState<{ index: number; clip: NarrationClip }>();
   const wantsPlayback = useRef(autoPlay);
   const playAttempt = useRef(0);
   const [selection, setSelection] = useState<Selection>({ index: 0, fraction: 0, revision: 0 });
@@ -261,11 +263,21 @@ export function SmartPlay({
   useEffect(() => {
     const requests = clipRequests.current;
     const cache = clips.current;
+    const reset = (event: Event) => {
+      const { recording, selected } = (event as CustomEvent).detail;
+      if (recording !== recordingKey || selected !== writingId) return;
+      requests.forEach(controller => controller.abort());
+      cache.clear();
+      setNextClip(undefined);
+      setSelection(prior => ({ ...prior, revision: prior.revision + 1 }));
+    };
+    window.addEventListener('narration-edit', reset);
     return () => {
+      window.removeEventListener('narration-edit', reset);
       requests.forEach((controller) => controller.abort());
       cache.clear();
     };
-  }, []);
+  }, [recordingKey, writingId]);
 
   useEffect(() => {
     let current = true;
@@ -288,11 +300,12 @@ export function SmartPlay({
 
   useEffect(() => {
     const next = kept.find(item => item > selection.index) ?? -1;
-    if (!playing || next < 0 || didPreload.current.has(selection.index)) return;
-    didPreload.current.add(selection.index);
+    if (!playing || next < 0) return;
     let current = true;
     void requestClip(next).then((loaded) => {
-      if (current) setDurations((values) => ({ ...values, [next]: loaded.seconds }));
+      if (!current) return;
+      setNextClip(previous => previous?.index === next && previous.clip === loaded ? previous : { index: next, clip: loaded });
+      setDurations((values) => values[next] === loaded.seconds ? values : { ...values, [next]: loaded.seconds });
     }).catch(() => undefined);
     return () => { current = false; };
   }, [playing, requestClip, selection.index, kept]);
@@ -682,7 +695,14 @@ export function SmartPlay({
     ? shotTransition(look, writingId, motionSettings.shuffle, shotCount.current.n) : undefined;
   // A small target (a button, an icon) gets the magnifier: the rest dims; a pointer glides to it and clicks first.
   const pointTo = box && motionLevel === 'standard' && (box[2] - box[0]) * (box[3] - box[1]) < 0.012;
-  const avatarPlace = !portraitUrl || avatarChoice === 'off' ? undefined
+  const appearances = useMemo(() => new Set(avatar?.appearances ??
+    avatarAppearances(savedPresentation.slides, { scenes, shots: meetingShots, livedoc: liveDoc })),
+    [avatar?.appearances, savedPresentation.slides, scenes, meetingShots, liveDoc]);
+  const nextIndex = nextSection(selection.index);
+  const upcoming = nextClip && nextClip.index === nextIndex ? nextClip.clip : undefined;
+  const nextFace = avatar?.enabled && appearances.has(nextIndex)
+    ? avatar.faces[nextIndex] ?? upcoming?.face : undefined;
+  const avatarPlace = !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
   return (
     <>
@@ -772,8 +792,10 @@ export function SmartPlay({
             {showPlay && <ReplayPlayButton onPlay={toggle} />}
           </ReplayBrief>
         )}
-        {avatarPlace && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace} cover={!!poster}
-          speaking={playing && !buffering && !!clip} face={clip?.face} audio={audio} />}
+        {(avatarPlace || nextFace) && portraitUrl && !drawing.editing && <ReplayAvatar url={portraitUrl} place={avatarPlace ?? 'corner'} hidden={!avatarPlace} cover={!!poster}
+          speaking={playing && !buffering && !!clip} audio={audio}
+          face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] ?? clip?.face : undefined}
+          nextFace={nextFace} />}
         {stageFrame && drawing.layer}
         {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
           <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}
@@ -919,6 +941,7 @@ export function SmartPlay({
         </li>)}</ul>
       </div>}
       </>, scriptHost)}
+      {upcoming && <audio preload="auto" src={upcoming.url} aria-hidden="true" />}
       <audio ref={audio} src={clip?.url} preload="auto"
         onLoadedMetadata={(event) => {
           if (!clip) return;

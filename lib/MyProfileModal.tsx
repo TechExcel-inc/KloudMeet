@@ -26,16 +26,13 @@ function profilePutErrorMessage(
   return data.error || t('profile.saveFailed');
 }
 
-
 export function MyProfileModal({
   user,
-  embedded = false,
   onClose,
   onSave,
   toast,
 }: {
   user: { token: string };
-  embedded?: boolean;
   onClose: () => void;
   onSave?: (data: { personalRoomId: string; avatarUrl?: string; displayName?: string }) => void;
   toast?: { show: (m: string) => void };
@@ -220,8 +217,7 @@ export function MyProfileModal({
         }
       } catch {}
       
-      if (embedded) setSaving(false);
-      else onClose();
+      onClose();
     } catch (err) {
       console.error(err);
       setError(t('profile.networkError'));
@@ -418,13 +414,10 @@ export function MyProfileModal({
   const displayName = [firstName, lastName].filter(Boolean).join(' ') || username;
 
   // Loading skeleton
-  const containerClass = embedded ? styles.embedded : `${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`;
-  const contentClass = embedded ? styles.embeddedContent : `${styles.modalContent} ${visible ? styles.contentVisible : ''}`;
-
   if (loading) {
     return (
-      <div className={containerClass}>
-        <div className={contentClass}>
+      <div className={`${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`}>
+        <div className={`${styles.modalContent} ${visible ? styles.contentVisible : ''}`}>
           <div className={styles.headerActions}>
             <div className={styles.skeletonBtn} />
             <div className={styles.skeletonBtn} />
@@ -451,8 +444,8 @@ export function MyProfileModal({
   }
 
   return (
-    <div className={containerClass} onClick={embedded ? undefined : handleClose}>
-      <div className={contentClass} aria-busy={saving || avatarUploading || passwordSaving || roomIdDialogSaving} onClick={e => e.stopPropagation()}>
+    <div className={`${styles.modalOverlay} ${visible ? styles.overlayVisible : ''}`} onClick={handleClose}>
+      <div className={`${styles.modalContent} ${visible ? styles.contentVisible : ''}`} onClick={e => e.stopPropagation()}>
         
         {/* Header with title + Actions */}
         <div className={styles.headerBar}>
@@ -476,11 +469,13 @@ export function MyProfileModal({
                 </>
               )}
             </button>
-            {!embedded && (
-              <button className={styles.btnCancel} onClick={handleClose} disabled={saving}>
-                {t('common.cancel')}
-              </button>
-            )}
+            <button
+              className={styles.btnCancel}
+              onClick={handleClose}
+              disabled={saving}
+            >
+              {t('common.cancel')}
+            </button>
           </div>
         </div>
 
@@ -914,12 +909,6 @@ export function MyProfileModal({
         {showRoomIdDialog && (
           <div
             className={styles.roomIdSubOverlay}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return;
-              event.preventDefault();
-              event.stopPropagation();
-              if (!roomIdDialogSaving) closeRoomIdDialog();
-            }}
             onClick={closeRoomIdDialog}
           >
             <div

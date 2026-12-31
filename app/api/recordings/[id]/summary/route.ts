@@ -20,7 +20,7 @@ import { loadPresentation, loadSegmentPresentation, schedulePresentation } from 
 import { SHOT_KIND, shotAnchor, type ShareShot } from '@/lib/shareShot';
 import { MEDIA_LIFETIME_SECONDS } from '@/lib/replayMedia';
 import { finishScreenSections } from '@/lib/livedoc/screenSections';
-import { isSceneKind, type Scene } from '@/lib/replayScenes';
+import { loadScenes } from '@/lib/replayScenes.server';
 import { isInternalMember } from '@/lib/internalStaff.server';
 import {
   authorizeRecordingView,
@@ -271,6 +271,7 @@ export async function GET(
       meeting: recording.meeting
         ? {
             id: recording.meeting.id,
+            ...(canEditWriting ? { accountId: recording.meeting.accountId } : {}),
             kloudMeetingId: recording.meeting.kloudMeetingId,
             title: recording.meeting.title,
             description: recording.meeting.description,
@@ -314,22 +315,6 @@ export async function GET(
   }
 
   });
-}
-
-// Scene events are measured from reservation. Convert once to the media clock.
-async function loadScenes(recordingId: number, offset: number): Promise<Scene[]> {
-  try {
-    const rows = await prisma.recordingPresence.findMany({
-      where: { recordingId, kind: 'scene' },
-      orderBy: [{ atMs: 'asc' }, { id: 'asc' }],
-      select: { name: true, atMs: true },
-    });
-    return rows.flatMap(row => isSceneKind(row.name)
-      ? [{kind: row.name, atMs: Math.max(0, row.atMs + offset)}] : []);
-  } catch (err) {
-    console.error('[replay summary] scenes unavailable', err);
-    return [];
-  }
 }
 
 /** The summary head for the page; the model note is added only for internal staff. */

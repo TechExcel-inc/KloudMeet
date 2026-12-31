@@ -1,3 +1,4 @@
+import { faceImageResponse } from '@/lib/portraitFaceImage.server';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import {
@@ -7,6 +8,9 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { managedCompanies } from '@/lib/companyBackgrounds.server';
+import { portraitCompanies, portraitFaceImage, portraitPrefix } from '@/lib/writingPortrait.server';
+import { isRecordingResponse, loadWritingEditor } from '@/lib/recordingShare';
 import sharp from 'sharp';
 import { requireSession, isAuthError } from '@/lib/apiAuth';
 import { storeClient } from '@/lib/objectStore';
@@ -21,7 +25,7 @@ import {
 
 const store = storeClient();
 const Bucket = process.env.S3_BUCKET;
-const idPattern = /^\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.jpg$/;
+const idPattern = /^c[1-9]\d*-\d{13}-[a-f0-9-]{36}_[A-Za-z0-9_-]{1,200}\.jpg$/;
 
 function error(code: string, status = 400) {
   return NextResponse.json({ error: code }, { status });
@@ -46,35 +50,112 @@ async function normalize(bytes: Buffer) {
   }
 }
 
-async function handle(request: NextRequest) {
+// In proxy mode the remote API owns sessions and company membership. Never accept
+// company IDs from the browser without checking the same source as Camera backgrounds.
+async function allowedCompanies(request: NextRequest) {
+  const recording = request.nextUrl.searchParams.get('recording');
+  const remote = process.env.NEXT_PUBLIC_REMOTE_API?.trim().replace(/\/$/, '');
+  if (remote) {
+    const authorization = request.headers.get('authorization');
+    if (!authorization?.startsWith('Bearer ')) return error('unauthorized', 401);
+    const read = (path: string) => fetch(remote + path, {
+      headers: { authorization }, cache: 'no-store', redirect: 'error',
+    });
+    if (recording !== null) {
+      if (!/^[a-zA-Z0-9_-]+$/.test(recording)) return error('invalid');
+      const replay = await read('/api/recordings/' + encodeURIComponent(recording) + '/summary');
+      if (!replay.ok) return error('access', replay.status);
+      const { recording: permissions, meeting } = await replay.json();
+      if ((permissions?.canEditWriting ?? permissions?.canManage) !== true) return error('forbidden', 403);
+      if (!Number.isSafeInteger(meeting?.id)) return [];
+      let accountId = meeting.accountId;
+      // Older summary servers omit accountId. A reused room can point to another session.
+      if (accountId === undefined) {
+        if (!meeting.roomName || /^\.{1,2}$/.test(meeting.roomName)) return [];
+        const detail = await read('/api/meetings/' + encodeURIComponent(meeting.roomName));
+        if (!detail.ok) return error('access', detail.status);
+        const session = await detail.json();
+        if (session.id !== meeting.id) return [];
+        accountId = session.accountId;
+      }
+      if (!Number.isSafeInteger(accountId) || accountId <= 0) return [];
+      const membership = await read('/api/account/teams?team=' + accountId);
+      if (!membership.ok) return error('access', membership.status);
+      const { teams } = await membership.json();
+      const team = teams?.find((row: { id: number }) => row.id === accountId);
+      return team ? [{ id: accountId as number, name: String(team.name) }] : [];
+    }
+    const backgrounds = await read('/api/account/company/backgrounds');
+    const member = backgrounds.status === 403;
+    const response = member ? await read('/api/account/teams') : backgrounds;
+    if (!response.ok) return error('access', response.status);
+    const data = await response.json();
+    const rows: { id: number; name: string }[] = member ? data.teams : data.companies;
+    if (!Array.isArray(rows)) return error('invalidResponse', 502);
+    return rows.map(({ id, name }) => ({ id, name }));
+  }
+
   const user = await requireSession(request);
   if (isAuthError(user)) return user;
-  const Prefix = `portraits/${user.id}/`;
-  async function item(id: string) {
+  if (recording !== null) {
+    const editor = await loadWritingEditor(request, recording);
+    if (isRecordingResponse(editor)) return editor;
+    return portraitCompanies(user.id, editor.recording.meetingId);
+  }
+  const managed = await managedCompanies(user.id);
+  return managed.length ? managed : portraitCompanies(user.id);
+}
+
+async function handle(request: NextRequest) {
+  const params = request.nextUrl.searchParams;
+  const accountId = Number(params.get('accountId'));
+  const Prefix = portraitPrefix(accountId);
+  async function item(id: string, prefix = Prefix) {
     const name = Buffer.from(id.slice(id.indexOf('_') + 1, -4), 'base64url').toString();
-    const url = await getSignedUrl(store, new GetObjectCommand({ Bucket, Key: Prefix + id }), {
+    const url = await getSignedUrl(store, new GetObjectCommand({ Bucket, Key: prefix + id }), {
       expiresIn: 3600,
     });
     return { id, name, url };
   }
 
+  async function list(companyId: number) {
+    const prefix = portraitPrefix(companyId);
+    const result = await store.send(new ListObjectsV2Command({ Bucket, Prefix: prefix }));
+    return (result.Contents ?? [])
+      .map(row => row.Key?.startsWith(prefix) ? row.Key.slice(prefix.length) : '')
+      .filter(id => id.startsWith('c' + companyId + '-') && idPattern.test(id));
+  }
+
   try {
+    const companies = await allowedCompanies(request);
+    if (!Array.isArray(companies)) return companies;
+    if (request.method === 'GET') {
+      const face = params.get('face');
+      if (face) {
+        if (!companies.some(company => company.id === accountId)) return error('forbidden', 403);
+        if (!face.startsWith('c' + accountId + '-') || !idPattern.test(face)) return error('invalid');
+        return faceImageResponse(await portraitFaceImage(Prefix + face));
+      }
+      const selected = !params.has('recording') && params.has('accountId')
+        ? companies.filter(company => company.id === accountId) : companies;
+      const groups = await Promise.all(selected.map(async company => {
+        const ids = await list(company.id);
+        const items = await Promise.all(ids.sort().reverse().map(id => item(id, portraitPrefix(company.id))));
+        return { ...company, items };
+      }));
+      return NextResponse.json(params.has('library') ? groups : groups.flatMap(group => group.items), {
+        headers: { 'Cache-Control': 'private, no-store' },
+      });
+    }
+    if (!companies.some(company => company.id === accountId)) return error('forbidden', 403);
     if (request.method === 'DELETE') {
       const id = request.nextUrl.searchParams.get('id') ?? '';
-      if (!idPattern.test(id)) return error('invalid');
+      if (!id.startsWith('c' + accountId + '-') || !idPattern.test(id)) return error('invalid');
       await store.send(new DeleteObjectCommand({ Bucket, Key: Prefix + id }));
       return NextResponse.json({ ok: true });
     }
 
-    const list = await store.send(new ListObjectsV2Command({ Bucket, Prefix }));
-    const ids = (list.Contents ?? [])
-      .map((row) => row.Key?.slice(Prefix.length) ?? '')
-      .filter((id) => idPattern.test(id));
-    if (request.method === 'GET') {
-      return NextResponse.json(await Promise.all(ids.sort().reverse().map(item)), {
-        headers: { 'Cache-Control': 'private, no-store' },
-      });
-    }
+    const ids = await list(accountId);
     if (request.method === 'PATCH') {
       const data = await request.json().catch(() => null);
       if (!data || !idPattern.test(data.id) || !ids.includes(data.id)) return error('invalid');
@@ -116,7 +197,7 @@ async function handle(request: NextRequest) {
     const Body = await normalize(Buffer.from(await file.arrayBuffer()));
     if (typeof Body === 'string') return error(Body);
 
-    const id = `${Date.now()}-${randomUUID()}_${Buffer.from(name.trim()).toString('base64url')}.jpg`;
+    const id = `c${accountId}-${Date.now()}-${randomUUID()}_${Buffer.from(name.trim()).toString('base64url')}.jpg`;
     const portrait = await item(id);
     await store.send(
       new PutObjectCommand({

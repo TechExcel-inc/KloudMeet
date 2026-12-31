@@ -1,6 +1,5 @@
 'use client';
 
-import { CompanySettingsModal } from '@/lib/CompanySettingsModal';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Search, X, ChevronDown, Globe, Info, Pencil, CalendarDays, Clock, Timer, UserRound, Link2, NotebookText, RefreshCw, Download } from 'lucide-react';
@@ -9,7 +8,7 @@ import { CuteConfirmPopup } from '@/lib/CuteConfirmPopup';
 import { useI18n } from '@/lib/i18n';
 import { AvatarLanguageMenu } from '@/lib/AvatarLanguageMenu';
 import { UserAvatarMenu } from '@/lib/UserAvatarMenu';
-import { MySettingsModal } from '@/lib/MySettingsModal';
+import { MyProfileModal } from '@/lib/MyProfileModal';
 import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
 import { SparkIcon } from '@/lib/notesReplay/parts';
 import { EadPilotSetupDialog } from '@/lib/EadPilotSetupDialog';
@@ -1029,9 +1028,8 @@ export default function ReplayPage() {
   const [userInfo, setUserInfo] = useState<{ displayName: string; avatarUrl?: string; email?: string } | null>(
     null,
   );
-  const [mySettingsOpen, setMySettingsOpen] = useState(false);
-  const settingsToken = sessionOn && mySettingsOpen ? getKloudSessionBearer() : null;
-  const [companyOpen, setCompanyOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileToken = sessionOn && profileOpen ? getKloudSessionBearer() : null;
   const { openDesktopEntry, desktopLaunchModal } = useDesktopAppLaunch();
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1588,8 +1586,7 @@ export default function ReplayPage() {
             user={userInfo ?? { displayName: '' }}
             onMeetingInfo={meeting ? () => setInfoView('info') : undefined}
             onEditMeeting={canManage && meeting ? () => setMeetingDialog('edit') : undefined}
-            onOpenMySettings={() => setMySettingsOpen(true)}
-            onOpenCompanySettings={() => setCompanyOpen(true)}
+            onOpenProfile={() => setProfileOpen(true)}
             onOpenDesktopApp={() => openDesktopEntry('outsideMeeting')}
             showLanguage
             onOpenPilotSetup={() => setPilotSetupOpen(true)}
@@ -1887,11 +1884,10 @@ export default function ReplayPage() {
       {pilotSetupOpen && <EadPilotSetupDialog setup={pilotSetup}
         onRefresh={refreshPilot}
         autoOpen={pilotAutoOpen} onClose={() => { setPilotSetupOpen(false); setPilotAutoOpen(false); pilotButton.current?.focus(); }} />}
-      {sessionOn && companyOpen && <CompanySettingsModal onClose={() => setCompanyOpen(false)} />}
-      {settingsToken && (
-        <MySettingsModal
-          token={settingsToken}
-          onClose={() => setMySettingsOpen(false)}
+      {profileToken && (
+        <MyProfileModal
+          user={{ token: profileToken }}
+          onClose={() => setProfileOpen(false)}
           onSave={({ displayName, avatarUrl }) => setUserInfo(previous => ({
             ...previous,
             displayName: displayName || previous?.displayName || '',

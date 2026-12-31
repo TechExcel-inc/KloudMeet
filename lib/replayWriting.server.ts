@@ -5,6 +5,7 @@ import { summaryDirection } from './replayScenes';
 import { openingDirection, readOpening } from './openingFrame';
 import { localizeReplay } from './localizedReplay';
 import { loadReplaySpokenNames } from './replaySpokenNames.server';
+import { queueLipSync } from './lipSync.server';
 import { prepareSmartPlayVoice } from './smartPlayNarration.server';
 import { withEditionVisuals } from './editionVisuals';
 import { retireSummaryEditions } from './summaryEditions.server';
@@ -491,6 +492,7 @@ export async function generateReplayWriting(
       const title = summaryMeetingTitle([{ type: options.type, name: savedName }], stored);
       await applySuggestedMeetingTitle(recording.meetingId, title, stored).catch(() => undefined);
     }
+    if (saved.count && options.portraitRef) await queueLipSync(recording.id, id);
     if (saved.count && !options.prepare) await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
   } catch (error) {
     console.warn('[ai-write] Generation failed', error instanceof Error ? error.name : 'Unknown');

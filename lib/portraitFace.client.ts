@@ -105,6 +105,8 @@ export function photoFaces(key: string, load: () => Promise<Response | Blob>) {
 
 /** A saved portrait of mine, read through this site so the bucket's cross-site rules don't matter. */
 export function myPortraitFaces(id: string) {
+  const company = /^c([1-9]\d*)-/.exec(id);
+  if (company) return photoFaces('company:' + id, () => authFetch('/api/account/company/avatars?accountId=' + company[1] + '&face=' + encodeURIComponent(id)));
   return photoFaces('mine:' + id, () => authFetch('/api/account/portraits/face?id=' + encodeURIComponent(id)));
 }
 

@@ -1,8 +1,8 @@
-import type { NextRequest } from 'next/server';
+import { after, type NextRequest } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
-import { isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
+import { isRecordingResponse, loadWritingEditor } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { lipSyncConfigured, lipSyncStatus, queueLipSync, savePortraitFace, stopLipSync } from '@/lib/lipSync.server';
 import { isFaceVerdict } from '@/lib/portraitFace';
@@ -13,12 +13,12 @@ type Params = { params: Promise<{ id: string }> };
 
 /**
  * Lip sync for a write's narrator (board 28), for who manages the recording:
- * GET its state (and starts what is missing; `face` is the browser's check of the portrait, board 28C),
+ * GET its state ( `face` is the browser's check of the portrait, board 28C),
  * POST tries failed sections again, or with { force: true } makes a portrait that failed the check anyway,
  * PATCH { enabled } is the write's switch.
  */
 async function load(req: NextRequest, params: Params['params']) {
-  const access = await loadManagedRecording(req, (await params).id);
+  const access = await loadWritingEditor(req, (await params).id);
   if (isRecordingResponse(access)) return { error: access };
   const id = req.nextUrl.searchParams.get('write');
   if (!isWritingId(id)) return { error: apiJson({ error: 'Invalid AI Write' }, { status: 400, headers }) };
@@ -31,8 +31,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const face = req.nextUrl.searchParams.get('face');
   if (isFaceVerdict(face) && lipSyncConfigured()) await savePortraitFace(found.recordingId, found.id, face);
   const status = await lipSyncStatus(found.recordingId, found.id);
-  if (status.enabled && !status.blocked && status.total && status.done + status.failed.length < status.total) queueLipSync(found.recordingId, found.id);
-  return apiJson({ ...status, running: status.running || (status.enabled && !status.blocked && status.done + status.failed.length < status.total) }, { headers });
+  return apiJson(status, { headers });
 }
 
 export async function POST(req: NextRequest, { params }: Params) {
@@ -44,7 +43,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const current = await lipSyncStatus(found.recordingId, found.id);
     await savePortraitFace(found.recordingId, found.id, current.face?.verdict ?? 'ok', true);
   }
-  queueLipSync(found.recordingId, found.id, true);
+  after(() => queueLipSync(found.recordingId, found.id, true));
   return apiJson(await lipSyncStatus(found.recordingId, found.id), { status: 202, headers });
 }
 
@@ -64,7 +63,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       data: { content: (body.enabled ? rest : { ...rest, lipSyncOff: true }) as Prisma.InputJsonObject },
     });
     if (updated.count) {
-      if (body.enabled) queueLipSync(found.recordingId, found.id);
+      if (body.enabled) after(() => queueLipSync(found.recordingId, found.id));
       else stopLipSync(found.recordingId, found.id);
       return apiJson(await lipSyncStatus(found.recordingId, found.id), { headers });
     }

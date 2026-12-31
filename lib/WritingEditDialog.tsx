@@ -1,5 +1,6 @@
 'use client';
 
+import { prepareAvatarEdits } from './LipSyncStatus';
 import { WritingPortraitPicker } from './WritingPortraitPicker';
 
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +20,8 @@ import s from '@/styles/Replay.module.css';
  * A new voice alone keeps the text. The other settings take effect by writing the text again.
  * An improved copy is tied to the write it came from, so only its playback settings can change.
  */
-export function WritingEditDialog({ endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, onSaved, onClose }: {
+export function WritingEditDialog({ recordingKey, endpoint, writing, availableLanguages, meetingSeconds, canRegenerate, onSaved, onClose }: {
+  recordingKey: string;
   endpoint: string;
   writing: ReplayWriting;
   availableLanguages: string[];
@@ -72,6 +74,7 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
       });
       if (!response.ok) throw new Error('Could not save AI Write');
       const { writings, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await response.json();
+      if (portraitRef || writing.portraitRef) prepareAvatarEdits(recordingKey, writings, selectedId ?? id, !!portraitRef);
       onSaved(writings, regenerate, selectedId);
     } catch {
       setFailed(regenerate ? 'startFailed' : 'saveFailed');
@@ -99,7 +102,7 @@ export function WritingEditDialog({ endpoint, writing, availableLanguages, meeti
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
-        <WritingPortraitPicker value={portraitRef} onChange={setPortraitRef} />
+        <WritingPortraitPicker recordingKey={recordingKey} value={portraitRef} onChange={setPortraitRef} />
         <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>

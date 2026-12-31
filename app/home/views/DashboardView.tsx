@@ -1,13 +1,12 @@
 'use client';
 
-import { CompanySettingsModal } from '@/lib/CompanySettingsModal';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { generateRoomId } from '@/lib/client-utils';
 import { ScheduleMeetingModal } from '@/lib/ScheduleMeetingModal';
 import { REOPEN_ACCOUNT_SETTINGS_KEY } from '@/lib/settings/KloudIntegrationPanel';
-import { MySettingsModal } from '@/lib/MySettingsModal';
+import { MyProfileModal } from '@/lib/MyProfileModal';
 import { useI18n } from '@/lib/i18n';
 import { HelpModal } from '@/lib/HelpModal';
 import { useDesktopAppLaunch } from '@/lib/useDesktopAppLaunch';
@@ -182,7 +181,6 @@ export function DashboardView({
   const router = useRouter();
   const [joinCode, setJoinCode] = useState('');
   const [showScheduleModal, setShowScheduleModal] = useState(false);
-  const [companySettings, setCompanySettings] = useState<'open' | 'kloud' | null>(null);
   // Return to Company settings after the Kloud sign-in round trip.
   useEffect(() => {
     let reopen: string | null = null;
@@ -192,11 +190,13 @@ export function DashboardView({
     } catch {
       // Storage blocked: nothing to reopen.
     }
-    if (reopen === 'kloud') {
-      setCompanySettings('kloud');
+    if (reopen?.startsWith('kloud:')) {
+      router.replace('/account/company?entry=' + encodeURIComponent(reopen.slice(6)) + '&reopened=1#kloud');
+    } else if (reopen === 'kloud') {
+      router.replace('/account/company#kloud');
     }
-  }, []);
-  const [showMySettings, setShowMySettings] = useState(false);
+  }, [router]);
+  const [showProfile, setShowProfile] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<any>(null);
   const [personalRoomId, setPersonalRoomId] = useState<string | null>(null);
   // Members without a personal meeting ID get a prompt to set one (until "Not now")
@@ -1056,8 +1056,7 @@ export function DashboardView({
 
   const anyDashModalOpen = Boolean(
     showScheduleModal ||
-    companySettings ||
-    showMySettings ||
+    showProfile ||
     editingMeeting ||
     scheduledModalData ||
     warningMessage ||
@@ -1523,8 +1522,7 @@ export function DashboardView({
       <TopToolbar 
         user={user} 
         onSignOut={onSignOut} 
-        onOpenCompanySettings={() => setCompanySettings('open')}
-        onOpenMySettings={() => setShowMySettings(true)}
+        onOpenProfile={() => setShowProfile(true)}
         onOpenHelp={onOpenHelp}
         onOpenDesktopApp={onOpenDesktopApp}
         hideAvatar={false} 
@@ -2072,15 +2070,12 @@ export function DashboardView({
         onSaved={handlePersonalIdSaved}
       />
 
-      {companySettings && (
-        <CompanySettingsModal initialTab={companySettings === 'kloud' ? 'kloud' : undefined}
-          onClose={() => setCompanySettings(null)} />
-      )}
-      {showMySettings && (
-        <MySettingsModal
+      {showProfile && (
+        <MyProfileModal
           key={userToken}
-          token={userToken}
-          onClose={() => setShowMySettings(false)}
+          user={user}
+          toast={toast}
+          onClose={() => setShowProfile(false)}
           onSave={({ personalRoomId: newId, avatarUrl: newAvatar, displayName: newName }) => {
             setPersonalRoomId(newId || null);
             // Update user state so top-right avatar + name refresh immediately

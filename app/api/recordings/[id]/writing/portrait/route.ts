@@ -6,6 +6,7 @@ import { isWritingId } from '@/lib/replayWriting';
 import { writingState } from '@/lib/replayWriting.server';
 import { writingPortraitFaceImage, writingPortraitUrl } from '@/lib/writingPortrait.server';
 import { faceImageResponse } from '@/lib/portraitFaceImage.server';
+import { lipSyncStatus } from '@/lib/lipSync.server';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -13,7 +14,7 @@ type Params = { params: Promise<{ id: string }> };
  * the address expires after an hour and the portrait's name is never sent. */
 export async function GET(req: NextRequest, { params }: Params) {
   return runWithLocale(req, async () => {
-    const headers = { 'Cache-Control': 'private, max-age=600' };
+    const headers = { 'Cache-Control': 'private, no-store' };
     const recording = await findRecordingByKey((await params).id);
     if (!recording) return apiJson({ error: 'Recording not found' }, { status: 404, headers });
     const access = await authorizeRecordingView(req, recording);
@@ -35,7 +36,8 @@ export async function GET(req: NextRequest, { params }: Params) {
       }
       const url = await writingPortraitUrl(writing.portraitRef, owners);
       if (!url) return apiJson({ error: 'No portrait' }, { status: 404, headers });
-      return apiJson({ url }, { headers });
+      const status = await lipSyncStatus(recording.id, id, true).catch(() => null);
+      return apiJson({ url, ...status }, { headers });
     } catch {
       return apiJson({ error: 'Portrait unavailable' }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
     }

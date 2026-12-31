@@ -5,7 +5,7 @@ import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
-import { ownsWritingPortrait } from '@/lib/writingPortrait.server';
+import { canUseWritingPortrait } from '@/lib/writingPortrait.server';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
@@ -21,6 +21,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { dropAllWritingVersions, dropWritingVersion, keepWritingVersion, pruneWritingVersions, restoreWritingVersion } from '@/lib/writingVersions.server';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
+import { queueLipSync, stopLipSync } from '@/lib/lipSync.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
@@ -306,11 +307,11 @@ export async function POST(req: NextRequest, { params }: Params) {
       const newEdition = regenerating && language !== existing?.language;
       if (newEdition) writing.id = randomUUID();
       const portraitRef = body.portraitRef === undefined ? existing?.portraitRef ?? source?.portraitRef : body.portraitRef;
-      // A newly chosen portrait is checked below to be this member's; a kept one keeps its owner.
+      // Only legacy works need a personal portrait owner.
       const portraitOwner = body.portraitRef === undefined
         ? (existing?.portraitRef ? existing.portraitOwner : source?.portraitOwner)
-        : body.portraitRef ? memberId : undefined;
-      if (body.portraitRef != null && !await ownsWritingPortrait(memberId, body.portraitRef)) {
+        : undefined;
+      if (body.portraitRef != null && !await canUseWritingPortrait(memberId, recording.meetingId, body.portraitRef)) {
         return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
       }
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
@@ -419,6 +420,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, applied.presentation.language);
           await prepareSmartPlayVoice(recording.id, applied.presentation, applied.voice, speak);
+          await queueLipSync(recording.id, applied.id);
         });
         return apiJson({ writings: await loadWritings(recording.id), selectedId: applied.id }, { headers });
       } catch {
@@ -453,10 +455,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
       if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
       if (body.languages !== undefined) {
-        if (body.portraitRef != null && !await ownsWritingPortrait(loaded.memberId, body.portraitRef)) {
+        if (body.portraitRef != null && !await canUseWritingPortrait(loaded.memberId, recording.meetingId, body.portraitRef)) {
           return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
         }
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, body.portraitRef ? loaded.memberId : body.portraitRef === null ? null : undefined, body.rebuildTranslation === true);
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -490,6 +492,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         data: { ...details, voice, content: { ...metadata, title: details.name } },
       });
       if (!updated.count) return apiJson({ error: 'AI Write changed. Try again.' }, { status: 409, headers });
+      if (row.voice !== voice && metadata.portraitRef) after(() => queueLipSync(recording.id, id));
       if (row.voice !== voice) {
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -530,6 +533,7 @@ export async function DELETE(req: NextRequest, { params }: Params) {
         }
         return result;
       },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+      if (deleted.count) stopLipSync(recording.id, body.id);
       if (!deleted.count && await prisma.recordingWriting.findUnique({ where: { recordingId_id: where } })) {
         return apiJson({ error: 'AI Write is still being generated' }, { status: 409, headers });
       }

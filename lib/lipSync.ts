@@ -11,7 +11,8 @@ export type LipSyncStatus = {
   available: boolean;
   /** The write's switch (on unless turned off) */
   enabled: boolean;
-  /** Sections with narration */
+  /** Narrated sections selected for an avatar appearance. */
+  appearances?: number[];
   total: number;
   done: number;
   /** Sections that could not be made, 0-based */
@@ -21,6 +22,7 @@ export type LipSyncStatus = {
   face?: { verdict: FaceVerdict; forced: boolean };
   /** The portrait failed the face check and nobody chose to make it anyway: nothing is made. */
   blocked?: boolean;
+  faces?: Record<number, string>;
 };
 
 /** The face check stored on a write for its current portrait, or null. */
@@ -49,4 +51,8 @@ export function lipDrift(audioTime: number, videoTime: number, videoSeconds: num
   if (!Number.isFinite(audioTime) || !Number.isFinite(videoTime)) return null;
   const target = Number.isFinite(videoSeconds) && videoSeconds > 0 ? Math.min(audioTime, videoSeconds) : audioTime;
   return Math.abs(target - videoTime) > 0.15 ? target : null;
+}
+
+export function speechEndpoint(recording: string, write: string) {
+  return '/api/account/company/avatars/speech?' + new URLSearchParams({ recording, write });
 }

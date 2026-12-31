@@ -1,41 +1,81 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { lipDrift } from '@/lib/lipSync';
+import { lipDrift, speechEndpoint, type LipSyncStatus } from '@/lib/lipSync';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
-/** The address of the portrait a write plays with, or null when it has none or it can't be loaded. */
-export function useWritingPortrait(recordingKey: string, writingId: string, wanted: boolean): string | null {
-  const [found, setFound] = useState<{ key: string; url: string | null } | null>(null);
+type AvatarMedia = { appearances?: number[]; key: string; url: string; faces: Record<number, string>; enabled: boolean };
+
+export function useWritingPortrait(recordingKey: string, writingId: string, wanted: boolean) {
+  const [found, setFound] = useState<AvatarMedia>();
   const key = recordingKey + '/' + writingId;
   useEffect(() => {
-    if (!wanted || found?.key === key) return;
+    if (!wanted) return;
     const controller = new AbortController();
-    authFetch(`/api/recordings/${encodeURIComponent(recordingKey)}/writing/portrait?writing=${encodeURIComponent(writingId)}`,
-      { signal: controller.signal })
-      .then(async res => (res.ok ? ((await res.json()) as { url?: unknown }).url : null))
-      .then(url => setFound({ key, url: typeof url === 'string' ? url : null }))
-      .catch(() => { if (!controller.signal.aborted) setFound({ key, url: null }); });
-    return () => controller.abort();
-  }, [recordingKey, writingId, key, wanted, found?.key]);
-  return wanted && found?.key === key ? found.url : null;
+    let timer = 0;
+    const endpoint = process.env.NEXT_PUBLIC_REMOTE_API ? speechEndpoint(recordingKey, writingId)
+      : '/api/recordings/' + encodeURIComponent(recordingKey) + '/writing/portrait?writing=' + encodeURIComponent(writingId);
+    let revision = 0;
+    let checks = 0;
+    async function refresh() {
+      const request = ++revision;
+      window.clearTimeout(timer);
+      try {
+        const res = await authFetch(endpoint, { cache: 'no-store', signal: controller.signal });
+        if (!res.ok) {
+          if (res.status === 404 && request === revision) setFound(undefined);
+          return;
+        }
+        const data: LipSyncStatus & { url?: string } = await res.json();
+        if (controller.signal.aborted || revision !== request) return;
+        if (data.url) {
+          const url = data.url;
+          // Polling renews signatures. Keep the media elements mounted for unchanged objects.
+          setFound(prev => {
+            const same = prev?.key === key ? prev : undefined;
+            const stable = (old: string | undefined, next: string) =>
+              old && old.split('?')[0] === next.split('?')[0] ? old : next;
+            const faces: Record<number, string> = {};
+            for (const [i, src] of Object.entries(data.faces ?? {})) faces[+i] = stable(same?.faces[+i], src);
+            return { key, appearances: data.appearances, url: stable(same?.url, url), faces, enabled: data.enabled !== false };
+          });
+        }
+        const starting = data.enabled && data.done < data.total && !data.failed?.length && checks++ < 2;
+        if (data.running || starting || res.status === 202) timer = window.setTimeout(refresh, 6000);
+      } catch { /* The narration can play without a portrait. */ }
+    }
+    const changed = (event: Event) => {
+      if ((event as CustomEvent).detail === recordingKey) { checks = 0; void refresh(); }
+    };
+    void refresh();
+    window.addEventListener('avatar-edit', changed);
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.removeEventListener('avatar-edit', changed);
+    };
+  }, [recordingKey, writingId, key, wanted]);
+  return wanted && found?.key === key ? found : undefined;
 }
 
 /** The write's chosen portrait as AI Play's narrator (board 23). It moves only while the narration
  * speaks; on the cover it stands large beside the title; beside a topic page it sits in a rail. */
-export function ReplayAvatar({ url, place, cover, speaking, face, audio }: {
+export function ReplayAvatar({ url, hidden, place, cover, speaking, face, nextFace, audio }: {
   url: string;
+  hidden?: boolean;
   place: 'corner' | 'side';
   cover: boolean;
   speaking: boolean;
   /** Board 28: the narrator's talking video for this section, kept in step with `audio` */
   face?: string;
+  nextFace?: string;
   audio?: RefObject<HTMLAudioElement | null>;
 }) {
   const { t } = useI18n();
   const video = useRef<HTMLVideoElement>(null);
+  const [ready, setReady] = useState<Set<string>>(new Set());
   const [broken, setBroken] = useState<string | null>(null);
   const talking = !!face && broken !== face && !!audio;
   // The video follows the narration: plays and pauses with it, matches its speed, and catches up after a seek.
@@ -45,11 +85,11 @@ export function ReplayAvatar({ url, place, cover, speaking, face, audio }: {
     const follow = () => {
       const media = audio!.current;
       const clip = video.current;
-      if (media && clip && clip.readyState >= 1) {
+      if (media && clip && clip.readyState >= 1 && !clip.seeking) {
         if (clip.playbackRate !== media.playbackRate) clip.playbackRate = media.playbackRate;
         const target = lipDrift(media.currentTime, clip.currentTime, clip.duration);
         if (target !== null) clip.currentTime = target;
-        const run = !media.paused && !media.ended && media.currentTime < (clip.duration || Infinity);
+        const run = !media.paused && !media.ended && media.readyState >= 3 && media.currentTime < (clip.duration || Infinity);
         if (run && clip.paused) void clip.play().catch(() => undefined);
         else if (!run && !clip.paused) clip.pause();
       }
@@ -61,21 +101,30 @@ export function ReplayAvatar({ url, place, cover, speaking, face, audio }: {
     frame = requestAnimationFrame(tick);
     // The narration's own events keep it in step too, where frames are not drawn (a hidden tab).
     const media = audio!.current;
+    const active = video.current;
     const events = ['play', 'pause', 'seeked', 'ratechange', 'timeupdate', 'ended'] as const;
     events.forEach(name => media?.addEventListener(name, follow));
     return () => {
       cancelAnimationFrame(frame);
+      active?.pause();
       events.forEach(name => media?.removeEventListener(name, follow));
     };
   }, [talking, face, audio]);
   return <>
-    {place === 'side' && !cover && <div className={s.avatarRail} aria-hidden="true" />}
-    <div className={s.replayAvatar} data-place={place} data-cover={cover || undefined} data-speaking={speaking || undefined}>
+    {!hidden && place === 'side' && !cover && <div className={s.avatarRail} aria-hidden="true" />}
+    <div className={s.replayAvatar} style={hidden ? { display: 'none' } : undefined} data-place={place} data-cover={cover || undefined} data-speaking={speaking || undefined}>
       <span className={s.avatarFace}>
         <span className={s.avatarRing} aria-hidden="true" />
         <img src={url} alt={t('replay.avatar.portrait')} draggable={false} />
-        {talking && <video ref={video} className={s.avatarTalk} src={face} muted playsInline preload="auto" aria-hidden="true"
-          onError={() => setBroken(face!)} />}
+        {[...new Set([face, nextFace])].map(src => src && src !== broken && (
+          <video key={src} ref={src === face ? video : undefined} className={s.avatarTalk}
+            src={src} muted playsInline preload="auto" aria-hidden="true" poster={url}
+            style={{ opacity: src === face && ready.has(src) ? 1 : 0 }}
+            onLoadedData={() => setReady(previous => new Set([face, nextFace].filter(
+              (value): value is string => !!value && (value === src || previous.has(value))
+            )))}
+            onError={() => setBroken(src)} />
+        ))}
       </span>
       <span className={s.avatarPlate}>
         <span className={s.avatarBars} aria-hidden="true"><i /><i /><i /></span>

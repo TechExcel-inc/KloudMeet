@@ -18,8 +18,7 @@ export function TopToolbar({
   onSignIn,
   onSignUp,
   onSignOut,
-  onOpenCompanySettings,
-  onOpenMySettings,
+  onOpenProfile,
   onOpenHelp,
   onOpenDesktopApp,
   user,
@@ -33,8 +32,7 @@ export function TopToolbar({
   /** When set together with onSignIn (and no user), shows Sign In / Sign Up buttons. */
   onSignUp?: () => void;
   onSignOut?: () => void;
-  onOpenCompanySettings?: () => void;
-  onOpenMySettings?: () => void;
+  onOpenProfile?: () => void;
   onOpenHelp?: () => void;
   onOpenDesktopApp?: () => void;
   user?: AuthUser;
@@ -314,8 +312,7 @@ export function TopToolbar({
             <UserAvatarMenu
               user={user}
               onSignIn={onSignIn}
-              onOpenCompanySettings={onOpenCompanySettings}
-              onOpenMySettings={onOpenMySettings}
+              onOpenProfile={onOpenProfile}
               onOpenDesktopApp={onOpenDesktopApp}
               onSignOut={onSignOut}
               showLanguage={showPilot}
