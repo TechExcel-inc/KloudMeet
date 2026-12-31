@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { storeClient } from '@/lib/objectStore';
-import { documentKind, screenLabel, sectionTime, writingWords, type WritingDocument } from '@/lib/writingDocument';
+import { actionDetails, documentKind, screenLabel, sectionTime, writingWords, type WritingDocument } from '@/lib/writingDocument';
 import type { StoredShot } from '@/lib/writingDocument.server';
 
 const execute = promisify(execFile);
@@ -14,7 +14,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 }[ch]!));
 
-async function chromiumPath() {
+export async function chromiumPath() {
   if (process.env.LIVEDOC_PDF_CHROMIUM_PATH) return process.env.LIVEDOC_PDF_CHROMIUM_PATH;
   const paths = process.platform === 'win32'
     ? [process.env['ProgramFiles(x86)'], process.env.ProgramFiles].filter(Boolean).flatMap(root => [
@@ -73,11 +73,15 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
           parts.push(`<figure><img alt="" src="data:image/jpeg;base64,${Buffer.from(bytes).toString('base64')}"><figcaption>${escape(screenLabel(doc.language, block.seconds))}</figcaption></figure>`);
         }
         flush();
+        if (section.decisions?.length) parts.push(`<p class="outcome">${escape(words.decided)}</p><ul>${section.decisions.map(text => `<li>${escape(text)}</li>`).join('')}</ul>`);
+        if (section.todos?.length) parts.push(`<p class="outcome">${escape(words.todo)}</p><ul class="checks">${section.todos.map(text => `<li>${escape(text)}</li>`).join('')}</ul>`);
         content.push(`<section>${parts.join('')}</section>`);
       }
     }
     const kind = documentKind(doc);
     const lead = `${kind ? `<p class="kind">${escape(kind)}</p>` : ''}${doc.description.trim() ? `<p class="lead">${escape(doc.description.trim())}</p>` : ''}`;
+    const actions = doc.actions?.length ? `<section><h2>${escape(words.todo)} · ${doc.actions.length}</h2><ul class="checks">${doc.actions.map(action =>
+      `<li>${escape(action.text)}${actionDetails(action) ? ` <span class="outcome">${escape(actionDetails(action))}</span>` : ''}</li>`).join('')}</ul></section>` : '';
     const review = doc.reviewTerms.length ? `<section><h2>${escape(words.review)}</h2><ul>${doc.reviewTerms.map(term => `<li>${escape(term)}</li>`).join('')}</ul></section>` : '';
     const html = `<!doctype html><html lang="${escape(doc.language)}"><meta charset="utf-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
@@ -92,6 +96,7 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
       .kind { color: #475467; font-size: 10pt; margin: 0 0 2mm }
       .lead { color: #344054; margin: 0 0 6mm }
       .empty { color: #667085; font-style: italic }
+      .outcome { color: #475467; font-size: 9.5pt; font-weight: 700; margin: 0 0 1mm; break-after: avoid }
       section { margin-bottom: 5mm }
       p { white-space: pre-wrap; margin: 0 0 3mm; orphans: 3; widows: 3 }
       ul { margin: 0 0 3mm; padding-left: 6mm }
@@ -101,7 +106,7 @@ export async function renderReplayWritingPdf(doc: WritingDocument<StoredShot>) {
       figure { break-inside: avoid; margin: 3mm 0 5mm }
       img { display: block; width: 100%; height: auto; max-height: 235mm; object-fit: contain; border: 0.5pt solid #d0d5dd }
       figcaption { color: #475467; font-size: 9pt; margin-top: 1.5mm }
-      </style><body><h1>${escape(doc.title)}</h1>${lead}${content.join('')}${review}</body></html>`;
+      </style><body><h1>${escape(doc.title)}</h1>${lead}${content.join('')}${actions}${review}</body></html>`;
     const input = join(directory, 'write.html');
     const output = join(directory, 'write.pdf');
     await writeFile(input, html, { mode: 0o600 });

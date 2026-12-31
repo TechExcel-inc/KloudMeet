@@ -2,7 +2,7 @@
 
 import { isWritingId } from './replayWriting';
 
-export type WritingReplayView = 'playback' | 'pdf' | 'md';
+export type WritingReplayView = 'playback' | 'pdf' | 'md' | 'video';
 
 export function recordingReplayPath(shareKey: string, writingId?: string, view?: WritingReplayView): string {
   const path = `/recordings/${encodeURIComponent(shareKey)}`;
@@ -26,13 +26,21 @@ export function replayWritingId(search: string): string | undefined {
 
 export function replayWritingView(search: string): WritingReplayView | undefined {
   const view = new URLSearchParams(search).get('view');
-  return view === 'playback' || view === 'pdf' || view === 'md' ? view : undefined;
+  return view === 'playback' || view === 'pdf' || view === 'md' || view === 'video' ? view : undefined;
 }
 
 /** Only allow a same-origin return path: a replay, an AI Write, or a meeting (sign in to join). */
 export function safeReplayNext(raw: string | null): string | null {
   if (raw && /^\/AIWriter\/[A-Za-z0-9_-]{22}\?(?:view=pdf&)?play=1$/.test(raw)) return raw;
   if (raw && /^\/AIWriter\/[A-Za-z0-9_-]{22}(?:\?view=(?:playback|pdf))?$/.test(raw)) return raw;
+  if (raw === '/ead-pilot') return raw;
+  if (raw?.startsWith('/ead-pilot?')) {
+    const params = new URLSearchParams(raw.slice('/ead-pilot?'.length));
+    const recording = params.get('recording');
+    const write = params.get('write');
+    if (!recording || !/^[a-zA-Z0-9_-]{1,128}$/.test(recording) || (write !== null && !isWritingId(write))) return null;
+    return raw === `/ead-pilot?recording=${recording}${write ? `&write=${write}` : ''}` ? raw : null;
+  }
   if (!raw || !(raw.startsWith('/recordings/') || /^\/rooms\/[^/]+$/.test(raw))) return null;
   if (raw.includes('..') || raw.includes('\\') || raw.includes('//')) return null;
   if (raw.includes('#')) return null;

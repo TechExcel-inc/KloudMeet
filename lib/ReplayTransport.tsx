@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useI18n } from '@/lib/i18n';
 import s from '@/styles/Replay.module.css';
 
@@ -24,7 +24,7 @@ export function ReplayTransport({
   download?: { url: string; fileName: string };
   children: ReactNode;
   markers?: ReactNode;
-  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean };
+  playback?: { duration: number; onToggle: () => void; onSeek: (seconds: number) => void; playDisabled: boolean; pendingLength?: string };
 }) {
   const { t } = useI18n();
   const menu = useRef<HTMLDetailsElement>(null);
@@ -32,6 +32,31 @@ export function ReplayTransport({
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(1);
   const [rate, setRate] = useState(1);
+  const bar = useRef<HTMLDivElement>(null);
+  const [idle, setIdle] = useState(false);
+
+  // While playing, the bar steps aside after a moment without the pointer so it covers less of
+  // the picture. Any pointer move, tap, key or focus inside brings it straight back.
+  useEffect(() => {
+    const card = bar.current?.parentElement;
+    if (!playing || !card) { setIdle(false); return; }
+    let timer = 0;
+    const wake = () => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const busy = bar.current?.matches(':hover, :focus-within') || menu.current?.open;
+        if (busy) wake(); else setIdle(true);
+      }, 2500);
+    };
+    const events = ['pointermove', 'pointerdown', 'keydown', 'focusin'] as const;
+    events.forEach(event => card.addEventListener(event, wake));
+    wake();
+    return () => {
+      window.clearTimeout(timer);
+      events.forEach(event => card.removeEventListener(event, wake));
+    };
+  }, [playing]);
 
   useEffect(() => {
     const media = mediaRef.current;
@@ -66,7 +91,7 @@ export function ReplayTransport({
   };
 
   return (
-    <div className={s.replayTransport} data-presenting={presenting || undefined}>
+    <div ref={bar} className={s.replayTransport} data-presenting={presenting || undefined} data-idle={idle || undefined}>
       <div className={s.transportRow}>
         {!presenting && (
           <>
@@ -77,7 +102,8 @@ export function ReplayTransport({
                 <path d={playing ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l12-7z'} />
               </svg>
             </button>
-            <span className={s.transportTime}>{timestamp(time)} / {timestamp(playbackDuration || expectedDuration)}</span>
+            <span className={s.transportTime}>{timestamp(time)}{playback?.pendingLength
+              ? ' · ' + playback.pendingLength : ' / ' + timestamp(playbackDuration || expectedDuration)}</span>
           </>
         )}
         <div className={s.transportRight}>
@@ -111,8 +137,13 @@ export function ReplayTransport({
               <div className={s.transportMenuOptions}>
                 <label>
                   {t('replay.playbackSpeed')}
-                  <select value={rate} onChange={(event) => {
-                    if (mediaRef.current) mediaRef.current.playbackRate = Number(event.target.value);
+                  <select aria-label={t('replay.playbackSpeed')} value={rate} onChange={(event) => {
+                    const media = mediaRef.current;
+                    if (!media) return;
+                    const speed = Number(event.target.value);
+                    // Loading each new narration source restores the media default.
+                    media.defaultPlaybackRate = speed;
+                    media.playbackRate = speed;
                   }}>
                     {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((speed) => (
                       <option key={speed} value={speed}>{speed}×</option>
@@ -139,10 +170,11 @@ export function ReplayTransport({
           )}
         </div>
       </div>
-      {!presenting && markers}
-      {!presenting && (
+      {!presenting && <div className={s.transportSeekRow}>
+        {markers}
         <input type="range" className={s.transportSeek} min={0} max={playbackDuration || 1} step={0.1}
           value={Math.min(time, playbackDuration)} disabled={!playbackDuration}
+          style={{ '--played': `${playbackDuration ? (Math.min(time, playbackDuration) / playbackDuration) * 100 : 0}%` } as CSSProperties}
           aria-label={t('replay.playbackPosition')} aria-valuetext={timestamp(time)}
           onChange={(event) => {
             const seconds = Number(event.target.value);
@@ -150,7 +182,7 @@ export function ReplayTransport({
             else if (mediaRef.current) mediaRef.current.currentTime = seconds;
           }}
         />
-      )}
+      </div>}
     </div>
   );
 }

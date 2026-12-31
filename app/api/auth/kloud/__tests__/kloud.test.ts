@@ -3,18 +3,20 @@ import { NextRequest } from 'next/server';
 
 const db = vi.hoisted(() => ({
   prisma: {
+    $transaction: vi.fn(),
+    accountOwnerAndAdmin: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     teamMember: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
     session: { create: vi.fn() },
     accountLinkIntent: { findUnique: vi.fn(), updateMany: vi.fn() },
     kloudMeetAccount: { findMany: vi.fn() },
-    accountMembership: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    accountMembership: { upsert: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   },
 }));
 vi.mock('@/lib/db', () => db);
 
 import { GET as start } from '../route';
 import { POST as callback } from '../callback/route';
-import { KLOUD_STATE_COOKIE, encodeKloudState } from '@/lib/kloudAuth';
+import { KLOUD_STATE_COOKIE, encodeKloudState, syncKloudMemberships } from '@/lib/kloudAuth';
 
 const ORIGIN = 'http://localhost:3201';
 const { teamMember, session, accountLinkIntent, kloudMeetAccount, accountMembership } = db.prisma;
@@ -58,6 +60,7 @@ beforeEach(() => {
   teamMember.findUnique.mockResolvedValue(null);
   teamMember.update.mockResolvedValue({});
   session.create.mockResolvedValue({});
+  db.prisma.$transaction.mockImplementation(async (fn) => Array.isArray(fn) ? Promise.all(fn) : fn(db.prisma));
   kloudMeetAccount.findMany.mockResolvedValue([]);
   accountMembership.updateMany.mockResolvedValue({ count: 0 });
 });
@@ -152,13 +155,13 @@ describe('POST /api/auth/kloud/callback', () => {
     teamMember.findUnique.mockImplementation(async ({ where }: { where: Record<string, unknown> }) =>
       where.kloudUserId ? { id: 3, status: 'ACTIVE' } : null,
     );
-    kloudMeetAccount.findMany.mockResolvedValue([{ id: 40 }]);
+    kloudMeetAccount.findMany.mockResolvedValue([{ id: 40, kloudCompanyId: '77', accountCode: 'acme' }]);
     accountMembership.findUnique.mockResolvedValue(null);
     await callback(callbackRequest({ state: 's1', token: 'tok-12345' }, cookie));
 
     expect(kloudMeetAccount.findMany.mock.calls[0][0].where.kloudCompanyId).toEqual({ in: ['77'] });
-    expect(accountMembership.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ accountId: 40, teamMemberId: 3, joinedVia: 'KLOUD', status: 'ACTIVE' }),
+    expect(accountMembership.upsert.mock.calls[0][0]).toMatchObject({
+      create: expect.objectContaining({ accountId: 40, teamMemberId: 3, joinedVia: 'KLOUD', status: 'ACTIVE' }),
     });
     // Only memberships that came from Kloud are ended.
     expect(accountMembership.updateMany.mock.calls[0][0].where).toMatchObject({
@@ -198,4 +201,21 @@ describe('POST /api/auth/kloud/callback', () => {
       expect(teamMember.update).not.toHaveBeenCalled();
     });
   });
+});
+
+it('syncs only verified company admins and preserves explicit removals and local roles', async () => {
+  const admins = db.prisma.accountOwnerAndAdmin;
+  kloudMeetAccount.findMany.mockResolvedValue([{ id: 41, kloudCompanyId: '77', accountCode: 'linked-team-abc' }]);
+  const sync = (role: number) => syncKloudMemberships(3, [{ id: '77', name: 'Acme', role }]);
+  accountMembership.findUnique.mockResolvedValueOnce({ deletedBy: 'team-admin' });
+  await sync(7);
+  expect(accountMembership.upsert).not.toHaveBeenCalled();
+  admins.findUnique.mockResolvedValueOnce({ role: 'OWNER', createdBy: 'team-owner' });
+  await sync(7);
+  expect(admins.upsert).not.toHaveBeenCalled();
+  await sync(7);
+  expect(admins.upsert.mock.calls[0][0].create).toMatchObject({ accountId: 41, teamMemberId: 3, role: 'CO_OWNER' });
+  admins.findUnique.mockResolvedValueOnce({ role: 'CO_OWNER', createdBy: 'team-sync' });
+  await sync(2);
+  expect(admins.update.mock.calls[0][0].data.status).toBe('INACTIVE');
 });

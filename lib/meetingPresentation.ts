@@ -41,7 +41,16 @@ export interface PresentationSlide {
   /** Approved product evidence, separate from meeting captures. */
   specShotId?: number;
   workflow?: string[];
+  /** Selected excerpts for the illustrated version of this topic. */
+  visualPhrases?: string[];
+  /** A count from the narration and what it counts, both verbatim. */
+  visualFigure?: { phrase: string; label: string };
+  /** A problem and what was done about it, both verbatim from the narration. */
+  visualContrast?: { before: string; after: string };
+  /** One transcript line from the section speaker, word for word, with its time on the recording. */
+  visualQuote?: { text: string; speaker: string; sec: number };
   preferRecording?: boolean;
+  visualCues?: import('./replayScenes').VisualCue[];
   kind: SlideKind;
   title: string;
   /** What the presenter says while the slide shows (also read aloud when the voice is on) */
@@ -61,6 +70,10 @@ export interface PresentationSlide {
   nameMentions?: { key: string; start: number; end: number; spoken?: string }[];
   /** Coding and Testing Specs: which fixed part of the spec this section belongs to (lib/writingDocument.ts). */
   part?: string;
+  /** What this passage settled and the follow-ups someone took on, as short phrases. Writes
+   *  made before these were asked for have neither, and AI Play then shows no recap for them. */
+  decisions?: string[];
+  todos?: string[];
   /** Set by the writing service that actually authored the section. */
   author?: 'ead-pilot';
   /** 1 (background) to 5 (a decision, a commitment, a number): what the short version keeps */
@@ -70,7 +83,13 @@ export interface PresentationSlide {
 }
 
 export interface MeetingPresentation {
+  /** Localized copy already has fixed source anchors and its own animation timeline. */
+  localized?: boolean;
+  /** Assistant selected by the client when submitting an actual Pilot draft. */
+  writingAssistant?: keyof typeof import('./writingImprovements').assistantNames;
   openingFrame?: import('./openingFrame').OpeningFrame;
+  /** Confirmed unusable by the writing pass. Uninspected captures remain eligible. */
+  excludedShotIds?: number[];
   /** Recording-scoped chapters, never written over the meeting-wide summary. */
   segmentSummary?: StructuredSummary;
   version: number;
@@ -84,7 +103,14 @@ export interface MeetingPresentation {
   slides: PresentationSlide[];
   reviewTerms?: string[];
   termCorrections?: import('./writingImprovements').Correction[];
+  /** Which summary rules wrote this; summaries without it predate the topic rules and can be regenerated (board 34). */
+  summaryRules?: number;
+  /** A summary's to-dos, each with who took it on, when it is due and where it was said (board 34, G1). */
+  actions?: SlideBullet[];
 }
+
+/** Bump when meeting summaries are written by new rules, so older ones offer Regenerate. */
+export const SUMMARY_RULES = 1;
 
 /** What the replay page gets about a meeting's presentation. */
 export interface PresentationState {
@@ -119,6 +145,7 @@ Rules:
 - Write in the same language as the transcript. No emoji anywhere.
 - One entry per section, with the same "index" as given. Do not add or merge sections.
 - "headline" states the result, not the subject: "Launch moves to March", not "Launch date". At most 12 words (or 24 Chinese characters).
+- Tell the story in third person. Open with the most consequential finding, connect each question to its answer and identify speakers by their supplied names when they change. Never infer pronouns, invent roles, or introduce yourself as an AI.
 - "narration" is spoken aloud: plain sentences, names of who said or decided what, at most 60 words (or 110 Chinese characters). Say what was concluded, not everything that was said.
 - "importance": 5 for a decision, commitment, deadline or number that others need; 3 for a useful discussion; 1 for background. Use the whole range.
 - "skip": true only for greetings, sound checks, waiting for people, and talk unrelated to the meeting.

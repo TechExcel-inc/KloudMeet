@@ -1,4 +1,5 @@
 import { MARK_SHAPES, type PlannedMark, type WritingMark } from './writingMarks';
+import { isWeight } from './annotationStyle';
 
 export const drawingTools = ['arrow', 'line', 'rect', 'ellipse', 'pen', 'text'] as const;
 export type DrawingTool = (typeof drawingTools)[number];
@@ -17,6 +18,8 @@ export type ReplayMark = {
   breaks?: number[];
   text?: string;
   color: string;
+  /** Stroke weight at the reference width: 3 thin, 5 medium (default), 8 thick */
+  width?: 3 | 5 | 8;
   // A reviewed AI mark supersedes its generated counterpart, including after deletion.
   ai?: string;
   hidden?: boolean;
@@ -91,6 +94,7 @@ export function joinPen(group: ReplayMark, stroke: ReplayMark): ReplayMark | nul
     group.section !== stroke.section ||
     group.timing?.pointMs !== stroke.timing?.pointMs ||
     group.color !== stroke.color ||
+    group.width !== stroke.width ||
     (group.breaks?.length ?? 0) >= 199 ||
     group.path!.length + stroke.path!.length > 32768
   )
@@ -183,6 +187,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       m.points.length !== 4 ||
       typeof m.color !== 'string' ||
       !/^#[a-f0-9]{6}$/i.test(m.color) ||
+      (m.width !== undefined && !isWeight(m.width)) ||
       (m.shape === 'text' &&
         (typeof m.text !== 'string' ||
           !m.text.trim() ||
@@ -214,6 +219,7 @@ export function cleanMarks(value: unknown, sections: number): ReplayMark[] | nul
       shape: m.shape,
       points: m.points,
       color: m.color,
+      ...(m.width !== undefined ? { width: m.width } : {}),
       ...(m.shape === 'text' ? { text: m.text } : {}),
       ...(m.shape === 'pen' ? { path: m.path } : {}),
       ...(m.breaks ? { breaks: m.breaks } : {}),
@@ -376,8 +382,27 @@ export function resizeHandles(mark: ReplayMark) {
   ];
 }
 
+// Corners first (0 top left, clockwise), then the middle of each side: top, right, bottom, left.
+export function selectionHandles(mark: ReplayMark) {
+  const corners = resizeHandles(mark);
+  if (corners.length === 2) return corners;
+  const [[l, t], , [r, b]] = corners;
+  return [...corners, [(l + r) / 2, t], [r, (t + b) / 2], [(l + r) / 2, b], [l, (t + b) / 2]];
+}
+
 export function resizeElement(mark: ReplayMark, handle: number, x: number, y: number): ReplayMark {
   const handles = resizeHandles(mark);
+  if (handle >= 4 && handles.length === 4) {
+    // A side handle moves one axis only: drag the corner it leads, keeping the other axis.
+    const [[l, t], , [r, b]] = handles;
+    return handle === 4
+      ? resizeElement(mark, 0, l, y)
+      : handle === 5
+        ? resizeElement(mark, 1, x, t)
+        : handle === 6
+          ? resizeElement(mark, 2, r, y)
+          : resizeElement(mark, 3, x, b);
+  }
   if (handles.length === 2) {
     const [a, b, c, d] = mark.points;
     return { ...mark, points: handle === 0 ? [x, y, c, d] : [a, b, x, y] };
@@ -399,4 +424,75 @@ export function resizeElement(mark: ReplayMark, handle: number, x: number, y: nu
     points: mark.points.map(scale) as ReplayMark['points'],
     ...(mark.path ? { path: mark.path.map(scale) } : {}),
   };
+}
+
+/**
+ * Brings annotations drawn on an earlier version of a write onto a new one (board 2): each mark goes to
+ * the topic with the same title, or stays at its place when the topics are the same in number but were
+ * renamed. Marks whose topic is gone are left behind rather than put on the wrong picture.
+ */
+export function carryMarks(marks: readonly ReplayMark[], oldTitles: readonly string[], newTitles: readonly string[]): ReplayMark[] {
+  const key = (title: string | undefined) => (title ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const sameCount = oldTitles.length === newTitles.length;
+  const carried: ReplayMark[] = [];
+  for (const mark of marks) {
+    const title = key(oldTitles[mark.section]);
+    const byTitle = title ? newTitles.findIndex(item => key(item) === title) : -1;
+    const section = byTitle >= 0 ? byTitle : sameCount && mark.section < newTitles.length ? mark.section : -1;
+    if (section < 0) continue;
+    const frame = mark.frame.startsWith('stage:') ? mark.frame.replace(/:\d+$/, ':' + section) : mark.frame;
+    carried.push({ ...mark, section, frame });
+  }
+  return carried;
+}
+
+/** One annotation point on the end card (boards 11/13): its number, colour, picture and where on it the marks sit. */
+export type EndCardMark = {
+  n: number;
+  color: string;
+  label: string;
+  /** The screenshot the marks were drawn on, when there is one */
+  src?: string;
+  /** The marks' bounds on that picture, 0-1: left, top, right, bottom */
+  box?: [number, number, number, number];
+};
+
+/** Where a point's marks sit on their picture, padded a little; undefined when none carries a position. */
+export function frameBounds(elements: readonly ReplayMark[]): [number, number, number, number] | undefined {
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0, seen = false;
+  for (const mark of elements) {
+    const values = [...(mark.points ?? []), ...(mark.path ?? [])];
+    for (let i = 0; i + 1 < values.length; i += 2) {
+      const x = values[i], y = values[i + 1];
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      seen = true;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  }
+  if (!seen) return undefined;
+  const clamp = (v: number) => Math.min(1, Math.max(0, v));
+  return [clamp(x0 - 0.04), clamp(y0 - 0.04), clamp(x1 + 0.04), clamp(y1 + 0.04)];
+}
+
+/**
+ * The end card's annotation points, in play order and numbered as the annotation panel numbers them;
+ * `pictureOf` finds the screenshot behind a stored frame, `labelOf` names a section.
+ */
+export function endCardMarks(
+  frames: readonly AnnotationFrame[],
+  pictureOf: (frame: string) => string | undefined,
+  labelOf: (section: number) => string,
+  limit = 6,
+): EndCardMark[] {
+  return frames.slice(0, limit).map((point, index) => {
+    const first = point.elements[0];
+    const src = first ? pictureOf(first.frame) : undefined;
+    return {
+      n: index + 1,
+      color: first?.color ?? '#5552D9',
+      label: labelOf(point.section),
+      ...(src ? { src, box: frameBounds(point.elements.filter(mark => mark.frame === first.frame)) } : {}),
+    };
+  });
 }

@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowUpRight, X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Info, X } from 'lucide-react';
 import { EAD_PILOT_WEB_URL, type EadPilotSetupState } from '@/lib/eadPilotIntegration';
 import { PILOT_HOSTS, findPilots, preparePilotHandoff, type PilotHost } from '@/lib/openEadPilot';
 import { useI18n } from '@/lib/i18n';
+import { PilotHowTo } from '@/lib/PilotHowTo';
 import s from '@/styles/Replay.module.css';
 
 type Opening =
@@ -23,6 +24,8 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const [opening, setOpening] = useState<Opening>({ phase: 'idle' });
+  /** 'help': How to open Kloud Pilot, shown in place of the setup details (board 29) */
+  const [view, setView] = useState<'setup' | 'help'>('setup');
 
   useLayoutEffect(() => {
     dialog.current?.showModal();
@@ -56,12 +59,17 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
     <dialog ref={dialog} className={`${s.writingDialog} ${s.eadPilotDialog}`} aria-labelledby="ead-pilot-setup-title" onClose={onClose}>
       <div className={s.writingChooser}>
         <header className={s.writingDialogHeader}>
-          <h2 id="ead-pilot-setup-title">{t('eadPilot.setup')}</h2>
+          {view === 'help' && <button className={s.iconBtn} type="button" aria-label={t('eadPilot.setup')} title={t('eadPilot.setup')}
+            onClick={() => setView('setup')}><ArrowLeft aria-hidden="true" /></button>}
+          <h2 id="ead-pilot-setup-title">{t(view === 'help' ? 'eadPilot.howTo' : 'eadPilot.setup')}</h2>
           <button className={s.iconBtn} type="button" aria-label={t('replay.write.close')}
             onClick={() => dialog.current?.close()}><X aria-hidden="true" /></button>
         </header>
+        {view === 'help' ? <PilotHowTo webUrl={setup?.webUrl} /> : <>
         <p className={s.eadPilotDetail}>{t('eadPilot.accountScope')}</p>
         <dl className={s.eadPilotSetupDetails} aria-live="polite">
+          <div><dt>{t('team.method')}</dt><dd>EAD_FM</dd></div>
+          <div><dt>{t('team.model')}</dt><dd>Pilot AI Model</dd></div>
           <div><dt>{t('eadPilot.connection')}</dt><dd data-connected={status === 'connected' || undefined}>
             {t(`eadPilot.status.${status}`)}
           </dd></div>
@@ -84,6 +92,9 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
           </>}
           {opening.phase === 'notFound' && <>
             <p className={s.eadPilotDetail}>{t('eadPilot.notFound')}</p>
+            <button type="button" className={s.eadPilotHowToLink} onClick={() => setView('help')}>
+              <Info size={14} aria-hidden="true" /> {t('eadPilot.howTo')}
+            </button>
             <div className={s.eadPilotHosts}>
               {PILOT_HOSTS.map(host => (
                 <button key={host.id} type="button" className={s.replayBtn} onClick={() => void openPilot(host)}>
@@ -96,6 +107,7 @@ export function EadPilotSetupDialog({ setup, onRefresh, onClose, autoOpen = fals
             </div>
           </>}
         </div>
+        </>}
         <div className={s.writingActions}>
           {setup?.status !== 'serverUpdate' &&
             <button type="button" className={s.replayBtn} disabled={!setup} onClick={onRefresh}>{t('eadPilot.refresh')}</button>}

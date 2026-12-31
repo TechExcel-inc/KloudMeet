@@ -6,6 +6,7 @@ import { decodePassphrase } from '@/lib/client-utils';
 import { DebugMode } from '@/lib/Debug';
 import { initialBackgroundProcessor } from '@/lib/videoBackground';
 import { KeyboardShortcuts } from '@/lib/KeyboardShortcuts';
+import { RecorderStage } from '@/lib/RecorderStage';
 import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { JoinRequestsPrompt } from '@/lib/JoinRequestsPrompt';
 import { MeetingTimeLimitBanner } from '@/lib/billing/MeetingTimeLimitBanner';
@@ -43,6 +44,7 @@ import {
 } from '@/lib/documentPipSupport';
 import { useIsDesktop } from '@/lib/useIsDesktop';
 import { MeetingPipSuggestPrompt } from '@/lib/MeetingPipSuggestPrompt';
+import { useReplayOpenInMeeting } from '@/lib/replayInMeeting';
 import {
   canControlRecording,
   coerceRecordingState,
@@ -3789,7 +3791,8 @@ export function VideoConferenceComponent(props: {
     hostOnly: recordingState.hostOnly,
   });
 
-  const pendingLivedocRecordingId = recordingState.active && recordingState.mode === 'ai_notes'
+  const pendingLivedocRecordingId = recordingState.active && !recordingState.paused
+    && (recordingState.mode === 'ai_notes' || !hasScreenShare)
     && !recordingState.livedocRecordingId ? recordingState.recordingId : undefined;
   const recordingUsername = props.userChoices.username;
 
@@ -3861,6 +3864,8 @@ export function VideoConferenceComponent(props: {
     meetingEndedByHost, meetingRoomName, pendingLivedocRecordingId, recordingUsername, shouldAttachLivedoc]);
 
   const [showPipSuggest, setShowPipSuggest] = React.useState(false);
+  // A replay open in this tab keeps the SmartCam suggestion out of its way until it closes.
+  const replayOpen = useReplayOpenInMeeting();
 
   React.useEffect(() => {
     if (!livekitConnected || isDesktop || isToolbarMobile || isRecorderBot || meetingEndedByHost) {
@@ -4253,7 +4258,12 @@ export function VideoConferenceComponent(props: {
                 overflow: 'hidden',
               }}
             >
-              {isToolbarMobile &&
+              {isRecorderBot && <RecorderStage token={livekitConnected ? speakActivityToken : null}
+                title={props.meetingTitle} paused={recordingState.paused}
+                captureSpeaker={recordingState.active && recordingState.mode === 'full' &&
+                  !!recordingState.livedocRecordingId && showLiveDocStage && !hasScreenShare}
+                surface={showLiveDocStage ? 'document' : hasScreenShare || shouldDisplayDesign ? 'screen' : 'webcam'} />}
+              {isRecorderBot && !hasScreenShare ? null : isToolbarMobile &&
               activeView === 'webcam' &&
               !hasScreenShare &&
               webcamLayoutMode === 'tile' ? (
@@ -4805,7 +4815,7 @@ export function VideoConferenceComponent(props: {
           {/* --- MODALS --- */}
           {/* Also over LiveDoc: the suggestion is how people open SmartCam from that view */}
           <MeetingPipSuggestPrompt
-            visible={showPipSuggest}
+            visible={showPipSuggest && !replayOpen}
             attendeeCount={1 + shownRemoteParticipants(room.remoteParticipants.values()).length}
             onEnable={() => {
               void documentPip.open({ sticky: true });
@@ -4834,7 +4844,7 @@ export function VideoConferenceComponent(props: {
           )}
           {showRecordPopup && canRecordHere && (
             <RecordConsentModal
-              notesLive={recordingState.notesLive === true}
+              notesLive={recordingState.notesLive === true} suggestDesktop={!isDesktop && !isToolbarMobile}
               onClose={() => setShowRecordPopup(false)}
               onStart={(mode) => {
                 setShowRecordPopup(false);

@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { accountCode, accountName, organizationType, teamSize, emailDomains, description } = body;
 
-    if (!accountCode?.trim() || !accountName?.trim()) {
+    if (!accountCode?.trim() || !accountName?.trim() || accountCode.trim().toLowerCase().startsWith('linked-team-')) {
       return apiJson({ error: 'Account code and name required' }, { status: 400 });
     }
 

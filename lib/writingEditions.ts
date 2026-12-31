@@ -76,3 +76,14 @@ export function writingEditions(items: ReplayWriting[], selected = '') {
   }
   return { sections, entries: Object.values(sections).flat(), editions, jobs };
 }
+
+// Use only a translated meeting summary as the playback header. A custom
+// AI Write (for example a test plan) has its own unrelated document title.
+export function playbackMeetingTitle(current: ReplayWriting | undefined, items: ReplayWriting[]) {
+  if (!current?.presentation) return;
+  const summary = isSummaryLevel(current.type) ? current : items.find(item =>
+    item.status === 'READY' && item.presentation && isSummaryLevel(item.type) &&
+    editionLanguage(item) === editionLanguage(current));
+  if (!summary?.editionOf && !summary?.presentation?.localized) return;
+  return summary.presentation?.title.trim() || undefined;
+}

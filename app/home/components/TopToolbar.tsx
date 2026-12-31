@@ -18,7 +18,6 @@ export function TopToolbar({
   onSignIn,
   onSignUp,
   onSignOut,
-  onOpenSettings,
   onOpenProfile,
   onOpenHelp,
   onOpenDesktopApp,
@@ -33,7 +32,6 @@ export function TopToolbar({
   /** When set together with onSignIn (and no user), shows Sign In / Sign Up buttons. */
   onSignUp?: () => void;
   onSignOut?: () => void;
-  onOpenSettings?: () => void;
   onOpenProfile?: () => void;
   onOpenHelp?: () => void;
   onOpenDesktopApp?: () => void;
@@ -196,7 +194,7 @@ export function TopToolbar({
             title={t('eadPilot.setup')} aria-label={pilotPlanName ? `${pilotPlanName} · ${t('eadPilot.setup')}` : t('eadPilot.setup')}
             onClick={() => setPilotSetupOpen(true)}>
             <Layers3 size={17} aria-hidden="true" />
-            <span>{pilotPlanName ?? t('eadPilot.plan')}</span>
+            <span>Kloud Pilot</span>
             <ChevronDown size={13} aria-hidden="true" />
           </button> : <div style={{ position: 'relative' }} ref={langMenuRef}>
             <button
@@ -315,7 +313,6 @@ export function TopToolbar({
               user={user}
               onSignIn={onSignIn}
               onOpenProfile={onOpenProfile}
-              onOpenSettings={onOpenSettings}
               onOpenDesktopApp={onOpenDesktopApp}
               onSignOut={onSignOut}
               showLanguage={showPilot}

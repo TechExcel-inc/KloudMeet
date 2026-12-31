@@ -1716,7 +1716,9 @@
     gap: 8px;
   }
   .chipWrap {
-    flex: 1 1 140px;
+    /* "Microphone" with its icon and caret needs ~150px; below that the label was cut to
+       "Microp…", so on the narrowest phones the chips take a row each instead */
+    flex: 1 1 150px;
   }
   .chip {
     width: 100%;

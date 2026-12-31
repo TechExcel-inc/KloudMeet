@@ -10,7 +10,43 @@ import {
 } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
 import { writingRevision, writingState } from '@/lib/replayWriting.server';
-import { cleanMarks } from '@/lib/replayAnnotations';
+import { carryMarks, cleanMarks } from '@/lib/replayAnnotations';
+import { readPresentation } from '@/lib/meetingPresentation';
+
+const inkId = (id: string, revision: string) =>
+  'ink-' + createHash('sha256').update(JSON.stringify([id, revision, null])).digest('hex').slice(0, 32);
+const objectOf = (value: Prisma.JsonValue | undefined) =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+const titlesOf = (value: Prisma.JsonValue | undefined) =>
+  Array.isArray(value) && value.every(item => typeof item === 'string') ? value as string[] : null;
+
+/**
+ * Annotations from the version this one replaced, when it has none of its own yet: an earlier revision
+ * of the same write, or the write it was improved from. They are shown, and saved with the first edit.
+ */
+async function carriedMarks(recordingId: number, id: string, revision: string, sourceId: string | undefined,
+  sourceRevision: string | undefined, titles: string[]) {
+  const earlier = await prisma.recordingWriting.findFirst({
+    where: { recordingId, minutes: 0, id: { startsWith: 'ink-', not: inkId(id, revision) },
+      content: { path: '$.writeId', equals: id } },
+    orderBy: { startedAt: 'desc' },
+    select: { content: true },
+  });
+  const fromEarlier = objectOf(earlier?.content);
+  if (fromEarlier && Array.isArray(fromEarlier.marks)) {
+    const oldTitles = titlesOf(fromEarlier.titles);
+    if (oldTitles) return carryMarks(fromEarlier.marks as never, oldTitles, titles);
+  }
+  if (!sourceId || !sourceRevision) return null;
+  const [source, layer] = await Promise.all([
+    prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: sourceId } }, select: { content: true } }),
+    prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: inkId(sourceId, sourceRevision) } }, select: { content: true } }),
+  ]);
+  const before = readPresentation(source?.content);
+  const marks = objectOf(layer?.content)?.marks;
+  if (!before || !Array.isArray(marks)) return null;
+  return carryMarks(marks as never, before.slides.map(slide => slide.title), titles);
+}
 
 type Context = { params: Promise<{ id: string }> };
 const respond = (body: unknown, status = 200) =>
@@ -33,23 +69,20 @@ async function annotations(req: NextRequest, ctx: Context) {
   const saved = write && writingState(write);
   if (!saved?.presentation) return respond({}, 404);
   const revision = writingRevision(saved);
-  const where = {
-    recordingId,
-    id:
-      'ink-' +
-      createHash('sha256')
-        .update(JSON.stringify([id, revision, null]))
-        .digest('hex')
-        .slice(0, 32),
-  };
+  const where = { recordingId, id: inkId(id, revision) };
+  const titles = saved.presentation.slides.map(slide => slide.title);
   if (req.method === 'GET') {
     const row = await prisma.recordingWriting.findUnique({
       where: { recordingId_id: where },
       select: { content: true },
     });
-    const data = row?.content;
-    const shared = data && typeof data === 'object' && !Array.isArray(data) ? data : null;
-    return respond({ revision, editable, shared });
+    const shared = objectOf(row?.content);
+    if (shared) return respond({ revision, editable, shared });
+    const sourceRevision = objectOf(write?.content)?.sourceRevision;
+    const carried = await carriedMarks(recordingId, id, revision, saved.sourceId,
+      typeof sourceRevision === 'string' ? sourceRevision : undefined, titles).catch(() => null);
+    const marks = carried && cleanMarks(carried, titles.length);
+    return respond({ revision, editable, shared: marks?.length ? { marks, carried: true } : null });
   }
   if (!editable) return respond({}, member === null ? 401 : 403);
   if (Number(req.headers.get('content-length')) > 512000) return respond({}, 413);
@@ -59,10 +92,13 @@ async function annotations(req: NextRequest, ctx: Context) {
   if (body.scope !== 'meeting' || 'publish' in body) return respond({}, 400);
   const marks = cleanMarks(body.marks, saved.presentation.slides.length);
   if (!marks || JSON.stringify(marks).length > 480000) return respond({}, 400);
+  // The write and its topics go with the marks, so a later version of the write can take them over.
   const content = {
     marks,
     author: member,
     version: randomUUID(),
+    writeId: id,
+    titles,
   };
   try {
     if (!body.version) {

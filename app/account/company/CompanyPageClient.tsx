@@ -1,17 +1,21 @@
 'use client';
 
-/**
- * Company settings, for a company's owners and admins. First section, Camera backgrounds: images
- * everyone in the company can use (shown first in their background picker), the background members
- * start with, and whether they may also use the built-in scenes and their own images. Every change
- * saves at once; the server checks who may make it.
- */
+/** Digital avatars, Team and Kloud are available to members. Backgrounds and AI Play require company admin access. */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { companyReturnPath } from '@/lib/companyNavigation';
+import { CompanyPicker } from '@/lib/CompanyPicker';
+import { PortraitLibrary } from '@/lib/PortraitLibrary';
 import { useI18n } from '@/lib/i18n';
 import { authFetch, getKloudSessionBearer } from '@/lib/kloudSession';
 import { AddBackgroundError, prepareBackgroundImage, type AddBackgroundProblem } from '@/lib/customBackgrounds';
 import { refreshCompanyBackgrounds } from '@/lib/companyBackgrounds';
+import { TeamSettingsPanel } from '@/lib/settings/TeamSettingsPanel';
+import { KloudIntegrationPanel } from '@/lib/settings/KloudIntegrationPanel';
+import { SystemSettingsModal } from '@/lib/SystemSettingsModal';
+import { useIsInternalStaff } from '@/lib/useIsAccountAdmin';
+import { CompanyPlaySection } from './CompanyPlaySection';
 import css from '@/styles/Billing.module.css';
 import cs from '@/styles/CompanySettings.module.css';
 
@@ -44,6 +48,17 @@ type State =
   | { status: 'ready'; data: Payload };
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null;
+
+const companySections = [
+  { id: 'backgrounds', label: 'company.nav.backgrounds' },
+  { id: 'ai-play', label: 'company.nav.play' },
+] as const;
+const memberSections = [
+  { id: 'avatars', label: 'portraits.title' },
+  { id: 'team', label: 'team.title' },
+  { id: 'kloud', label: 'settings.kloudIntegration' },
+] as const;
+const sections = [...companySections, ...memberSections];
 
 const API = '/api/account/company/backgrounds';
 
@@ -94,6 +109,7 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
       onKeyDown={(e) => {
         if (e.key === 'Enter') e.currentTarget.blur();
         if (e.key === 'Escape') {
+          e.preventDefault();
           setDraft(value);
           requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
         }
@@ -103,6 +119,18 @@ function NameField({ value, label, onSave }: { value: string; label: string; onS
 }
 
 export function CompanyPageClient() {
+  const router = useRouter();
+  function goBack() {
+    const params = new URLSearchParams(window.location.search);
+    const entry = params.get('entry');
+    const source = companyReturnPath(entry);
+    if (!params.has('reopened') && (source || entry === 'menu') && window.history.length > 1) {
+      router.back();
+    } else {
+      router.replace(source ?? '/');
+    }
+  }
+
   const { t } = useI18n();
   const [state, setState] = useState<State>({ status: 'loading' });
   const [accountId, setAccountId] = useState<number | null>(null);
@@ -111,8 +139,20 @@ export function CompanyPageClient() {
   const [notice, setNotice] = useState<Notice>(null);
   const [confirm, setConfirm] = useState<Background | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const [selected, setSelected] = useState('');
+  const [systemOpen, setSystemOpen] = useState(false);
+  const staff = useIsInternalStaff();
+  const memberOnly = state.status === 'forbidden';
+  const tab = sections.find(section => section.id === selected)?.id ?? (memberOnly ? 'team' : 'backgrounds');
 
   useStoredTheme();
+
+  useEffect(() => {
+    const read = () => setSelected(window.location.hash.slice(1));
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
 
   const load = useCallback(async (id: number | null) => {
     if (!getKloudSessionBearer()) {
@@ -126,7 +166,9 @@ export function CompanyPageClient() {
       if (!res.ok) return setState({ status: 'error' });
       const data = (await res.json()) as Payload;
       setState({ status: 'ready', data });
-      if (data.company) setAccountId(data.company.id);
+      if (data.company) {
+        setAccountId(data.company.id);
+      }
     } catch {
       setState({ status: 'error' });
     }
@@ -199,27 +241,52 @@ export function CompanyPageClient() {
     }
   };
 
-  const shell = (content: React.ReactNode) => (
-    <div className={css.page}>
-      <header className={css.header}>
-        <Link href="/" className={css.iconBtn} aria-label={t('billing.back')} title={t('billing.back')}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" />
-          </svg>
-        </Link>
-        <h1 className={css.headerTitle}>{t('company.pageTitle')}</h1>
-        <span className={css.spacer} />
-      </header>
-      <div className={css.layout}>
-        <nav className={css.sideNav} aria-label={t('company.pageTitle')}>
-          <span className={`${css.navItem} ${css.navItemActive}`} aria-current="page">
-            {t('company.nav.backgrounds')}
-          </span>
-        </nav>
-        <main className={css.main}>{content}</main>
+  const navLink = ({ id, label }: (typeof sections)[number]) => {
+    const className = `${css.navItem} ${tab === id ? css.navItemActive : ''}`;
+    return (
+      <button key={id} type="button" className={className} aria-pressed={tab === id}
+        onClick={() => {
+          setSelected(id);
+          setNotice(null);
+          // Keep the previous page one Back action away after switching sections.
+          window.history.replaceState(null, '', '#' + id);
+        }}>
+        {t(label)}
+      </button>
+    );
+  };
+
+  const shell = (content: React.ReactNode) => {
+    return (
+      <div className={css.page}>
+        <header className={css.header}>
+          <button type="button" className={css.iconBtn} onClick={goBack}
+            aria-label={t('common.back')} title={t('common.back')}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+          </button>
+          <h1 className={css.headerTitle}>{t('company.pageTitle')}</h1>
+          <span className={css.spacer} />
+        </header>
+        <div className={`${css.layout} ${cs.companyLayout}`}>
+          <nav className={`${css.sideNav} ${cs.companyNav}`} aria-label={t('company.pageTitle')}>
+            {state.status === 'ready' && companySections.map(navLink)}
+            {staff && <button type="button" className={`${css.navItem} ${cs.systemButton}`}
+              onClick={() => setSystemOpen(true)}>{t('team.system')}</button>}
+            {state.status !== 'loading' && state.status !== 'signed-out' && memberSections.map(navLink)}
+          </nav>
+          <main key={tab} className={css.main}>{content}</main>
+          {staff && systemOpen && <SystemSettingsModal initialTab="general"
+            onClose={() => setSystemOpen(false)}
+            onSave={() => {
+              setSystemOpen(false);
+              setNotice({ kind: 'ok', text: t('dash.settingsSaved') });
+            }} />}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   if (state.status === 'loading') {
     return shell(<div className={css.center}><span className={css.muted}>{t('company.loading')}</span></div>);
@@ -230,6 +297,40 @@ export function CompanyPageClient() {
         <span className={css.muted}>{t('company.signedOut')}</span>
         <Link href="/" className={`${css.btn} ${css.btnFill}`}>{t('billing.signIn')}</Link>
       </div>,
+    );
+  }
+  const noticeBar = notice && (
+    <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+      <span>{notice.text}</span>
+    </div>
+  );
+  const pickCompany = (id: number) => {
+    setAccountId(id);
+    setState({ status: 'loading' });
+    void load(id);
+  };
+  if (tab === 'avatars' && state.status !== 'error') {
+    const settings = state.status === 'ready' ? state.data : undefined;
+    const token = getKloudSessionBearer();
+    return shell(token ? (
+      <div className={cs.avatarPanel}>
+        <PortraitLibrary key={settings?.company?.id} embedded token={token} onClose={goBack}
+          companies={settings?.companies}
+          accountId={settings?.company?.id ?? accountId ?? undefined}
+          onPickCompany={settings ? pickCompany : setAccountId} />
+      </div>
+    ) : <div className={css.center}>{t('company.signedOut')}</div>);
+  }
+  if (tab === 'team' || tab === 'kloud') {
+    return shell(
+      <>
+        {noticeBar}
+        <div className={`${css.card} ${cs.memberPanel}`}>
+          {tab === 'team' ? <TeamSettingsPanel /> : (
+            <KloudIntegrationPanel onNotice={text => setNotice({kind: 'ok', text})} />
+          )}
+        </div>
+      </>,
     );
   }
   if (state.status === 'forbidden') {
@@ -247,16 +348,20 @@ export function CompanyPageClient() {
   }
 
   const { companies, company } = state.data;
+  if (tab === 'ai-play') {
+    return shell(
+      <>
+        {noticeBar}
+        <CompanyPlaySection key={company.id} accountId={company.id} onPickCompany={pickCompany} notify={setNotice} />
+      </>,
+    );
+  }
   const full = company.backgrounds.length >= company.max;
   const none = company.backgrounds.length === 0;
 
   return shell(
     <>
-      {notice && (
-        <div className={`${css.notice} ${notice.kind === 'ok' ? css.noticeOk : css.noticeError}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          <span>{notice.text}</span>
-        </div>
-      )}
+      {noticeBar}
 
       <section className={css.card} aria-labelledby="company-backgrounds-title">
         <div className={css.row}>
@@ -264,25 +369,7 @@ export function CompanyPageClient() {
             <h2 id="company-backgrounds-title" className={css.h2}>{t('company.bg.title')}</h2>
             <span className={css.muted}>{t('company.bg.intro', { company: company.name })}</span>
           </div>
-          {companies.length > 1 && (
-            <label className={cs.companyPick}>
-              <span className={css.small}>{t('company.company')}</span>
-              <select
-                className={cs.select}
-                value={company.id}
-                onChange={(e) => {
-                  const id = Number(e.target.value);
-                  setAccountId(id);
-                  setState({ status: 'loading' });
-                  void load(id);
-                }}
-              >
-                {companies.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
+          <CompanyPicker companies={companies} value={company.id} onChange={pickCompany} />
         </div>
 
         <ul className={cs.grid}>
@@ -408,7 +495,7 @@ export function CompanyPageClient() {
             className={css.dialog}
             style={{ maxWidth: 460 }}
             onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.key === 'Escape' && !busy && setConfirm(null)}
+            onKeyDown={(e) => { if (e.key === 'Escape' && !busy) { e.preventDefault(); setConfirm(null); } }}
           >
             <h2 id="company-remove-title" className={css.dialogTitle}>{t('company.bg.removeTitle')}</h2>
             <div className={cs.confirmThumb}>

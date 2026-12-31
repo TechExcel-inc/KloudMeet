@@ -7,6 +7,7 @@
  * within a section), so the document shows a screen where playback shows it.
  */
 
+import { topicPage, varyLayouts, type TopicPage } from './topicPage';
 import type { MeetingPresentation, PresentationSlide } from '@/lib/meetingPresentation';
 
 /** A shared-screen capture on the replay timeline. `key` identifies it across sections. */
@@ -40,6 +41,8 @@ export type WritingBlock<S extends WritingShot = WritingShot> =
   | { kind: 'item'; text: string }
   | { kind: 'image'; shot: S; seconds: number };
 
+export interface WritingAction { text: string; owner: string | null; due: string | null; sec: number | null }
+
 export interface WritingSection<S extends WritingShot = WritingShot> {
   /** Position in the write's own sections (playback order) */
   index: number;
@@ -47,7 +50,11 @@ export interface WritingSection<S extends WritingShot = WritingShot> {
   startSec: number | null;
   endSec: number | null;
   part?: WritingPart;
+  page?: TopicPage;
   blocks: WritingBlock<S>[];
+  /** What this section settled, and the follow-ups someone took on (empty for older writes) */
+  decisions?: string[];
+  todos?: string[];
 }
 
 export interface WritingGroup<S extends WritingShot = WritingShot> {
@@ -64,6 +71,8 @@ export interface WritingDocument<S extends WritingShot = WritingShot> {
   product?: string;
   groups: WritingGroup<S>[];
   reviewTerms: string[];
+  /** A summary's to-dos with owner, due date and the time it was said (board 34, G1) */
+  actions?: WritingAction[];
 }
 
 /** Sentences of a paragraph, punctuation kept. A period ends a sentence only before a space. */
@@ -139,6 +148,10 @@ function sectionBlocks<S extends WritingShot>(slide: PresentationSlide, shots: r
   return blocks;
 }
 
+function phrases(list: readonly unknown[] | undefined): string[] {
+  return (list ?? []).flatMap(item => typeof item === 'string' && item.trim() ? [item.trim()] : []);
+}
+
 export function writingDocument<S extends WritingShot>(
   writing: { name?: string; description?: string; type?: string; product?: { name: string } },
   presentation: MeetingPresentation,
@@ -148,13 +161,16 @@ export function writingDocument<S extends WritingShot>(
   const used = new Set<string>();
   const parts: readonly string[] | undefined = isSpecType(writing.type) ? SPEC_PARTS[writing.type] : undefined;
   const laidOut = Boolean(parts && presentation.slides.some(slide => parts.includes(slide.part ?? '')));
-  const sections = presentation.slides.map((slide, index): WritingSection<S> => {
+  const sections = varyLayouts(presentation.slides.map((slide, index): WritingSection<S> => {
     const part = laidOut && parts!.includes(slide.part ?? '') ? slide.part as WritingPart : undefined;
     return {
       index, title: slide.title, startSec: slide.startSec, endSec: slide.endSec, part,
+      page: isSpecType(writing.type) ? undefined : topicPage(slide),
       blocks: sectionBlocks(slide, slide.specShotId ? ordered.filter(shot => shot.key === String(slide.specShotId)) : sectionShots(slide, ordered, used), Boolean(part && CHECKLIST_PARTS.has(part))),
+      decisions: phrases(slide.decisions),
+      todos: phrases(slide.todos),
     };
-  });
+  }));
   // A spec keeps its fixed parts in order; a section the writer left unlabelled joins the first part.
   const groups: WritingGroup<S>[] = laidOut
     ? parts!.map((part, at) => ({
@@ -170,12 +186,14 @@ export function writingDocument<S extends WritingShot>(
     product: writing.product?.name,
     groups,
     reviewTerms: presentation.reviewTerms ?? [],
+    actions: (presentation.actions ?? []).flatMap(action => typeof action?.text === 'string' && action.text.trim()
+      ? [{ text: action.text.trim(), owner: action.owner ?? null, due: action.due ?? null, sec: action.sec ?? null }] : []),
   };
 }
 
 // ── wording that belongs to the document, in the write's own language ─────────────────────────
 
-type Words = { parts: Record<WritingPart, string>; types: Record<string, string>; empty: string; screen: string; review: string; product: string };
+type Words = { parts: Record<WritingPart, string>; types: Record<string, string>; empty: string; screen: string; review: string; product: string; decided: string; todo: string };
 const WORDS: Record<string, Words> = {
   en: {
     parts: {
@@ -185,6 +203,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: 'Meeting Summary Brief', detail: 'Meeting Summary Detail', recap: 'Meeting Topic Recap', coding: 'Coding Spec', testing: 'Testing Spec' },
     empty: 'Not discussed in the meeting.', screen: 'Screen shared at {{time}}', review: 'Names and terms to review', product: 'Product',
+    decided: 'Decided', todo: 'To do',
   },
   zh: {
     parts: {
@@ -193,6 +212,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '会议简要总结', detail: '会议详细总结', recap: '会议主题回顾', coding: '编码规格', testing: '测试规格' },
     empty: '会议中没有讨论。', screen: '{{time}} 共享的画面', review: '待核对的名称和术语', product: '产品',
+    decided: '决定', todo: '待办',
   },
   ja: {
     parts: {
@@ -201,6 +221,7 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '会議の要約（簡潔）', detail: '会議の要約（詳細）', recap: '会議トピックのまとめ', coding: 'コーディング仕様', testing: 'テスト仕様' },
     empty: '会議では話し合われていません。', screen: '{{time}} に共有された画面', review: '確認が必要な名前と用語', product: '製品',
+    decided: '決定事項', todo: 'ToDo',
   },
   ko: {
     parts: {
@@ -209,11 +230,17 @@ const WORDS: Record<string, Words> = {
     },
     types: { brief: '회의 요약(간단)', detail: '회의 요약(상세)', recap: '회의 주제 정리', coding: '코딩 명세', testing: '테스트 명세' },
     empty: '회의에서 논의되지 않았습니다.', screen: '{{time}}에 공유된 화면', review: '확인이 필요한 이름과 용어', product: '제품',
+    decided: '결정 사항', todo: '할 일',
   },
 };
 
 export function writingWords(language: string): Words {
   return WORDS[language.slice(0, 2).toLowerCase()] ?? WORDS.en;
+}
+
+/** Who took a to-do on, when it is due and when it was said, as one short line. */
+export function actionDetails(action: WritingAction): string {
+  return [action.owner, action.due, action.sec !== null ? clock(action.sec) : null].filter(Boolean).join(' · ');
 }
 
 export function clock(seconds: number): string {
@@ -285,8 +312,12 @@ export function writingMarkdown<S extends WritingShot>(doc: WritingDocument<S>, 
         }
       }
       flush();
+      if (section.decisions?.length) out.push(`**${words.decided}**`, section.decisions.map(text => `- ${markdownText(text)}`).join('\n'));
+      if (section.todos?.length) out.push(`**${words.todo}**`, section.todos.map(text => `- [ ] ${markdownText(text)}`).join('\n'));
     }
   }
+  if (doc.actions?.length) out.push(`## ${words.todo} · ${doc.actions.length}`, doc.actions.map(action =>
+    `- [ ] ${markdownText(action.text)}${actionDetails(action) ? ` — ${markdownText(actionDetails(action))}` : ''}`).join('\n'));
   if (doc.reviewTerms.length) out.push(`## ${words.review}`, doc.reviewTerms.map(term => `- ${markdownText(term)}`).join('\n'));
   return out.join('\n\n') + '\n';
 }

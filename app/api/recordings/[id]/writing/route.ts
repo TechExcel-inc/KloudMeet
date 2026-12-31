@@ -1,21 +1,27 @@
+import { pageDirection } from '@/lib/topicPage';
+import { openingDirection } from '@/lib/openingFrame';
+import { summaryDirection } from '@/lib/replayScenes';
 import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
+import { canUseWritingPortrait } from '@/lib/writingPortrait.server';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
-import { readMeetingScreens } from '@/lib/meetingEvidence.server';
+import { readMeetingScreens, reuseMeetingScreens } from '@/lib/meetingEvidence.server';
 import { playableSeconds } from '@/lib/recordingControls';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, type NextRequest } from 'next/server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 import { loadEadPilotProducts } from '@/lib/eadPilotProducts.server';
 import { checkAiSummaryQuota } from '@/lib/billing/limits';
-import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording } from '@/lib/recordingShare';
+import { authorizeRecordingView, findRecordingByKey, isRecordingResponse, loadManagedRecording, loadWritingEditor } from '@/lib/recordingShare';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { dropAllWritingVersions, dropWritingVersion, keepWritingVersion, pruneWritingVersions, restoreWritingVersion } from '@/lib/writingVersions.server';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
+import { queueLipSync, stopLipSync } from '@/lib/lipSync.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { canManageRecording } from '@/lib/apiAuth';
@@ -31,12 +37,12 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(req: NextRequest, { params }: Params) {
   return runWithLocale(req, async () => {
     if (req.nextUrl.searchParams.get('catalog') === '1') {
-      const loaded = await loadManagedRecording(req, (await params).id);
+      const loaded = await loadWritingEditor(req, (await params).id);
       if (isRecordingResponse(loaded)) return loaded;
       try {
         return apiJson({ products: await loadEadPilotProducts(req) }, { headers });
       } catch {
-        return apiJson({ error: 'EAD Pilot catalog unavailable' }, { status: 502, headers });
+        return apiJson({ error: 'Kloud Pilot catalog unavailable' }, { status: 502, headers });
       }
     }
     const recording = await findRecordingByKey((await params).id);
@@ -68,7 +74,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
 export async function POST(req: NextRequest, { params }: Params) {
   return runWithLocale(req, async () => {
-    const loaded = await loadManagedRecording(req, (await params).id);
+    const loaded = await loadWritingEditor(req, (await params).id);
     if (isRecordingResponse(loaded)) return loaded;
     const { recording, memberId } = loaded;
     const body = await req.json().catch(() => null);
@@ -147,9 +153,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         return changed.count ? apiJson({ suggestions, suggestedAt }, { headers }) : stale();
       }
       // Only the subject spans recordings. Never import sibling evidence into a spec or narration.
-      const segments = multiple && recommending ? await prisma.recording.findMany({
+      const segments = multiple && recommending && loaded.canManage ? await prisma.recording.findMany({
         where: { meetingId: recording.meetingId, deletedAt: null, status: 'READY',
-          teamMemberId: recording.teamMemberId, visibility: recording.visibility },
+          teamMemberId: recording.teamMemberId },
         orderBy: { createdAt: 'asc' },
       }) : [recording];
       const parts = await Promise.all(segments.map(part =>
@@ -161,7 +167,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const saved = await loadWritingSuggestions(recording.id, cacheKey, clock);
         if (saved && saved.subjectKey === subjectKey) {
           const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-          const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
+          const appliedTitle = multiple ? (await recordingTitles([recording.id])).get(recording.id) : !loaded.canManage ? undefined : await applySuggestedMeetingTitle(recording.meetingId, next, saved.meetingTitle).catch(() => undefined);
           return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, appliedTitle }, { headers });
         }
       }
@@ -174,7 +180,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const quota = await checkAiSummaryQuota(memberId);
       if (quota) return quota;
-      if (!lines.length) return apiJson({ error: 'A transcript is required for AI Write' }, { status: 409, headers });
+      if (!lines.length) return apiJson({ code: 'TRANSCRIPT_REQUIRED', error: 'A transcript is required for AI Write' }, { status: 409, headers });
 
       if (planning) {
         // Proposal planning must work without a local Pilot or a reachable product catalog.
@@ -220,7 +226,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         const saved = await saveWritingSuggestions(recording.id, { ...made, segmentTitle, subjectKey: subject ? subjectKey : undefined }, cacheKey);
         // A title edited while the model was working wins.
         const next = summaryMeetingTitle(saved.suggestions, saved.meetingTitle);
-        const appliedTitle = multiple ? segmentTitle ?? next : await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
+        const appliedTitle = multiple ? segmentTitle ?? next : !loaded.canManage ? undefined : await applySuggestedMeetingTitle(recording.meetingId, next, undefined, meetingClock?.title).catch(() => undefined);
         return apiJson({ ...saved, coverageSeconds: summaryBudget(clock, lines).usable, ...(appliedTitle ? { appliedTitle } : {}) }, { headers });
       }
       if (!writing) {
@@ -267,7 +273,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       if ((type === 'coding' || type === 'testing') && productId !== undefined) {
         const catalog = suggested ? products : await loadEadPilotProducts(req);
         const selected = catalog?.find(item => item.id === productId && item[type]);
-        if (!selected) return apiJson({ error: 'Choose a supported EAD Pilot product' }, { status: 400, headers });
+        if (!selected) return apiJson({ error: 'Choose a supported Kloud Pilot product' }, { status: 400, headers });
         product = { id: selected.id, name: selected.name };
       }
       const detailed = type === 'detail' || (!isSummaryLevel(type) && (minutes === 'auto' || minutes >= (suggestion?.minutes ?? 5)));
@@ -280,7 +286,13 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
-          brief: { context, ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
+          brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
+            direction: [summaryDirection, openingDirection, ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
+              'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
+              'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
+              type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
+            ] : [])].join(' '),
+          } : {}), ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
             original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
         }, { headers });
       }
@@ -294,17 +306,33 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const newEdition = regenerating && language !== existing?.language;
       if (newEdition) writing.id = randomUUID();
+      const portraitRef = body.portraitRef === undefined ? existing?.portraitRef ?? source?.portraitRef : body.portraitRef;
+      // Only legacy works need a personal portrait owner.
+      const portraitOwner = body.portraitRef === undefined
+        ? (existing?.portraitRef ? existing.portraitOwner : source?.portraitOwner)
+        : undefined;
+      if (body.portraitRef != null && !await canUseWritingPortrait(memberId, recording.meetingId, body.portraitRef)) {
+        return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+      }
       const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
+      // Board 34 (G3): keep the version a rewrite replaces, so it can be read meanwhile and restored after.
+      const kept = startedAt && regenerating && !newEdition && existing?.status === 'READY'
+        ? await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id: writing.id } } })
+          .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
+          .catch(() => null)
+        : null;
       if (startedAt) after(async () => {
-        if (!pilotDraft) await readMeetingScreens(recording, evidence, detailed);
-        const maps = isSummaryLevel(type) && !pilotDraft
+        if (pilotDraft) reuseMeetingScreens(recording, evidence);
+        else await readMeetingScreens(recording, evidence, detailed);
+        const maps = isSummaryLevel(type) && !pilotDraft && body.meetingOnly !== true
           ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, writingTranscript(evidence))
               .then(context => context.maps).catch(() => []) : [];
         const productContext = maps.length
           ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
           : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { productContext, editionOf, pilotDraft, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { preserveMeetingTitle: !loaded.canManage, productContext, editionOf, portraitRef: portraitRef ?? undefined, portraitOwner, lipSyncOff: regenerating ? existing?.lipSyncOff : undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
+        if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
@@ -328,6 +356,8 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   else delete content.originalPrompt;
   return { ...content,
     ...writingDurationMetadata(writing.minutes),
+    ...(writing.portraitRef ? { portraitRef: writing.portraitRef, ...(writing.portraitOwner ? { portraitOwner: writing.portraitOwner } : {}) } : {}),
+    ...(writing.lipSyncOff ? { lipSyncOff: true } : {}),
     ...(writing.editionOf ? { editionOf: writing.editionOf } : {}),
     ...(writing.suggestedTopic ? { suggestedTopic: true } : {}),
     ...(writing.type ? { writingType: writing.type } : {}),
@@ -335,7 +365,14 @@ function repairedContent(presentation: MeetingPresentation, title: string, writi
   };
 }
 
-async function applyRepair(recordingId: number, repairId: string) {
+/** A rewrite that changed the write keeps only its new version; one that failed or changed nothing drops it. */
+async function settleWritingVersion(recordingId: number, writeId: string, kept: { versionId: string; content: string }) {
+  const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId, id: writeId } } });
+  if (row?.status === 'READY' && JSON.stringify(row.content) !== kept.content) await pruneWritingVersions(prisma, recordingId, writeId, kept.versionId);
+  else if (row?.status !== 'GENERATING') await dropWritingVersion(prisma, recordingId, kept.versionId);
+}
+
+async function applyRepair(recordingId: number, repairId: string, discardCopy = false) {
   return prisma.$transaction(async tx => {
     const key = (id: string) => ({ recordingId_id: { recordingId, id } });
     const repair = await tx.recordingWriting.findUnique({ where: key(repairId) });
@@ -350,23 +387,20 @@ async function applyRepair(recordingId: number, repairId: string) {
     if (summary && prior?.presentation?.language !== draft.language) return null;
     if (!original || !prior?.presentation || writingRevision(prior) !== provenance.sourceRevision) return null;
 
-    const backupName = `${prior.name.slice(0, WRITING_NAME_LIMIT - 20)} (before repair)`;
-    await tx.recordingWriting.create({
-      data: {
-        recordingId, id: randomUUID(), name: backupName, description: original.description,
-        minutes: original.minutes, voice: original.voice, status: summary ? 'SUPERSEDED' : 'READY',
-        content: repairedContent(prior.presentation, backupName, prior) as unknown as Prisma.InputJsonValue,
-      },
-    });
+    // Board 34 (G2): the version before the fix is kept with the write and can be restored from its menu.
+    const versionId = await keepWritingVersion(tx, { ...original, status: 'READY' }, 'improve');
+    await pruneWritingVersions(tx, recordingId, original.id, versionId);
 
-    const repaired = repairedContent(draft, prior.name, prior);
+    const repaired = repairedContent(draft, summary ? draft.title : prior.name, prior);
     await tx.recordingWriting.update({
       where: key(original.id),
-      data: { ...(summary ? {status:'READY', startedAt:new Date()} : {}), content: repaired as unknown as Prisma.InputJsonValue },
+      data: { ...(summary ? {status:'READY', startedAt:new Date(), name: draft.title, description: repair.description} : {}), content: repaired as unknown as Prisma.InputJsonValue },
     });
-    await tx.recordingWriting.update({
+    // The fixed copy has done its job once it is applied to a summary, or when the fix was asked for in place.
+    if (summary || discardCopy) await tx.recordingWriting.delete({ where: key(repairId) });
+    else await tx.recordingWriting.update({
       where: key(repairId),
-      data: { ...(summary ? {status:'SUPERSEDED'} : {}), content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
+      data: { content: { ...repaired, title: draft.title } as unknown as Prisma.InputJsonValue },
     });
     return { id: original.id, presentation: repaired, voice: prior.voice };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -374,22 +408,38 @@ async function applyRepair(recordingId: number, repairId: string) {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   return runWithLocale(req, async () => {
-    const loaded = await loadManagedRecording(req, (await params).id);
+    const loaded = await loadWritingEditor(req, (await params).id);
     if (isRecordingResponse(loaded)) return loaded;
     const { recording } = loaded;
     const body = await req.json().catch(() => null);
     if (body?.applyRepair === true && isWritingId(body.id)) {
       if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
       try {
-        const applied = await applyRepair(recording.id, body.id);
+        const applied = await applyRepair(recording.id, body.id, body.discardCopy === true);
         if (!applied) return apiJson({ error: 'The original changed or this repair was already applied' }, { status: 409, headers });
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, applied.presentation.language);
           await prepareSmartPlayVoice(recording.id, applied.presentation, applied.voice, speak);
+          await queueLipSync(recording.id, applied.id);
         });
         return apiJson({ writings: await loadWritings(recording.id), selectedId: applied.id }, { headers });
       } catch {
         return apiJson({ error: 'Could not apply AI Write repair' }, { status: 500, headers });
+      }
+    }
+    if (body?.restoreVersion === true && isWritingId(body.id)) {
+      if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
+      try {
+        const restored = await restoreWritingVersion(recording.id, body.id);
+        const presentation = restored && readPresentation(restored.content);
+        if (!restored || !presentation) return apiJson({ error: 'There is no earlier version to restore' }, { status: 409, headers });
+        after(async () => {
+          const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
+          await prepareSmartPlayVoice(recording.id, presentation, restored.voice as Parameters<typeof prepareSmartPlayVoice>[2], speak);
+        });
+        return apiJson({ writings: await loadWritings(recording.id), selectedId: restored.id }, { headers });
+      } catch {
+        return apiJson({ error: 'Could not restore the earlier version' }, { status: 500, headers });
       }
     }
     const details = readDetails(body);
@@ -405,7 +455,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       const presentation = row?.status === 'READY' ? readPresentation(row.content) : null;
       if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
       if (body.languages !== undefined) {
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages);
+        if (body.portraitRef != null && !await canUseWritingPortrait(loaded.memberId, recording.meetingId, body.portraitRef)) {
+          return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+        }
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -427,7 +480,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         const startedAt = await claimWriting(recording.id, writing, undefined, !edition, requestedLanguage, {type:existing.type});
         const metadata = row.content && typeof row.content === 'object' && !Array.isArray(row.content) ? row.content : null;
         if (startedAt) after(() => generateReplayWriting(recording, writing, startedAt, loaded.memberId, lines, {
-          editionOf: existing.editionOf, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
+          preserveMeetingTitle: !loaded.canManage, editionOf: existing.editionOf, portraitRef: existing.portraitRef, portraitOwner: existing.portraitOwner, lipSyncOff: existing.lipSyncOff, auto: false, fromPrompt: false, suggestedTopic: existing.suggestedTopic, keepOnFailure: !edition, language: requestedLanguage, type: existing.type, product: existing.product,
           edit: { presentation, description: details.description, originalPrompt: existing.prompt, sourceId: edition ? undefined : existing.sourceId,
             sourceRevision: !edition && typeof metadata?.sourceRevision === 'string' ? metadata.sourceRevision : undefined },
         }));
@@ -439,6 +492,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         data: { ...details, voice, content: { ...metadata, title: details.name } },
       });
       if (!updated.count) return apiJson({ error: 'AI Write changed. Try again.' }, { status: 409, headers });
+      if (row.voice !== voice && metadata.portraitRef) after(() => queueLipSync(recording.id, id));
       if (row.voice !== voice) {
         after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -472,12 +526,14 @@ export async function DELETE(req: NextRequest, { params }: Params) {
           { status: 'GENERATING', startedAt: { lte: new Date(Date.now() - WRITING_STALE_MS) } },
         ] },
       });
+        if (result.count) await dropAllWritingVersions(tx, recording.id, body.id);
         // Discarding a proposed revision brings back the untouched original.
         if (result.count && active?.canApplyRepair && active.sourceId && isSummaryLevel(active.type)) {
           await tx.recordingWriting.updateMany({where:{recordingId:recording.id,id:active.sourceId,status:'SUPERSEDED'},data:{status:'READY'}});
         }
         return result;
       },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+      if (deleted.count) stopLipSync(recording.id, body.id);
       if (!deleted.count && await prisma.recordingWriting.findUnique({ where: { recordingId_id: where } })) {
         return apiJson({ error: 'AI Write is still being generated' }, { status: 409, headers });
       }

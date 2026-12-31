@@ -126,8 +126,8 @@ export async function ensurePersonalRoomMeeting(
           });
         }
       }
-      const { resolveMemberAccountId } = await import('@/lib/peerTimeCompany');
-      const accountId = await resolveMemberAccountId(owner.id);
+      const { meetingTeamId } = await import('@/lib/meetingTeam.server');
+      const accountId = await meetingTeamId(owner.id);
       // Each new session starts at the owner's default from My Profile (Public when unset).
       const { newMeetingAccessLevel } = await import('@/lib/meetingAccess.server');
       const accessLevel = await newMeetingAccessLevel(owner.id, accountId);

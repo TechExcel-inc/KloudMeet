@@ -36,6 +36,8 @@ export interface WritingMark {
   color: string;
   /** A few words shown beside the drawing */
   label?: string;
+  /** One short line under the label: what to look at here (board 30) */
+  note?: string;
   /** Sentence of the section (position in its playback lines) at which it is drawn */
   line: number;
   /** Cleaned up from the presenter's stroke with this number */
@@ -76,6 +78,21 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+const WIDE_CHARS = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\uff00-\uffef]/;
+
+/**
+ * A tag card's second line (board 30): one line, at most 16 CJK characters or 40 others, and not
+ * just the label again.
+ */
+export function cleanNote(raw: unknown, label: string): string {
+  if (typeof raw !== 'string') return '';
+  const text = raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text || text.toLowerCase() === label.trim().toLowerCase()) return '';
+  const chars = Array.from(text);
+  const max = WIDE_CHARS.test(text) ? 16 : 40;
+  return chars.length > max ? chars.slice(0, max - 1).join('').trimEnd() + '…' : text;
+}
+
 /**
  * The drawings a model answered with, made safe: known shapes, coordinates kept on the picture,
  * six-digit colors, short labels, and sentence numbers among `lineCount`.
@@ -102,6 +119,7 @@ export function parseMarks(raw: unknown, lineCount: number, strokeCount = 0): Wr
     const basedOn = num(value.basedOn);
     const label =
       typeof value.label === 'string' ? value.label.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const note = label ? cleanNote(value.note, label) : '';
     return [
       {
         shape,
@@ -111,6 +129,7 @@ export function parseMarks(raw: unknown, lineCount: number, strokeCount = 0): Wr
             ? value.color.toLowerCase()
             : palette[index % palette.length],
         ...(label ? { label } : {}),
+        ...(note ? { note } : {}),
         line:
           line === null ? 0 : Math.min(Math.max(0, Math.round(line)), Math.max(0, lineCount - 1)),
         ...(basedOn !== null && Number.isInteger(basedOn) && basedOn >= 0 && basedOn < strokeCount

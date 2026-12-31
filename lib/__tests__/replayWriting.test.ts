@@ -1,3 +1,4 @@
+import { primaryTopicSpeaker } from '../replayWriting';
 import { describe, expect, it } from 'vitest';
 import { availableWritingSuggestions, DEFAULT_WRITING_VOICE, buildReplayWriting, writingLanguageOf, writingShot, writingSourceSeconds, writingSpeakers, writingSpeakerLanes, writingNarrationSpeakerLanes, writingTranscript } from '@/lib/replayWriting';
 import { replaySpeakerResolver } from '@/lib/replaySpeakerIdentity';
@@ -17,6 +18,20 @@ describe('AI Write presentations', () => {
     }, transcript, 'Meeting', false, 'ko');
     expect(writing).toMatchObject({ language: 'ko', slides: [{ narration: '출시일을 금요일로 변경합니다.', startSec: 10, endSec: 18 }] });
   });
+  it('keeps a section\'s decisions and to-dos as short distinct phrases, and leaves them out when none were given', () => {
+    const writing = buildReplayWriting({
+      sections: [
+        { title: 'Launch date', text: 'The launch moves to Friday.', startSec: 10, endSec: 18,
+          decisions: [' Launch on Friday ', 'Launch on Friday', '', 7, 'Keep the beta list', 'a', 'b', 'c'],
+          todos: ['Update the checklist'] },
+        { title: 'Wrap up', text: 'Thanks, everyone.', startSec: 18, endSec: 18, decisions: [], todos: 'none' },
+      ],
+    }, transcript, 'Meeting')!;
+    expect(writing.slides[0].decisions).toEqual(['Launch on Friday', 'Keep the beta list', 'a', 'b']);
+    expect(writing.slides[0].todos).toEqual(['Update the checklist']);
+    expect(writing.slides[1]).not.toHaveProperty('decisions');
+    expect(writing.slides[1]).not.toHaveProperty('todos');
+  });
   it('uses the written paragraph verbatim as narration and grounds its timestamp', () => {
     const text = 'Avery moved the launch to Friday, and Casey will update the launch checklist.';
     const writing = buildReplayWriting({
@@ -26,6 +41,15 @@ describe('AI Write presentations', () => {
     expect(writing?.slides[0]).toMatchObject({ narration: text, startSec: 10, endSec: 18 });
     expect(presentationPlan(writing!).totalSeconds).toBeGreaterThan(4);
     expect(writingTranscript(transcript)).toContain('[18] Casey:');
+  });
+
+  it('keeps the designated speaker and only infers one on legacy slides', () => {
+    const range = { startSec: 10, endSec: 18 };
+    const lines = [...transcript, transcript[1]];
+    expect(primaryTopicSpeaker(range, lines)).toBe('Casey');
+    expect(primaryTopicSpeaker({...range, attribution: {key:'member:1', name:'Avery'}}, lines)).toBe('Avery');
+    expect(primaryTopicSpeaker({...range, attribution:null}, lines)).toBeUndefined();
+    expect(primaryTopicSpeaker(range, [])).toBeUndefined();
   });
 
   it('shows distinct original speakers with transcript lines in the section range', () => {
@@ -89,6 +113,22 @@ describe('AI Write presentations', () => {
     expect(writing?.slides[0].narration).toBe('avery shared an update with an attendee.');
     expect(writingSpeakers(writing!.slides[0], lines)).toEqual(['avery']);
     expect(writingNarrationSpeakerLanes(writing!.slides, lines, [0, 10]).map(lane => lane.name)).toEqual(['avery']);
+  });
+
+  it('quotes only a cited line from the section speaker, word for word', () => {
+    const lines = [
+      { ...transcript[0], id: 1, speakerKey: 'member:1', speakerName: 'tierenz', verifiedAttendee: true },
+      { ...transcript[1], id: 2, speakerKey: 'member:2', speakerName: 'guifu', verifiedAttendee: true },
+    ];
+    const section = (quoteLineId: unknown) => ({ title: 'Launch', text: '[[speaker:member:1]] moved the launch to Friday.',
+      speakerKey: 'member:1', sourceLineIds: [1, 2], quoteLineId });
+    const build = (quoteLineId: unknown, improve = true) =>
+      buildReplayWriting({ sections: [section(quoteLineId)] }, lines, 'Meeting', true, 'en', improve)!.slides[0].visualQuote;
+    expect(build(1)).toEqual({ text: 'We will move the launch to Friday.', speaker: 'tierenz', sec: 10 });
+    expect(build(2)).toBeUndefined(); // someone else's line
+    expect(build(7)).toBeUndefined(); // not cited
+    expect(build('1')).toBeUndefined();
+    expect(build(1, false)).toBeUndefined(); // only when visuals were asked for
   });
 
   it('places verified handoffs on the narration timeline and rejects unsupported speaker claims', () => {

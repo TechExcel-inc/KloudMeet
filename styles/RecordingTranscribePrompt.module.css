@@ -70,8 +70,7 @@
 
 .primaryBtn:focus-visible,
 .secondaryBtn:focus-visible,
-.textBtn:focus-visible,
-.pill:focus-visible {
+.textBtn:focus-visible {
   outline: none;
   box-shadow: var(--km-focus-ring);
 }
@@ -179,33 +178,8 @@
   background: var(--km-hover);
 }
 
-.pill {
-  position: fixed;
-  right: 20px;
-  bottom: 20px;
-  z-index: 1000;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 20px;
-  border-radius: var(--km-radius-pill);
-  border: none;
-  /* tonal is translucent in dark mode; layer it over the surface so the floating pill stays opaque */
-  background: linear-gradient(var(--km-tonal), var(--km-tonal)), var(--km-surface);
-  color: var(--km-on-tonal);
-  font: 700 14px var(--km-font);
-  cursor: pointer;
-  box-shadow: var(--km-shadow);
-}
-
-.pill:hover {
-  filter: brightness(0.97);
-}
-
 @media (max-width: 600px) {
-  .card,
-  .pill {
+  .card {
     right: 16px;
     bottom: 16px;
   }

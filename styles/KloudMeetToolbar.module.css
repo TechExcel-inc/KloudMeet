@@ -275,6 +275,38 @@
   font-weight: 600;
 }
 
+.actBtnRecording {
+  min-width: 60px;
+}
+
+.actBtnRecording .actLabel {
+  color: #ffb3ad;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* While recording, the Record button's icon is a red stop square */
+.recordStop {
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin: 3px;
+  border-radius: 3px;
+  background: #ff5449;
+}
+
+.recordStopNotes {
+  background: #a8a6ff;
+}
+
+.actBtnRecording:has(.recordStopNotes) .actLabel {
+  color: var(--km-on-dark-accent, #c9c8ff);
+}
+
+.recordStopPaused {
+  background: var(--km-stage-muted, #9aa0a6);
+}
+
 .actBtnHand,
 .actBtnHand:hover {
   background: rgba(253, 214, 99, 0.16);
@@ -1735,7 +1767,8 @@
 .mobileToolbar .controlGroup {
   flex: 1 1 0;
   min-width: 0;
-  max-width: 58px;
+  /* 40px button + 24px chevron: a narrower cap pushed both past the group's edges. */
+  max-width: 64px;
   justify-content: center;
   gap: 0;
 }
@@ -2716,4 +2749,14 @@
   .controlBtnMutedByHost {
     animation: none;
   }
+}
+
+.desktopBar .viewSwitch .seg[data-share-hint][data-tip]:is(:hover, :focus-visible)::after {
+  display: block;
+  width: min(260px, 40vw);
+  white-space: normal;
+  text-align: start;
+  text-wrap: pretty;
+  line-height: 1.45;
+  padding: 10px 12px;
 }

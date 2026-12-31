@@ -115,6 +115,8 @@ export function useLiveDocAiBridge(enabled: boolean): LiveDocAiBridge {
         uploadListenersRef.current.forEach((listener) => listener(result));
         return;
       }
+      // Upload progress is only used by the standalone video save, which listens for itself.
+      if (event.data.type === 'Kloud-LiveDocAiUploadProgress') return;
 
       const pending = sessionPendingActions.get(event.data.requestId);
       if (!pending) return;

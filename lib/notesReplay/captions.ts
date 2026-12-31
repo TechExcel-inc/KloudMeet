@@ -387,3 +387,15 @@ export function pickVoice<V extends { lang: string; localService?: boolean; defa
   }
   return best;
 }
+
+/** Narration often starts with the speaker ("tierenz asks…"); the cue already names them, so say it once. */
+export function withoutLeadingName(text: string, names: string[]): string {
+  const trimmed = text.trimStart();
+  for (const name of names) {
+    if (name && trimmed.toLowerCase().startsWith(name.toLowerCase())) {
+      const rest = trimmed.slice(name.length);
+      if (!rest || /^[\s:：,，]/.test(rest)) return rest.replace(/^[\s:：,，]+/, '');
+    }
+  }
+  return text;
+}

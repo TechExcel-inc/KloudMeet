@@ -79,3 +79,11 @@
   font-weight: 600;
   cursor: pointer;
 }
+
+/* The 404 page's way out: the reload button's look on a link. */
+.homeLink {
+  composes: reload;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}

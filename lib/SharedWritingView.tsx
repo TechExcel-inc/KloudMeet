@@ -16,9 +16,11 @@ import type { ShareShot } from '@/lib/shareShot';
 import { resolveLiveDocBaseUrl } from './livedoc/client';
 import { MarkdownWritingPage } from '@/lib/MarkdownWritingPage';
 import { WritingEditDialog } from '@/lib/WritingEditDialog';
+import type { ReplayMember } from './replayScript';
+import { CaptionIcon } from '@/lib/ReplayCaption';
 import s from '@/styles/Replay.module.css';
 
-export function SharedWritingView({ recordingKey, writingId: initialId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, canManage }: {
+export function SharedWritingView({ recordingKey, writingId: initialId, view, shots, transcript, meetingSeconds, meetingId, liveDoc, viewerName, visualVideoUrl, scenes, canManage, members }: {
   recordingKey: string;
   writingId: string;
   view: WritingReplayView;
@@ -29,7 +31,10 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   liveDoc: LiveDocReplayInfo | null;
   viewerName: string;
   visualVideoUrl?: string;
+  scenes?: import('./replayScenes').Scene[];
   canManage: boolean;
+  /** The meeting's attendees, so name plates and chapter cards show job titles as on the replay page (board 32) */
+  members?: readonly ReplayMember[];
 }) {
   const { t } = useI18n();
   const [writingId, setWritingId] = useState(initialId);
@@ -40,13 +45,15 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
   /** The last version with text: stays on the page while a new one is written. `version` changes with its content. */
   const [shown, setShown] = useState<{ writing: ReplayWriting; content: string; version: number }>();
   const [editing, setEditing] = useState(false);
+  /** On by default as on the replay page; off shows the name plates with job titles (board 32) */
+  const [captionsOpen, setCaptionsOpen] = useState(true);
   const [notice, setNotice] = useState<'updated' | 'kept'>();
   /** What was shown when a regeneration started */
   const replacing = useRef<string | null>(null);
   const apply = useCallback((item: ReplayWriting | null) => {
     setLatest(item);
     if (item?.presentation) {
-      const content = JSON.stringify([item.name, item.description, item.voice, item.presentation]);
+      const content = JSON.stringify([item.name, item.description, item.voice, item.portraitRef, item.presentation]);
       setShown(prior => prior?.content === content ? { ...prior, writing: item }
         : { writing: item, content, version: (prior?.version ?? 0) + 1 });
       if (replacing.current !== null) setNotice(replacing.current === content ? 'kept' : 'updated');
@@ -181,7 +188,7 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
         presentation={writing.presentation} shots={shots} regenerating={generating}
         notice={notice && { text: t(notice === 'kept' ? 'replay.write.regenerateFailed' : 'replay.write.updated'), alert: notice === 'kept' }}
         onEdit={canManage ? () => { setNotice(undefined); setEditing(true); } : undefined} />
-      {editing && <WritingEditDialog availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
+      {editing && <WritingEditDialog recordingKey={recordingKey} availableLanguages={editions.map(editionLanguage)} endpoint={endpoint} meetingSeconds={meetingSeconds} writing={writing} canRegenerate={transcript.length > 0}
         onClose={() => setEditing(false)} onSaved={(writings, regenerating, selectedId) => {
           setItems(writings);
           if (selectedId) setWritingId(selectedId);
@@ -239,6 +246,9 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
       <div className={s.titleBlock}><h1 className={s.title} title={title}>{title}</h1></div>
       {languagePicker}
       <div className={s.annotationHost} ref={setAnnotationHost} />
+      <button type="button" className={s.iconBtn} aria-pressed={captionsOpen} aria-label={t('replay.closedCaptions')}
+        title={t(captionsOpen ? 'replay.captionCollapse' : 'replay.captionExpand')}
+        onClick={() => setCaptionsOpen(open => !open)}><CaptionIcon enabled={captionsOpen} /></button>
       <button type="button" className={s.iconBtn} title={toggleScript} aria-label={toggleScript}
         aria-expanded={scriptVisible} aria-controls="shared-writing-script"
         onClick={() => setScriptVisible(visible => !visible)}>
@@ -248,9 +258,9 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
     <main className={scriptVisible ? s.layout : `${s.layout} ${s.layoutWide}`} style={replayPaneStyle(panelWidth)}>
       <section className={s.stage}>
         <div className={s.videoCard}>
-          <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} presentation={writing.presentation}
-            shots={shots} transcript={transcript} liveDoc={liveDoc} viewerName={viewerName}
-            visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen autoPlay={false} chartHost={null}
+          <SmartPlay annotationHost={annotationHost} origin={origin} recordingKey={recordingKey} writingId={writingId} writingType={writing.type} presentation={writing.presentation}
+            shots={shots} transcript={transcript} members={members} liveDoc={liveDoc} viewerName={viewerName}
+            scenes={scenes} visualVideoUrl={visualVideoUrl} scriptHost={scriptHost} captionsOpen={captionsOpen} autoPlay={false} chartHost={null}
             playbackHost={null} renderSpeakerChart={() => null}>{null}</SmartPlay>
         </div>
       </section>

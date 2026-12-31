@@ -23,7 +23,6 @@ export const RECORDING_STATUS_ARCHIVED = 'ARCHIVED';
 export type BillingLimit =
   | 'replay_hours'
   | 'ai_summaries'
-  | 'public_replays'
   | 'meeting_minutes'
   | 'participants'
   | 'replay_retention';
@@ -97,13 +96,6 @@ export async function checkAiSummaryQuota(teamMemberId: number): Promise<NextRes
     );
   }
   return null;
-}
-
-export async function checkPublicReplayAllowed(teamMemberId: number): Promise<NextResponse | null> {
-  if (!isBillingEnabled()) return null;
-  const ent = await resolveEntitlements(teamMemberId);
-  if (ent.limits.publicReplays) return null;
-  return billingLimitResponse('public_replays', 'Public replay links are available on Pro and Team plans.');
 }
 
 /* ─────────────────────────── meeting length ─────────────────────────── */

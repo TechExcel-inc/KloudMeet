@@ -5,7 +5,7 @@ import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
 import { storeClient } from '@/lib/objectStore';
 import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from '@/lib/recordingShare';
-import { SHOT_KIND } from '@/lib/shareShot';
+import { SHOT_KIND, SHOT_MAX_BYTES } from '@/lib/shareShot';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,11 +28,29 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!Number.isSafeInteger(shotId) || shotId < 1) return apiJson({ error: 'Screenshot not found' }, { status: 404 });
   const section = await prisma.recordingSection.findFirst({
     where: { id: shotId, recordingId: recording.id, kind: { in: [SHOT_KIND, 'spec-shot'] }, status: 'READY' },
-    select: { storageKey: true },
+    select: { storageKey: true, kind: true },
   });
   if (!section) return apiJson({ error: 'Screenshot not found' }, { status: 404 });
   const store = storeClient();
   try {
+    // Some object stores allow display but block cross-origin canvas reads.
+    // Only serve bounded meeting captures for the authorized replay above.
+    if (req.nextUrl.searchParams.get('pixels') === '1' && section.kind === SHOT_KIND) {
+      const object = await store.send(new GetObjectCommand({
+        Bucket: process.env.S3_BUCKET!, Key: section.storageKey, Range: 'bytes=0-' + SHOT_MAX_BYTES,
+      }), { abortSignal: req.signal });
+      if (!object.Body || !object.ContentLength || object.ContentLength > SHOT_MAX_BYTES) {
+        return new NextResponse(null, { status: 413 });
+      }
+      const bytes = await object.Body.transformToByteArray();
+      if (bytes.length !== object.ContentLength || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+        return new NextResponse(null, { status: 415 });
+      }
+      return new NextResponse(Buffer.from(bytes), { headers: {
+        'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store',
+        'X-Content-Type-Options': 'nosniff',
+      } });
+    }
     const url = await getSignedUrl(
       store,
       new GetObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: section.storageKey }),

@@ -44,16 +44,6 @@ interface ScheduleMeetingModalProps {
   onSave: () => void;
 }
 
-type RecordingVisibility = 'PUBLIC' | 'PRIVATE';
-
-function readyRecording(meeting: {
-  recordings?: { status?: string; visibility?: string; shareKey?: string | null }[];
-} | null | undefined) {
-  const rows = meeting?.recordings;
-  if (!Array.isArray(rows)) return null;
-  return rows.find((row) => row.status === 'READY' && row.shareKey) ?? null;
-}
-
 const FALLBACK_TIMEZONES = [
   'UTC',
   'America/Los_Angeles',
@@ -217,11 +207,6 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
   const isFinished = existingMeeting?.status === 'ENDED' || existingMeeting?.status === 'FINISHED';
   const isCanceled = existingMeeting?.status === 'CANCELED';
   const isReadOnly = isFinished || isCanceled;
-  const recording = readyRecording(existingMeeting);
-  const [recordingVisibility, setRecordingVisibility] = useState<RecordingVisibility>(
-    recording?.visibility === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE',
-  );
-
   // Attendees and invitation / reminder emails; saved after the meeting.
   const [attendees, setAttendees] = useState<string[]>([]);
   /** Attendees as loaded, to tell whether saving will email anyone. */
@@ -302,6 +287,7 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
 
   const accessDescription = (level: AccessLevelValue) => {
     const company = companyName ?? '';
+    if (existingMeeting && existingMeeting.accessLevel === null && !accessTouched) return t('schedule.legacyAccess');
     if (level === 'PUBLIC') return t('prejoin.accessLevelPublicDesc');
     if (level === 'PROTECTED') {
       return company
@@ -497,25 +483,10 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      if (recording?.shareKey && recording.visibility !== recordingVisibility) {
-        const visibilityRes = await authFetch(
-          `/api/recordings/${encodeURIComponent(recording.shareKey)}`,
-          {
-            method: 'PATCH',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ visibility: recordingVisibility }),
-          },
-        );
-        if (!visibilityRes.ok) {
-          const err = await visibilityRes.json().catch(() => null);
-          alert(err?.code === 'BILLING_LIMIT' ? t('billing.limit.publicReplay') : t('dash.recordingVisibilityFailed'));
-          return;
-        }
-      }
-
       if (isReadOnly) {
         if (isFinished && existingMeeting?.roomName) {
           const changes = {
+            ...(accessTouched ? { accessLevel } : {}),
             ...(title !== (existingMeeting.title || `${user?.displayName || 'User'}'s Meeting`) ? { title } : {}),
             ...(description !== (existingMeeting.description || '') ? { description } : {}),
           };
@@ -618,7 +589,6 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
     startMs > Date.now() &&
     (!existingMeeting || startChanged || allAttendees.some((email) => !savedAttendees.includes(email)));
 
-  const visibilityDesc = recordingVisibility === 'PUBLIC' ? t('schedule.publicDesc') : t('schedule.privateDesc');
 
   const copyGlyph = (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16" aria-hidden="true">
@@ -844,9 +814,9 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
                 </svg>
                 <div className={styles.stack}>
                   <div className={styles.accessLine}>
-                    <span className={styles.inlineLabel}>{tf('schedule.access', 'Access')}</span>
+                    <span className={styles.inlineLabel}>{t('prejoin.accessLevelLabel')}</span>
                     <span className={styles.badge}>{tf('schedule.accessNew', 'New')}</span>
-                    <span className={styles.segmented} role="radiogroup" aria-label={tf('schedule.access', 'Access')}>
+                    <span className={styles.segmented} role="radiogroup" aria-label={t('prejoin.accessLevelLabel')}>
                       {ACCESS_LEVELS.map((level) => {
                         const needsCompany = level === 'PRIVATE' && !companyName;
                         return (
@@ -856,7 +826,7 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
                             role="radio"
                             aria-checked={accessLevel === level}
                             className={accessLevel === level ? styles.segmentOn : styles.segment}
-                            disabled={isReadOnly || needsCompany}
+                            disabled={isCanceled || needsCompany}
                             title={needsCompany ? t('prejoin.accessLevelPrivateNeedsCompany') : undefined}
                             onClick={() => {
                               setAccessLevel(level);
@@ -1040,40 +1010,6 @@ export function ScheduleMeetingModal({ user, existingMeeting, onClose, onSave }:
                   disabled={isCanceled}
                   onChange={(e) => setDescription(e.target.value)}
                 />
-              </div>
-
-              {/* Recording replay visibility */}
-              <div className={styles.row}>
-                <svg className={styles.rowIcon} viewBox="0 0 24 24" aria-hidden="true">
-                  <rect x="5" y="11" width="14" height="10" rx="2" />
-                  <path d="M8 11V8a4 4 0 018 0v3" />
-                </svg>
-                <div className={styles.stack}>
-                  <div className={styles.toggleLine}>
-                    <span className={styles.fieldLabel} id="kloud-schedule-access-label">
-                      {tf('schedule.replayAccess', 'Replay')}
-                    </span>
-                    <span className={styles.segmented} role="radiogroup" aria-labelledby="kloud-schedule-access-label">
-                      {(['PRIVATE', 'PUBLIC'] as const).map((value) => (
-                        <button
-                          key={value}
-                          type="button"
-                          role="radio"
-                          aria-checked={recordingVisibility === value}
-                          className={recordingVisibility === value ? styles.segmentOn : styles.segment}
-                          onClick={() => setRecordingVisibility(value)}
-                          disabled={!recording?.shareKey}
-                        >
-                          {value === 'PRIVATE' ? t('schedule.private') : t('schedule.public')}
-                        </button>
-                      ))}
-                    </span>
-                  </div>
-                  <p className={styles.hint}>
-                    {visibilityDesc}
-                    {!recording?.shareKey && ` ${tf('schedule.accessNeedsRecording', 'You can change this once a recording is ready.')}`}
-                  </p>
-                </div>
               </div>
 
               {isFinished && existingMeeting?.recordings && existingMeeting.recordings.length > 0 && (

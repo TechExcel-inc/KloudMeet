@@ -27,6 +27,7 @@ export function SmartShotStage({
   onDecoded,
   onFailed,
   opening,
+  transition,
 }: {
   src: string;
   alt: string;
@@ -38,6 +39,8 @@ export function SmartShotStage({
   overlay?: React.ReactNode;
   clock?: PenClock;
   opening?: boolean;
+  /** How this picture comes in (lib/playMotionSettings.ts SHOT_TRANSITIONS); none keeps the default push-in */
+  transition?: string;
   onFailed?: (url: string) => void;
   onDecoded?: (url: string) => void;
 }) {
@@ -85,7 +88,11 @@ export function SmartShotStage({
     : undefined;
 
   return (
-    <div ref={stage} className={s.smartShot} style={opening ? {animation:'none'} : undefined}>
+    <div ref={stage} className={s.smartShot} data-transition={opening ? undefined : transition}
+      style={opening ? {animation:'none'} : focus ? {
+        '--iris-x': ((focus[0] + focus[2]) / 2 * 100).toFixed(1) + '%', '--iris-y': ((focus[1] + focus[3]) / 2 * 100).toFixed(1) + '%',
+      } as Vars : undefined}
+      data-drift={!opening && camera.scale <= 1 ? '' : undefined}>
       <div
         className={s.smartShotFrame}
         style={style}

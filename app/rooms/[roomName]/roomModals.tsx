@@ -12,6 +12,7 @@ interface MeetingReadyModalProps {
 }
 
 interface RecordConsentModalProps {
+  suggestDesktop?: boolean;
   notesLive: boolean;
   onClose: () => void;
   /** 确认开始录制 */
@@ -57,7 +58,7 @@ export function MeetingReadyModal({ isDesktop, onClose }: MeetingReadyModalProps
 }
 
 /** 开始云录制前的同意确认，并选择录制模式 */
-export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsentModalProps) {
+export function RecordConsentModal({ notesLive, suggestDesktop, onClose, onStart }: RecordConsentModalProps) {
   const { t } = useI18n();
   const [mode, setMode] = React.useState<RecordingMode>('ai_notes');
   return (
@@ -95,6 +96,14 @@ export function RecordConsentModal({ notesLive, onClose, onStart }: RecordConsen
               </label>
             ))}
           </div>
+          {suggestDesktop && mode === 'full' && (
+            <p className="kloud-modal-text" style={{ margin: '0 0 16px', fontSize: 13 }}>
+              {t('toolbar.cleanShareHint')}{' '}
+              <a href="/download" target="_blank" rel="noopener noreferrer" style={{color:'inherit', textDecoration:'underline'}}>
+                {t('toolbar.downloadDesktop')}
+              </a>
+            </p>
+          )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
             <button className="kloud-btn-text" onClick={onClose}>{t('common.cancel')}</button>
             <button className="kloud-btn-primary" onClick={() => onStart(mode)}>{t('toolbar.startRecording')}</button>

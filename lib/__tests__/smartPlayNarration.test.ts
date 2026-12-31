@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { prepareSmartPlayVoice, smartPlayNarration } from '@/lib/smartPlayNarration.server';
+import { prepareSmartPlayVoice, smartPlayNarration, savedNarrationLengths } from '@/lib/smartPlayNarration.server';
 
 const { stored, sent, connections, voice, cache } = vi.hoisted(() => ({
   stored: new Map<string, Buffer>(),
@@ -159,4 +159,13 @@ it('prepares new clips per voice and reuses them when switching back', async () 
   await expect(smartPlayNarration(1, 'First section.', 'en', false, { voice: 'marin' }))
     .resolves.toMatchObject({ seconds: 1 });
   expect(speech).toHaveBeenCalledTimes(4);
+});
+
+it('measures existing voice segments without generating missing audio or borrowing other voices', async () => {
+  const text = 'Ready for review.';
+  await smartPlayNarration(8, text, 'en', true, { voice: 'marin' });
+  expect(await savedNarrationLengths(8, [text, 'Missing.', text], 'en', 'marin')).toEqual({0:1, 2:1});
+  expect(await savedNarrationLengths(8, [text], 'en', 'cedar')).toEqual({});
+  expect(await savedNarrationLengths(9, [text], 'en', 'marin')).toEqual({});
+  expect(connections.count).toBe(1);
 });

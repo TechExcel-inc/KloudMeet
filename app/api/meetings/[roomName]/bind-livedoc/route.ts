@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { TokenVerifier } from 'livekit-server-sdk';
 import { prisma } from '@/lib/db';
 import { getSessionTeamMember } from '@/lib/getSessionTeamMember';
-import { resolveMemberAccountId } from '@/lib/peerTimeCompany';
+import { meetingTeamId } from '@/lib/meetingTeam.server';
 import { apiJson, runWithLocale } from '@/lib/apiMsg';
 
 function getBearerToken(request: NextRequest): string {
@@ -83,7 +83,7 @@ export async function POST(
       const sessionMember = await getSessionTeamMember(request);
       const memberId = sessionMember?.id ?? meeting.createdByMemberId;
       if (memberId) {
-        const accountId = await resolveMemberAccountId(memberId);
+        const accountId = await meetingTeamId(memberId);
         if (accountId) data.accountId = accountId;
       }
     }

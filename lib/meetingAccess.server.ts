@@ -224,8 +224,8 @@ export async function resolveAccessTarget(roomParam: string): Promise<AccessTarg
   const owner = await findPersonalRoomOwner(roomName);
   const closed = !meeting || Boolean(meeting.deletedAt) || CLOSED_STATUSES.includes(meeting.status);
   if (owner && closed) {
-    const { resolveMemberAccountId } = await import('@/lib/peerTimeCompany');
-    const accountId = await resolveMemberAccountId(owner.id);
+    const { meetingTeamId } = await import('@/lib/meetingTeam.server');
+    const accountId = await meetingTeamId(owner.id);
     return {
       id: 0,
       accountId,
@@ -377,10 +377,9 @@ export async function recordingApprovedFor(recordingId: number, email: string | 
 }
 
 export async function evaluateRecordingView(
-  recording: Pick<Recording, 'id' | 'meetingId' | 'teamMemberId' | 'visibility'>,
+  recording: Pick<Recording, 'id' | 'meetingId' | 'teamMemberId'>,
   member: Pick<TeamMember, 'id' | 'email'> | null,
 ): Promise<RecordingDecision> {
-  if (recording.visibility === 'PUBLIC') return { kind: 'watch' };
   const meeting = await prisma.meeting.findUnique({
     where: { id: recording.meetingId },
     select: { accessLevel: true, accountId: true, createdByMemberId: true },
@@ -390,7 +389,6 @@ export async function evaluateRecordingView(
   if (level === 'PUBLIC' || !member) {
     return decideRecordingView({
       level,
-      visibility: recording.visibility,
       signedIn: Boolean(member),
       isRecorderOrHost: false,
       attended: false,
@@ -414,7 +412,6 @@ export async function evaluateRecordingView(
   ]);
   return decideRecordingView({
     level,
-    visibility: recording.visibility,
     signedIn: true,
     isRecorderOrHost: recording.teamMemberId === member.id || meeting.createdByMemberId === member.id,
     attended: Boolean(attended),

@@ -3,10 +3,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AvatarLanguageMenu } from './AvatarLanguageMenu';
 import Image from 'next/image';
+import { useRouter } from 'next/navigation';
+import { companySettingsPath } from './companyNavigation';
 import Link from 'next/link';
 import { ArrowUpRight, Settings2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
-import { useIsAccountAdmin } from '@/lib/useIsAccountAdmin';
 import { CalendarSubscribeModal } from '@/lib/CalendarSubscribeModal';
 import { useBillingEnabled } from '@/lib/billing/useBillingSummary';
 import styles from '../styles/Home.module.css';
@@ -20,8 +21,10 @@ export interface UserAvatarMenuUser {
 export interface UserAvatarMenuProps {
   user?: UserAvatarMenuUser | null;
   onSignIn?: () => void;
+  onMeetingInfo?: () => void;
+  onEditMeeting?: () => void;
   onOpenProfile?: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (tab?: 'team' | 'general') => void;
   onOpenDesktopApp?: () => void;
   onSignOut?: () => void;
   showLanguage?: boolean;
@@ -33,6 +36,8 @@ export interface UserAvatarMenuProps {
 export function UserAvatarMenu({
   user,
   onSignIn,
+  onMeetingInfo,
+  onEditMeeting,
   onOpenProfile,
   onOpenSettings,
   onOpenDesktopApp,
@@ -42,7 +47,7 @@ export function UserAvatarMenu({
   onOpenPilot,
 }: UserAvatarMenuProps) {
   const { t } = useI18n();
-  const isAccountAdmin = useIsAccountAdmin();
+  const router = useRouter();
   const billingEnabled = useBillingEnabled();
   const [menuOpen, setMenuOpen] = useState(false);
   const [showCalendarSubscribe, setShowCalendarSubscribe] = useState(false);
@@ -128,23 +133,23 @@ export function UserAvatarMenu({
             </div>
           </div>
           <div className={styles.orgDropdownSection}>
+            {onMeetingInfo && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onMeetingInfo(); }}>
+              {t('replay.meetingInfo')}
+            </button>}
+            {onEditMeeting && <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); onEditMeeting(); }}>
+              {t('dash.editMeeting')}
+            </button>}
             <button
               className={styles.orgDropdownItem}
+              aria-haspopup="dialog"
               onClick={() => {
                 closeMenu();
                 onOpenProfile?.();
               }}
             >
               {t('nav.myProfile')}
-            </button>
-            <button
-              className={styles.orgDropdownItem}
-              onClick={() => {
-                closeMenu();
-                setShowCalendarSubscribe(true);
-              }}
-            >
-              {t('calendar.subscribe.menuItem')}
             </button>
             {/* Hidden while BILLING_ENABLED is off (summary answers { enabled: false }). */}
             {billingEnabled && (
@@ -157,28 +162,35 @@ export function UserAvatarMenu({
                 {t('nav.planBilling')}
               </Link>
             )}
-            {isAccountAdmin && (
-              <Link
-                className={styles.orgDropdownItem}
-                href="/account/company"
-                onClick={closeMenu}
-                style={{ textDecoration: 'none', boxSizing: 'border-box' }}
-              >
-                {t('nav.companySettings')}
-              </Link>
-            )}
+            {onOpenSettings && <button className={styles.orgDropdownItem} onClick={() => {
+              closeMenu();
+              onOpenSettings('team');
+            }}>{t('team.title')}</button>}
+            <button type="button" className={styles.orgDropdownItem}
+              onClick={() => { closeMenu(); router.push(companySettingsPath()); }}>
+              {t('nav.companySettings')}
+            </button>
             {/* Account Settings: Kloud Integration for everyone; the site's keys inside stay staff-only (server-enforced). */}
             {onOpenSettings && (
               <button
                 className={styles.orgDropdownItem}
                 onClick={() => {
                   closeMenu();
-                  onOpenSettings();
+                  onOpenSettings('general');
                 }}
               >
                 {t('nav.systemSettings')}
               </button>
             )}
+            <button
+              className={styles.orgDropdownItem}
+              onClick={() => {
+                closeMenu();
+                setShowCalendarSubscribe(true);
+              }}
+            >
+              {t('calendar.subscribe.menuItem')}
+            </button>
             <button
               className={styles.orgDropdownItem}
               onClick={() => {

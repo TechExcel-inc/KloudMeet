@@ -5,7 +5,7 @@ import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from 
 import { DEFAULT_WRITING_VOICE, isWritingId, isWritingLength, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { readPresentation } from '@/lib/meetingPresentation';
-import { smartPlayNarration } from '@/lib/smartPlayNarration.server';
+import { savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,21 +30,28 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const presentation = writing?.status === 'READY' ? readPresentation(writing.content) : null;
       const slide = presentation?.slides[input.section];
       if (!presentation || !slide?.narration.trim()) return apiJson({ error: 'Narration section not found' }, { status: 404, headers });
-      const narration = (await loadReplaySpokenNames(recording.meetingId, presentation.language))(slide);
+      const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
       const canGenerate = access.memberId !== null;
       const voice = isWritingVoice(writing?.voice) ? writing.voice : DEFAULT_WRITING_VOICE;
+      if (input.lengthsOnly === true) {
+        const lengths = await savedNarrationLengths(recording.id, presentation.slides.map(speak), presentation.language, voice);
+        return apiJson({ lengths }, { headers });
+      }
+      let narration = speak(slide);
       let clip = await smartPlayNarration(recording.id, narration, presentation.language, canGenerate, {
         voice,
         poll: input.poll === true,
         background: (wait) => after(wait),
       });
       if (clip === 'sign-in' && narration !== slide.narration) {
-        clip = await smartPlayNarration(recording.id, slide.narration, presentation.language, false, { voice });
+        narration = slide.narration;
+        clip = await smartPlayNarration(recording.id, narration, presentation.language, false, { voice });
       }
       if (clip === 'preparing') return apiJson({ status: 'preparing' }, { status: 202, headers });
       if (clip === 'failed') return apiJson({ error: 'Could not prepare OpenAI narration', code: 'NARRATION_NOT_READY' }, { status: 502, headers });
       if (clip === 'sign-in') return apiJson({ error: 'Sign in to prepare the narration' }, { status: 401, headers });
       if (clip === 'busy') return apiJson({ error: 'Narration is busy' }, { status: 503, headers });
+      // The portrait manifest provides video URLs only for planned appearances.
       return apiJson(clip, { headers });
     } catch (error) {
       console.warn('[smart-play] narration failed', error instanceof Error ? error.name : 'UnknownError');

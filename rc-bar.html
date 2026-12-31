@@ -22,9 +22,9 @@
       gap: 10px;
       padding: 0 6px 0 14px;
       border-radius: 999px;
-      background: rgba(30, 31, 36, 0.96);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      color: #f1f1f4;
+      background: rgba(10, 13, 36, 0.96);
+      border: 1px solid rgba(160, 168, 255, 0.16);
+      color: #eef0fc;
       white-space: nowrap;
       -webkit-app-region: drag;
     }
@@ -32,13 +32,13 @@
       width: 8px;
       height: 8px;
       border-radius: 50%;
-      background: #60a5fa;
+      background: #8b89f2;
       flex-shrink: 0;
       animation: live 1.6s ease-in-out infinite;
     }
     .paused .dot { background: #fbbf24; animation: none; }
     .text { font-weight: 600; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
-    .keys { color: rgba(255, 255, 255, 0.55); font-size: 12px; }
+    .keys { color: #9aa1c6; font-size: 12px; }
     button {
       -webkit-app-region: no-drag;
       appearance: none;
@@ -46,22 +46,23 @@
       height: 32px;
       padding: 0 16px;
       border-radius: 999px;
-      background: #ef4444;
+      background: #dc362e;
       color: #fff;
       font: inherit;
       font-weight: 600;
       cursor: pointer;
       flex-shrink: 0;
     }
-    button:hover { background: #f87171; }
-    button.quiet { background: rgba(255, 255, 255, 0.1); padding: 0 14px; }
-    button.quiet:hover { background: rgba(255, 255, 255, 0.18); }
+    button:hover { background: #c42d26; }
+    button:focus-visible { outline: 2px solid #c9c8ff; outline-offset: 2px; }
+    button.quiet { background: rgba(136, 146, 255, 0.12); padding: 0 14px; }
+    button.quiet:hover { background: rgba(136, 146, 255, 0.2); }
     button.allow { background: #5552d9; }
-    button.allow:hover { background: #6764e6; }
+    button.allow:hover { background: #4845c9; }
     .ask { display: none; gap: 6px; }
     .request .ask { display: flex; }
     .request #stop, .request .keys { display: none; }
-    .request .dot { background: #a5a3ff; animation: none; }
+    .request .dot { background: #c9c8ff; animation: none; }
     .settings { display: none; }
     .blocked .dot { background: #fbbf24; animation: none; }
     .blocked .keys { display: none; }
