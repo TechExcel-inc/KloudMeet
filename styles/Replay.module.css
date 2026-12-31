@@ -7397,3 +7397,6 @@
   .writeTabs { gap: 0; }
   .writeTabs button { padding-inline: 2px; font-size: 12px; letter-spacing: -0.01em; }
 }
+
+/* A write's folded notes keep their distance from the text under them. */
+.writingContent > .improveCard { margin-bottom: 12px; }

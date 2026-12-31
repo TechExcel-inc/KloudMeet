@@ -285,6 +285,15 @@ export function coverPhrases(headline: string) {
   }) ? phrases : [headline];
 }
 
+/** The same title give or take a word: under each other they read as a mistake. */
+function sameWords(a: string, b: string) {
+  if (a === b) return true;
+  const pairs = (text: string) => new Set(Array.from(text).slice(1).map((ch, i) => Array.from(text)[i] + ch));
+  const left = pairs(a), right = pairs(b);
+  const shared = [...left].filter(pair => right.has(pair)).length;
+  return Math.min(left.size, right.size) >= 6 && 2 * shared / (left.size + right.size) >= 0.85;
+}
+
 /** Preserve a saved subject. Older writes sometimes have only a level label for a title. */
 export function replayCoverText(subject: string, firstTopic: string) {
   const title = (subject || '').trim().replace(/\s+/g, ' ');
@@ -292,7 +301,7 @@ export function replayCoverText(subject: string, firstTopic: string) {
   const generic = (text: string) => isSummaryLevelTitle(text) || /^(?:meeting summary|会议总结|会议纪要)$/i.test(text);
   const headline = generic(title) && topic ? topic : title;
   const words = (text: string) => text.normalize('NFKC').toLowerCase().replace(/[\s\p{P}]/gu, '');
-  const subtitle = generic(topic) || words(headline) === words(topic) ? '' : topic;
+  const subtitle = generic(topic) || sameWords(words(headline), words(topic)) ? '' : topic;
   const width = coverWidth(headline);
   return { headline, subtitle, size: width > 48 ? 'long' : width > 32 ? 'medium' : 'short' };
 }

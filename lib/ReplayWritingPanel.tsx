@@ -2102,7 +2102,7 @@ export function ReplayWritingPanel({
               <div ref={playbackHostRef} className={s.writingPlayHost} />
               {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
                 onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
-              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{playLength(current.presentation, t)}</span>
             </div>
           </> : (
             <div className={s.writingPlayRow}>
@@ -2111,7 +2111,7 @@ export function ReplayWritingPanel({
               }}><Play aria-hidden="true" /><span>{t('replay.write.aiPlay')}</span></button>
               {canReviewProduct && !chooser && <button type="button" className={s.replayBtn + ' ' + s.writingIconLabel}
                 onClick={() => reviewCurrent()}><Scan aria-hidden="true" /><span>{t('replay.write.reviewProduct')}</span></button>}
-              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{t('replay.write.playLength', { n: playMinutes(current.presentation) })}</span>
+              <span className={s.muted} title={t('replay.write.voiceSelected', { voice: t(`replay.write.voice.${current.voice}`) })}>{playLength(current.presentation, t)}</span>
             </div>
           )}
           {/* Board 34: a summary written by older rules says so, with the way to rewrite it right here. */}
@@ -2248,9 +2248,10 @@ export function ReplayWritingPanel({
   );
 }
 
-/** How long AI Play runs, in whole minutes; older writes have no stored seconds per slide. */
-function playMinutes(presentation: MeetingPresentation): number {
+/** How long AI Play runs, in seconds when under a minute; older writes have no stored seconds per slide. */
+function playLength(presentation: MeetingPresentation, t: ReturnType<typeof useI18n>['t']): string {
   const seconds = presentation.slides.reduce((sum, slide) =>
     sum + (Number.isFinite(slide.seconds) ? slide.seconds : slideSeconds(slide)), 0);
-  return Math.max(1, Math.round(seconds / 60));
+  return seconds < 55 ? t('replay.write.estimateSeconds', { n: Math.max(1, Math.round(seconds)) })
+    : t('replay.write.playLength', { n: Math.max(1, Math.round(seconds / 60)) });
 }

@@ -529,6 +529,10 @@ button.pageLink { cursor: pointer; }
 @container (max-width: 380px) {
   :is(.stage, .picture)[data-look] .quoteBody:has(.headline) .quote { display: none; }
   :is(.stage, .picture)[data-look] .quoteBody .headline { font-size: max(13px, calc(var(--u) * 6)); -webkit-line-clamp: 2; }
+  /* In the text the same title stands right above the picture: without a decision, the quote is the news. */
+  .picture[data-look] .quoteBody:has(.quote):not(:has(.decisionTag)) :is(.headline, .rule) { display: none; }
+  .picture[data-look] .quoteBody:has(.quote):not(:has(.decisionTag)) .quote { display: flex; }
+  .picture[data-look] .quoteBody:has(.quote):not(:has(.decisionTag)) .quoteText { -webkit-line-clamp: 3; }
 }
 
 /* ══ Motion ══

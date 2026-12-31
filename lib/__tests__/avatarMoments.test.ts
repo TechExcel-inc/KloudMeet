@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avatarMoments, framesArea, keySentence, momentEnd, placeFor, readMoments, readWritingAvatars, slideAvatar, withoutAvatars, writingAvatars, type WritingAvatar } from '@/lib/avatarMoments';
+import { avatarMoments, framesArea, keySentence, momentEnd, placeFor, readMoments, readWritingAvatars, slideAvatar, withoutAvatars, wordsBeside, writingAvatars, type WritingAvatar } from '@/lib/avatarMoments';
 import { talkShares } from '@/lib/talkShare';
 
 const prince: WritingAvatar = { key: 'member:1', name: 'Prince', ref: 'c1-1' };
@@ -89,5 +89,15 @@ describe('how much each person spoke', () => {
   it('adds up what they said, most first, under the corrected name', () => {
     const shares = talkShares([{ speakerName: 'Prince', speakerKey: 'member:1', content: 'x'.repeat(24) }, { speakerName: 'Will', content: 'x'.repeat(8) }, { speakerName: 'Prince', speakerKey: 'member:1', content: ' ' }, { speakerName: '', content: 'zz' }]);
     expect(shares).toEqual([{ key: 'member:1', name: 'Prince', share: .75 }, { key: 'Will', name: 'Will', share: .25 }]);
+  });
+});
+
+describe('the words beside a person', () => {
+  const narration = 'The code is missing. Michael will collect it this week. LiveDoc cannot make a Markdown file yet.';
+  it('are said while the person is there', () => {
+    expect(wordsBeside('Michael will collect it this week', narration, 7.5, 17)).toBe('Michael will collect it this week');
+    expect(wordsBeside('LiveDoc cannot make a Markdown file yet', narration, 7.5, 17)).toBe('The code is missing.');
+    expect(wordsBeside(undefined, narration, 7.5, 17)).toBe('The code is missing.');
+    expect(wordsBeside('words nobody said', narration, 7.5, 17)).toBe('The code is missing.');
   });
 });

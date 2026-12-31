@@ -14,7 +14,7 @@ import s from '@/styles/AvatarStage.module.css';
  * talking clip, so nobody is left frozen on the page. Both the photo and the clip show the whole
  * picture; `frames` says which part each place shows.
  */
-export function AvatarStage({ avatar, use, line, name, audio, face, still }: {
+export function AvatarStage({ avatar, use, line, name, audio, face, still, waiting }: {
   avatar: PlayAvatar;
   use: PortraitUse;
   line?: string;
@@ -23,13 +23,15 @@ export function AvatarStage({ avatar, use, line, name, audio, face, still }: {
   face?: string;
   /** Motion is off: no entrance */
   still: boolean;
+  /** Loaded and in step with the voice, but not shown yet */
+  waiting?: boolean;
 }) {
   const { t } = useI18n();
   const { clips, clip } = useTalkingVideo(face, undefined, audio);
   const frame = avatar.frames[use];
   // The page stays until the picture is there, so a slow one never leaves half a frame empty.
   const [loaded, setLoaded] = useState('');
-  return <div className={s.stage} data-use={use} data-ready={loaded === avatar.url || undefined} data-still={still || undefined}>
+  return <div className={s.stage} data-use={use} data-ready={loaded === avatar.url && !waiting || undefined} aria-hidden={waiting || undefined} data-still={still || undefined}>
     {use === 'half' && line && <strong className={s.words}>{line}</strong>}
     <div className={s.person}>
       <Framed frame={frame}><img src={avatar.url} alt={name ? t('replay.avatar.of', { name }) : t('replay.avatar.portrait')} draggable={false}

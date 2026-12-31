@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { avatarPollDelay, lipDrift, lipSyncEnabled } from '@/lib/lipSync';
+import { avatarPollDelay, lipStep, lipSyncEnabled } from '@/lib/lipSync';
 
 vi.mock('@/lib/db', () => ({ prisma: {} }));
 const send = vi.hoisted(() => vi.fn());
@@ -34,10 +34,36 @@ describe('lip sync switch and timing', () => {
   });
 
   it('corrects the video only when it drifts from the narration', () => {
-    expect(lipDrift(10, 10.1, 30)).toBeNull();
-    expect(lipDrift(10, 12, 30)).toBe(10);
-    expect(lipDrift(35, 20, 30)).toBe(30);
-    expect(lipDrift(NaN, 1, 30)).toBeNull();
+    const step = (audio: number, video: number, playing = true, jump = 0.3) => lipStep(audio, video, 10, playing, jump);
+    expect(step(5, 5)).toEqual({ speed: 1 });
+    expect(step(5, 4.8).speed).toBeCloseTo(1.2);
+    expect(step(5, 5.5)).toEqual({ hold: true, speed: 1 });
+    expect(step(5, 2, true, 1.2)).toEqual({ jump: 6.2, speed: 1 });
+    expect(step(5, 2, false, 1.2)).toEqual({ jump: 5, speed: 1 });
+    expect(step(35, 2).jump).toBe(10);
+    expect(step(NaN, 1)).toEqual({ speed: 1 });
+  });
+});
+
+describe('a clip whose jumps are slow to land', () => {
+  // Steps the player at 60 frames a second against a voice that never waits.
+  const play = (jumpTakes: number, audio: number, video = 0) => {
+    let landing = 0, jumpSeconds = 0.3, moved = 0;
+    for (let i = 0; i < 60 * 5; i++) {
+      audio += 1 / 60;
+      if (landing > 0) { landing -= 1 / 60; if (landing <= 0) jumpSeconds = jumpTakes; continue; }
+      const step = lipStep(audio, video, 60, true, jumpSeconds);
+      if (step.jump !== undefined) { video = step.jump; landing = jumpTakes; }
+      else if (!step.hold) { video += step.speed / 60; moved++; }
+    }
+    return { gap: Math.abs(audio - video), moved };
+  };
+  it('catches up and keeps talking instead of jumping for ever', () => {
+    for (const takes of [0.05, 0.5, 1.3, 2]) {
+      const { gap, moved } = play(takes, 2.5);
+      expect(gap).toBeLessThan(0.16);
+      expect(moved).toBeGreaterThan(30);
+    }
   });
 });
 
