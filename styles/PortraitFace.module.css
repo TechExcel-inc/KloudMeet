@@ -1,5 +1,7 @@
 /* Portrait face hints (board 28C): which photos can lip sync. */
-.anchor { position: relative; }
+.anchor {
+  position: relative;
+}
 .badge {
   position: absolute;
   left: 6px;
@@ -22,15 +24,20 @@
   margin: 0;
   padding: 7px 10px;
   border-radius: 8px;
-  border: 1px solid #f5d9a8;
-  background: #fff7e8;
-  color: #7a4a00;
+  border: 1px solid color-mix(in srgb, var(--km-warning) 24%, transparent);
+  background: var(--km-warning-bg);
+  color: var(--km-warning);
   font-size: 12px;
   line-height: 1.5;
 }
-.hint svg { flex-shrink: 0; width: 14px; height: 14px; margin-top: 2px; }
+.hint svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+}
 .ready {
-  border-color: #bbf7d0;
-  background: #ecfdf3;
-  color: #166534;
+  border-color: color-mix(in srgb, var(--km-success) 24%, transparent);
+  background: var(--km-success-bg);
+  color: var(--km-success);
 }

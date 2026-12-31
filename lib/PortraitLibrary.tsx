@@ -3,7 +3,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CompanyPicker } from './CompanyPicker';
 import { PortraitCrop } from './PortraitCrop';
-import { Crop, ImagePlus, UserRound, ScanFace, Trash2, X } from 'lucide-react';
+import {
+  Building2,
+  ChevronDown,
+  Crop,
+  ImageOff,
+  ImagePlus,
+  Images,
+  LayoutGrid,
+  Lightbulb,
+  List,
+  LoaderCircle,
+  ScanFace,
+  Trash2,
+  Upload,
+  UserRound,
+  X,
+} from 'lucide-react';
 import { useI18n } from './i18n';
 import {
   Portrait,
@@ -19,7 +35,7 @@ import {
   validPortraitDimensions,
 } from './portraits';
 import { localPhotoFaces, myPortraitFaces, usePortraitFace } from './portraitFace.client';
-import { FaceBadge, FaceHint, faceAnchor } from './PortraitFaceHint';
+import { FaceBadge, FaceHint } from './PortraitFaceHint';
 import s from '../styles/PortraitLibrary.module.css';
 
 /** Whether a photo not saved yet can lip sync (board 28C); after cropping, the cropped photo. */
@@ -42,7 +58,6 @@ function CropFace({ item, crop }: { item: Portrait | Draft; crop: CropRect | und
   );
   return <FaceHint use="crop" verdict={verdict} />;
 }
-
 
 interface Draft {
   file: File;
@@ -138,25 +153,29 @@ export function PortraitLibrary({
   const urls = useRef(new Set<string>());
   const [groups, setGroups] = useState<{ id: number; name: string; items: Portrait[] }[]>([]);
   const [retry, setRetry] = useState(0);
-  const recordingQuery = recordingKey === undefined ? '' : '&recording=' + encodeURIComponent(recordingKey);
+  const recordingQuery =
+    recordingKey === undefined ? '' : '&recording=' + encodeURIComponent(recordingKey);
   // Settings knows the active company even before its library has loaded.
   const selectedId = accountId ?? groups[0]?.id;
-  const library = groups.find(group => group.id === selectedId);
-  const company = companies?.find(group => group.id === selectedId) ?? library;
+  const library = groups.find((group) => group.id === selectedId);
+  const company = companies?.find((group) => group.id === selectedId) ?? library;
   const accountQuery = companies && accountId ? '&accountId=' + accountId : '';
   const items = library?.items ?? [];
   const mutationUrl = endpoint + '?accountId=' + selectedId + recordingQuery;
   function setItems(update: (items: Portrait[]) => Portrait[]) {
     if (!company) return;
-    setGroups(prev => {
-      if (!prev.some(group => group.id === selectedId)) {
+    setGroups((prev) => {
+      if (!prev.some((group) => group.id === selectedId)) {
         return [...prev, { ...company, items: update([]) }];
       }
-      return prev.map(group => group.id === selectedId
-        ? { ...group, items: update(group.items) } : group);
+      return prev.map((group) =>
+        group.id === selectedId ? { ...group, items: update(group.items) } : group,
+      );
     });
   }
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [listView, setListView] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -213,12 +232,16 @@ export function PortraitLibrary({
     const controller = new AbortController();
     setLoading(true);
     setLoadFailed(false);
-    fetch(endpoint + '?library=1' + recordingQuery + accountQuery, { headers: { Authorization: `Bearer ${token}` }, signal: controller.signal })
+    fetch(endpoint + '?library=1' + recordingQuery + accountQuery, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: controller.signal,
+    })
       .then(async (res) => {
         if (!res.ok) throw new Error();
         const list = await res.json();
         if (controller.signal.aborted) return;
-        if (!Array.isArray(list) || list.some(group => !Array.isArray(group?.items))) throw new Error();
+        if (!Array.isArray(list) || list.some((group) => !Array.isArray(group?.items)))
+          throw new Error();
         if (recordingKey !== undefined && replayAvatarLibrary(list)?.id !== accountId) {
           throw new Error('Meeting company changed');
         }
@@ -238,7 +261,7 @@ export function PortraitLibrary({
 
   useEffect(() => {
     const previews = urls.current;
-    return () => previews.forEach(url => URL.revokeObjectURL(url));
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
   }, []);
 
   function release(url: string) {
@@ -280,6 +303,7 @@ export function PortraitLibrary({
   async function save() {
     if (!company || busy || loading) return;
     setBusy(true);
+    setUploading(true);
     setMessage('');
     for (const draft of ready) {
       try {
@@ -304,6 +328,7 @@ export function PortraitLibrary({
         break;
       }
     }
+    setUploading(false);
     setBusy(false);
   }
 
@@ -332,16 +357,34 @@ export function PortraitLibrary({
 
   const saving = busy;
   const close = selected ? back : onClose;
+  const choices = companies ?? groups;
+  const canSwitch = onPickCompany && selectedId !== undefined && choices.length > 1;
   const content = (
     <>
       <header ref={header}>
-        <ScanFace size={24} />
-        <h2 id="portrait-title">
-          {selected ? t('portraits.crop') + ' · ' + selected.name : t('portraits.title')}
-        </h2>
-        {!selected && selectedId !== undefined && onPickCompany && (
-          <CompanyPicker companies={companies ?? groups} value={selectedId} disabled={busy || drafts.length > 0}
-            onChange={id => { setMessage(''); onPickCompany(id); }} />
+        {!embedded && <ScanFace size={24} aria-hidden="true" />}
+        <div className={s.heading}>
+          <h2 id="portrait-title">
+            {selected ? t('portraits.crop') + ' · ' + selected.name : t('portraits.title')}
+          </h2>
+          {!selected && <p className={s.intro}>{t('portraits.intro')}</p>}
+        </div>
+        {!selected && canSwitch && (
+          <CompanyPicker
+            companies={choices}
+            value={selectedId}
+            disabled={busy || drafts.length > 0}
+            onChange={(id) => {
+              setMessage('');
+              onPickCompany(id);
+            }}
+          />
+        )}
+        {!selected && !canSwitch && company && (
+          <span className={s.company} title={company.name}>
+            <Building2 size={15} aria-hidden="true" />
+            {company.name}
+          </span>
         )}
         {(!embedded || selected) && (
           <button disabled={saving} onClick={close} aria-label={t('common.close')}>
@@ -363,10 +406,6 @@ export function PortraitLibrary({
         {selected && <CropFace item={selected} crop={crop} />}
         {!selected && (
           <>
-            {company && (
-              <p className={s.company}>{t('company.company')} <strong>{company.name}</strong></p>
-            )}
-            <p className={s.intro}>{t('portraits.intro')}</p>
             <input
               ref={picker}
               hidden
@@ -396,76 +435,189 @@ export function PortraitLibrary({
               }}
             >
               <span className={s.stack} aria-hidden="true">
-                <UserRound size={34} />
+                <UserRound size={32} strokeWidth={1.6} />
+              </span>
+              <span className={s.instructions}>
+                <b>{t('portraits.drop')}</b>
+                <span>{t('portraits.rules', limits)}</span>
               </span>
               <strong>
-                <ImagePlus size={18} />
+                <ImagePlus size={17} aria-hidden="true" />
                 {t('portraits.add')}
               </strong>
-              <span>{t('portraits.drop')}</span>
-              <span>{t('portraits.rules', limits)}</span>
             </button>
-            <p className={s.tip}>{t('portraits.tip')}</p>
-            {drafts.map((d) => (
-              <React.Fragment key={d.url}>
-              <div className={s.row}>
-                {!d.error && <img src={d.preview ?? d.url} alt="" />}
-                {d.error ? (
-                  <span role="alert">
-                    {d.file.name} · {t('portraits.' + d.error, limits)}
-                  </span>
-                ) : (
-                  <input
-                    value={d.name}
-                    disabled={busy}
-                    maxLength={limits.name}
-                    aria-label={t('portraits.name')}
-                    placeholder={t('portraits.name')}
-                    onChange={(e) =>
-                      setDrafts(drafts.map((x) => (x === d ? { ...x, name: e.target.value } : x)))
-                    }
-                  />
-                )}
-                {!d.error && (
-                  <button type="button" className={s.crop} disabled={busy} onClick={() => edit(d)}>
-                    <Crop size={16} />
-                    {t('portraits.crop')}
+            <details className={s.tips}>
+              <summary>
+                <Lightbulb size={15} />
+                {t('portraits.tips')}
+                <ChevronDown size={14} />
+              </summary>
+              <p>{t('portraits.tip')}</p>
+            </details>
+            {drafts.length > 0 && (
+              <>
+                <div className={s.sectionHead}>
+                  <h3>
+                    {t('portraits.pending')} <small>{drafts.length}</small>
+                  </h3>
+                  <button
+                    type="button"
+                    className={s.primary}
+                    disabled={busy || loading || !company || !ready.length}
+                    onClick={save}
+                  >
+                    {uploading ? (
+                      <LoaderCircle className={s.spinner} size={16} />
+                    ) : (
+                      <Upload size={16} />
+                    )}
+                    {uploading ? t('common.loading') : t('common.save') + ' (' + ready.length + ')'}
                   </button>
-                )}
-                <button
-                  disabled={busy}
-                  aria-label={t('common.delete') + ' ' + d.name}
-                  onClick={() => remove(d.url)}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-              {!d.error && <DraftFace url={d.preview ?? d.url} />}
-              </React.Fragment>
-            ))}
-            <h3>
-              {t('portraits.saved')}{' '}
-              <small>
-                {items.length} / {limits.count}
-              </small>
-            </h3>
-            {loading ? (
-              <p role="status">{t('common.loading')}</p>
-            ) : loadFailed ? (
-              <button type="button" onClick={() => setRetry(n => n + 1)}>{t('portraits.retry')}</button>
-            ) : !company ? (
-              <p className={s.tip}>{t(recordingKey ? 'portraits.noMeetingCompany' : 'portraits.noCompany')}</p>
-            ) : !items.length && !busy && !message && (
-              <p className={s.tip}>{t('portraits.empty')}</p>
+                </div>
+                <ul className={s.pending}>
+                  {drafts.map((d) => (
+                    <li key={d.url} className={s.row}>
+                      {d.error ? (
+                        <span className={s.invalid}>
+                          <ImageOff size={22} />
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={s.thumbnail}
+                          disabled={busy}
+                          onClick={() => edit(d)}
+                          aria-label={t('portraits.crop') + ' ' + d.name}
+                        >
+                          <img src={d.preview ?? d.url} alt="" />
+                        </button>
+                      )}
+                      <div className={s.draftInfo}>
+                        {d.error ? (
+                          <div role="alert">
+                            {d.file.name} · {t('portraits.' + d.error, limits)}
+                          </div>
+                        ) : (
+                          <>
+                            <input
+                              value={d.name}
+                              disabled={busy}
+                              maxLength={limits.name}
+                              aria-label={t('portraits.name')}
+                              placeholder={t('portraits.name')}
+                              onChange={(e) =>
+                                setDrafts(
+                                  drafts.map((x) => (x === d ? { ...x, name: e.target.value } : x)),
+                                )
+                              }
+                            />
+                            <DraftFace url={d.preview ?? d.url} />
+                          </>
+                        )}
+                      </div>
+                      {!d.error && (
+                        <button
+                          type="button"
+                          className={s.crop}
+                          disabled={busy}
+                          onClick={() => edit(d)}
+                        >
+                          <Crop size={15} />
+                          {t('portraits.crop')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className={s.discard}
+                        aria-label={t('common.delete') + ' ' + d.name}
+                        onClick={() => remove(d.url)}
+                      >
+                        <X size={17} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
-            <div className={s.grid}>
+            {message && (
+              <p className={s.notice} role="alert">
+                {t('portraits.' + message, limits)}
+              </p>
+            )}
+            <div className={s.sectionHead}>
+              <h3>
+                {t('portraits.saved')}{' '}
+                <small>
+                  {items.length} / {limits.count}
+                </small>
+              </h3>
+              {items.length > 0 && (
+                <div className={s.views} role="group" aria-label={t('portraits.saved')}>
+                  <button
+                    type="button"
+                    aria-pressed={!listView}
+                    aria-label={t('portraits.grid')}
+                    title={t('portraits.grid')}
+                    onClick={() => setListView(false)}
+                  >
+                    <LayoutGrid size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={listView}
+                    aria-label={t('portraits.list')}
+                    title={t('portraits.list')}
+                    onClick={() => setListView(true)}
+                  >
+                    <List size={18} />
+                  </button>
+                </div>
+              )}
+            </div>
+            {loading ? (
+              <p className={s.empty} role="status">
+                <LoaderCircle className={s.spinner} size={18} />
+                {t('common.loading')}
+              </p>
+            ) : loadFailed ? (
+              <button type="button" onClick={() => setRetry((n) => n + 1)}>
+                {t('portraits.retry')}
+              </button>
+            ) : !company ? (
+              <p className={s.empty}>
+                {t(recordingKey ? 'portraits.noMeetingCompany' : 'portraits.noCompany')}
+              </p>
+            ) : (
+              !items.length &&
+              !drafts.length && (
+                <p className={s.empty}>
+                  <Images size={22} />
+                  {t('portraits.empty')}
+                </p>
+              )
+            )}
+            <div className={listView ? s.list : s.grid}>
               {items.map((p) => (
-                <button disabled={busy} key={p.id} className={faceAnchor} onClick={() => edit(p)}>
-                  <img src={p.url} loading="lazy" alt="" />
-                  <SavedFace id={p.id} />
-                  <span>
-                    <strong title={p.name}>{p.name}</strong>
-                    <Crop size={16} aria-label={t('portraits.crop')} />
+                <button
+                  type="button"
+                  disabled={busy}
+                  key={p.id}
+                  className={s.tile}
+                  onClick={() => edit(p)}
+                  title={p.name}
+                  aria-label={t('portraits.crop') + ' ' + p.name}
+                >
+                  <span className={s.portrait}>
+                    <img src={p.url} loading="lazy" alt="" />
+                    <SavedFace id={p.id} />
+                  </span>
+                  <span className={s.caption}>
+                    <strong>{p.name}</strong>
+                    <span className={s.edit}>
+                      <Crop size={15} aria-hidden="true" />
+                      {listView && t('portraits.crop')}
+                    </span>
                   </span>
                 </button>
               ))}
@@ -473,49 +625,43 @@ export function PortraitLibrary({
           </>
         )}
       </div>
-      {message && (
+      {selected && message && (
         <div className={s.alert} role="alert">
           {t('portraits.' + message, limits)}
         </div>
       )}
-      {(busy || selected || drafts.length > 0) && (
+      {selected && (
         <footer>
           {busy ? (
             <span role="status">{t('common.loading')}…</span>
-          ) : selected ? (
-            confirming && 'id' in selected ? (
-              <>
-                <span>{t('portraits.confirm')}</span>
-                <button onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
-                <button className={s.danger} onClick={() => deletePortrait(selected.id)}>
-                  {t('common.delete')}
-                </button>
-              </>
-            ) : (
-              <>
-                {'id' in selected && (
-                  <button
-                    className={s.remove}
-                    onClick={() => setConfirming(true)}
-                    aria-label={t('common.delete')}
-                  >
-                    <Trash2 size={17} />
-                  </button>
-                )}
-                <button onClick={back}>{t('common.cancel')}</button>
-                <button
-                  className={s.primary}
-                  disabled={'id' in selected && !crop}
-                  onClick={applyCrop}
-                >
-                  {t('portraits.apply')}
-                </button>
-              </>
-            )
+          ) : confirming && 'id' in selected ? (
+            <>
+              <span>{t('portraits.confirm')}</span>
+              <button onClick={() => setConfirming(false)}>{t('common.cancel')}</button>
+              <button className={s.danger} onClick={() => deletePortrait(selected.id)}>
+                {t('common.delete')}
+              </button>
+            </>
           ) : (
-            <button className={s.primary} disabled={loading || !company || !ready.length} onClick={save}>
-              {t('common.save')} ({ready.length})
-            </button>
+            <>
+              {'id' in selected && (
+                <button
+                  className={s.remove}
+                  onClick={() => setConfirming(true)}
+                  aria-label={t('common.delete')}
+                >
+                  <Trash2 size={17} />
+                </button>
+              )}
+              <button onClick={back}>{t('common.cancel')}</button>
+              <button
+                className={s.primary}
+                disabled={'id' in selected && !crop}
+                onClick={applyCrop}
+              >
+                {t('portraits.apply')}
+              </button>
+            </>
           )}
         </footer>
       )}
