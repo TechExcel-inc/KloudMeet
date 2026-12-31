@@ -9,6 +9,7 @@ vi.mock('@aws-sdk/s3-request-presigner', () => ({
 }));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: vi.fn() }));
 vi.mock('@/lib/writingPortrait.server', () => ({ writingPortraitUrl: vi.fn() }));
+vi.mock('@/lib/seekableClip.server', () => ({ seekableClip: async (video: Buffer) => video }));
 
 describe('lip sync switch and timing', () => {
   const waiting = { available: true, enabled: true, total: 3, done: 1, failed: [], running: false };

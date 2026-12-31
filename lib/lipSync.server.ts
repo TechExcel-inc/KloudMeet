@@ -12,6 +12,7 @@ import type { Prisma } from '@prisma/client';
 import { LIP_SYNC_SECONDS, lipSyncBlocked, lipSyncEnabled, readPortraitFace, trimWav, type LipSyncStatus } from '@/lib/lipSync';
 import type { FaceVerdict } from '@/lib/portraitFace';
 import { readPresentation } from '@/lib/meetingPresentation';
+import { seekableClip } from '@/lib/seekableClip.server';
 import { storeClient } from '@/lib/objectStore';
 import { DEFAULT_WRITING_VOICE, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
@@ -379,7 +380,7 @@ function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal
       });
     }
     progress.phase = 'saving';
-    await storage.send(new PutObjectCommand({ ...section.lip, Body: video, ContentType: 'video/mp4' }));
+    await storage.send(new PutObjectCommand({ ...section.lip, Body: await seekableClip(video), ContentType: 'video/mp4' }));
     known.add(key);
     if (etag) await storage.send(new DeleteObjectCommand({ ...jobNote(section.lip), IfMatch: etag }))
       .catch(() => console.warn('[lip sync] completed receipt cleanup failed'));

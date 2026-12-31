@@ -132,6 +132,74 @@ export function findSaid(quote: string, heard: readonly HeardWord[]): { start: n
   return { start: first.start, end: last.end, words };
 }
 
+const fillers = new Set(['um', 'uh', 'er', 'erm', 'hmm', '\u55ef', '\u5443', '\u989d', '\u554a', '\u54e6']);
+
+/** Whether one spelling could be a mishearing of the other: more than half of the letters are in place. */
+function soundsLike(a: string, b: string) {
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length] < Math.max(a.length, b.length) / 2;
+}
+
+/** The words of a text in the form `cleanSaid` compares. */
+export const sayWords = (text: string) => new Set(sayTokens(text).map(plain).filter(Boolean));
+
+/**
+ * What to show for a quote, which was written down by speech recognition: names spelled as the write spells them,
+ * punctuation put right, and stutters left out. Anything else would change what someone said, so then the
+ * quote stays as it is. `known` holds the words of the write; only those may replace a misheard one.
+ */
+export function cleanSaid(text: string, words: readonly number[], shown: unknown, known: ReadonlySet<string>): { text: string; words: number[] } {
+  const same = { text: text.trim().replace(/(?<=[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef])\s+(?=[\u3040-\u30ff\u3400-\u9fff])/gu, ''), words: [...words] };
+  if (typeof shown !== 'string' || !shown.trim() || shown.length > 600) return same;
+  const tokens = sayTokens(shown);
+  const said = sayTokens(text).map((token, i) => ({ word: plain(token), end: words[i] })).filter(item => item.word);
+  const want = tokens.map(plain);
+  const real = want.flatMap((word, i) => word ? [i] : []);
+  if (!said.length || !real.length || said.some(item => item.end === undefined)) return same;
+  const size = Array.from({ length: said.length + 1 }, () => new Array<number>(real.length + 1).fill(0));
+  for (let i = said.length - 1; i >= 0; i--) for (let j = real.length - 1; j >= 0; j--) {
+    size[i][j] = said[i].word === want[real[j]] ? size[i + 1][j + 1] + 1 : Math.max(size[i + 1][j], size[i][j + 1]);
+  }
+  const ends = new Map<number, number>();
+  let replaced = 0;
+  // Settles the words between two matches: a stutter goes, a misheard name is replaced, nothing else may differ.
+  const settle = (i: number, i2: number, j: number, j2: number) => {
+    const gone = said.slice(i, i2).map(item => item.word);
+    if (j === j2) {
+      const next = said.slice(i2, i2 + gone.length).map(item => item.word);
+      const before = said.slice(Math.max(0, i - gone.length), i).map(item => item.word);
+      return gone.every(word => fillers.has(word)) || [next, before].some(near => near.join(' ') === gone.join(' '));
+    }
+    const put = real.slice(j, j2);
+    // Only a name in Latin letters: a wrong Chinese character can't be told from another word.
+    if (!gone.length || gone.length > 6 || put.length > 4 || gone.some(word => /\p{N}/u.test(word))
+      || !put.every(at => known.has(want[at]) && /\p{Lu}/u.test(tokens[at]) && !/\p{N}/u.test(want[at]) && !CJK.test(want[at]))) return false;
+    const heard = gone.join('');
+    if (!CJK.test(heard) && !soundsLike(heard, put.map(at => want[at]).join(''))) return false;
+    replaced += gone.length;
+    const from = i ? said[i - 1].end : LEAD_IN;
+    put.forEach((at, k) => ends.set(at, from + (said[i2 - 1].end - from) * (k + 1) / put.length));
+    return true;
+  };
+  let i = 0, j = 0, i0 = 0, j0 = 0;
+  while (i < said.length && j < real.length) {
+    if (said[i].word === want[real[j]]) {
+      if (!settle(i0, i, j0, j)) return same;
+      ends.set(real[j], said[i].end);
+      i0 = ++i; j0 = ++j;
+    } else if (size[i + 1][j] >= size[i][j + 1]) i++;
+    else j++;
+  }
+  if (!settle(i0, said.length, j0, real.length) || replaced > Math.max(4, said.length * 0.25)) return same;
+  let time = LEAD_IN;
+  return { text: tokens.join('').trim(), words: tokens.map((_, at) => time = Math.max(time, ends.get(at) ?? time)) };
+}
+
 /** Whether a quote is in the language the write is told in. Someone else's language would need subtitles. */
 export function sameScript(quote: string, language: string) {
   const letters = quote.match(/\p{L}/gu) ?? [];
