@@ -44,7 +44,12 @@ export function lipSyncConfigured() {
   return !!service();
 }
 
-export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string }, stop: AbortSignal): Promise<Buffer> {
+/**
+ * Submits (or, with `jobId`, picks up) one InfiniteTalk job and returns its MP4. `onJob` hears a new
+ * job's id as soon as it is billed, so a server restart can pick the same job up instead of paying again.
+ */
+export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string } | { jobId: string }, stop: AbortSignal,
+  onJob?: (jobId: string) => Promise<void>): Promise<Buffer> {
   const api = service();
   if (!api) throw new Error('Lip sync is not configured');
   const call = async (url: string, init?: RequestInit) => {
@@ -55,11 +60,16 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
     const body = await response.json().catch(() => null) as { data?: Record<string, unknown> } & Record<string, unknown> | null;
     return { status: response.status, data: (body?.data ?? body) as Record<string, unknown> | null };
   };
-  const started = await call(`${API}/${api.model.path}`, { method: 'POST', body: JSON.stringify({
-    image: input.imageUrl, audio: input.audioUrl, ...(api.model.resolution ? { resolution: api.model.resolution } : {}),
-  }) });
-  const jobId = started.status === 200 && typeof started.data?.id === 'string' ? started.data.id : '';
-  if (!jobId) throw new Error(`Lip sync request failed (${started.status})`);
+  let jobId = 'jobId' in input ? input.jobId : '';
+  if (!jobId) {
+    const { imageUrl, audioUrl } = input as { imageUrl: string; audioUrl: string };
+    const started = await call(`${API}/${api.model.path}`, { method: 'POST', body: JSON.stringify({
+      image: imageUrl, audio: audioUrl, ...(api.model.resolution ? { resolution: api.model.resolution } : {}),
+    }) });
+    jobId = started.status === 200 && typeof started.data?.id === 'string' ? started.data.id : '';
+    if (!jobId) throw new Error(`Lip sync request failed (${started.status})`);
+    await onJob?.(jobId).catch(() => undefined);
+  }
   const until = Date.now() + JOB_LIMIT_MS;
   while (Date.now() < until) {
     await new Promise(resolve => setTimeout(resolve, POLL_MS));
@@ -186,19 +196,55 @@ async function openingAudioUrl(section: Section, signal: AbortSignal) {
   return getSignedUrl(storage, new GetObjectCommand(item), { expiresIn: 3 * 3600 });
 }
 
+/*
+ * The queue lives in memory, so a restart (every release restarts the server) drops what is running.
+ * Each billed job leaves a note beside its video: `{ id, at }` in `<video>.job.json`. Whoever runs the
+ * section next picks that job up instead of paying for a new one; with no video and a note, the write
+ * was asked for and interrupted, so opening it resumes the job (see resumeLipSync).
+ */
+const JOB_NOTE_MS = 6 * 3600_000;
+function jobNote(lip: Section['lip']) {
+  return { Bucket: lip.Bucket, Key: lip.Key.replace(/\.mp4$/, '.job.json') };
+}
+async function readJobNote(lip: Section['lip']): Promise<string | null> {
+  try {
+    const response = await storage.send(new GetObjectCommand(jobNote(lip)), { abortSignal: AbortSignal.timeout(5000) });
+    const note = JSON.parse(await response.Body?.transformToString() ?? '') as { id?: unknown; at?: unknown };
+    return typeof note.id === 'string' && note.id && typeof note.at === 'number' && Date.now() - note.at < JOB_NOTE_MS ? note.id : null;
+  } catch {
+    return null;
+  }
+}
+
 // A repeated sentence can occur twice in a write. Share its paid job as well as its MP4.
-function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal: AbortSignal) {
+function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal: AbortSignal, resumeOnly = false) {
   const key = section.lip.Key;
   const existing = pending.get(key);
   if (existing) return existing;
   const job = slot(async () => {
     if (signal.aborted || await exists(section.lip) || signal.aborted) return;
-    const imageUrl = await image();
-    if (!imageUrl) throw Error('Portrait unavailable');
-    if (signal.aborted) return;
-    const audioUrl = await openingAudioUrl(section, signal);
-    if (signal.aborted) return;
-    const video = await makeTalkingVideo({ imageUrl, audioUrl }, signal);
+    const noted = await readJobNote(section.lip);
+    let video: Buffer | null = null;
+    if (noted) {
+      try {
+        video = await makeTalkingVideo({ jobId: noted }, signal);
+      } catch (error) {
+        // An interrupted job that can't be picked up waits for a manager's Try again, which pays for a new one.
+        if (resumeOnly || signal.aborted) throw error;
+      }
+    } else if (resumeOnly) {
+      return;
+    }
+    if (!video) {
+      const imageUrl = await image();
+      if (!imageUrl) throw Error('Portrait unavailable');
+      if (signal.aborted) return;
+      const audioUrl = await openingAudioUrl(section, signal);
+      if (signal.aborted) return;
+      video = await makeTalkingVideo({ imageUrl, audioUrl }, signal, id => storage.send(new PutObjectCommand({
+        ...jobNote(section.lip), Body: JSON.stringify({ id, at: Date.now() }), ContentType: 'application/json',
+      })).then(() => undefined));
+    }
     await storage.send(new PutObjectCommand({ ...section.lip, Body: video, ContentType: 'video/mp4' }));
     known.add(key);
   }).finally(() => pending.delete(key));
@@ -206,9 +252,11 @@ function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal
   return job;
 }
 
-export function renderTalkingWrite(id: string, write: TalkingWrite, retry = false): Promise<void> {
+export function renderTalkingWrite(id: string, write: TalkingWrite, retry = false, resumeOnly = false): Promise<void> {
   const version = write.sections.map(s => s.lip.Key).join('|');
   const prior = runs.get(id);
+  // Resuming never stops or replaces what is running, and never retries what failed in this process.
+  if (resumeOnly && (prior || failures.get(id)?.size)) return prior?.job ?? Promise.resolve();
   if (write.enabled && !write.blocked && prior?.version === version && !prior.stop.signal.aborted) return prior.job;
   prior?.stop.abort();
   if (!write.enabled || write.blocked || !lipSyncConfigured()) return Promise.resolve();
@@ -224,7 +272,7 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
     await Promise.all(write.sections.map(async section => {
       if (stop.signal.aborted || failed.has(section.lip.Key)) return;
       try {
-        await renderSection(section, write.imageUrl, stop.signal);
+        await renderSection(section, write.imageUrl, stop.signal, resumeOnly);
       } catch (error) {
         if (!stop.signal.aborted) {
           failed.add(section.lip.Key);
@@ -243,25 +291,39 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
   return job;
 }
 
-export async function queueLipSync(recordingId: number, writingId: string, retry = false) {
+export async function queueLipSync(recordingId: number, writingId: string, retry = false, resumeOnly = false) {
   if (!lipSyncConfigured()) return;
   try {
     const write = await sectionsOf(recordingId, writingId);
-    if (!write) return stopLipSync(recordingId, writingId);
+    if (!write) return resumeOnly ? undefined : stopLipSync(recordingId, writingId);
     await renderTalkingWrite(recordingId + '/' + writingId, {
       ...write, imageUrl: () => writingPortraitUrl(write.portraitRef, write.portraitOwners),
-    }, retry);
+    }, retry, resumeOnly);
   } catch (error) {
     console.warn('[lip sync] unavailable', error instanceof Error ? error.name : 'unknown');
   }
+}
+
+/**
+ * Picks up jobs a restart interrupted: only sections whose paid job left a note and whose video is
+ * missing. Never submits a new job, so opening a write stays free.
+ */
+export function resumeLipSync(recordingId: number, writingId: string) {
+  return queueLipSync(recordingId, writingId, false, true);
 }
 
 export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabled' | 'sections' | 'face' | 'blocked'>, includeUrls = false) {
   const failed = failures.get(id);
   const faces: Record<number, string> = {};
   let done = 0;
+  let interrupted = false;
+  const running = runs.has(id);
   await Promise.all(write.sections.map(async section => {
-    if (!await exists(section.lip)) return;
+    if (!await exists(section.lip)) {
+      // A billed job with no video and nothing running here: a restart cut it short.
+      if (!running && write.enabled && !write.blocked && !failed?.has(section.lip.Key) && await readJobNote(section.lip)) interrupted = true;
+      return;
+    }
     done++;
     failed?.delete(section.lip.Key);
     if (includeUrls && write.enabled) faces[section.index] = await getSignedUrl(storage, new GetObjectCommand(section.lip), { expiresIn: 3600 });
@@ -269,7 +331,8 @@ export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabl
   return {
     available: true, enabled: write.enabled, total: write.sections.length, done, faces, blocked: write.blocked, ...(write.face ? { face: write.face } : {}),
     failed: write.sections.filter(section => failed?.has(section.lip.Key)).map(section => section.index),
-    appearances: write.sections.map(section => section.index), running: runs.has(id),
+    appearances: write.sections.map(section => section.index), running,
+    ...(interrupted ? { interrupted } : {}),
   };
 }
 

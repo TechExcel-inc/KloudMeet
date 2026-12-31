@@ -58,6 +58,11 @@ describe('the WaveSpeed InfiniteTalk client', () => {
   });
 
   const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const wav = Buffer.alloc(44 + 32000 * 12);
+  wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16000, 24); wav.writeUInt32LE(32000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
+  wav.write('data', 36); wav.writeUInt32LE(32000 * 12, 40);
   const input = { imageUrl: 'https://store/p.png', audioUrl: 'https://store/a.wav' };
 
   it('submits to InfiniteTalk Fast, waits through busy answers and downloads the video', async () => {
@@ -152,6 +157,71 @@ describe('the WaveSpeed InfiniteTalk client', () => {
       .filter(item => item.Key?.endsWith('-audio.wav'));
     expect(saved.length).toBeGreaterThan(0);
     expect(saved.every(item => item.Body?.length === 44 + 32000 * 10)).toBe(true);
+  });
+
+  describe('after a restart', () => {
+    const note = (id: string, at = Date.now()) => ({ Body: { transformToString: async () => JSON.stringify({ id, at }) } });
+    const write = (lip: { Bucket: string; Key: string }) => ({ enabled: true, imageUrl: async () => input.imageUrl,
+      sections: [{ index: 0, lip, audioUrl: async () => input.audioUrl }] });
+
+    it('notes a billed job beside its video', async () => {
+      send.mockImplementation(async (command) => {
+        if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+        if (command.constructor.name === 'GetObjectCommand') throw { name: 'NoSuchKey' };
+        return {};
+      });
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (url.includes('infinitetalk-fast')) return answer({ data: { id: 'job-7' } });
+        if (url.includes('predictions')) return answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } });
+        if (url === input.audioUrl) return new Response(wav);
+        return new Response(Buffer.alloc(4000));
+      }));
+      const { renderTalkingWrite, lipObject } = await import('@/lib/lipSync.server');
+      const lip = lipObject(18, 'note', 'photo');
+      await renderTalkingWrite('18/note', write(lip));
+      const saved = send.mock.calls.filter(([command]) => command.constructor.name === 'PutObjectCommand')
+        .map(([command]) => command.input as { Key?: string; Body?: unknown });
+      const job = saved.find(item => item.Key === lip.Key.replace('.mp4', '.job.json'));
+      expect(JSON.parse(String(job?.Body))).toMatchObject({ id: 'job-7' });
+      expect(saved.some(item => item.Key === lip.Key)).toBe(true);
+    });
+
+    it('picks up the noted job instead of paying again, and opening reports it', async () => {
+      send.mockImplementation(async (command) => {
+        if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+        if (command.constructor.name === 'GetObjectCommand') return note('job-8');
+        return {};
+      });
+      const fetched = vi.fn(async (url: string) => {
+        if (url.includes('predictions/job-8')) return answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } });
+        return new Response(Buffer.alloc(4000));
+      });
+      vi.stubGlobal('fetch', fetched);
+      const { renderTalkingWrite, talkingStatus, lipObject } = await import('@/lib/lipSync.server');
+      const lip = lipObject(18, 'resume', 'photo');
+      expect(await talkingStatus('18/resume', write(lip))).toMatchObject({ interrupted: true, running: false, done: 0 });
+      await renderTalkingWrite('18/resume', write(lip), false, true);
+      expect(fetched.mock.calls.some(([url]) => String(url).includes('infinitetalk-fast'))).toBe(false);
+      expect(send.mock.calls.some(([command]) => (command.input as { Key?: string }).Key === lip.Key)).toBe(true);
+    });
+
+    it('resuming without a note, or with an old one, submits nothing', async () => {
+      for (const reply of [() => { throw { name: 'NoSuchKey' }; }, () => note('job-9', Date.now() - 7 * 3600_000)]) {
+        send.mockReset();
+        send.mockImplementation(async (command) => {
+          if (command.constructor.name === 'HeadObjectCommand') throw { name: 'NotFound' };
+          if (command.constructor.name === 'GetObjectCommand') return reply();
+          return {};
+        });
+        const fetched = vi.fn(async () => new Response(Buffer.alloc(4000)));
+        vi.stubGlobal('fetch', fetched);
+        const { renderTalkingWrite, talkingStatus, lipObject } = await import('@/lib/lipSync.server');
+        const lip = lipObject(18, 'none', 'photo');
+        expect((await talkingStatus('18/none', write(lip))).interrupted).toBeUndefined();
+        await renderTalkingWrite('18/none', write(lip), false, true);
+        expect(fetched).not.toHaveBeenCalled();
+      }
+    });
   });
 
   it('stays off without a WaveSpeed key', async () => {

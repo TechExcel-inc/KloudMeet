@@ -81,6 +81,10 @@ async function handle(request: NextRequest) {
       const retry = request.nextUrl.searchParams.has('retry');
       after(() => renderTalkingWrite(runId, write, retry));
       status.running = true;
+    } else if (status.interrupted) {
+      // Picks up the job a restart cut short; never pays for a new one.
+      after(() => renderTalkingWrite(runId, write, false, true));
+      status.running = true;
     }
     return reply({ ...status, appearances, url });
   } catch {
