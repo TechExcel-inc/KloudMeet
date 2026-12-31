@@ -1037,3 +1037,20 @@
     display: none;
   }
 }
+
+/* On a phone the state and Done take a line of their own under the meeting:
+   Done used to end up off the screen. */
+@media (max-width: 640px) {
+  .lead {
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .origin:has(+ .status) {
+    flex: 1 0 100%;
+  }
+
+  .doneButton {
+    margin-inline-start: auto;
+  }
+}
