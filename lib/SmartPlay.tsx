@@ -8,7 +8,9 @@ import { displayPhrases, sentenceCase } from './replayTypography';
 
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
 import { CheckedReplayImage } from './CheckedReplayImage';
-import { TopicIllustration, TopicPreview } from './TopicIllustration';
+import { TopicIllustration } from './TopicIllustration';
+import { themeVisuals } from './themeVisuals';
+import { ThemePreviews } from './ThemePreviews';
 import { activePoint } from './topicPage';
 import { ReplayBrief } from './ReplayBrief';
 import { forwardTopics, workflowTrack } from './replayFlow';
@@ -32,7 +34,7 @@ import { coverPhrases, replayCoverText, writingSourceSeconds, primaryTopicSpeake
 import { getInitials } from '@/lib/getInitials';
 import { upcomingShots, type ShareShot } from '@/lib/shareShot';
 import { useShotCache, useRejectedShots } from '@/lib/useShotCache';
-import { actionDetails, screenLabel, writingDocument, writingWords } from '@/lib/writingDocument';
+import { actionDetails, writingDocument, writingWords } from '@/lib/writingDocument';
 import { viewShots } from '@/lib/WritingDocumentView';
 import { fetchNarrationClip, narrationErrorOf, type NarrationClip, type NarrationError } from '@/lib/writingNarrationClip';
 import { authFetch } from '@/lib/kloudSession';
@@ -166,8 +168,6 @@ export function SmartPlay({
   const workflow = useMemo(() => workflowTrack(slide, scripts[selection.index]), [slide, scripts, selection.index]);
   const labelFor = (key: string) => presentationLabel(presentation.language, key);
   const topic = show(topicText(slide.title, slide.attribution?.name ?? slide.speaker));
-  // Each section's screenshots where the write's document puts them (the Markdown and PDF use the same
-  // placement): `offset` counts the narration's characters, spaces left out, that come before the image.
   const viewed = useMemo(() => viewShots(shots), [shots]);
   const doc = useMemo(() => writingDocument({}, presentation, viewed), [presentation, viewed]);
   const queue = useMemo(() => playbackSections(doc), [doc]);
@@ -176,15 +176,11 @@ export function SmartPlay({
     return slides.map((part, index) => {
       const start = part.startSec ?? 0;
       const span = Math.max(0, (part.endSec ?? start) - start);
-      let offset = 0;
       return sections[index].blocks.flatMap(block => {
-        if (block.kind !== 'image') {
-          offset += block.text.replace(/\s/g, '').length;
-          return [];
-        }
+        if (block.kind !== 'image') return [];
         // Play from just inside the image's moment, so playback shows this screen.
         const fraction = span > 0 ? Math.min(0.999, Math.max(0, (block.shot.startMs / 1000 - start) / span + 0.001)) : 0;
-        return [{ shot: block.shot, seconds: block.seconds, offset, fraction }];
+        return [{ shot: block.shot, fraction }];
       });
     });
   }, [sections, slides]);
@@ -746,6 +742,26 @@ export function SmartPlay({
   const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index > selection.index) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
+  const previews = useMemo(() => {
+    if (!scriptHost) return [];
+    return slides.map((part, index) => {
+      const face = moments?.find(m => m.index === index);
+      const avatarUrl = avatarChoice === 'off' ? undefined : face ? avatar?.pictures?.[face.ref]?.url
+        : !moments && appearances.has(index) ? portraitUrl : undefined;
+      const length = timestamps[index + 1] - timestamps[index];
+      const recapAt = motionLevel === 'standard' && length >= RECAP_SECONDS + 2
+        ? (length - RECAP_SECONDS + recapPointAt(0) + .1) / length : undefined;
+      const items = themeVisuals({ recapAt, slide: part, script: scripts[index], page: sections[index].page,
+        shots: viewed, placed: sectionShots[index], lines: marks?.sections[String(index)],
+        ends: timings[index], avatar: avatarUrl, excluded });
+      // Seek past the title so the first preview actually reveals its subject.
+      if (length > 0 && showReplayCover(index, part, 0, 0)) {
+        for (const item of items) item.at = Math.max(item.at, Math.min(.5, 2.01 / length));
+      }
+      return items;
+    });
+  }, [scriptHost, timestamps, motionLevel, slides, scripts, sections, viewed, sectionShots, marks, timings, moments, avatarChoice, avatar, appearances, portraitUrl, excluded]);
+
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
@@ -920,9 +936,6 @@ export function SmartPlay({
           ? `${formatClock(timestamps[index])}–${formatClock(timestamps[index + 1])}`
           : part.endSec === null || formatClock(start) === formatClock(part.endSec) ? formatClock(start) : `${formatClock(start)}–${formatClock(part.endSec)}`;
         const script = scripts[index];
-        // Screenshots open under the topic being played; the others stay a single readable line of text.
-        const thumbnails = index === selection.index
-          ? sectionShots[index].filter(({shot}) => part.specShotId || !excluded.has(shot.url)) : [];
         const active = index === selection.index;
         const speakers = writeChapters[index]?.speaker ? writeChapters[index].speaker.split(', ') : part.speaker ? [part.speaker] : [];
         // The speaker has a row of its own, so "name: question" titles keep only the question.
@@ -940,41 +953,21 @@ export function SmartPlay({
               </div>}
               <h3><button type="button" title={t('replay.jumpHere')}
                 onClick={() => seekTopic(index)}>{title}</button></h3>
-            <p>{(() => {
-              let covered = 0;
-              let placed = 0;
-              return script.phrases.map((phrase, position) => {
+            <p>{script.phrases.map((phrase, position) => {
                 const highlighted = active && position === phraseIndex;
                 // Keep trailing whitespace outside the button so phrases can wrap naturally.
                 const label = labels[index][position].trimEnd();
-                covered += phrase.text.replace(/\s/g, '').length;
-                // The screenshots that belong after the text read so far; the last phrase takes any left over.
-                const from = placed;
-                while (placed < thumbnails.length && (thumbnails[placed].offset <= covered || position === script.phrases.length - 1)) placed++;
                 return <span key={phrase.first}>
                   <button type="button" className={s.smartPhrase}
                     onClick={() => seekTopic(index, phraseFraction(script, phrase, timings[index]))}>
                     {highlighted ? <mark ref={activePhrase}>{label}</mark> : label}
                   </button>{phrase.text.slice(label.length)}
-                  {thumbnails.slice(from, placed).map(({ shot, fraction, seconds: shownAt }) => (
-                    <CheckedReplayImage key={shot.key} shot={shot} recordingKey={recordingKey}>{onError => (
-                    <button type="button" className={s.writingDocThumb + ' ' + s.smartScriptThumb}
-                      aria-label={`${t('replay.write.screenshot')} · ${screenLabel(presentation.language, shownAt)}`}
-                      title={t('replay.jumpHere')}
-                      onClick={() => seekTopic(index, fraction)}>
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={shot.url} alt="" loading="lazy" onError={onError}
-                        onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />
-                    </button>
-                    )}</CheckedReplayImage>
-                  ))}
                 </span>;
-              });
-            })()}</p>
-            {active && liveDoc && <div ref={setPageHost} />}
-            {/* In the text the picture matches the light AI Write panel; the player and the video use the chosen style. */}
-            <TopicPreview page={sections[index].page} language={presentation.language}
-              active={active ? focusPoint : undefined} onNavigate={() => seekTopic(index)} onSeek={onJump} />
+              })}</p>
+            <ThemePreviews items={previews[index]} page={sections[index].page} language={presentation.language}
+              start={timestamps[index]} duration={timestamps[index + 1] - timestamps[index]} look={look}
+              recordingKey={recordingKey} seek={at => seekTopic(index, at)} progress={active ? progress : undefined}
+              host={setPageHost} livePage={active && holdPage ? cue?.page : undefined} />
             </div>
           </section>
         );

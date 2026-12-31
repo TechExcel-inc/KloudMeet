@@ -1,0 +1,52 @@
+import { CheckCircle, FileText, ImageIcon, Monitor, Route, UserRound } from 'lucide-react';
+import { useI18n } from './i18n';
+import { TopicIllustration } from './TopicIllustration';
+import { CheckedReplayImage } from './CheckedReplayImage';
+import { formatClock } from './notesReplay/captions';
+import type { TopicPage } from './topicPage';
+import type { TopicLook } from './playMotionSettings';
+import type { Moment } from './themeVisuals';
+import s from '@/styles/ThemePreviews.module.css';
+
+const icons = { recap: CheckCircle, doc: FileText, shot: Monitor, step: Route, avatar: UserRound, art: ImageIcon, point: ImageIcon };
+
+export function ThemePreviews({ items, page, look, language, start, duration, progress, seek, recordingKey, livePage, host }: {
+  items: Moment[]; page?: TopicPage; look: TopicLook; language: string; start: number; duration: number;
+  progress?: number; seek: (at: number) => void; recordingKey: string; livePage?: number;
+  host: (node: HTMLDivElement | null) => void;
+}) {
+  const { t } = useI18n();
+  const current = progress == null ? -1 : items.reduce((best, m, i) => m.at <= progress + .0001 ? i : best, 0);
+  return <div className={s.grid} role="group" aria-label={t('replay.visuals.title')}>
+    {items.map((m, i) => {
+      const Icon = icons[m.kind];
+      const time = formatClock(start + m.at * duration);
+      const name = m.kind === 'doc' ? 'LiveDoc · ' + m.page : m.kind === 'recap' ? t('replay.motion.recap') : t('replay.visuals.' + m.kind);
+      const live = m.kind === 'doc' && m.page === livePage;
+      const label = time + ' · ' + (name === m.text ? name : name + ' · ' + m.text);
+      const caption = <span className={s.caption}><Icon size={13} aria-hidden /><span>{name}</span><time>{time}</time></span>;
+      const focus = m.kind === 'point' && (items.length === 2 || i > 0);
+      const fallback = <span className={s.copy}>
+        {(m.kind === 'step' || focus) && <b>{String(m.index + 1).padStart(2, '0')}</b>}
+        <span>{m.text}</span></span>;
+      return <div className={s.card} key={m.kind + i} data-current={i === current || undefined} data-kind={m.kind}>
+        <button type="button" onClick={() => seek(m.at)} aria-label={label} title={label}>
+          <span className={s.frame}>
+            {m.kind === 'shot' ? <CheckedReplayImage shot={m.shot} recordingKey={recordingKey}>{onError =>
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={m.shot.url} alt="" loading="lazy" onError={onError}
+                onLoad={event => { event.currentTarget.dataset.topicCapture = 'ready'; }} />
+            }</CheckedReplayImage> : m.kind === 'avatar' ?
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img src={m.url} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }} />
+              : page && (m.kind === 'art' || (m.kind === 'point' && !focus)) ?
+                <TopicIllustration page={page} language={language} look={look} active={m.index} /> : null}
+            {fallback}
+          </span>
+          {caption}
+        </button>
+        {live && <div className={s.live} ref={host} />}
+      </div>;
+    })}
+  </div>;
+}
