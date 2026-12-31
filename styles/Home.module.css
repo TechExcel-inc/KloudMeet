@@ -3520,13 +3520,37 @@ a.dropdownItem:focus-visible {
 
 .topNavIconBtn.navEadPlanBtn {
   width: auto;
-  max-width: clamp(95px, 26vw, 190px);
+  /* 112px fits "Kloud Pilot" and its arrow; at 95px phones showed "Kloud P…". */
+  max-width: clamp(112px, 30vw, 190px);
   gap: 6px;
   padding-inline: 9px;
   border: 1px solid var(--km-border);
   color: var(--km-text);
   font-size: 13px;
   font-weight: 600;
+}
+
+@media (max-width: 480px) {
+  .topNavIconBtn.navEadPlanBtn {
+    gap: 4px;
+    padding-inline: 8px;
+  }
+}
+
+/* Under 375px only about 50px is left, which showed "K…": show the Kloud Pilot icon instead
+   (same button, same name for screen readers). */
+@media (max-width: 374px) {
+  .topNavIconBtn.navEadPlanBtn {
+    padding-inline: 10px;
+  }
+
+  .navEadPlanBtn > svg:first-child {
+    display: block;
+  }
+
+  .navEadPlanBtn span {
+    display: none;
+  }
 }
 
 .navEadPlanBtn span {
