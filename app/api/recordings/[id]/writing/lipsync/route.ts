@@ -4,7 +4,7 @@ import { apiJson } from '@/lib/apiMsg';
 import { prisma } from '@/lib/db';
 import { isRecordingResponse, loadWritingEditor } from '@/lib/recordingShare';
 import { isWritingId } from '@/lib/replayWriting';
-import { lipSyncConfigured, lipSyncStatus, queueLipSync, savePortraitFace, stopLipSync } from '@/lib/lipSync.server';
+import { lipSyncConfigured, lipSyncStatus, queueLipSync, resumeLipSync, savePortraitFace, stopLipSync } from '@/lib/lipSync.server';
 import { isFaceVerdict } from '@/lib/portraitFace';
 
 export const runtime = 'nodejs';
@@ -31,6 +31,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   const face = req.nextUrl.searchParams.get('face');
   if (isFaceVerdict(face) && lipSyncConfigured()) await savePortraitFace(found.recordingId, found.id, face);
   const status = await lipSyncStatus(found.recordingId, found.id);
+  if (status.interrupted) {
+    // Picks up the job a restart cut short; never pays for a new one.
+    after(() => resumeLipSync(found.recordingId, found.id));
+    status.running = true;
+  }
   return apiJson(status, { headers });
 }
 
