@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { avatarPollDelay, lipDrift, type LipSyncStatus } from '@/lib/lipSync';
+import { avatarPollDelay, lipStep, type LipSyncStatus } from '@/lib/lipSync';
 import type { AvatarMoment, PlayAvatar } from '@/lib/avatarMoments';
 import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
@@ -87,6 +87,9 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
   return { avatar: wanted && found?.key === key ? found : undefined, refreshAvatar: () => refreshNow.current() };
 }
 
+/** How long a jump in a talking video takes on this device, learnt from the last one. */
+let jumpSeconds = 0.5;
+
 /** Keeps a talking video in step with the narration it was made from. */
 export function useTalkingVideo(face: string | undefined, nextFace: string | undefined, audio: RefObject<HTMLAudioElement | null> | undefined) {
   const video = useRef<HTMLVideoElement>(null);
@@ -99,18 +102,27 @@ export function useTalkingVideo(face: string | undefined, nextFace: string | und
   useEffect(() => {
     if (!talking) return;
     let frame = 0;
+    let jumpedAt = 0;
     const follow = () => {
       const media = audio!.current;
       const clip = video.current;
       if (media && clip && clip.readyState >= 1 && !clip.seeking) {
-        if (clip.playbackRate !== media.playbackRate) clip.playbackRate = media.playbackRate;
-        const target = lipDrift(media.currentTime, clip.currentTime, clip.duration);
-        if (target !== null) clip.currentTime = target;
+        if (jumpedAt) {
+          jumpSeconds = Math.min(3, (performance.now() - jumpedAt) / 1000);
+          jumpedAt = 0;
+        }
         const past = Number.isFinite(clip.duration) && clip.duration > 0 && media.currentTime >= clip.duration - 0.05;
         setOver(previous => past ? face! : previous === face ? null : previous);
         const run = !media.paused && !media.ended && media.readyState >= 3 && media.currentTime < (clip.duration || Infinity);
-        if (run && clip.paused) void clip.play().catch(() => undefined);
-        else if (!run && !clip.paused) clip.pause();
+        const step = lipStep(media.currentTime, clip.currentTime, clip.duration, run, jumpSeconds * media.playbackRate);
+        const speed = media.playbackRate * step.speed;
+        if (clip.playbackRate !== speed) clip.playbackRate = speed;
+        if (step.jump !== undefined) {
+          clip.currentTime = step.jump;
+          jumpedAt = performance.now();
+        }
+        if (run && !step.hold && clip.paused) void clip.play().catch(() => undefined);
+        else if ((!run || step.hold) && !clip.paused) clip.pause();
       }
     };
     const tick = () => {

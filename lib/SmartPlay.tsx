@@ -1,7 +1,7 @@
 'use client';
 
 import { AvatarPreload, AvatarStage } from '@/lib/AvatarStage';
-import { keySentence, momentEnd, placeFor } from '@/lib/avatarMoments';
+import { momentEnd, placeFor, wordsBeside } from '@/lib/avatarMoments';
 import { displayPhrases, sentenceCase } from './replayTypography';
 
 import { sceneAt, representativeShot, staleCapture, passageCue, type Scene } from './replayScenes';
@@ -721,7 +721,8 @@ export function SmartPlay({
   const sectionUse = !picture || avatarChoice === 'off' || drawing.editing ? undefined
     : !landscape || avatarChoice === 'corner' ? 'window' as const
     : placeFor(avatarChoice === 'side' ? 'half' : appearing.use, picture.soft);
-  const momentUse = recap || poster || !clip || sectionElapsed >= momentStop ? undefined : sectionUse;
+  // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
+  const momentUse = recap || !clip || sectionElapsed >= momentStop ? undefined : sectionUse;
   const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index === nextIndex) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
@@ -818,7 +819,7 @@ export function SmartPlay({
           face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
         {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse}
-          line={appearing.line ? show(appearing.line) : keySentence(slide.narration)} name={slide.attribution?.name ?? slide.speaker ?? undefined}
+          line={show(wordsBeside(appearing.line, slide.narration, momentStop, clip?.seconds ?? 0) ?? '')} waiting={!!poster} name={slide.attribution?.name ?? slide.speaker ?? undefined}
           audio={audio} still={motionLevel === 'off'}
           face={avatar?.enabled ? avatar.faces[selection.index] : undefined} />}
         {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}

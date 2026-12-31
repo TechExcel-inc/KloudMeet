@@ -73,11 +73,22 @@ export function lipSyncEnabled(content: unknown) {
   return !(content && typeof content === 'object' && !Array.isArray(content) && (content as { lipSyncOff?: unknown }).lipSyncOff === true);
 }
 
-/** Keeps a talking video in step with its narration: the gap to correct, in seconds, or null when close enough. */
-export function lipDrift(audioTime: number, videoTime: number, videoSeconds: number) {
-  if (!Number.isFinite(audioTime) || !Number.isFinite(videoTime)) return null;
-  const target = Number.isFinite(videoSeconds) && videoSeconds > 0 ? Math.min(audioTime, videoSeconds) : audioTime;
-  return Math.abs(target - videoTime) > 0.15 ? target : null;
+/**
+ * How a talking video follows its narration. A jump in these clips can take over a second to land, so
+ * jumping to where the voice is now always lands late, and jumping again froze the face for good. A jump
+ * while playing therefore aims ahead by what the last one took (`jumpSeconds`), and a small gap is closed
+ * by playing a little faster or slower, or by holding a video that is ahead.
+ */
+export function lipStep(audioTime: number, videoTime: number, videoSeconds: number, playing: boolean, jumpSeconds: number):
+{ jump?: number; hold?: boolean; speed: number } {
+  if (!Number.isFinite(audioTime) || !Number.isFinite(videoTime)) return { speed: 1 };
+  const end = Number.isFinite(videoSeconds) && videoSeconds > 0 ? videoSeconds : Infinity;
+  const target = Math.min(audioTime, end);
+  const gap = target - videoTime;
+  if (!playing) return Math.abs(gap) > 0.15 ? { jump: target, speed: 1 } : { speed: 1 };
+  if (gap > 1 || gap < -2) return { jump: Math.min(target + jumpSeconds, end), speed: 1 };
+  if (gap < -0.15) return { hold: true, speed: 1 };
+  return { speed: Math.abs(gap) <= 0.06 ? 1 : 1 + Math.min(0.5, gap) };
 }
 
 /**

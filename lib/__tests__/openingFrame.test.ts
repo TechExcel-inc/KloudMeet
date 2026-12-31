@@ -38,6 +38,7 @@ test('a generic heading yields to the topic and the cover never echoes the headl
   expect(replayCoverText('Meeting Summary Brief', 'Where are my recordings?'))
     .toMatchObject({headline: 'Where are my recordings?', subtitle: ''});
   expect(replayCoverText('会议总结', '录制回看')).toMatchObject({headline: '录制回看', subtitle: ''});
+  expect(replayCoverText('Missing editor code, meeting notes to be done', 'Missing editor code, meeting notes still to be done').subtitle).toBe('');
   expect(replayCoverText('What changed?', 'what  changed！').subtitle).toBe('');
   expect(replayCoverText('录制和回看'.repeat(11), '摘要')).toMatchObject({size:'long',subtitle:''});
 });

@@ -92,6 +92,15 @@ export function keySentence(narration: string) {
   return first.length <= LINE_LIMIT ? first : undefined;
 }
 
+/**
+ * The words beside a person: AI's line when the voice reaches it while the person is there, or else the
+ * opening sentence, so nobody stands next to words that are only said after they left.
+ */
+export function wordsBeside(line: string | undefined, narration: string, shownSeconds: number, seconds: number) {
+  const at = line ? narration.indexOf(line) : -1;
+  return at >= 0 && at / narration.length * seconds <= shownSeconds - 1 ? line : keySentence(narration);
+}
+
 /** The moments without AI: the opening fills the frame, decisions and quotes take the right half. */
 function plainMoments(slides: readonly Slide[], avatars: readonly WritingAvatar[]): AvatarMoment[] {
   const opening = slides.findIndex(slide => slide.narration.trim());

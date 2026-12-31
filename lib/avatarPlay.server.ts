@@ -3,6 +3,7 @@ import { GetObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Prisma } from '@prisma/client';
 import sharp from 'sharp';
+import { LIP_SYNC_SECONDS } from '@/lib/lipSync';
 import { framesArea, momentBudget, pageLeads, readMoments, slideAvatar, writingAvatars, type AvatarMoment, type PlayAvatar, type WritingAvatar } from '@/lib/avatarMoments';
 import { prisma } from '@/lib/db';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
@@ -76,7 +77,7 @@ const DIRECTION = `Direct where the avatars of real attendees appear in a narrat
 "full": only the person fills the frame. For the opening, or one especially important statement. At most twice.
 "half": the person beside one key sentence. For an opinion, a decision or a quote. Never when "page" is true.
 "window": a small window over the page. For sections where "page" is true, because the page itself has a chart, a list, steps or a screenshot to look at.
-For "half" also return "line": the one sentence that matters most, copied word for word from that section's narration, at most 100 characters. Never write new words.
+For "half" also return "line": the one sentence that matters most, copied word for word from that section's "opening", at most 100 characters. The person leaves after the opening, so never use words from later in the narration. Never write new words.
 Return JSON only {"moments":[{"index":0,"use":"half","line":"..."}]}.`;
 
 /** Lets AI choose the moments. Null when it could not, and the plain rules then apply. */
@@ -84,7 +85,9 @@ export async function chooseMoments(presentation: MeetingPresentation, avatars: 
   const sections = presentation.slides.flatMap((slide, index) => {
     const who = slideAvatar(slide, avatars);
     return who ? [{ index, title: slide.title, person: who.name, page: pageLeads(slide), decision: !!slide.decisions?.length,
-      quote: !!slide.visualQuote, narration: slide.narration.slice(0, 700) }] : [];
+      quote: !!slide.visualQuote,
+      opening: slide.narration.slice(0, Math.ceil(slide.narration.length * Math.min(1, LIP_SYNC_SECONDS / (slide.seconds || LIP_SYNC_SECONDS)))),
+      narration: slide.narration.slice(0, 700) }] : [];
   });
   if (!sections.length) return null;
   const { raw } = await call(DIRECTION, JSON.stringify({ most: momentBudget(presentation.slides), sectionCount: presentation.slides.length, sections }), 900);
