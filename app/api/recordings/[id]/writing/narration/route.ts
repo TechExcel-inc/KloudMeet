@@ -5,7 +5,10 @@ import { authorizeRecordingView, findRecordingByKey, isRecordingResponse } from 
 import { DEFAULT_WRITING_VOICE, isWritingId, isWritingLength, isWritingVoice } from '@/lib/replayWriting';
 import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { readPresentation } from '@/lib/meetingPresentation';
-import { savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
+import { avatarMoments } from '@/lib/avatarMoments';
+import { sayLead } from '@/lib/ownVoice';
+import { voicedNarration } from '@/lib/ownVoice.server';
+import { narrationObject, savedNarrationLengths, smartPlayNarration } from '@/lib/smartPlayNarration.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -33,8 +36,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
       const canGenerate = access.memberId !== null;
       const voice = isWritingVoice(writing?.voice) ? writing.voice : DEFAULT_WRITING_VOICE;
+      // AI Play plays people's own words before the narration; the reading page only reads.
+      const said = input.voices === true ? avatarMoments(writing?.content, presentation.slides).filter(item => item.say) : [];
       if (input.lengthsOnly === true) {
         const lengths = await savedNarrationLengths(recording.id, presentation.slides.map(speak), presentation.language, voice);
+        for (const { index, say } of said) if (lengths[index]) lengths[index] += sayLead(say!);
         return apiJson({ lengths }, { headers });
       }
       let narration = speak(slide);
@@ -52,6 +58,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       if (clip === 'sign-in') return apiJson({ error: 'Sign in to prepare the narration' }, { status: 401, headers });
       if (clip === 'busy') return apiJson({ error: 'Narration is busy' }, { status: 503, headers });
       // The portrait manifest provides video URLs only for planned appearances.
+      const say = said.find(item => item.index === input.section)?.say;
+      if (say) {
+        const voiced = await voicedNarration(recording.id, narrationObject(recording.id, narration, presentation.language, voice), say).catch(error => {
+          console.warn('[own voice] playing the narration alone', error instanceof Error ? error.name : 'unknown');
+          return null;
+        });
+        if (voiced) return apiJson({ ...clip, ...voiced, lead: sayLead(say), say: { text: say.text, words: say.words } }, { headers });
+      }
       return apiJson(clip, { headers });
     } catch (error) {
       console.warn('[smart-play] narration failed', error instanceof Error ? error.name : 'UnknownError');

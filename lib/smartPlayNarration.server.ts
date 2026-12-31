@@ -6,9 +6,11 @@ import { HeadObjectCommand, GetObjectCommand, PutObjectCommand } from '@aws-sdk/
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import WebSocket from 'ws';
 import { storeClient } from '@/lib/objectStore';
+import { pcmToWav as wavOf } from '@/lib/wav';
 
 const delivery = 'Use a warm, composed documentary voice. Vary your cadence with the meaning. Give names, numbers and decisions room to land. Pause briefly between ideas and soften the ending. Keep the same narrator across speaker changes. Avoid impersonation and promotional emphasis.';
 const SAMPLE_RATE = 24_000;
+const pcmToWav = (pcm: Buffer) => wavOf(pcm, SAMPLE_RATE);
 const MAX_BYTES = SAMPLE_RATE * 2 * 180;
 const MODEL = 'gpt-realtime-2.1-mini';
 const SPEECH_MODEL = 'gpt-4o-mini-tts';
@@ -18,23 +20,6 @@ const generating = new Map<string, Promise<void>>();
 // Clips whose synthesis failed in this process. A poll that finds no job and no
 // clip, and no failure here either, means a restart dropped the job mid-way.
 const failedHere = new Set<string>();
-
-function pcmToWav(pcm: Buffer): Buffer {
-  const header = Buffer.alloc(44);
-  header.write('RIFF', 0);
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write('WAVEfmt ', 8);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(SAMPLE_RATE, 24);
-  header.writeUInt32LE(SAMPLE_RATE * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write('data', 36);
-  header.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([header, pcm]);
-}
 
 function synthesizeRealtime(key: string, narration: string, language: string, voice: WritingVoice): Promise<Buffer> {
   const socket = new WebSocket(`wss://api.openai.com/v1/realtime?model=${MODEL}`, {

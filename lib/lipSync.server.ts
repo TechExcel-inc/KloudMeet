@@ -1,3 +1,5 @@
+import { saySoundUrl } from './ownVoice.server';
+import type { OwnVoice, Tone } from './ownVoice';
 import { avatarOpening } from './avatarAppearances';
 import { avatarMoments, writingAvatars, type WritingAvatar } from './avatarMoments';
 import { planAvatars, playImage, signedPlayImage } from './avatarPlay.server';
@@ -35,6 +37,14 @@ const MODELS = {
   '480p': { path: 'wavespeed-ai/infinitetalk', resolution: '480p' },
   '720p': { path: 'wavespeed-ai/infinitetalk', resolution: '720p' },
 } as const;
+/** How the person moves while saying their own words (board 37a). The service takes this as a guide, not an order. */
+const MOTION: Record<Tone, string> = {
+  calm: 'Calm and attentive, looks at the camera, small natural nods, relaxed shoulders, natural blinking, steady framing.',
+  emphasis: 'Confident, leans in slightly on the key words, raised eyebrows, one open-hand gesture, then settles. Natural blinking.',
+  friendly: 'Warm and friendly, light smile, gentle head tilt, soft nods, relaxed posture, natural blinking.',
+};
+/** What a clip is made with. Without a make, the server's setting and no motion guide. */
+type Make = { model?: keyof typeof MODELS; prompt?: string };
 const FAILED = ['failed', 'cancelled', 'canceled', 'timeout', 'deleted'];
 
 // Only a definitive provider result permits replacing a paid job on explicit retry.
@@ -61,7 +71,7 @@ export function lipSyncModel() {
  * Submits (or, with `jobId`, picks up) one InfiniteTalk job and returns its MP4. `onJob` hears a new
  * job's id as soon as it is billed, so a server restart can pick the same job up instead of paying again.
  */
-export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string } | { jobId: string }, stop: AbortSignal,
+export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: string; make?: Make } | { jobId: string }, stop: AbortSignal,
   onJob?: (jobId: string) => Promise<void>): Promise<Buffer> {
   const api = service();
   if (!api) throw new Error('Lip sync is not configured');
@@ -75,9 +85,10 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
   };
   let jobId = 'jobId' in input ? input.jobId : '';
   if (!jobId) {
-    const { imageUrl, audioUrl } = input as { imageUrl: string; audioUrl: string };
-    const started = await call(`${API}/${api.model.path}`, { method: 'POST', body: JSON.stringify({
-      image: imageUrl, audio: audioUrl, ...(api.model.resolution ? { resolution: api.model.resolution } : {}),
+    const { imageUrl, audioUrl, make } = input as { imageUrl: string; audioUrl: string; make?: Make };
+    const model = make?.model ? MODELS[make.model] : api.model;
+    const started = await call(`${API}/${model.path}`, { method: 'POST', body: JSON.stringify({
+      image: imageUrl, audio: audioUrl, ...(model.resolution ? { resolution: model.resolution } : {}), ...(make?.prompt ? { prompt: make.prompt } : {}),
     }) });
     jobId = started.status === 200 && typeof started.data?.id === 'string' ? started.data.id : '';
     if (!jobId) {
@@ -120,6 +131,15 @@ export function lipObject(recordingId: number, narrationKey: string, portraitRef
   return { Bucket: bucket, Key: `SmartPlay/${recordingId}/lips/${hash}.mp4` };
 }
 
+/** The clip of someone saying their own words. It does not depend on the narrator, so another narrator voice costs nothing. */
+export function sayLipObject(recordingId: number, say: OwnVoice, portraitRef: string, make: Make) {
+  const Bucket = process.env.S3_BUCKET;
+  if (!Bucket) throw new Error('Storage is not configured');
+  const model = make.model ? MODELS[make.model] : service()?.model;
+  const hash = createHash('sha256').update(JSON.stringify(['own-voice', model?.path, model?.resolution, make.prompt, say.key, portraitRef])).digest('hex');
+  return { Bucket, Key: `SmartPlay/${recordingId}/lips/${hash}.mp4` };
+}
+
 const storage = storeClient();
 const known = new Set<string>();
 async function exists(item: { Bucket: string; Key: string }) {
@@ -147,9 +167,15 @@ async function sectionsOf(recordingId: number, writingId: string) {
   const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
   const voice = isWritingVoice(row.voice) ? row.voice : DEFAULT_WRITING_VOICE;
   const openings = avatars.length ? await speakerOpenings(row.content, presentation.slides, avatars)
-    : await portraitVideoRef(content!.portraitRef as string).then(videoRef => avatarOpening(presentation.slides).map(index => ({ index, videoRef, imageUrl: undefined })));
-  const sections = openings.map(({ index, videoRef, imageUrl }) => {
+    : await portraitVideoRef(content!.portraitRef as string).then(videoRef => avatarOpening(presentation.slides).map(index => ({ index, videoRef, imageUrl: undefined, say: undefined, use: undefined })));
+  const sections: Section[] = openings.map(({ index, videoRef, imageUrl, say, use }): Section | null => {
     const slide = presentation.slides[index];
+    if (say) {
+      // A face that fills half the frame or more needs the sharper clip; the small window does not.
+      const make: Make = { ...(use === 'window' ? {} : { model: '720p' as const }), prompt: MOTION[say.tone] };
+      return { index, lip: sayLipObject(recordingId, say, videoRef, make), imageUrl, make, whole: true,
+        audioUrl: () => saySoundUrl(recordingId, say) };
+    }
     const text = speak(slide);
     if (!text.trim()) return null;
     const audio = narrationObject(recordingId, text, presentation.language, voice);
@@ -177,17 +203,19 @@ async function sectionsOf(recordingId: number, writingId: string) {
 /** The sections where a speaker's avatar talks, each with that person's picture. */
 async function speakerOpenings(content: unknown, slides: Parameters<typeof avatarMoments>[1], avatars: readonly WritingAvatar[]) {
   const images = new Map<string, ReturnType<typeof playImage>>();
-  const found = await Promise.all(avatarMoments(content, slides).map(async ({ index, key }) => {
+  const found = await Promise.all(avatarMoments(content, slides).map(async ({ index, key, say, use }) => {
     const who = avatars.find(item => item.key === key)!;
     if (who.still) return null;
     if (!images.has(who.ref)) images.set(who.ref, playImage(who.ref));
     const image = await images.get(who.ref);
-    return image ? { index, videoRef: who.ref + ':' + image.version, imageUrl: () => signedPlayImage(image) } : null;
+    return image ? { index, say, use, videoRef: who.ref + ':' + image.version, imageUrl: () => signedPlayImage(image) } : null;
   }));
   return found.filter(item => item !== null);
 }
 
-type Section = { index: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string>; imageUrl?: () => Promise<string | null> };
+type Section = { index: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string>; imageUrl?: () => Promise<string | null>; make?: Make;
+  /** The sound is already exactly what the clip should say */
+  whole?: boolean };
 export type TalkingWrite = {
   enabled: boolean;
   blocked?: boolean;
@@ -229,6 +257,7 @@ async function slot(work: () => Promise<void>) {
 
 /** The narration's opening seconds, saved beside the talking video, so WaveSpeed only hears (and bills) those. */
 async function openingAudioUrl(section: Section, signal: AbortSignal) {
+  if (section.whole) return section.audioUrl();
   const response = await fetch(await section.audioUrl(), { signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
   if (!response.ok) throw Error('Narration unavailable');
   const opening = trimWav(new Uint8Array(await response.arrayBuffer()), LIP_SYNC_SECONDS);
@@ -328,7 +357,7 @@ function renderSection(section: Section, image: TalkingWrite['imageUrl'], signal
         return;
       }
       progress.phase = 'submitting';
-      video = await makeTalkingVideo({ imageUrl, audioUrl }, signal, async id => {
+      video = await makeTalkingVideo({ imageUrl, audioUrl, make: section.make }, signal, async id => {
         progress.phase = 'generating';
         const Body = JSON.stringify({ id, at: Date.now() });
         for (let attempt = 0; ; attempt++) {

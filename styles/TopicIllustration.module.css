@@ -688,7 +688,7 @@ section:has(.document[data-doc-ready]) > .alternative { display: none; }
   text-wrap: balance;
   -webkit-line-clamp: 2;
 }
-:is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='now'] .itemText {
+:is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='now']:not([data-card]) .itemText {
   color: var(--tone);
 }
 :is(.stage, .picture):lang(en)[data-look='business'] .item[data-state='next'] {

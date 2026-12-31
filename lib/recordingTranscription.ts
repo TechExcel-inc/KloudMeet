@@ -1,4 +1,5 @@
 import { recordingTranscriptWhere } from '@/lib/recordingTranscript';
+import { recordingObjectKey } from '@/lib/recordingObject';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Recording } from '@prisma/client';
@@ -38,23 +39,10 @@ function dashscopeKey(): string {
   return key;
 }
 
-function objectKey(recording: Recording): string | null {
-  const fromUrl = (url: string | null) => {
-    if (!url) return null;
-    try {
-      return new URL(url).pathname.replace(/^\//, '') || null;
-    } catch {
-      return null;
-    }
-  };
-  if (recording.storageKey && !recording.storageKey.startsWith('EG_')) return recording.storageKey;
-  return fromUrl(recording.storageUrl);
-}
-
 async function submitTask(recording: Recording): Promise<string> {
   const credential = await assemblyAiKey();
   if (!credential) throw new Error('AssemblyAI is disabled or not configured');
-  const key = objectKey(recording);
+  const key = recordingObjectKey(recording);
   const bucket = process.env.S3_BUCKET;
   if (!key || !bucket) throw new Error('Cannot determine recording object key');
   const audioUrl = await getSignedUrl(s3, new GetObjectCommand({ Bucket: bucket, Key: key }), {
