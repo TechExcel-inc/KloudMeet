@@ -31,7 +31,8 @@ async function read(response: Response) {
 // A rejected local Pilot grant has a different recovery path.
 export class WritingRequestError extends Error {
   constructor(readonly reason: 'signInRequired' | 'readOnly' | 'writeChanged' | 'noTranscript' |
-    'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit') {
+    'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit' | 'productAccessRequired' |
+    'avatarUnavailable' | 'prepareFailed') {
     super(reason);
   }
 }
@@ -44,9 +45,12 @@ export async function readWritingResponse(response: Response) {
   if (status === 403) throw new WritingRequestError('readOnly');
   if (status === 429) throw new WritingRequestError('tryLater');
   if (status === 400) throw new WritingRequestError('invalidSettings');
-  if (status === 409) {
+  if (status === 409 || status === 500 || status === 503) {
     const data = await response.json().catch(() => null);
     if (data?.code === 'TRANSCRIPT_REQUIRED') throw new WritingRequestError('noTranscript');
+    if (data?.code === 'PRODUCT_CONTEXT_REQUIRED') throw new WritingRequestError('productAccessRequired');
+    if (data?.code === 'LIP_SYNC_UNAVAILABLE') throw new WritingRequestError('avatarUnavailable');
+    if (data?.code === 'PILOT_PREPARE_FAILED') throw new WritingRequestError('prepareFailed');
   }
   throw new WritingRequestError(status === 409 || status === 404 ? 'writeChanged' : 'startFailed');
 }

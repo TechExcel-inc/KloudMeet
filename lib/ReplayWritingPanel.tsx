@@ -2137,7 +2137,8 @@ export function ReplayWritingPanel({
             {draft.mode === 'new' && !proposing && draft.type === 'recap' && assistantField()}
           </fieldset>
           {!improving && requestFailed && !pilotFailed && <p className={s.writingDialogError} role="alert">
-            {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}
+            {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' :
+              requestFailed instanceof WritingRequestError ? 'replay.write.' + requestFailed.reason : 'replay.write.startFailed')}
           </p>}
           {!approvalUrl && <div className={s.writingActions}>
             {feedback && <div className={s.improveFeedback} id={issueId} role="alert">

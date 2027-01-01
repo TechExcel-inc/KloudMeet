@@ -126,3 +126,16 @@ it('recognizes a missing transcript independently of the translated server messa
   const response = Response.json({ code: 'TRANSCRIPT_REQUIRED', error: '需要会议转写' }, { status: 409 });
   await expect(readWritingResponse(response)).rejects.toMatchObject({ reason: 'noTranscript' });
 });
+
+it.each([
+  [503, 'PRODUCT_CONTEXT_REQUIRED', 'productAccessRequired'],
+  [503, 'LIP_SYNC_UNAVAILABLE', 'avatarUnavailable'],
+  [500, 'PILOT_PREPARE_FAILED', 'prepareFailed'],
+] as const)('identifies %s %s before contacting the local writer', async (status, code, reason) => {
+  const local = vi.fn();
+  vi.stubGlobal('fetch', local);
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ code }, { status }));
+  await expect(composeWithPilot('/writing', {}, 'pilot', new AbortController().signal, vi.fn()))
+    .rejects.toMatchObject({ reason });
+  expect(local).not.toHaveBeenCalled();
+});

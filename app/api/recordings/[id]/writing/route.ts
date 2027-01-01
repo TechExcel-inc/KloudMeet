@@ -295,18 +295,28 @@ export async function POST(req: NextRequest, { params }: Params) {
       const areas = improvementOptions.filter(area => source && Array.isArray(body.areas) && body.areas.includes(area));
       const avatarParts = improve && areas.some(isAvatarImprovement)
         ? { intro: areas.includes('avatarIntro'), closing: areas.includes('avatarClosing') } : undefined;
-      if (avatarParts && !lipSyncConfigured()) return apiJson({ error: 'Lip sync is unavailable' }, { status: 503, headers });
+      if (avatarParts && !lipSyncConfigured()) return apiJson({ code: 'LIP_SYNC_UNAVAILABLE', error: 'Lip sync is unavailable' }, { status: 503, headers });
       if (body.pilotPrepare === true) {
         await readMeetingScreens(recording, evidence, detailed);
         // The local assistant drafts from this text, so what people corrected leads it.
         const transcript = [correctionDirection(await loadMeetingCorrections(recording.meetingId)), writingTranscript(evidence, 35000, true)].filter(Boolean).join('\n');
-        const context = body.exploreProducts === true
-          ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, transcript, product?.id) : undefined;
+        // Local Pilot authorization and hosted product access are independent.
+        // Meeting narration must still work when the optional catalog is offline.
+        const needsProduct = type === 'coding' || type === 'testing' || areas.includes('product') || !!product;
+        const avatarOnly = avatarParts && areas.every(isAvatarImprovement);
+        let context;
+        if (body.exploreProducts === true && (needsProduct || !avatarOnly)) {
+          try {
+            context = await exploreWritingProducts(req, writing.name + ' ' + writing.description, transcript, product?.id);
+          } catch {
+            if (needsProduct) return apiJson({ code: 'PRODUCT_CONTEXT_REQUIRED', error: 'Kloud Pilot catalog unavailable' }, { status: 503, headers });
+          }
+        }
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
           ...(improve ? { sourceRevision: writingRevision(improve) } : {}),
-          brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
+          brief: { context, ...(isSummaryLevel(type) || type === 'recap' || (!type && avatarParts) ? {
             direction: [summaryDirection, openingDirection, avatarDirection(avatarParts), ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
               'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
               'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
@@ -410,8 +420,10 @@ export async function POST(req: NextRequest, { params }: Params) {
         }
       });
       return apiJson({ writings: await loadWritings(recording.id), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
-    } catch {
-      return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });
+    } catch (error) {
+      const preparing = body?.pilotPrepare === true;
+      console.error('[ai-write]', preparing ? 'Pilot preparation failed' : 'Start failed', error instanceof Error ? error.name : 'Unknown');
+      return apiJson({ error: 'Could not start AI Write', code: preparing ? 'PILOT_PREPARE_FAILED' : undefined }, { status: 500, headers });
     }
   });
 }
