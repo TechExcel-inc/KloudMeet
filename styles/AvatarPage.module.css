@@ -220,6 +220,13 @@ button.enlarge[aria-haspopup] {
   box-shadow: 0 2px 10px #0003;
 }
 button.enlarge[aria-haspopup]:hover, button.enlarge[aria-haspopup]:focus-visible { background: #514ad7; color: white; }
+.choice > button.enlarge { top: 14px; right: 14px; width: 34px; height: 34px; padding: 0; }
+/* Leave the small Floating portrait visible in the top right. */
+.choice[data-layout='window'] > button.enlarge { right: 26%; }
+@container avatarEditor (max-width: 650px) {
+  .choice > button.enlarge { top: 8px; right: 8px; width: 32px; height: 32px; }
+  .choice[data-layout='half'] > button.enlarge { right: auto; left: 8px; }
+}
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   :not(:hover):not(:focus-within) > button.enlarge { opacity: 0; pointer-events: none; }
 }

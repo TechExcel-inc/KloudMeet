@@ -324,11 +324,12 @@ export function AvatarPage({ initialLayout = 'window', id, name, url, photo: add
             <h3>{t('portraits.page.where')}</h3>
             <p className={s.hint}>{t('portraits.page.whereHint')}</p>
             <div className={s.places}>
-              {places.map(place => <div key={place.key} className={s.choice} data-on={use === place.key}>
+              {places.map(place => <div key={place.key} className={s.choice} data-layout={place.key} data-on={use === place.key}>
                 <Place use={place.key} photo={photo} frame={frames[place.key]} label={place.label} />
                 <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => setUse(place.key)}>
                   <span><b>{place.label}</b><small>{place.about}</small></span>
                 </button>
+                <PhotoPreview name={title + ' · ' + place.label} photo={photo} layout={place.key} frame={frames[place.key]} />
               </div>)}
             </div>
             <div className={s.card}>
