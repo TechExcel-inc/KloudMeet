@@ -121,6 +121,8 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(openEadPilotAccount).not.toHaveBeenCalled();
     const data = await response.json();
     expect(data.brief).toMatchObject({ areas, type: 'brief' });
+    expect(data.brief.direction).toContain('Organize by topic');
+    expect(data.brief.direction).not.toContain('one section per verified speaker turn');
     expect(data.brief.direction).toContain('"avatarIntro"');
     expect(data.brief.direction).toContain('"avatarClosing"');
     expect(data.sourceRevision).toBe(writingRevision(writingState(rows.get(originalId)!)!));
@@ -183,7 +185,25 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(writingState(rows.get(originalId)!)).toEqual(before);
   });
 
-  it('improves the same write with a restore point and two playable avatar moments', async () => {
+  it.each([
+    [[], 'PILOT_DRAFT_INVALID'],
+    [[{ title: 'Missing narration' }], 'PILOT_DRAFT_INVALID'],
+    [Array(121).fill({ title: 'News', text: 'Update' }), 'PILOT_DRAFT_TOO_LONG'],
+    [[{ title: 'News', text: 'A'.repeat(300001) }], 'PILOT_DRAFT_TOO_LONG'],
+  ] as const)('rejects unusable Pilot drafts before reserving the write (%#)', async (sections, code) => {
+    rows.delete(repairId);
+    const before = { ...rows.get(originalId)! };
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.', pilotDraft: { sections } }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
+    expect(rows.get(originalId)).toEqual(before);
+    expect(rows.size).toBe(1);
+  });
+
+  it.each([1, 41])('improves the same write with %i sections, a restore point and two playable avatar moments', async count => {
     rows.delete(repairId);
     const before = rows.get(originalId)!.content;
     const request = new Request('https://example.test/recording', {
@@ -191,7 +211,7 @@ describe('Apply speaker repair to the original AI Write', () => {
         areas: ['avatarIntro', 'avatarClosing'], avatars: [{ key: 'sam', name: 'Sam', ref: 'avatar' }],
         name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
         pilotDraft: { avatarIntro: '今天讨论关机安排。', avatarClosing: '关机安排已确认。',
-          sections: [{ title: '关机', text: '需要关机。', sourceLineIds: [1] }] },
+          sections: Array.from({ length: count }, (_, i) => ({ title: '关机' + i, text: '需要关机。', sourceLineIds: [1] })) },
       }),
     });
     const response = await POST(request as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
@@ -204,7 +224,7 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect([...rows.values()].find(r => r.status === 'SUPERSEDED')?.content).toMatchObject({ snapshot: { content: before } });
     expect(avatarMoments(saved.content, current.presentation!.slides)).toMatchObject([
       { index: 0, use: 'half', beside: true, resolution: '720p', line: '今天讨论关机安排。' },
-      { index: 2, use: 'half', key: 'sam', line: '关机安排已确认。' },
+      { index: count + 1, use: 'half', key: 'sam', line: '关机安排已确认。' },
     ]);
   });
 

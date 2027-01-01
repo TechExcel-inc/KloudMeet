@@ -128,6 +128,11 @@ it('recognizes a missing transcript independently of the translated server messa
 });
 
 it.each([
+  [400, 'PILOT_DRAFT_INVALID', 'draftInvalid'],
+  [400, 'PILOT_DRAFT_TOO_LONG', 'draftTooLong'],
+  [400, 'PRESENTER_REQUIRED', 'choosePresenter'],
+  [400, 'AVATAR_INVALID', 'avatarInvalid'],
+  [400, 'VOICE_MISMATCH', 'voiceMismatch'],
   [503, 'PRODUCT_CONTEXT_REQUIRED', 'productAccessRequired'],
   [503, 'LIP_SYNC_UNAVAILABLE', 'avatarUnavailable'],
   [500, 'PILOT_PREPARE_FAILED', 'prepareFailed'],
@@ -138,4 +143,22 @@ it.each([
   await expect(composeWithPilot('/writing', {}, 'pilot', new AbortController().signal, vi.fn()))
     .rejects.toMatchObject({ reason });
   expect(local).not.toHaveBeenCalled();
+});
+
+it.each(['cancel', 'timeout', 'empty'])('prevents a save when Pilot composition ends with %s', async outcome => {
+  const controller = new AbortController();
+  vi.stubGlobal('localStorage', { getItem: () => 'grant' });
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ ...input, brief: { type: 'brief' } }));
+  const local = vi.fn().mockResolvedValueOnce(Response.json({ connected: true })).mockImplementationOnce(async () => {
+    if (outcome === 'timeout') throw new DOMException('Timed out', 'TimeoutError');
+    if (outcome === 'cancel') controller.abort();
+    return Response.json({ sections: outcome === 'empty' ? [] : [{ title: 'Topic', text: 'A late response' }] });
+  });
+  vi.stubGlobal('fetch', local);
+  const writing = vi.fn();
+  await expect(composeWithPilot('/writing', {}, 'pilot', controller.signal, vi.fn(), undefined, writing))
+    .rejects.toMatchObject(outcome === 'cancel' ? { name: 'AbortError' } :
+      { reason: outcome === 'timeout' ? 'writerTimeout' : 'draftInvalid' });
+  expect(writing).toHaveBeenCalledOnce();
+  expect(authFetch).toHaveBeenCalledOnce();
 });

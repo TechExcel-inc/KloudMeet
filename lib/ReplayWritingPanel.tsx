@@ -122,6 +122,7 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   language: WritingLanguage;
   languages?: string[];
   rebuildTranslation?: boolean;
+  animatePresenter?: boolean;
   minutes: WritingLength | 'auto';
   custom?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
@@ -315,6 +316,9 @@ export function ReplayWritingPanel({
   const timingRequest = useRef<AbortController | null>(null);
   useEffect(() => () => timingRequest.current?.abort(), [endpoint]);
   const submitting = saving;
+  const pilotLabel = pilotPhase && t('replay.write.' + pilotPhase, {
+    assistant: assistant ? assistantNames[assistant] : 'Pilot X',
+  });
 
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
@@ -1066,7 +1070,7 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying || restoring ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, animatePresenter: entry.animatePresenter, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
               combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate' }, entry.mode)),
@@ -1333,7 +1337,7 @@ export function ReplayWritingPanel({
         {!approvalUrl && <div className={s.writingSuggestActions}>
           <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || (pickedSuggestions.some(item => item.type === 'recap') && !writerReady)}
             onClick={() => void generateSelected()}>
-            {saving ? t(pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving') : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.generate')}
+            {saving ? (pilotLabel || t('replay.write.saving')) : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.generate')}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
           {!saving && <span className={s.writingSuggestHint} aria-live="polite">{pickedSuggestions.length
@@ -1857,10 +1861,9 @@ export function ReplayWritingPanel({
           notifyAvatarEdit(recordingKey, current.id);
           setSmartVideoId('');
         }} />}
-      {canEditWriting && current && avatarRef && (current.presentation || current.status === 'GENERATING') &&
+      {canEditWriting && current?.presentation && avatarRef &&
         <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
           recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef} checked={avatarRef.includes(' ')}
-          preparing={current.status === 'GENERATING'} enabled={!current.lipSyncOff}
           onChangePhoto={() => openSection(current, 'voice')} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
@@ -2123,6 +2126,12 @@ export function ReplayWritingPanel({
                   ...old, ...choice,
                   voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new' || old.mode === 'improve') ? voice : old.voice,
                 })} />}
+            {draft.mode === 'edit' && (!draft.section || draft.section === 'voice') && avatarsRef(draft) &&
+              <label className={s.rebuildTranslation}>
+                <input type="checkbox" checked={draft.animatePresenter ?? !current?.lipSyncOff}
+                  onChange={event => setDraft({ ...draft, animatePresenter: event.target.checked })} />
+                <span>{t('replay.write.animatePresenter')}</span>
+              </label>}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
                 onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /><span>{t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
@@ -2148,15 +2157,18 @@ export function ReplayWritingPanel({
               {(feedback === 'signInRequired' || feedback === 'readOnly') &&
                 <button type="button" className={s.writingSwitch} onClick={onSignIn}>{t('nav.signIn')}</button>}
             </div>}
-            <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing}
-              onClick={()=>analyzing ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>
+            {improving && pilotLabel && <div className={s.pilotWorking} role="status">
+              <span className={s.writingProgressOrb} aria-hidden="true" />{pilotLabel}
+            </div>}
+            <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing && !(improving && pilotPhase)}
+              onClick={() => analyzing || pilotPhase ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>
             {draft.plans && <button type="button" className={s.replayBtn} disabled={submitting}
               onClick={() => { setRequestFailed(false); setDraft({ ...draft, plans: undefined }); }}>{t('replay.write.editRequest')}</button>}
-            <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
+            {!(improving && pilotLabel) && <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               aria-describedby={feedback ? issueId : undefined}
               disabled={submitting || (!improving && !validDraft)}>
-              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.fixInPlace' : 'replay.write.generate')}
-            </button>
+              {pilotLabel || t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.fixInPlace' : 'replay.write.generate')}
+            </button>}
           </div>}
         </form>}
       </dialog>}

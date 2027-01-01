@@ -32,7 +32,8 @@ async function read(response: Response) {
 export class WritingRequestError extends Error {
   constructor(readonly reason: 'signInRequired' | 'readOnly' | 'writeChanged' | 'noTranscript' |
     'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit' | 'productAccessRequired' |
-    'avatarUnavailable' | 'prepareFailed') {
+    'avatarUnavailable' | 'prepareFailed' | 'draftTooLong' | 'draftInvalid' | 'choosePresenter' |
+    'avatarInvalid' | 'voiceMismatch' | 'writerTimeout') {
     super(reason);
   }
 }
@@ -44,7 +45,15 @@ export async function readWritingResponse(response: Response) {
   if (status === 402) throw new WritingRequestError('summaryLimit');
   if (status === 403) throw new WritingRequestError('readOnly');
   if (status === 429) throw new WritingRequestError('tryLater');
-  if (status === 400) throw new WritingRequestError('invalidSettings');
+  if (status === 400) {
+    const data = await response.json().catch(() => null);
+    if (data?.code === 'PILOT_DRAFT_TOO_LONG') throw new WritingRequestError('draftTooLong');
+    if (data?.code === 'PILOT_DRAFT_INVALID') throw new WritingRequestError('draftInvalid');
+    if (data?.code === 'PRESENTER_REQUIRED') throw new WritingRequestError('choosePresenter');
+    if (data?.code === 'AVATAR_INVALID') throw new WritingRequestError('avatarInvalid');
+    if (data?.code === 'VOICE_MISMATCH') throw new WritingRequestError('voiceMismatch');
+    throw new WritingRequestError('invalidSettings');
+  }
   if (status === 409 || status === 500 || status === 503) {
     const data = await response.json().catch(() => null);
     if (data?.code === 'TRANSCRIPT_REQUIRED') throw new WritingRequestError('noTranscript');
@@ -127,8 +136,13 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   signal.throwIfAborted();
   onWriting?.();
-  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });
-  if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
+  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief })
+    .catch(error => {
+      if (error?.name === 'TimeoutError') throw new WritingRequestError('writerTimeout');
+      throw error;
+    });
+  signal.throwIfAborted();
+  if (!Array.isArray(draft?.sections) || !draft.sections.length) throw new WritingRequestError('draftInvalid');
   return sourceRevision ? { ...draft, sourceRevision } : draft;
 }
 

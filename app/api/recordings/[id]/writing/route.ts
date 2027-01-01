@@ -33,8 +33,8 @@ import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingAvatars } from '@/lib/avatarMoments';
 import { canManageRecording } from '@/lib/apiAuth';
-import { writingAttendeeRoster, summaryBudget, canExtendDetail, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT } from '@/lib/replayWriting';
-import { SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
+import { writingAttendeeRoster, summaryBudget, canExtendDetail, shapeWritingSuggestions, writingTranscript, WRITING_SUGGESTIONS_ID, DEFAULT_WRITING_LANGUAGE, isWritingId, isWritingLanguage, isWritingLength, isWritingType, isWritingVoice, isSummaryLevel, meetingLengthSeconds, summaryMeetingTitle, writingDurationMetadata, writingLengthChoices, writingSeconds, writingLanguageOf, WRITING_DESCRIPTION_LIMIT, WRITING_NAME_LIMIT, WRITING_SECTION_COUNT_LIMIT } from '@/lib/replayWriting';
+import { SUMMARY_TOPICS, SUMMARY_FALLBACK, SUGGESTIONS_VERSION, applySuggestedMeetingTitle, storedSuggestionTitle, claimWriting, generateReplayWriting, loadWritings, loadWritingSuggestions, loadWritingTranscript, suggestionCacheKey, recommendWriting, saveWritingSuggestions, writingRevision, writingState, WRITING_STALE_MS } from '@/lib/replayWriting.server';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -318,9 +318,10 @@ export async function POST(req: NextRequest, { params }: Params) {
           ...(improve ? { sourceRevision: writingRevision(improve) } : {}),
           brief: { context, ...(isSummaryLevel(type) || type === 'recap' || (!type && avatarParts) ? {
             direction: [summaryDirection, openingDirection, avatarDirection(avatarParts), ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
-              'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
-              'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
-              type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
+              SUMMARY_TOPICS,
+              'Revise the existing summary by topic. Preserve the original scope and useful visuals. Cite the supplied line IDs. Keep speaker changes within a topic together unless separate attribution is essential. Omit filler. Use the narration language for all headings, captions and presenter lines. Put uncertain names in reviewTerms.',
+              'Return at most 40 concise sections. Keep avatarIntro and avatarClosing separate from sections. Use workflows only for demonstrated steps.',
+              type === 'brief' ? 'Aim for 3–8 topics. Lead with outcomes and summarize each material update once.' : 'Aim for 5–15 topics. Include the reasoning and unresolved questions for each topic.',
             ] : [])].join(' '),
           } : {}), ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
             original: source.presentation.slides.filter(s => !s.avatarSegment).map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
@@ -330,9 +331,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (improve && pilotDraft?.sourceRevision && pilotDraft.sourceRevision !== writingRevision(improve)) {
         return apiJson({ error: 'AI Write changed while drafting' }, { status: 409, headers });
       }
-      if (pilotDraft !== undefined && (!Array.isArray(pilotDraft?.sections) || !pilotDraft.sections.length ||
-          pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
-        return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
+      if (pilotDraft !== undefined) {
+        // Accept the same number of sections as playback, including a detailed draft
+        // that exceeds the prompt target. Reject excess before reserving the write.
+        const sections = pilotDraft?.sections;
+        if (!Array.isArray(sections) || !sections.some((section: { title?: unknown; text?: unknown } | null) =>
+          typeof section?.title === 'string' && section.title.trim() && typeof section.text === 'string' && section.text.trim())) {
+          return apiJson({ code: 'PILOT_DRAFT_INVALID', error: 'Invalid Pilot draft' }, { status: 400, headers });
+        }
+        const chars = JSON.stringify(pilotDraft).length;
+        if (sections.length > WRITING_SECTION_COUNT_LIMIT || chars > WRITING_SECTION_COUNT_LIMIT * 2500) {
+          console.warn('[ai-write] Pilot draft too long', { sections: sections.length, chars });
+          return apiJson({ code: 'PILOT_DRAFT_TOO_LONG', error: 'Pilot draft too long' }, { status: 400, headers });
+        }
       }
       if ((type === 'coding' || type === 'testing') && !regenerating && !source) {
         return apiJson({ error: 'Review the live product before writing this spec.' }, { status: 409, headers });
@@ -345,23 +356,23 @@ export async function POST(req: NextRequest, { params }: Params) {
         ? (existing?.portraitRef ? existing.portraitOwner : source?.portraitOwner)
         : undefined;
       if (body.portraitRef != null && !await canUseWritingPortrait(memberId, recording.meetingId, body.portraitRef)) {
-        return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+        return apiJson({ code: 'AVATAR_INVALID', error: 'Invalid portrait' }, { status: 400, headers });
       }
       const chosen = await requestedAvatars(memberId, recording.meetingId, body.avatars);
-      if (chosen === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
+      if (chosen === null) return apiJson({ code: 'AVATAR_INVALID', error: 'Invalid avatars' }, { status: 400, headers });
       let avatars = chosen ?? existing?.avatars ?? source?.avatars;
       if (avatarParts && !avatars?.length && portraitRef && await canUseWritingPortrait(memberId, recording.meetingId, portraitRef)) {
         avatars = [{ key: 'narrator', name: 'AI', ref: portraitRef }];
       }
       if (!await allowsNarrationVoice(avatars?.[0]?.ref ?? portraitRef, writing.voice)) {
-        return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+        return apiJson({ code: 'VOICE_MISMATCH', error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
       }
       const presenter = avatarParts && improve?.presentation && leadPresenter(improve.presentation.slides, avatars ?? []);
-      if (avatarParts && !presenter) return apiJson({ error: 'Select a video avatar' }, { status: 400, headers });
+      if (avatarParts && !presenter) return apiJson({ code: 'PRESENTER_REQUIRED', error: 'Select a video avatar' }, { status: 400, headers });
       // One voice narrates the entire write. Prefer the lead speaker when their voice matches.
       const narrator = presenter && presenter.ref !== avatars?.[0]?.ref && !await allowsNarrationVoice(presenter.ref, writing.voice)
         ? avatars?.[0] : presenter;
-      if (avatarParts && (!narrator || narrator.still)) return apiJson({ error: 'Select a compatible video avatar' }, { status: 400, headers });
+      if (avatarParts && (!narrator || narrator.still)) return apiJson({ code: 'PRESENTER_REQUIRED', error: 'Select a compatible video avatar' }, { status: 400, headers });
       const editionOf = improve ? improve.editionOf : newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       // Reserve the original and its restore point together. Never publish an intermediate copy.
       const held = improve && await prisma.$transaction(async tx => {
@@ -521,7 +532,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           return apiJson({ error: 'Invalid avatar' }, { status: 400, headers });
         const { sex } = await readAvatarDetails(portraitPrefix(company) + ref + '.json');
         if (!sex || !(await readVoiceCatalog(company))[sex].includes(voice))
-          return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+          return apiJson({ code: 'VOICE_MISMATCH', error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
         const key = { recordingId: recording.id, id };
         const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: key } });
         const presentation = row?.status === 'READY' && row.minutes > 0 && readPresentation(row.content);
@@ -597,18 +608,19 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
       if (body.languages !== undefined) {
         if (body.portraitRef != null && !await canUseWritingPortrait(loaded.memberId, recording.meetingId, body.portraitRef)) {
-          return apiJson({ error: 'Invalid portrait' }, { status: 400, headers });
+          return apiJson({ code: 'AVATAR_INVALID', error: 'Invalid portrait' }, { status: 400, headers });
         }
         const avatars = await requestedAvatars(loaded.memberId, recording.meetingId, body.avatars);
-        if (avatars === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
+        if (avatars === null) return apiJson({ code: 'AVATAR_INVALID', error: 'Invalid avatars' }, { status: 400, headers });
         const previous = writingState(row);
         const narrator = (avatars ?? previous?.avatars)?.[0]?.ref
           ?? (body.portraitRef === undefined ? previous?.portraitRef : body.portraitRef);
         if ((voice !== row.voice || narrator !== (previous?.avatars?.[0]?.ref ?? previous?.portraitRef))
           && !await allowsNarrationVoice(narrator, voice)) {
-          return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+          return apiJson({ code: 'VOICE_MISMATCH', error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
         }
-        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true, avatars);
+        const result = await editLanguages(recording, loaded.memberId, row, details, voice, body.languages, body.portraitRef, undefined, body.rebuildTranslation === true, avatars,
+          typeof body.animatePresenter === 'boolean' ? body.animatePresenter : undefined);
         if (result instanceof Response) return result;
         if (row.voice !== voice) after(async () => {
           const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
@@ -619,7 +631,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       }
       const previous = writingState(row);
       if (voice !== row.voice && !await allowsNarrationVoice(previous?.avatars?.[0]?.ref ?? previous?.portraitRef, voice)) {
-        return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+        return apiJson({ code: 'VOICE_MISMATCH', error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
       }
       // Older clients send one language for an in-place edit instead of a playback language set.
       if (isWritingLanguage(requestedLanguage) && requestedLanguage !== writingLanguageOf(row.content)) {

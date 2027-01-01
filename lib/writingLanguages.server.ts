@@ -28,6 +28,7 @@ export async function editLanguages(
   portraitOwner?: number | null,
   rebuildTranslation = false,
   avatars?: WritingAvatar[],
+  animatePresenter?: boolean,
 ) {
   if (
     !Array.isArray(requested) ||
@@ -107,7 +108,8 @@ export async function editLanguages(
     if (snapshot(family(now)) !== snapshot(prior)) throw Error('Language selection changed');
     const changed = await tx.recordingWriting.updateMany({
       where: { recordingId, id: row.id, status: 'READY', content: { equals: row.content! } },
-      data: { ...details, voice, content: { ...chosenAvatar(row.content as object), title: details.name } as Prisma.InputJsonObject },
+      data: { ...details, voice, content: { ...chosenAvatar(row.content as object), title: details.name,
+        ...(animatePresenter !== undefined ? { lipSyncOff: !animatePresenter } : {}) } as Prisma.InputJsonObject },
     });
     if (!changed.count) throw Error('AI Write changed');
     if (portraitRef !== undefined || peopleChanged) {
@@ -160,8 +162,11 @@ export async function editLanguages(
   });
   if (portrait || source.portraitRef || people?.length || source.avatars?.length) {
     for (const id of disabled) stopLipSync(recordingId, id);
-    if (portrait || people?.length) after(() => Promise.all(enabled.map(id => queueLipSync(recordingId, id))).then(() => undefined));
-    else for (const id of enabled) stopLipSync(recordingId, id);
+    const active = enabled.filter(id => id !== row.id || (animatePresenter ?? !source.lipSyncOff));
+    if (portrait || people?.length) {
+      if (active.length) after(() => Promise.all(active.map(id => queueLipSync(recordingId, id))).then(() => undefined));
+      if (active.length !== enabled.length) stopLipSync(recordingId, row.id);
+    } else for (const id of enabled) stopLipSync(recordingId, id);
   }
   if (jobs.length)
     after(async () => {
