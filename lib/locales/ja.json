@@ -2193,7 +2193,7 @@
   "replay.smart.none": "発言者が明確で十分な長さのテーマがありません。",
   "replay.smart.empty": "会社のデジタルアバターに性別と既定の音声を設定してください。",
   "replay.smart.cost": "動画生成には料金がかかる場合があります。この版のアバター設定を置き換えます。資料や画面共有の上では小さく表示します。",
-  "replay.smart.generate": "動画を生成",
+  "replay.smart.generate": "HD動画を生成（720p）",
   "replay.smart.failed": "動画を生成できません。アバターと音声を確認して再試行してください。",
   "replay.smart.play": "{name} のアバター動画を再生",
   "replay.visuals.title": "テーマのプレビュー",

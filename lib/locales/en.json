@@ -1406,7 +1406,7 @@
   "replay.smart.none": "No themes have enough narration from an identified speaker.",
   "replay.smart.empty": "Set a sex and default voice for a company avatar in Digital avatars first.",
   "replay.smart.cost": "Generating new clips may incur charges. This replaces the avatar settings for this version. Video stays small over documents and screen shares.",
-  "replay.smart.generate": "Generate video",
+  "replay.smart.generate": "Generate HD video (720p)",
   "replay.smart.failed": "Couldn’t start Smart Video. Check the avatar and voice, then try again.",
   "replay.smart.play": "Play avatar video for {name}",
   "replay.visuals.title": "Theme previews",

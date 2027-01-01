@@ -2179,7 +2179,7 @@
   "replay.smart.none": "没有发言人明确且旁白足够长的主题。",
   "replay.smart.empty": "请先在数字人设置中为公司数字人选择性别和默认声音。",
   "replay.smart.cost": "生成新片段可能会产生费用，并替换此版本的数字人设置。显示文档和共享屏幕时，视频会缩小。",
-  "replay.smart.generate": "生成视频",
+  "replay.smart.generate": "生成高清视频（720p）",
   "replay.smart.failed": "无法启动智能视频。请检查数字人和声音后重试。",
   "replay.smart.play": "播放 {name} 的数字人视频",
   "replay.visuals.title": "主题预览",

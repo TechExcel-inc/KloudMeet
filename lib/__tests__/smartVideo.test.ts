@@ -32,6 +32,8 @@ test('spaces clips across a write, preserves attribution, and shares one avatar'
   expect(plan.avatars.map(p => [p.name, p.ref])).toEqual([['Ph', 'shared'], ['Tieren', 'shared']]);
   expect(plan.avatarPlan.map(m => [m.index, m.use, m.seconds])).toEqual([[0, 'full', 7], [3, 'window', 5], [6, 'half', 5]]);
   expect(avatarMoments(plan, slides)).toEqual(plan.avatarPlan);
+  expect(plan.avatarPlan.map(m => m.resolution)).toEqual(['720p', '720p', '720p']);
+  expect(readMoments([{ ...plan.avatarPlan[0], resolution: undefined }], slides, plan.avatars)?.[0].resolution).toBeUndefined();
   expect(readMoments([{ ...plan.avatarPlan[0], seconds: 999 }], slides, plan.avatars)?.[0].seconds).toBeUndefined();
 });
 

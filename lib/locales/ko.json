@@ -2193,7 +2193,7 @@
   "replay.smart.none": "발언자가 확인되고 설명이 충분히 긴 주제가 없습니다.",
   "replay.smart.empty": "먼저 회사 디지털 아바타의 성별과 기본 음성을 설정하세요.",
   "replay.smart.cost": "새 동영상 생성 시 비용이 발생할 수 있으며 이 버전의 아바타 설정을 대체합니다. 문서나 화면 공유 위에서는 작게 표시됩니다.",
-  "replay.smart.generate": "동영상 생성",
+  "replay.smart.generate": "HD 동영상 생성 (720p)",
   "replay.smart.failed": "동영상을 생성하지 못했습니다. 아바타와 음성을 확인하고 다시 시도하세요.",
   "replay.smart.play": "{name} 아바타 동영상 재생",
   "replay.visuals.title": "주제 미리보기",

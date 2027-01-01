@@ -46,7 +46,7 @@ export function smartVideoPlan(slides: PresentationSlide[], ref: string) {
   const avatars: WritingAvatar[] = [];
   const avatarPlan = picks.sort((a, b) => a.index - b.index).map(({ key, name, index, use, duration }): AvatarMoment => {
     if (!avatars.some(a => a.key === key)) avatars.push({ key, name, ref });
-    return { index, key, use, seconds: Math.min(Math.floor(duration), seconds + (index === 0 ? 2 : 0)) };
+    return { index, key, use, resolution: '720p', seconds: Math.min(Math.floor(duration), seconds + (index === 0 ? 2 : 0)) };
   });
   return { avatars, avatarPlan };
 }
