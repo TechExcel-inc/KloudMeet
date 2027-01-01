@@ -40,6 +40,6 @@ test('only the live desktop child can report writing activity', () => {
   child.emit('message', msg);
   stop();
   child.emit('message', msg);
-  assert.deepEqual(activity.update.mock.calls, [['codex', 'writing']]);
+  assert.deepEqual(activity.update.mock.calls, [[msg]]);
   assert.equal(activity.clear.mock.calls.length, 1);
 });

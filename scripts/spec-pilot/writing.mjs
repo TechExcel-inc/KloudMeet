@@ -1,8 +1,15 @@
-// Only an interactive, authenticated Improve request should bring a window forward.
-// Send fixed host and phase names to Electron, never transcript or account data.
-export function writingHost(request) {
-  if (request.action !== 'compose' || !request.brief?.original) return;
-  return request.route === 'pilot' ? 'codex' : request.route === 'claude' ? 'claude' : undefined;
+// Only an authenticated compose request opens the desktop. Never include the
+// user's prompt, transcript, product or meeting title in the desktop events.
+export function writingJob({ action, route = 'pilot', brief }) {
+  if (action !== 'compose' || !brief || (!brief.original && !brief.name && !brief.type)) return;
+  const host = route === 'pilot' ? 'codex' : route === 'claude' ? 'claude' : undefined;
+  if (!host) return;
+  const spec = brief.type === 'coding' || brief.type === 'testing';
+  const kind = spec && brief.scope === 'Combined coding and testing spec' ? 'combined'
+    : spec || brief.type === 'recap' ? brief.type
+    : ['brief', 'detail'].includes(brief.type) ? 'summary' : 'write';
+  const areas = Array.isArray(brief.areas) ? brief.areas : [];
+  return { host, kind, improve: !!brief.original, intro: areas.includes('avatarIntro'), recap: areas.includes('avatarClosing') };
 }
 
 export function compositionPrompt(brief, transcript, functions) {
@@ -12,7 +19,8 @@ export function compositionPrompt(brief, transcript, functions) {
   const schema = {
     title: '...', description: '...',
     ...(intro && { avatarIntro: 'One sentence introducing the meeting purpose' }),
-    ...(closing && { avatarClosing: 'Main takeaway and confirmed next step or open question' }),
+    ...(closing && { avatarClosing: brief.duet ? 'Main takeaway' : 'Main takeaway and confirmed next step or open question' }),
+    ...(closing && brief.duet && { avatarNext: 'Second presenter: distinct confirmed next step or open question, if supported' }),
     sections: [{ title: '...', text: 'natural narration', speakerKey: null, sourceLineIds: [42] }],
   };
   return [

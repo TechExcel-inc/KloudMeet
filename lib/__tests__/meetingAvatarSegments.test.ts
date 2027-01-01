@@ -51,3 +51,28 @@ it('replaces, disables and localizes each segment independently without inventin
   expect(disabled.slides).toHaveLength(1);
   expect(disabled.avatarPlan).toEqual([]);
 });
+
+it('preserves an opening and two distinct lead speaker turns on a short recap', async () => {
+  const { closingCredits } = await import('../ClosingPoster');
+  const { slides, avatarPlan } = addAvatarSegments(meeting, { intro: true, closing: true, duet: true }, host,
+    { closing: 'Testing is complete.', next: 'We will review the launch date.' }, guest);
+  expect(slides.slice(-2).map(slide => slide.speaker)).toEqual(['Alex', 'Jo']);
+  expect(avatarPlan.map(moment => moment.index)).toEqual([0, 2, 3]);
+  expect(readMoments(avatarPlan, slides, [guest, host])).toEqual(avatarPlan);
+  const moments = avatarPlan.map(moment => ({ ...moment, ref: moment.key }));
+  const picture = { url: 'portrait' } as import('../avatarMoments').PlayAvatar;
+  expect(closingCredits(slides, moments, { host: picture, guest: {...picture, url: 'guest'} })).toEqual([
+    { url: 'portrait', names: ['Alex'] }, { url: 'guest', names: ['Jo'] },
+  ]);
+  expect(closingCredits(slides, moments.map(m => ({...m, ref:'shared'})), { shared: picture }))
+    .toEqual([{ url: 'portrait', names: ['Alex', 'Jo'] }]);
+  expect(closingCredits(slides, moments, {})).toEqual([]);
+});
+
+it('never repeats a closing line or adds an unassigned speaker', () => {
+  for (const [partner, next] of [[guest, 'Testing is complete!'], [undefined, 'Next step.'], [guest, '']] as const) {
+    const { slides } = addAvatarSegments(meeting, { intro: false, closing: true }, host,
+      { closing: 'Testing is complete.', next }, partner);
+    expect(slides.filter(s => s.avatarSegment)).toHaveLength(1);
+  }
+});

@@ -329,7 +329,7 @@ export function ReplayWritingPanel({
     if (loading || window.parent === window) return;
     const disconnect = connectReplayChecks(recordingKey, picker, actions, canCreate);
     const check = (event: MessageEvent) => {
-      if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:519[56]$/.test(event.origin) ||
+      if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:5[12]9[56]$/.test(event.origin) ||
           event.data?.type !== 'pilot-check-replay' || event.data.recording !== recordingKey) return;
       const menu = picker.current;
       const original = menu?.open;
@@ -2033,7 +2033,7 @@ export function ReplayWritingPanel({
                       {area==='terms' && draft.proposed && <small role="status">{t('replay.write.termCount',{n:draft.proposed.length})}</small>}
                     </label>
                     {unavailable && <small>{t('replay.write.liveUnavailable')}</small>}
-                    {isAvatarImprovement(area) ? <small>{draft.prompts?.[area]}</small> : checked && <>
+                    {area === 'avatarIntro' || (area === 'avatarClosing' && !checked) ? <small>{draft.prompts?.[area]}</small> : checked && <>
                       {area==='terms' && draft.proposed?.map(pair=><small key={pair.before}>{pair.before} → {pair.after}</small>)}
                       <textarea name={area} aria-label={label+' · '+t('replay.write.improvementPrompt')} rows={3}
                         aria-invalid={visibleIssue?.area === area || undefined}

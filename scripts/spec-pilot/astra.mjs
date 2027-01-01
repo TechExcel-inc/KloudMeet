@@ -56,7 +56,7 @@ async function productContext(productId, workspace, signal) {
   }
 }
 
-export async function astra(route, productId, task, images = [], signal) {
+export async function astra(route, productId, task, images = [], signal, onStarted) {
   const { CodexAppServerBackend } = await load('codex-companion/backends/codex-app-server.mjs');
   const workspace = await mkdtemp(path.join(tmpdir(), 'simeet-review-'));
   let client;
@@ -130,7 +130,7 @@ export async function astra(route, productId, task, images = [], signal) {
       });
       client
         .request('turn/start', { threadId: thread.thread.id, model, input, effort: 'medium' })
-        .catch(reject);
+        .then(() => onStarted?.()).catch(reject);
     });
   } finally {
     signal?.removeEventListener('abort', close);

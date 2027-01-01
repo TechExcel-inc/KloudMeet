@@ -325,7 +325,7 @@ export async function generateReplayWriting(
     language?: WritingLanguage;
     type?: WritingType;
     product?: ReplayWriting['product'];
-    avatarSegments?: AvatarSegments & { presenter: import('./avatarMoments').WritingAvatar };
+    avatarSegments?: AvatarSegments & { presenter: import('./avatarMoments').WritingAvatar; partner?: import('./avatarMoments').WritingAvatar };
     improveVisuals?: boolean; correctTerms?: boolean; identifySpeakers?: boolean;
     source?: { id: string; revision: string; presentation: MeetingPresentation };
     edit?: { presentation: MeetingPresentation; description: string; originalPrompt?: string; sourceId?: string; sourceRevision?: string };
@@ -427,7 +427,7 @@ export async function generateReplayWriting(
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);
       if (opening) presentation.openingFrame = opening;
     }
-    const fields = draft.raw as { avatarIntro?: unknown; avatarClosing?: unknown; seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
+    const fields = draft.raw as { avatarIntro?: unknown; avatarClosing?: unknown; avatarNext?: unknown; seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
     if (options.source && options.identifySpeakers) {
       applySpokenHints(presentation, (draft.raw as {pronunciations?:unknown}).pronunciations, lines);
     }
@@ -454,7 +454,7 @@ export async function generateReplayWriting(
       ? resolveWritingNames(value, roster, spokenLanguage) : undefined;
     const staged = options.avatarSegments && addAvatarSegments({ ...presentation, title: savedName },
       options.avatarSegments, options.avatarSegments.presenter,
-      { intro: spoken(fields.avatarIntro), closing: spoken(fields.avatarClosing) });
+      { intro: spoken(fields.avatarIntro), closing: spoken(fields.avatarClosing), next: spoken(fields.avatarNext) }, options.avatarSegments.partner);
     if (staged) presentation = { ...presentation, slides: staged.slides };
     let savedMinutes = minutes;
     if (options.auto) {

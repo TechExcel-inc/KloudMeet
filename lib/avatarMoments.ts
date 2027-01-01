@@ -139,7 +139,7 @@ function plainMoments(slides: readonly Slide[], avatars: readonly WritingAvatar[
 export function readMoments(value: unknown, slides: readonly Slide[], avatars: readonly WritingAvatar[]): AvatarMoment[] | null {
   if (!Array.isArray(value)) return null;
   // Explicitly requested opening and closing clips can both play even on a short write.
-  const budget = Math.max(momentBudget(slides), Math.min(2, slides.filter(s => s.avatarSegment).length));
+  const budget = Math.max(momentBudget(slides), Math.min(3, slides.filter(s => s.avatarSegment).length));
   const out = new Map<number, AvatarMoment>();
   let full = 0;
   let told = 0;

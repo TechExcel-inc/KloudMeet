@@ -6,7 +6,11 @@ Select a SiMeet Coding and Testing Spec and choose **Generate Writing**. In the 
 
 In SiMeet, open **Improve AI Write** and choose **Pilot X for Codex** or **Pilot X for Claude Code** under **Write with**. If the local service is offline, the choice opens the installed Pilot X desktop app. Allow the browser to open Pilot X and reach the local network if prompted. SiMeet checks readiness for the chosen assistant and waits for it before submitting. **Meeting content only** skips Pilot X. Cursor and Copilot require their configured read-only adapters.
 
-When you select **Improve this write**, Pilot X brings the chosen window forward once it accepts the authorized request. A temporary status appears above your existing workspace. **Show Pilot X** brings it back without starting another job. Older services use the desktop launch link on submit. No background connection check, timing estimate or prompt suggestion activates a window.
+When you select **Improve this write**, Pilot X brings the chosen window forward once it accepts the authorized request. **Agent view – Pilot X Run Wizard** shows the writing steps and elapsed time. **Run in background** restores the workspace. Select the run in Agent Sessions to reopen it. While a separate turn is active the writing job stays in the background. **Show Pilot X** brings it back without starting another job. Older services use the desktop launch link on submit. No background connection check, timing estimate or prompt suggestion activates a window.
+
+**Review in Product** prefers a running desktop with native spec support. It uses the same signed-in account checks and single-use review ticket as the browser plugin. Older installations can still use the browser plugin. The desktop acknowledges a review when the authenticated workspace claims its ticket.
+
+**End with an avatar recap** lets you edit the closing instructions. The lead presenter gives the takeaway and a second compatible presenter can cover the next step. Both use the selected narration voice. The closing frame uses the opening theme and combines duplicate portraits.
 
 Pilot X returns topic sections, evidence references, visual suggestions and the requested introduction and closing lines. SiMeet saves the revision, prepares narration and queues avatar video rendering. Keep SiMeet open until it accepts the draft. Returning a draft does not mean the video is ready.
 

@@ -2192,7 +2192,7 @@
   "replay.write.improvement.avatarIntro": "由数字人介绍会议",
   "replay.write.improvement.avatarIntro.prompt": "数字人在屏幕右半侧简要介绍会议主题。",
   "replay.write.improvement.avatarClosing": "由数字人总结会议",
-  "replay.write.improvement.avatarClosing.prompt": "主要发言人的数字人在结尾回顾会议要点和后续安排。",
+  "replay.write.improvement.avatarClosing.prompt": "由一至两位主要发言人收尾，先总结核心要点，再说明已确认的下一步或待解决的问题。",
   "replay.write.choosePresenter": "请在下方为发言人选择可生成视频的数字人，或取消数字人选项。",
   "replay.write.improvement.other": "其他改进",
   "replay.write.improvementHint": "还有哪些改进？例如列出未解决的问题和跟进人。",

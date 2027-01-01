@@ -12,7 +12,7 @@ export function connectReplayChecks(recording: string, picker: Menu, options: Me
   let busy = false;
   async function receive(event: MessageEvent) {
     const data = event.data;
-    if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:519[56]$/.test(event.origin) ||
+    if (event.source !== window.parent || !/^http:\/\/127\.0\.0\.1:5[12]9[56]$/.test(event.origin) ||
         data?.recording !== recording || typeof data.requestId !== 'string') return;
     const reply = (result: object) => {
       if (!disposed) window.parent.postMessage({ type: 'pilot-check-result', requestId: data.requestId, ...result }, event.origin);

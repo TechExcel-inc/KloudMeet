@@ -6355,17 +6355,17 @@
   max-width: 88%;
 }
 /* 9:16 export: the opening cover stacks its title above the picture */
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterText {
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterText {
   top: 33%;
   left: 8%;
   width: 84%;
   gap: 2.4cqh;
 }
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterText strong { font-size: 8.6cqw; -webkit-line-clamp: 5; }
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterText[data-size="medium"] strong { font-size: 7.6cqw; }
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterText[data-size="long"] strong { font-size: 6.6cqw; }
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterText > span { font-size: 4.6cqw; }
-:global(html[data-render='9:16']) .smartVisual .openingPoster .posterArt {
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterText strong { font-size: 8.6cqw; -webkit-line-clamp: 5; }
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterText[data-size="medium"] strong { font-size: 7.6cqw; }
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterText[data-size="long"] strong { font-size: 6.6cqw; }
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterText > span { font-size: 4.6cqw; }
+:global(html[data-render='9:16']) .smartVisual .openingPoster:not(.closingPoster) .posterArt {
   top: 68%;
   left: 50%;
   width: 92cqw;
@@ -6663,7 +6663,7 @@
 }
 .replayAvatar[data-cover] .avatarFace { width: clamp(72px, 14cqw, 200px); }
 .replayAvatar[data-cover] .avatarPlate { display: none; }
-.smartVisual[data-avatar] .openingPoster .posterText { left: calc(9cqw + clamp(72px, 14cqw, 200px)); width: 38%; }
+.smartVisual[data-avatar] .openingPoster:not(.closingPoster) .posterText { left: calc(9cqw + clamp(72px, 14cqw, 200px)); width: 38%; }
 
 /* Beside: a narrator rail on the left, the topic page narrowed to the rest. */
 .avatarRail {
@@ -7362,4 +7362,72 @@
 @media (max-width: 359px) {
   .writeTabs { gap: 0; }
   .writeTabs button { padding-inline: 2px; font-size: 12px; letter-spacing: -0.01em; }
+}
+
+/* Hold on the opening theme with the closing presenters beside the takeaway. */
+.closingPoster {
+  z-index: 30;
+  pointer-events: none;
+  overflow: hidden;
+}
+.closingPoster .posterText { top: 46%; gap: 2.8cqh; }
+.closingPoster .posterText small {
+  color: #c9c6ff;
+  font-size: min(1.6cqw, 3cqh);
+  font-weight: 650;
+  letter-spacing: .06em;
+}
+.smartVisual:is([data-look='sketch'],[data-look='editorial']) .closingPoster .posterText small { color: #654736; }
+.closingPoster .posterText > span {
+  font-size: min(2.1cqw, 3.7cqh);
+  -webkit-line-clamp: 5;
+}
+.closingPeople {
+  position: absolute;
+  inset: 8% 5% 16% 56%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.4cqw;
+}
+.closingPeople figure {
+  display: grid;
+  gap: 2cqh;
+  margin: 0;
+  width: 48%;
+  min-width: 0;
+  justify-items: center;
+}
+.closingPeople figure:only-child { width: 72%; }
+.closingPeople img {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: 56cqh;
+  object-fit: cover;
+  object-position: 50% 22%;
+  border: .24cqw solid #e6e1ffab;
+  border-radius: 50% 50% 2cqw 2cqw / 38% 38% 2cqw 2cqw;
+  box-shadow: 0 2cqh 6cqh #08071d55;
+}
+.closingPeople figcaption {
+  max-width: 100%;
+  padding: .7cqh 1.2cqw;
+  border-radius: 4cqw;
+  background: #131635ed;
+  color: #fff;
+  font-size: min(1.8cqw, 3.2cqh);
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@container (aspect-ratio < 1) {
+  .closingPoster .posterText { top: 29%; left: 8%; width: 84%; }
+  .closingPoster .posterText strong { font-size: 5.6cqw; }
+  .closingPoster .posterText small { font-size: 3cqw; }
+  .closingPoster .posterText > span { font-size: 3.8cqw; }
+  .closingPeople { inset: 51% 12% 10%; gap: 4cqw; }
+  .closingPeople figure:only-child { width: 46%; }
+  .closingPeople figcaption { font-size: 3cqw; }
+  .closingPoster .posterArt { left: 50%; top: 69%; width: 85%; }
 }

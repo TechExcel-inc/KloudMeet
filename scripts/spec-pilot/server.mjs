@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { assist, capabilities, routes } from './assistants.mjs';
 import { pilotRequire } from './astra.mjs';
 import { pairing, approvalPage } from './pairing.mjs';
-import { compositionPrompt, writingHost } from './writing.mjs';
+import { compositionPrompt, writingJob } from './writing.mjs';
 const desktop = process.env.SIMEET_DESKTOP_ACTIVATION === '1' && !!process.send;
 const connections = pairing();
 const host = '127.0.0.1:5197';
@@ -275,12 +275,13 @@ const server = createServer(async (req, res) => {
       const timeout = setTimeout(() => abort.abort(), 90000);
       res.on('close', () => abort.abort());
       timingBusy = true;
-      const target = desktop && writingHost(b);
+      const job = desktop && writingJob(b);
+      const id = job && key();
       const report = phase => {
-        if (target && process.connected) process.send({ type: 'writing', host: target, phase }, () => {});
+        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase }, () => {});
       };
       try {
-        report('writing');
+        report('preparing');
         const localProducts = b.action === 'summaryTiming' ? await localCatalog(abort.signal) : [];
         const catalog = Array.isArray(b.products) ? [...b.products] : [];
         // Negative IDs are local draft context only and never authorize a server product link.
@@ -308,9 +309,17 @@ const server = createServer(async (req, res) => {
           `Recording seconds: ${b.seconds}. Estimated usable speech: ${b.budget.usable}. Detailed allowed: ${b.budget.allowDetail === true}.`,
           'Transcript data: ' + JSON.stringify(b.transcript),
         ].join('\n');
-        const result = await assist(route, 0, task, [], abort.signal);
         abort.signal.throwIfAborted();
-        report(Array.isArray(result?.sections) && result.sections.length ? 'drafted' : 'failed');
+        const result = await assist(route, 0, task, [], abort.signal, () => report('writing'));
+        abort.signal.throwIfAborted();
+        if (job) {
+          const valid = Array.isArray(result?.sections) && result.sections.some(s =>
+            typeof s?.title === 'string' && s.title.trim() && typeof s.text === 'string' && s.text.trim());
+          if (!valid) throw Error('Invalid Pilot draft');
+          report('returning');
+          res.once('finish', () => report('drafted'));
+          res.once('close', () => { if (!res.writableFinished) report('cancelled'); });
+        }
         return res.end(JSON.stringify(b.action === 'summaryTiming'
           ? { ...result, localProducts: catalog.filter(p => p.id < 0) } : result));
       } catch (error) {

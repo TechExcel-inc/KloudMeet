@@ -43,6 +43,7 @@ import { alignedEnds, endCardMarks, type ReplayViewport } from './replayAnnotati
 import { SmartShotStage } from '@/lib/SmartShotStage';
 import { markColor, markNumber } from '@/lib/DocShotMarks';
 import { tintCaption } from '@/lib/captionTint';
+import { ClosingPoster, closingCredits } from './ClosingPoster';
 import { ChapterCard, EndCard, RECAP_SECONDS, SpeakerPlate, TopicRecap, captionSaid, recapPointAt } from '@/lib/PlayMotion';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { effectiveMotion, pickLook, resolveLook, shotTransition, usePlayMotionSettings, useReducedMotion } from '@/lib/playMotionSettings';
@@ -741,6 +742,12 @@ export function SmartPlay({
     ? avatar.faces[nextIndex] : undefined;
   // Several speakers (board 36b): each appears where AI placed them, for about as long as their clip talks.
   const moments = avatar?.moments;
+  const closing = ended && !playing && !drawing.editing;
+  const credits = closing && avatarChoice !== 'off' ? closingCredits(slides, moments, avatar?.pictures) : [];
+  const endMarks = closing && !credits.length && motionLevel !== 'off' && (!render || render.marks)
+    ? endCardMarks(drawing.frames,
+      frame => shots.find(item => frame === 'shot:' + (item.id ?? 'at-' + item.startMs))?.url,
+      section => show(slides[section]?.title ?? '')) : [];
   // A clip of their own words belongs only to a sound that has those words.
   const picture = appearing && !!appearing.say === lead > 0 ? avatar?.pictures?.[appearing.ref] : undefined;
   const momentStop = !clip || !picture ? 0 : lead || (appearing?.seconds
@@ -922,14 +929,11 @@ export function SmartPlay({
         {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}
           clip={coming && avatar.enabled ? avatar.faces[coming.index] : undefined} />}
         {stageFrame && drawing.layer}
-        {ended && !playing && motionLevel !== 'off' && !drawing.editing && slides.length > 1 && (
-          <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')}
-            topics={slides.map(part => show(part.title))}
-            marks={endCardMarks(drawing.frames,
-              frame => shots.find(item => frame === 'shot:' + (item.id ?? 'at-' + item.startMs))?.url,
-              section => show(slides[section]?.title ?? ''))} />
-        )}
-        {!drawing.editing && captionsOpen && cueIndex >= 0 && !(saying && (momentUse === 'full' || (momentUse === 'half' && beside))) && (playing || elapsed > 0) && (
+        {closing && (endMarks.length
+          ? <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')} marks={endMarks} />
+          : <ClosingPoster title={show(presentation.title)} brand={t('replay.play.endBrand')}
+              presentation={presentation} credits={credits} />)}
+        {!closing && !drawing.editing && captionsOpen && cueIndex >= 0 && !(saying && (momentUse === 'full' || (momentUse === 'half' && beside))) && (playing || elapsed > 0) && (
           <div className={s.smartCue}>
             {cueName && (!brief || recap) && !cueShown.toLowerCase().includes(cueName.toLowerCase()) && <span className={s.cueWho}>{show(cueName)}</span>}
             {plan && lineMarks.map(mark => (

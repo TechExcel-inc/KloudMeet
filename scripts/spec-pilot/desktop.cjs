@@ -23,7 +23,7 @@ function supervise(root, start = fork, activity) {
     child.on('message', msg => {
       if (stopped || current !== child) return;
       if (msg === 'listening') failures = 0;
-      if (msg?.type === 'writing') activity?.update(msg.host, msg.phase);
+      if (msg?.type === 'writing') activity?.update(msg);
     });
     function restart() {
       if (child !== current) return;

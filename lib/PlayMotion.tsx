@@ -62,19 +62,13 @@ export function ChapterCard({ number, topic, speaker, speakerTitle }: { number: 
   );
 }
 
-/**
- * When the play ends: every annotation point pops in as a thumbnail, zoomed to its marks (boards 11/13),
- * then the KloudMeet mark. A play without annotations lists the topics it covered instead.
- */
-export function EndCard({ title, topics, brand, marks = [] }: {
-  title: string; topics: readonly string[]; brand: string; marks?: readonly EndCardMark[];
+// Annotated playback keeps its visual index of marked details.
+export function EndCard({ title, brand, marks }: {
+  title: string; brand: string; marks: readonly EndCardMark[];
 }) {
-  const shown = topics.slice(0, 6);
-  const count = marks.length || shown.length;
   return (
     <div className={s.endCard}>
       <strong className={s.endTitle}>{title}</strong>
-      {marks.length ? (
         <ol className={s.endMarks} data-count={marks.length}>
           {marks.map((mark, i) => <li key={mark.n} style={{ '--i': i, '--mark': mark.color } as CSSProperties}>
             <span className={s.endThumb}>
@@ -88,14 +82,7 @@ export function EndCard({ title, topics, brand, marks = [] }: {
             <span className={s.endMarkLabel}>{mark.label}</span>
           </li>)}
         </ol>
-      ) : (
-        <ol className={s.endTopics} data-count={shown.length}>
-          {shown.map((topic, i) => <li key={i} style={{ '--i': i } as CSSProperties}>
-            <b>{String(i + 1).padStart(2, '0')}</b><span>{topic}</span>
-          </li>)}
-        </ol>
-      )}
-      <small className={s.endBrand} style={{ '--i': count } as CSSProperties}>{brand}</small>
+      <small className={s.endBrand} style={{ '--i': marks.length } as CSSProperties}>{brand}</small>
     </div>
   );
 }

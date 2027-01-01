@@ -203,6 +203,24 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(rows.size).toBe(1);
   });
 
+  it('saves separate, playable closing turns for the two assigned speakers', async () => {
+    rows.delete(repairId);
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        areas: ['avatarIntro', 'avatarClosing'], avatars: [{key:'member:1',name:'Sam',ref:'a'}, {key:'member:2',name:'Lee',ref:'b'}],
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
+        pilotDraft: { avatarIntro: '今天讨论关机安排。', avatarClosing: '关机安排已确认。', avatarNext:'具体时间还需讨论。',
+          sections: [{ title: '关机', text: '需要关机。', sourceLineIds: [1] }] },
+      }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(rows.get(originalId)?.status).toBe('READY'));
+    const saved = rows.get(originalId)!;
+    const slides = writingState(saved)!.presentation!.slides;
+    expect(slides.slice(-2).map(s => s.speaker)).toEqual(['Sam','Lee']);
+    expect(avatarMoments(saved.content, slides).map(m => m.index)).toEqual([0,2,3]);
+  });
+
   it.each([1, 41])('improves the same write with %i sections, a restore point and two playable avatar moments', async count => {
     rows.delete(repairId);
     const before = rows.get(originalId)!.content;

@@ -64,7 +64,7 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
     if (!host || pending.current) return;
     // Open the tab now, while the click still counts as the user's: the replay page stays where it is
     // and the review continues in Kloud Pilot.
-    const tab = window.open('', '_blank');
+    const tab = host.desktopPort ? null : window.open('', '_blank');
     if (tab) tab.opener = null;
     const controller = new AbortController();
     pending.current = controller;
@@ -83,8 +83,10 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
       if (!response.ok || !result.ok) throw Error(result.error || t('replay.write.reviewFailed'));
       const destination = await prepareSpecLaunch(host, result.code, controller.signal);
       if (controller.signal.aborted) { tab?.close(); return; }
-      if (tab && !tab.closed) tab.location.href = destination;
-      else window.location.assign(destination);
+      if (destination) {
+        if (tab && !tab.closed) tab.location.href = destination;
+        else window.location.assign(destination);
+      }
       onStarted();
     } catch (e) {
       tab?.close();
@@ -116,7 +118,7 @@ export function SpecReview({ endpoint, item, revise, onStarted, onCancel }: {
       <span className={s.spin} aria-hidden="true" />
       <span>
         <b>{t('replay.write.pilotOpening')}</b>
-        <small>{t('replay.write.pilotOpeningHint')}</small>
+        {!host?.desktopPort && <small>{t('replay.write.pilotOpeningHint')}</small>}
       </span>
     </div> : !hosts ? <p className={s.hostLine} role="status">{t('replay.write.pilotFinding')}</p>
       : hosts.length > 1 || changing ? <label className={s.hostPick}>{t('replay.write.continueWith')}
