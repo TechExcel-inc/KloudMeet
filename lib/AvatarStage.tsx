@@ -19,7 +19,7 @@ export const LEAVE_SECONDS = 0.6;
  * and goes back there when the talking clip ends, so nobody is left frozen on the page. Both the photo and the clip show the whole
  * picture; `frames` says which part each place shows.
  */
-export function AvatarStage({ avatar, use, beside, line, name, audio, face, still, waiting, leaving, say }: {
+export function AvatarStage({ avatar, use, beside, line, name, audio, face, still, waiting, leaving, holdLast, say }: {
   avatar: PlayAvatar;
   use: PortraitUse;
   beside?: boolean;
@@ -32,11 +32,12 @@ export function AvatarStage({ avatar, use, beside, line, name, audio, face, stil
   /** Loaded and in step with the voice, but not shown yet */
   waiting?: boolean;
   leaving?: boolean;
+  holdLast?: boolean;
   /** The person's own words, lit as they are said */
   say?: { text: string; words: readonly number[] };
 }) {
   const { t } = useI18n();
-  const { clips, clip } = useTalkingVideo(useTalkingClip(face), undefined, audio);
+  const { clips, clip } = useTalkingVideo(useTalkingClip(face), undefined, audio, holdLast);
   const frame = avatar.frames[use];
   // The page stays until the picture is there, so a slow one never leaves half a frame empty.
   const [loaded, setLoaded] = useState('');

@@ -1424,7 +1424,7 @@
   "replay.write.improvement.avatarIntro": "Introduce the meeting with an avatar",
   "replay.write.improvement.avatarIntro.prompt": "A presenter on the right half of the screen briefly explains what the meeting covers.",
   "replay.write.improvement.avatarClosing": "End with an avatar recap",
-  "replay.write.improvement.avatarClosing.prompt": "A lead speaker’s avatar highlights the main takeaway and any next steps.",
+  "replay.write.improvement.avatarClosing.prompt": "Have up to two lead speakers close the meeting. Summarize the main takeaway, then share a confirmed next step or open question.",
   "replay.write.choosePresenter": "Select a speaker’s video avatar below or turn off the avatar options.",
   "replay.write.improvement.other": "Other improvements",
   "replay.write.termCount": "Suggested corrections · {n}",

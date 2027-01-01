@@ -75,6 +75,30 @@ export function SharedWritingView({ recordingKey, writingId: initialId, view, sh
     window.history.replaceState(window.history.state, '', play ? `${path}${path.includes('?') ? '&' : '?'}play=1` : path);
   }, [code, view]);
   const [scriptVisible, setScriptVisible] = useState(true);
+  const unavailable = latest === null;
+  // Report only observed player events to the immediate Pilot X parent. The
+  // embedded view still goes through SiMeet's normal recording access checks.
+  useEffect(() => {
+    const parentOrigin = window.location.ancestorOrigins?.[0];
+    if (view !== 'playback' || !parentOrigin || !/^http:\/\/127\.0\.0\.1:529[56]$/.test(parentOrigin)) return;
+    setScriptVisible(false);
+    const notify = (state: string) => window.parent.postMessage({ type: 'simeet:player', state }, parentOrigin);
+    if (!writing?.presentation) {
+      if (unavailable) notify('unavailable');
+      return;
+    }
+    notify('loaded');
+    const observe = (event: Event) => {
+      if (event.target instanceof HTMLAudioElement && event.target.getAttribute('aria-hidden') !== 'true' &&
+          event.target.getAttribute('src')) notify(event.type);
+    };
+    document.addEventListener('playing', observe, true);
+    document.addEventListener('error', observe, true);
+    return () => {
+      document.removeEventListener('playing', observe, true);
+      document.removeEventListener('error', observe, true);
+    };
+  }, [view, writing?.presentation, unavailable]);
   const [panelWidth, setPanelWidth] = useState<number>();
   const [annotationHost, setAnnotationHost] = useState<HTMLDivElement | null>(null);
   const [scriptHost, setScriptHost] = useState<HTMLDivElement | null>(null);

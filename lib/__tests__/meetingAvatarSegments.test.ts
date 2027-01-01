@@ -51,3 +51,47 @@ it('replaces, disables and localizes each segment independently without inventin
   expect(disabled.slides).toHaveLength(1);
   expect(disabled.avatarPlan).toEqual([]);
 });
+
+it('preserves an opening and two distinct lead speaker turns on a short recap', async () => {
+  const { closingCredits } = await import('../ClosingPoster');
+  const { slides, avatarPlan } = addAvatarSegments(meeting, { intro: true, closing: true, duet: true }, host,
+    { closing: 'Testing is complete.', next: 'We will review the launch date.' }, guest);
+  expect(slides.slice(-2).map(slide => slide.speaker)).toEqual(['Alex', 'Jo']);
+  expect(avatarPlan.map(moment => moment.index)).toEqual([0, 2, 3]);
+  expect(readMoments(avatarPlan, slides, [guest, host])).toEqual(avatarPlan);
+  const moments = avatarPlan.map(moment => ({ ...moment, ref: moment.key }));
+  const picture = { url: 'portrait' } as import('../avatarMoments').PlayAvatar;
+  expect(closingCredits(slides, moments, { host: picture, guest: {...picture, url: 'guest'} })).toEqual([
+    { url: 'portrait', names: ['Alex'] }, { url: 'guest', names: ['Jo'] },
+  ]);
+  expect(closingCredits(slides, moments.map(m => ({...m, ref:'shared'})), { shared: picture }))
+    .toEqual([{ url: 'portrait', names: ['Alex', 'Jo'] }]);
+  expect(closingCredits(slides, moments, {})).toEqual([]);
+});
+
+it('never repeats a closing line or adds an unassigned speaker', () => {
+  for (const [partner, next] of [[guest, 'Testing is complete!'], [undefined, 'Next step.'], [guest, '']] as const) {
+    const { slides } = addAvatarSegments(meeting, { intro: false, closing: true }, host,
+      { closing: 'Testing is complete.', next }, partner);
+    expect(slides.filter(s => s.avatarSegment)).toHaveLength(1);
+  }
+});
+
+it('spaces topic clips independently of both closing presenters, with slides kept visible', async () => {
+  const { topicPresenters } = await import('../meetingAvatarSegments');
+  const topics = Array.from({ length: 8 }, (_, i) => ({
+    ...meeting.slides[0], seconds: 16, attribution: i === 4 ? guest : host,
+    presenterUse: ({ 1: 'full', 4: 'half', 6: 'full' } as const)[i as 1|4|6],
+    workflow: i === 1 ? ['Review','Approve'] : undefined,
+  }));
+  const { slides, avatarPlan } = addAvatarSegments({ ...meeting, slides: topics },
+    { intro: true, closing: true }, host, { closing: 'Ready.', next: 'Review the plan.' }, guest);
+  const body = topicPresenters(slides, [host, guest]);
+  expect(body.map(m => [m.index,m.use,m.key])).toEqual([[2,'window','host'],[5,'half','guest'],[7,'full','host']]);
+  expect(body.every(m => m.resolution === '720p')).toBe(true);
+  const all = [...body, ...avatarPlan].sort((a, b) => a.index - b.index);
+  expect(readMoments(all, slides, [host, guest])).toEqual(all);
+  expect(topicPresenters(topics.map(slide => ({ ...slide, preferRecording: true })), [host])).toEqual([]);
+  expect(topicPresenters(topics, [])).toEqual([]);
+  expect(topicPresenters(topics.map(slide => ({ ...slide, attribution: null })), [host])).toEqual([]);
+});

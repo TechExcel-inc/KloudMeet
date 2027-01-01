@@ -127,8 +127,10 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
   return result;
 }
 
+export type ReplayHandoff = (receipt?: string, path?: string) => void;
+
 export async function composeWithPilot(endpoint: string, settings: object, route: Assistant,
-  signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string, onWriting?: () => void) {
+  signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string, onWriting?: () => void, onReplay?: (send: ReplayHandoff) => void) {
   const { pilotAccount, transcript, brief, sourceRevision } = await authFetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
@@ -136,11 +138,22 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   signal.throwIfAborted();
   onWriting?.();
-  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief })
+  const recording = /^\/api\/recordings\/([\w-]{1,128})\/writing$/.exec(endpoint)?.[1];
+  const result = await send('compose', { route, transcript, ...(onReplay ? { followReplay: true, recording } : {}), brief: localProduct ? { ...brief, product: localProduct } : brief })
     .catch(error => {
       if (error?.name === 'TimeoutError') throw new WritingRequestError('writerTimeout');
       throw error;
     });
+  if (result?.stopped === true) throw new DOMException('Stopped in Pilot X', 'AbortError');
+  // Older companions return only the draft. The run id belongs to the bridge, never to model output.
+  const tracked = onReplay && /^[a-f0-9]{48}$/.test(result?.replayRun) && result?.draft;
+  if (tracked) onReplay((receipt, path) => {
+    void send('watchReplay', { id: result.replayRun, receipt, path }).catch(() => {
+      // A dropped acknowledgement must not turn a successful save into a second submission.
+      if (!signal.aborted) void send('watchReplay', { id: result.replayRun, receipt, path }).catch(() => {});
+    });
+  });
+  const draft = tracked ? result.draft : result;
   signal.throwIfAborted();
   if (!Array.isArray(draft?.sections) || !draft.sections.length) throw new WritingRequestError('draftInvalid');
   return sourceRevision ? { ...draft, sourceRevision } : draft;

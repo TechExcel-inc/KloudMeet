@@ -104,15 +104,37 @@ it('recognizes short instructions and distinct Chinese passages in a Japanese to
   expect(narrationLanguages(write)).toEqual(['ja', 'zh', 'en']);
 });
 
-it('uses the selected language summary in the header without renaming the meeting or using a spec title', () => {
+it('switches the playback header back to the original summary after a translation', () => {
   const original = entry('original','brief','zh');
+  original.presentation!.title = '每日站会';
   const english = {...entry('english','brief','en'), editionOf:original.id};
   english.presentation!.title = 'Daily standup';
   const spec = entry('plan','testing','en');
   const items = [original, english, spec];
   expect(playbackMeetingTitle(english,items)).toBe('Daily standup');
-  expect(playbackMeetingTitle(original,items)).toBeUndefined();
+  expect(playbackMeetingTitle(original,items)).toBe('每日站会');
   expect(playbackMeetingTitle(spec,items)).toBe('Daily standup');
   expect(playbackMeetingTitle(spec,[spec])).toBeUndefined();
   expect(playbackMeetingTitle(undefined,items)).toBeUndefined();
+});
+
+it('uses the selected draft title even when no version is marked as a translation', () => {
+  const english = entry('original', 'detail', 'en-US');
+  const chinese = entry('other', 'brief', 'zh-CN');
+  const japanese = entry('additional', 'detail', 'ja');
+  english.presentation!.title = 'Sharing supplier responses';
+  chinese.presentation!.title = '共享供应商回复';
+  japanese.presentation!.title = '仕入先の回答を共有する';
+  const items = [chinese, japanese, english];
+  expect([english, chinese, japanese, english].map(item => playbackMeetingTitle(item, items)))
+    .toEqual(['Sharing supplier responses', '共享供应商回复', '仕入先の回答を共有する', 'Sharing supplier responses']);
+  expect(playbackMeetingTitle(entry('spec', 'coding', 'en'), items)).toBe('Sharing supplier responses');
+  expect(playbackMeetingTitle(entry('other-spec', 'testing', 'de'), items)).toBeUndefined();
+});
+
+it('falls back to the recording header for missing or blank presentations', () => {
+  const summary = entry('empty', 'brief');
+  summary.presentation!.title = '  ';
+  expect(playbackMeetingTitle(summary, [summary])).toBeUndefined();
+  expect(playbackMeetingTitle({ ...summary, presentation: null }, [summary])).toBeUndefined();
 });

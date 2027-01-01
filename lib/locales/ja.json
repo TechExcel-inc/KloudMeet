@@ -2206,7 +2206,7 @@
   "replay.write.improvement.avatarIntro": "アバターが会議を紹介",
   "replay.write.improvement.avatarIntro.prompt": "画面右半分に登場するアバターが会議の内容を簡潔に紹介します。",
   "replay.write.improvement.avatarClosing": "アバターが最後に会議を総括",
-  "replay.write.improvement.avatarClosing.prompt": "主な発言者のアバターが要点と今後の予定を振り返ります。",
+  "replay.write.improvement.avatarClosing.prompt": "主な発言者が最大2人で会議を締めくくります。要点と、確認済みの次のステップや未解決の課題を伝えてください。",
   "replay.write.choosePresenter": "下で発言者の動画用アバターを選択するか、アバターのオプションをオフにしてください。",
   "replay.write.improvement.other": "その他の改善",
   "replay.write.improvementHint": "例：未解決の質問と担当者を明記してください。",
