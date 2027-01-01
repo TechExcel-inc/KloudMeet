@@ -65,7 +65,10 @@ function install() {
   const test = node('p');
   const request = node('article', '', 'message user');
   const context = node('div', '', 'sm-activity sm-document');
-  const reply = node('article', '', 'message assistant');
+  const reasoning = node('details', '', 'sm-checks sm-reasoning');
+  const reasoningTitle = node('summary', '', 'sm-activity sm-document');
+  const reasoningText = node('div');
+  reasoning.append(reasoningTitle, reasoningText);
   const findings = node('article', '', 'message assistant');
   const checks = node('details', '', 'sm-checks');
   const checkTitle = node('summary', '', 'sm-activity sm-check');
@@ -92,7 +95,7 @@ function install() {
   actions.append(stopInfo, keep, stop, jumpResult, back);
   const playback = node('div', '', 'sm-play-actions');
   playback.append(preview, card);
-  panel.append(request, context, reply, checks, findings, result, delivery, narration, media, answer, playback, reviewed);
+  panel.append(request, context, reasoning, checks, findings, result, delivery, narration, media, answer, playback, reviewed);
   const contextHint = node('small', '', 'sm-context');
   el('chat-form').prepend(contextHint);
   // Share the same compact toolbar in regular Agent view and meeting chat.
@@ -345,11 +348,9 @@ function install() {
     const sceneCount = topics.length + Number(!!info.intro) + Number(!!info.recap);
     context.textContent = t('Prepared ' + info.lines + (info.lines === 1 ? ' transcript line' : ' transcript lines'), '已整理 ' + info.lines + ' 行转录') +
       (info.features ? t(' and ' + info.features + ' product features','和 ' + info.features + ' 项产品功能') : '');
-    reply.textContent = run.step < 1 ? '' : run.improve
-      ? t('I’m revising the draft against the transcript. I’ll flag any topics without a matching reference so you can review them.',
-        '我会对照转录改进文稿，标出没有匹配引用的主题，方便你核对。')
-      : t('I’ll group related points by topic and check which parts of the transcript each topic cites.',
-        '我会把相关内容按主题整理，并核对各主题引用的转录行。');
+    reasoning.hidden = !run.summaries?.length;
+    reasoningTitle.textContent = t('Codex reasoning summary', 'Codex 推理摘要');
+    reasoningText.textContent = (run.summaries || []).join('\n\n');
     checks.hidden = !draft;
     checkTitle.textContent = t('Checked transcript references','已核对转录引用');
     const evidence = draft ? JSON.stringify(topics.map(s => [s.title,s.references])) : '';
@@ -417,7 +418,7 @@ function install() {
       subject.textContent = '';
       confirmed = stopPending = productOpened = false;
       stopInfo.hidden = true;
-      checks.open = false;
+      checks.open = reasoning.open = false;
       lastEvidence = undefined;
       chat.dataset.smRequest = 'writing-' + run.id;
       chat.dataset.smTitle = badge.textContent;

@@ -14,6 +14,7 @@ if (meta.name !== 'pilot-x-desktop' || !['pilot-desktop/main.cjs', entry].includ
     || !['pilot-desktop/main.cjs', 'codex-companion/backends/codex-app-server.mjs', 'ead-test/node_modules/playwright']
       .every(file => existsSync(join(root, file)))) throw Error('Expected a staged Pilot X desktop bundle');
 installSpecDesktop(root);
+copyFileSync(join(source, 'tool-activity.mjs'), join(root, 'codex-companion/tool-activity.mjs'));
 const dir = join(root, 'scripts/spec-pilot');
 mkdirSync(dir, { recursive: true });
 for (const name of ['desktop-entry.cjs', 'desktop.cjs', 'writing.mjs', 'activity.cjs', 'wizard-preload.cjs', 'wizard.css', 'server.mjs', 'astra.mjs', 'assistants.mjs',

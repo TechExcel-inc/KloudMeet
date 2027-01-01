@@ -48,12 +48,11 @@ body[data-view=agent] #chat-panel .message.user {
 }
 .sm-wizard :is(article, .sm-activity, .sm-answer, .sm-result):empty { display:none }
 .sm-wizard :is(.message,.sm-result,.sm-checks,.sm-activity) { margin:0 0 17px }
-.sm-wizard .sm-activity,
-body[data-view=agent] #chat-messages .conversation-detail > summary {
+.sm-wizard .sm-activity {
   display:flex; align-items:baseline; gap:9px; font-size:13.5px; line-height:1.55;
   color:var(--sm-secondary); font-weight:400; list-style:none;
 }
-.sm-activity::before,body[data-view=agent] #chat-messages .conversation-detail > summary::before {
+.sm-activity::before {
   content:''; flex:none; width:13px; height:12px; align-self:flex-start; margin-top:4px;
   border:1.3px solid currentColor; border-radius:3px; box-sizing:border-box;
 }
@@ -62,18 +61,9 @@ body[data-view=agent] #chat-messages .conversation-detail > summary {
 .sm-check::before { content:'✓'; line-height:10px; text-align:center; font-size:10px; border-radius:50% }
 .sm-send::before { content:'↗'; font-size:16px; border:none; line-height:10px; text-align:center }
 .sm-video::before { content:'▶'; text-align:center; font-size:7px; line-height:10px }
-body[data-view=agent] #chat-messages .conversation-detail > summary::before {
-  content:'›_'; font:10px/9px monospace; letter-spacing:-1px; text-align:center;
-}
 .sm-wizard .sm-checks summary { margin:0; cursor:pointer }
-body[data-view=agent] #chat-messages .conversation-detail {
-  background:transparent; border:0; padding:0; margin-bottom:15px;
-}
-body[data-view=agent] #chat-messages .conversation-detail > summary::after,
 .sm-checks summary::after { content:'›'; color:var(--sm-secondary); font-size:15px; line-height:1 }
-body[data-view=agent] #chat-messages .conversation-detail[open] > summary::after,
 .sm-checks[open] summary::after { transform:rotate(90deg) }
-body[data-view=agent] #chat-messages .conversation-detail > summary:hover,
 .sm-wizard .sm-checks summary:hover { color:#eee }
 .sm-checks > div { padding:0 12px; border-left:1px solid #454549; margin:10px 0 0 6px }
 .sm-checks button { display:block; text-align:left; white-space:normal; padding:5px 0; font-size:13px }
@@ -231,3 +221,62 @@ body[data-simeet-wizard] #verification .sm-tabs button.sm-check-product { paddin
 .sm-context,.sm-copy { display:none }
 body[data-simeet-wizard] .sm-context { display:block; color:#a6a6aa; margin:3px 6px 6px; font-size:11px }
 body[data-simeet-wizard] .sm-copy { display:block; margin-top:9px }
+
+/* A single reading column across current turns and restored history. */
+body[data-view=agent] #chat-history { max-width:736px; text-align:left }
+body[data-view=agent] :is(#chat-messages,#chat-older-turns) {
+  & .conversation-detail { background:none; border:none; padding:0; margin:0 0 15px; max-width:100% }
+  & .conversation-detail > summary {
+    display:flex; align-items:baseline; gap:8px; font-size:13px; font-weight:400; color:#acaeb6;
+    list-style:none; line-height:1.5; overflow-wrap:anywhere;
+  }
+  & .conversation-detail > summary::before {
+    content:'›_'; flex:none; width:14px; height:13px; align-self:flex-start; margin-top:3px;
+    box-sizing:border-box; text-align:center; border:1px solid currentColor; border-radius:3px;
+    font:11px/10px monospace; letter-spacing:-1px;
+  }
+  & .conversation-detail > summary::after { content:'›'; font-size:15px; line-height:1; color:var(--sm-secondary) }
+  & .conversation-detail[open] > summary::after { transform:rotate(90deg) }
+  & .conversation-detail > summary:hover { color:#eee }
+  & .conversation-detail[data-feed-kind=browser] > summary::before { content:'―'; font-size:9px; line-height:16px }
+  & .conversation-detail[data-feed-kind=tool] > summary::before { content:'⋯'; font-size:12px }
+  & .conversation-detail[data-feed-kind=reasoning] > summary::before { content:''; border-radius:50%; border-style:dotted }
+  & .conversation-detail[data-feed-kind=changes] > summary::before { content:'✎'; font:16px/13px sans-serif; border:0 }
+  & .conversation-detail[data-feed-kind=turn-review] > summary::before { content:'≡'; font-size:12px }
+  & .conversation-detail.conversation-evidence > summary::before { content:'◩'; font-size:10px }
+  & .conversation-detail.activity-live > summary { color:#d5c9ff }
+  & .conversation-detail.feed-failed > summary, & .feed-failed.conversation-note { color:#ffac9d }
+  & .conversation-detail .conversation-detail { margin:9px 0 9px 8px; padding-left:10px; border-left:1px solid #404045 }
+  & .conversation-detail pre { font-size:12px; max-width:100%; overflow:auto }
+  & .conversation-detail .feed-file > summary { color:#ededee; font-size:13px }
+  & .feed-file > summary::before { display:none }
+  & .feed-added { margin-left:auto; color:#81d9a3 }
+  & .feed-removed { color:#ff948e }
+  & [data-feed-kind=turn-review] { border:1px solid #343438; padding:10px 12px; background:#202023; border-radius:13px }
+  & [data-feed-kind=turn-review] > summary { color:#e5e5e8 }
+  & .review-link { border:0; padding:6px; background:none; color:#c9b9ff; font-size:13px; white-space:normal; max-width:100% }
+  & .review-link:hover { background:#343438 }
+  & .conversation-note { margin:0 0 15px; font-size:13px; color:#acaeb6; overflow-wrap:anywhere }
+  & .conversation-evidence .conversation-image, & .message.user .conversation-image {
+    display:inline-block; vertical-align:top; margin:4px 6px 5px 0; border-radius:9px;
+    width:min(22%,94px); aspect-ratio:4/5; background:#222225; border:1px solid #444449;
+  }
+  & :is(.conversation-evidence,.message.user) .conversation-image img { width:100%; height:100%; object-fit:contain }
+  & :is(.conversation-evidence,.message.user) .conversation-image:has(img) .caption { display:none }
+  & .conversation-image:is(:hover,[aria-expanded=true]) { border-color:#b49bff; box-shadow:0 0 0 1px #b49bff }
+  & .feed-zoom { display:block; border:1px solid #414145; background:#212124; color:#c7c7cd;
+    width:100%; margin:9px 0; padding:6px; font-size:12px; text-align:left; white-space:normal; overflow-wrap:anywhere; cursor:zoom-out }
+  & .feed-zoom img { display:block; width:100%; margin-bottom:6px }
+  & .feed-copy { display:block; color:#ababaf; margin:5px 0 0; background:none; border:none; font-size:12px; padding:5px }
+  & .feed-copy:empty::before { content:''; display:block; width:10px; height:11px; margin:2px;
+    border-radius:3px; border:1px solid; box-shadow:3px -3px var(--sm-paper),4px -4px currentColor }
+  & .feed-copy:hover { color:#fff; background:#303034 }
+  & .pilot-progress-entry strong { color:#bdbdc5; font-size:13px; font-weight:500 }
+  & .pilot-progress-entry time { color:#a9a9b2 }
+  & .pilot-review { border-color:#38383d; background:#212124 }
+  & .pilot-review summary { color:#dadbe0; font-weight:500 }
+}
+#chat-panel .feed-info, .sm-reasoning > div {
+  color:#c2c2ca; font-size:13px; line-height:1.6; padding:5px 0; overflow-wrap:anywhere; white-space:pre-wrap;
+}
+#chat-panel .conversation-evidence details { color:var(--sm-secondary); font-size:12px }

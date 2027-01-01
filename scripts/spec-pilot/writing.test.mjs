@@ -214,3 +214,23 @@ it('stops only the selected replay poll and ignores a late completion', async ()
     expect(request).toHaveBeenCalledTimes(1);
   } finally { vi.useRealTimers(); }
 });
+
+it('keeps published summaries scoped to the active writing job and rejects late updates', async () => {
+  const {web, ready, send, activity} = fixture();
+  await ready();
+  send('preparing');
+  send('writing');
+  const summary = {phase:'summary', id:'a', host:'codex', summary:'Checked ownership', content:'not a summary'};
+  activity.update({...summary,id:'unrelated'});
+  activity.update({...summary,host:'claude'});
+  activity.update(summary);
+  activity.update(summary);
+  send('returning');
+  activity.update({...summary,summary:'Late update'});
+  const run = web.send.mock.calls.at(-1)[1];
+  expect(run.phase).toBe('returning');
+  expect(run.summaries).toEqual(['Checked ownership']);
+  expect(run).not.toHaveProperty('content');
+  send('preparing','b');
+  expect(web.send.mock.calls.at(-1)[1].summaries).toBeUndefined();
+});

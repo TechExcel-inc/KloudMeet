@@ -296,8 +296,8 @@ const server = createServer(async (req, res) => {
         if (origin === production && typeof b.recording === 'string' && /^[\w-]{1,128}$/.test(b.recording)) job.recording = b.recording;
       }
       const track = job && b.followReplay === true;
-      const report = (phase, playback, progress, preview) => {
-        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback, progress, preview }, () => {});
+      const report = (phase, playback, progress, preview, summary) => {
+        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback, progress, preview, summary }, () => {});
       };
       try {
         if (job) report('preparing', undefined, undefined, writingPreview(b.brief, b.transcript));
@@ -329,7 +329,9 @@ const server = createServer(async (req, res) => {
           'Transcript data: ' + JSON.stringify(b.transcript),
         ].join('\n');
         abort.signal.throwIfAborted();
-        const result = await assist(route, 0, task, [], abort.signal, () => job && report('writing', undefined, undefined, writingPreview(b.brief, b.transcript, functions)));
+        const result = await assist(route, 0, task, [], abort.signal,
+          () => job && report('writing', undefined, undefined, writingPreview(b.brief, b.transcript, functions)),
+          job?.host === 'codex' ? text => report('summary', undefined, undefined, undefined, text) : undefined);
         abort.signal.throwIfAborted();
         if (job) {
           const valid = Array.isArray(result?.sections) && result.sections.some(s =>

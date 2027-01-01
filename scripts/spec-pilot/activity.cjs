@@ -45,7 +45,7 @@ function writingActivity({ app, session, ipcMain, shell }, ports) {
     if (run?.host === host) publish();
   });
 
-  function update({ host, phase, id, kind, improve, intro, recap, playback, preview, progress, recording }) {
+  function update({ host, phase, id, kind, improve, intro, recap, playback, preview, progress, recording, summary }) {
     if (!['codex', 'claude'].includes(host) || !id) return;
     if (phase === 'preparing') {
       if (run?.id === id || !['summary','coding','testing','combined','recap','write'].includes(kind)) return;
@@ -56,6 +56,14 @@ function writingActivity({ app, session, ipcMain, shell }, ports) {
       if (process.platform === 'darwin') app.focus({ steal: true });
     } else {
       if (run?.id !== id || run.host !== host || terminal.includes(run.phase)) return;
+      if (phase === 'summary') {
+        if (host !== 'codex' || run.step > 1 || typeof summary !== 'string' || !summary.trim()) return;
+        const summaries = run.summaries ||= [];
+        const text = summary.slice(0, 8000);
+        if (summaries.at(-1) === text || summaries.length >= 16) return;
+        summaries.push(text);
+        return publish();
+      }
       if (phase === 'ready' || (phase === 'rendering' && playback)) {
         if (run.step < 3 || typeof playback !== 'string' ||
             !/^(?:https:\/\/meet\.kloud\.cn|http:\/\/(?:localhost|127\.0\.0\.1):3201)\/recordings\/[\w-]{1,128}\?write=(?:legacy-(?:3|5|10|20)|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.test(playback)) return;
