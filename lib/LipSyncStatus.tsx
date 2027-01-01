@@ -5,7 +5,7 @@ import { authFetch } from '@/lib/kloudSession';
 import { useI18n } from '@/lib/i18n';
 import { judgeFaces } from '@/lib/portraitFace';
 import { lipSyncAvailable, writingPortraitFaces } from '@/lib/portraitFace.client';
-import { avatarPollDelay, estimatedLipSyncPercent, type LipSyncStatus } from '@/lib/lipSync';
+import { avatarPollDelay, estimatedLipSyncPercent, presenterStatus, type LipSyncStatus } from '@/lib/lipSync';
 import rs from '@/styles/Replay.module.css';
 
 // Saving the write queues generation on its server. Clients only refresh playback and status.
@@ -14,11 +14,16 @@ export function notifyAvatarEdit(recording: string, selected: string) {
   window.dispatchEvent(new CustomEvent('narration-edit', { detail: { recording, selected } }));
 }
 
-export function useLipSync(recordingKey: string, writingId: string | undefined, portraitRef?: string, prechecked = false) {
-  const [status, setStatus] = useState<LipSyncStatus | null>();
+export function useLipSync(recordingKey: string, target?: {
+  writingId: string; portraitRef: string; prechecked: boolean; voice?: string; editRevision?: number;
+}) {
+  const { writingId, portraitRef, prechecked, voice, editRevision } = target ?? {};
+  const [result, setResult] = useState<{ key: string; status: LipSyncStatus }>();
   const timer = useRef(0);
   const again = useRef<() => void>(() => undefined);
   const base = writingId && `/api/recordings/${encodeURIComponent(recordingKey)}/writing/lipsync?write=${encodeURIComponent(writingId)}`;
+  // Never offer a previous edition's retry action while the new status is loading.
+  const key = JSON.stringify([base, portraitRef, voice, editRevision]);
   const [checked, setChecked] = useState<{ base: string; portraitRef?: string; url: string }>();
   const url = checked && checked.base === base && checked.portraitRef === portraitRef ? checked.url : base;
   useEffect(() => {
@@ -27,7 +32,7 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     let live = true;
     void (async () => {
       let face = '';
-      if (portraitRef && !prechecked && await lipSyncAvailable()) {
+      if (portraitRef && !prechecked && await lipSyncAvailable() && live) {
         const photo = await Promise.race([
           writingPortraitFaces(recordingKey, writingId, portraitRef),
           new Promise<null>(done => window.setTimeout(() => done(null), 20000)),
@@ -41,37 +46,43 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
   const checks = useRef(0);
   const completed = useRef<number | undefined>(undefined);
   const revision = useRef(0);
+  const submitting = useRef(new Set<string>());
+  const [pending, setPending] = useState<string>();
+  const accepted = useRef<string>();
   const load = useCallback(async () => {
     if (!url) return;
     window.clearTimeout(timer.current);
     const request = ++revision.current;
     const response = await authFetch(url, { cache: 'no-store' }).catch(() => null);
-    const next: LipSyncStatus | null = response?.ok && response.status !== 202
+    let next: LipSyncStatus | null = response?.ok && response.status !== 202
       ? await response.json().catch(() => null) : null;
     if (request !== revision.current) return;
     window.clearTimeout(timer.current);
-    if (next && !next.available) setStatus(null);
+    if (next && !next.available) setResult(undefined);
     if (next?.available) {
       if (next.done > 0 && completed.current !== next.done) {
         window.dispatchEvent(new CustomEvent('avatar-progress', { detail: recordingKey + '/' + writingId }));
       }
       completed.current = next.done;
       if (next.running) checks.current = 0;
-      // The save can finish a few seconds before the background job starts.
-      const queued = !next.running && !next.failed.length && !next.phase && next.done < next.total && checks.current < 3;
-      setStatus(queued ? { ...next, running: true } : next);
+      const observed = next;
+      next = presenterStatus(observed, checks.current, accepted.current === key);
+      if (accepted.current === key && (observed.running || !next.running)) accepted.current = undefined;
+      setResult({ key, status: next });
     }
     if (response && [401, 403, 404].includes(response.status)) {
-      setStatus(null);
+      setResult(undefined);
       return;
     }
     const delay = avatarPollDelay(next, checks.current++);
     if (delay) timer.current = window.setTimeout(() => again.current(), delay);
-  }, [url, recordingKey, writingId]);
+  }, [url, recordingKey, writingId, key]);
   again.current = () => void load();
   useEffect(() => {
+    setResult(undefined);
     checks.current = 0;
     completed.current = undefined;
+    if (!url) return;
     void load();
     const changed = (e: Event) => {
       if ((e as CustomEvent).detail === recordingKey) {
@@ -82,36 +93,35 @@ export function useLipSync(recordingKey: string, writingId: string | undefined, 
     };
     window.addEventListener('avatar-edit', changed);
     return () => {
-      revision.current++;
+      revision.current += 1;
       window.removeEventListener('avatar-edit', changed);
       window.clearTimeout(timer.current);
     };
-  }, [load, recordingKey]);
+  }, [load, recordingKey, url]);
   // Only the mounted panel reads status. A mutation may finish after switching writes.
-  const retry = useCallback(async () => {
-    if (!url) return;
-    await authFetch(url + '&retry=1', { method: 'POST' }).catch(() => null);
-    window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
-  }, [url, recordingKey]);
-  const force = useCallback(async () => {
-    if (!url) return;
-    await authFetch(url, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
-    }).catch(() => null);
-    window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
-  }, [url, recordingKey]);
-  return { status, retry, force };
-}
-
-// Continue refreshing playback in the background even when the presenter is ready.
-export function WritingLipSync({ recordingKey, writingId, portraitRef, checked, onChangePhoto }: {
-  recordingKey: string; writingId: string; portraitRef: string;
-  checked?: boolean; onChangePhoto: () => void;
-}) {
-  const sync = useLipSync(recordingKey, writingId, portraitRef, checked);
-  if (!sync.status) return null;
-  return <LipSyncLine status={sync.status} onRetry={() => void sync.retry()}
-    onChangePhoto={onChangePhoto} onForce={() => void sync.force()} />;
+  async function request(force: boolean) {
+    if (!url || submitting.current.has(key)) return;
+    submitting.current.add(key);
+    setPending(key);
+    try {
+      const response = await authFetch(force ? url : url + '&retry=1', force ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ force: true }),
+      } : { method: 'POST' }).catch(() => null);
+      if (response?.ok) {
+        accepted.current = key;
+        setResult(old => old?.key === key ? { key, status: { ...old.status, running: true, blocked: false } } : old);
+      }
+      window.dispatchEvent(new CustomEvent('avatar-edit', { detail: recordingKey }));
+    } finally {
+      submitting.current.delete(key);
+      setPending(previous => previous === key ? undefined : previous);
+    }
+  }
+  const status = result?.key === key ? result.status : undefined;
+  return {
+    status: status && pending === key ? { ...status, running: true, blocked: false } : status,
+    retry: () => void request(false), force: () => void request(true),
+  };
 }
 
 export function LipSyncProgress({ status }: { status?: Pick<LipSyncStatus, 'running' | 'phase' | 'startedAt' | 'batchPercent'> }) {

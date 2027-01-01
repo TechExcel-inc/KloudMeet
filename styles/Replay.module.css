@@ -2671,8 +2671,14 @@
   overflow-wrap: anywhere;
 }
 
+.writingReview summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .writingReview ul {
-  margin: 0;
+  margin: 8px 0 0;
   padding-inline-start: 20px;
 }
 
@@ -7088,7 +7094,7 @@
   font-size: 13px;
   line-height: 1.5;
 }
-.presenterNotice { padding: 8px 16px 0; }
+.presenterNotice { padding: 8px 12px; border-radius: 10px; background: var(--km-surface); }
 .presenterNotice[data-error='true'] { color: var(--km-danger-text); }
 .pilotWorking { flex: 1; color: var(--km-text); padding-inline-start: 6px; font-weight: 600; }
 .presenterNotice .writingProgressOrb, .pilotWorking .writingProgressOrb {
@@ -7357,6 +7363,3 @@
   .writeTabs { gap: 0; }
   .writeTabs button { padding-inline: 2px; font-size: 12px; letter-spacing: -0.01em; }
 }
-
-/* A write's folded notes keep their distance from the text under them. */
-.writingContent > .improveCard { margin-bottom: 12px; }
