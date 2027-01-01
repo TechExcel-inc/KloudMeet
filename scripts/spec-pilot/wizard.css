@@ -27,33 +27,33 @@ body[data-simeet-wizard] #actions-panel { display:none }
 .sm-pin[data-phase=drafted] strong { color:#81dcb2 }
 .sm-pin[data-phase=failed] strong { color:#ffada6 }
 /* Meeting turns and follow-ups share one reading column and the native composer. */
-body[data-simeet-wizard] #chat-panel {
+body[data-view=agent] #chat-panel {
   --sm-paper:#18181a;
   --sm-secondary:#a6a6aa;
   background:var(--sm-paper);
 }
-body[data-simeet-wizard] #chat-panel .conversation-heading {
+body[data-view=agent] #chat-panel .conversation-heading {
   border:0; padding:10px 16px; min-height:44px; background:var(--sm-paper);
 }
-body[data-simeet-wizard] #chat-title { font-size:14px; font-weight:550 }
-body[data-simeet-wizard] #chat-menu-trigger { border-color:transparent; background:transparent }
-body[data-simeet-wizard] #chat-panel .conversation-scroll {
+body[data-view=agent] #chat-title { font-size:14px; font-weight:550 }
+body[data-view=agent] #chat-menu-trigger { border-color:transparent; background:transparent }
+body[data-view=agent] #chat-panel .conversation-scroll {
   padding:12px clamp(16px,1.65vw,26px) 6px; scroll-padding-block:14px; line-height:1.62; font-size:14px;
 }
 body[data-simeet-wizard] #chat-panel .sm-wizard { display:block; max-width:736px; margin:auto; overflow-wrap:anywhere }
-body[data-simeet-wizard] #chat-messages { max-width:736px }
-body[data-simeet-wizard] #chat-panel :is(.message,.message-body) { line-height:1.62; font-size:14px; color:#f4f4f5 }
-body[data-simeet-wizard] #chat-panel .message.user {
+body[data-view=agent] #chat-messages { max-width:736px }
+body[data-view=agent] #chat-panel :is(.message,.message-body) { line-height:1.62; font-size:14px; color:#f4f4f5 }
+body[data-view=agent] #chat-panel .message.user {
   max-width:90%; margin-left:auto; background:#323235; border-radius:17px; padding:9px 14px; line-height:1.5;
 }
 .sm-wizard :is(article, .sm-activity, .sm-answer, .sm-result):empty { display:none }
 .sm-wizard :is(.message,.sm-result,.sm-checks,.sm-activity) { margin:0 0 17px }
 .sm-wizard .sm-activity,
-body[data-simeet-wizard] #chat-messages .conversation-detail > summary {
+body[data-view=agent] #chat-messages .conversation-detail > summary {
   display:flex; align-items:baseline; gap:9px; font-size:13.5px; line-height:1.55;
   color:var(--sm-secondary); font-weight:400; list-style:none;
 }
-.sm-activity::before,body[data-simeet-wizard] #chat-messages .conversation-detail > summary::before {
+.sm-activity::before,body[data-view=agent] #chat-messages .conversation-detail > summary::before {
   content:''; flex:none; width:13px; height:12px; align-self:flex-start; margin-top:4px;
   border:1.3px solid currentColor; border-radius:3px; box-sizing:border-box;
 }
@@ -62,18 +62,18 @@ body[data-simeet-wizard] #chat-messages .conversation-detail > summary {
 .sm-check::before { content:'✓'; line-height:10px; text-align:center; font-size:10px; border-radius:50% }
 .sm-send::before { content:'↗'; font-size:16px; border:none; line-height:10px; text-align:center }
 .sm-video::before { content:'▶'; text-align:center; font-size:7px; line-height:10px }
-body[data-simeet-wizard] #chat-messages .conversation-detail > summary::before {
+body[data-view=agent] #chat-messages .conversation-detail > summary::before {
   content:'›_'; font:10px/9px monospace; letter-spacing:-1px; text-align:center;
 }
 .sm-wizard .sm-checks summary { margin:0; cursor:pointer }
-body[data-simeet-wizard] #chat-messages .conversation-detail {
+body[data-view=agent] #chat-messages .conversation-detail {
   background:transparent; border:0; padding:0; margin-bottom:15px;
 }
-body[data-simeet-wizard] #chat-messages .conversation-detail > summary::after,
+body[data-view=agent] #chat-messages .conversation-detail > summary::after,
 .sm-checks summary::after { content:'›'; color:var(--sm-secondary); font-size:15px; line-height:1 }
-body[data-simeet-wizard] #chat-messages .conversation-detail[open] > summary::after,
+body[data-view=agent] #chat-messages .conversation-detail[open] > summary::after,
 .sm-checks[open] summary::after { transform:rotate(90deg) }
-body[data-simeet-wizard] #chat-messages .conversation-detail > summary:hover,
+body[data-view=agent] #chat-messages .conversation-detail > summary:hover,
 .sm-wizard .sm-checks summary:hover { color:#eee }
 .sm-checks > div { padding:0 12px; border-left:1px solid #454549; margin:10px 0 0 6px }
 .sm-checks button { display:block; text-align:left; white-space:normal; padding:5px 0; font-size:13px }
@@ -92,22 +92,57 @@ body[data-simeet-wizard] #chat-messages .conversation-detail > summary:hover,
 .sm-answer:focus { outline:none }
 .sm-wizard .sm-preview { border-radius:20px; background:#f2f2f2; color:#18181a; font-size:13px; font-weight:550; padding:7px 14px }
 .sm-wizard .sm-reviewed { color:#86dec3 }
-body[data-simeet-wizard] #chat-form { padding:0 14px 14px; max-width:764px }
-body[data-simeet-wizard] #chat-form .composer {
+/* Common Pilot composer. Keep editing space and a single row of actions
+   at the narrowest supported split. Long model names yield to Send. */
+body[data-view=agent] #chat-form { padding:0 14px 14px; max-width:764px }
+body[data-view=agent] #chat-panel #chat-form .composer {
   display:block; background:#353537; border:1px solid #444448; border-radius:21px; padding:10px 11px 8px;
 }
-body[data-simeet-wizard] #chat-form .composer:focus-within { border-color:#68686e }
-body[data-simeet-wizard] #chat-panel #chat-form .composer textarea {
-  resize:vertical; padding:1px 3px; min-height:43px; font-size:14px; line-height:1.45; width:100%;
+body[data-view=agent] #chat-panel #chat-form .composer:focus-within { border-color:#68686e }
+body[data-view=agent] #chat-panel #chat-form .composer textarea {
+  resize:none; field-sizing:content; padding:1px 3px; min-height:46px; max-height:min(28vh,200px);
+  font-size:14px; line-height:1.5; width:100%;
 }
-body[data-simeet-wizard] #chat-form .compose-actions { gap:2px }
-body[data-simeet-wizard] #chat-add-files { border:0; margin-right:0; padding:1px 4px; font-size:21px }
-body[data-simeet-wizard] #chat-file-menu { inset:auto auto var(--sm-y,100px) var(--sm-x,10px) }
-body[data-simeet-wizard] #chat-mode { margin-right:auto }
-body[data-simeet-wizard] #chat-form :is(#chat-mode,#chat-effort) { color:#ceced2; padding-inline:1px }
-body[data-simeet-wizard] #chat-model { padding-inline:3px; font-weight:500 }
-body[data-simeet-wizard] #chat-send { margin-left:4px; width:27px; height:27px; flex-shrink:0 }
-body[data-simeet-wizard] #chat-panel #chat-form:not(:focus-within) .composer .compose-actions { margin-top:5px; flex-wrap:wrap }
+body[data-view=agent] #chat-panel #chat-form .composer .compose-actions {
+  flex-wrap:nowrap; margin-top:5px; gap:5px; justify-content:flex-start;
+}
+body[data-view=agent] #chat-add-files {
+  anchor-name:--sm-plus; border:0; margin:0; padding:0; width:26px; height:28px; font-size:22px; flex:none;
+}
+body[data-view=agent] #chat-file-menu {
+  position-anchor:--sm-plus; position-area:top span-right; inset:auto; margin:0 0 7px;
+  align-self:end; justify-self:start; max-height:100%; overflow:auto;
+}
+body[data-view=agent] #chat-file-menu :is(#chat-add-skill,#chat-open-context) { font:inherit; padding:7px 11px }
+body[data-view=agent] #chat-file-menu #chat-add-skill { border-top:1px solid #414145 }
+body[data-view=agent] #chat-menu-trigger { anchor-name:--sm-more }
+body[data-view=agent] #chat-menu {
+  position-anchor:--sm-more; position-area:bottom span-left; inset:auto; margin:6px 0 0;
+  align-self:start; justify-self:end; max-height:100%; overflow:auto; width:225px;
+}
+body[data-view=agent] #actions-panel:not([open]),body[data-simeet-wizard] .sm-diagnostics,
+#chat-panel[data-turn-active] .sm-diagnostics { display:none }
+#chat-panel .context-chip { color:#c7c7cd; margin:0 0 7px; font-size:12px; width:fit-content; max-width:100% }
+#chat-panel #chat-mode { color:#cdcdcf; padding-inline:1px; flex:none; margin-right:auto }
+#chat-panel #chat-model {
+  min-width:0; padding:4px 6px; gap:5px; font-size:13px; color:#f5f5f6;
+}
+#chat-model span:first-child { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+#chat-model span:last-child { color:#bebec3; flex:none }
+#chat-model::after { display:none }
+#chat-model:has(+ :popover-open) { background:#48484b }
+#chat-model-picker { width:min(288px,calc(100vw - 24px)); padding:6px; border-radius:16px; scroll-padding-top:50px }
+.sm-model-settings {
+  position:sticky; top:-6px; z-index:1; display:flex; align-items:center; gap:8px; justify-content:space-between;
+  background:var(--surface); border-bottom:1px solid #414145; margin-bottom:4px; padding:8px; font-size:13px;
+}
+#chat-model-picker #chat-effort { margin:0; padding:4px 6px; font-size:13px; color:inherit; background:#363639; border-radius:8px; min-width:0; max-width:65% }
+#chat-panel #chat-form #chat-send { flex:none; height:28px; margin:0 }
+#chat-panel #chat-form #chat-send[aria-label="Send message"] { width:28px }
+#chat-panel #chat-form #chat-send:not([aria-label="Send message"]) { border-radius:16px; padding-inline:9px }
+#chat-panel[data-turn-active] #chat-form .compose-actions :is(#chat-mode,#chat-model) { display:none }
+#chat-panel[data-turn-active] #chat-stop { margin-left:auto }
+#chat-panel[data-turn-active] #chat-form .compose-actions #chat-add-files { display:block }
 @media (max-width:1199px) {
   body[data-view=agent][data-simeet-wizard] #view-agent .wizard-mode { display:block; font-size:11px }
 }

@@ -81,6 +81,31 @@ export function installSpecDesktop(root) {
     ["el('chat-panel').toggleAttribute('data-turn-active',active);",
      "el('chat-panel').toggleAttribute('data-turn-active',active);\n    document.body.toggleAttribute('data-spec-running',active && specScopes.has(selectedId));"],
   ]);
+  // Keep one native effort select, including the host's model-specific choices,
+  // when the picker refreshes or switches between coding and meeting drafts.
+  patch('public/chat.js', [
+    ["const modelPicker=el('chat-model-picker');", `const modelPicker=el('chat-model-picker');
+  const effortSelect=el('chat-effort');
+  const effortRow=document.createElement('label');
+  effortRow.className='sm-model-settings';
+  effortRow.append('Reasoning',effortSelect);
+  const modelList=document.createElement('div');
+  modelPicker.append(effortRow,modelList);
+  const modelName=document.createElement('span');
+  modelName.textContent=modelTrigger.textContent;
+  const effortName=document.createElement('span');
+  modelTrigger.replaceChildren(modelName,effortName);
+  function updateModelLabel(){
+    effortName.textContent=effortSelect.value ? effortSelect.selectedOptions[0]?.textContent : 'Choose effort';
+    modelTrigger.title=modelName.textContent+' · '+effortName.textContent;
+    modelTrigger.setAttribute('aria-label','Model: '+modelName.textContent+', Reasoning: '+effortName.textContent);
+  }
+  effortSelect.addEventListener('change',updateModelLabel);`],
+    ['modelTrigger.textContent=label;', 'modelName.textContent=label;'],
+    ['    efforts(effort);', '    efforts(effort);\n    updateModelLabel();'],
+    ['modelPicker.replaceChildren(...groups);','modelList.replaceChildren(...groups);'],
+    ["modelPicker.addEventListener('keydown',event=>{", "modelPicker.addEventListener('keydown',event=>{\n    if(event.target===effortSelect)return;"],
+  ]);
   // The meeting starts as a private draft in the normal conversation view.
   // Allocate a persisted Pilot thread only on the first explicit chat send.
   patch('public/chat.js', [

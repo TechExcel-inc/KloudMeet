@@ -95,18 +95,28 @@ function install() {
   panel.append(request, context, reply, checks, findings, result, delivery, narration, media, answer, playback, reviewed);
   const contextHint = node('small', '', 'sm-context');
   el('chat-form').prepend(contextHint);
-  // Reuse Pilot's controls and handlers. Return them to the original toolbar
-  // when leaving the meeting, including a switch away during a chat turn.
+  // Share the same compact toolbar in regular Agent view and meeting chat.
   const menu = el('chat-file-menu');
   const extraTools = [el('chat-add-skill'), el('chat-open-context')];
+  menu.append(...extraTools);
+  el('chat-add-files').title = 'Attachments, Skills and Context';
+  chat.querySelector('.composer').prepend(el('chat-context'));
   menu.addEventListener('click', event => {
     if (extraTools.includes(event.target) && menu.matches(':popover-open')) menu.hidePopover();
   }, true);
-  menu.addEventListener('beforetoggle', event => {
-    if (event.newState !== 'open' || !chat.dataset.smChat) return;
-    const rect = el('chat-add-files').getBoundingClientRect();
-    menu.style.setProperty('--sm-x', rect.left + 'px');
-    menu.style.setProperty('--sm-y', (window.innerHeight - rect.top + 5) + 'px');
+  const chatMenu = el('chat-menu');
+  const diagnostics = el('actions-panel');
+  const diagnosticButton = node('button', 'Connection and run diagnostics', 'sm-diagnostics');
+  diagnosticButton.type = 'button';
+  diagnosticButton.setAttribute('aria-controls', diagnostics.id);
+  diagnosticButton.onclick = () => {
+    chatMenu.hidePopover();
+    diagnostics.open = true;
+    diagnostics.querySelector('summary').focus();
+  };
+  chatMenu.append(diagnosticButton);
+  diagnostics.addEventListener('toggle', () => {
+    if (!diagnostics.open && diagnostics.contains(document.activeElement)) el('chat-menu-trigger').focus();
   });
   scroll.prepend(panel);
   feedback.append(summary, suggest, confirmReview);
@@ -453,7 +463,6 @@ function install() {
     waiting = false;
     checkProduct.disabled = false;
     document.body.setAttribute('data-simeet-wizard', '');
-    menu.append(...extraTools);
     agent.click();
     select(productOpened ? mode : 'product');
     resume.hidden = true;
@@ -462,7 +471,6 @@ function install() {
   }
   function hide() {
     if (menu.matches(':popover-open')) menu.hidePopover();
-    menu.after(...extraTools);
     if (mode === 'play') select('product');
     stopInfo.hidden = true;
     document.body.removeAttribute('data-simeet-wizard');
