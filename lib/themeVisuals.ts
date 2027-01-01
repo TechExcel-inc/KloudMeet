@@ -79,9 +79,12 @@ export function themeVisuals({ slide, page, script, shots, placed, lines, ends, 
     }
     add('recap', { kind: 'recap', index: 0, text: result, at: recapAt });
   }
+  // A presenter is a simultaneous video layer, not an alternative to the source.
+  // Reserve a slot even when three other screenshots would otherwise crowd it out.
   const chosen: Moment[] = [];
   while (chosen.length < 3 && candidates.length) {
     const score = (m: Moment) => {
+      if (m.kind === 'avatar' && chosen.length) return 8;
       const unique = !chosen.some(c => c.kind === m.kind);
       const distance = Math.min(1, ...chosen.map(c => Math.abs(c.at - m.at)));
       const source = m.kind === 'screen' || m.kind === 'doc' || m.kind === 'shot' || m.kind === 'avatar';
@@ -93,5 +96,5 @@ export function themeVisuals({ slide, page, script, shots, placed, lines, ends, 
       c.kind !== 'avatar' && next.kind !== 'avatar' && (c.kind === next.kind || next.kind === 'point' || next.kind === 'art'))) continue;
     chosen.push(next);
   }
-  return chosen.sort((a, b) => a.at - b.at);
+  return chosen.sort((a, b) => a.at - b.at || Number(a.kind === 'avatar') - Number(b.kind === 'avatar'));
 }

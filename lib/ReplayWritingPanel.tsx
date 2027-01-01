@@ -41,7 +41,8 @@ import { correctionForms, replaceForms, type ShownName } from '@/lib/meetingCorr
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
 import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
-import { AlignLeft, Clapperboard } from 'lucide-react';
+import { AlignLeft, Clapperboard, Video } from 'lucide-react';
+import { SmartVideoDialog } from './SmartVideoDialog';
 
 import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
@@ -228,6 +229,7 @@ export function ReplayWritingPanel({
   const [refresh, setRefresh] = useState(0);
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
   const [writings, setWritings] = useState<ReplayWriting[]>([]);
+  const [smartVideoId, setSmartVideoId] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [reloads, setReloads] = useState(0);
@@ -1688,6 +1690,11 @@ export function ReplayWritingPanel({
             {current?.presentation && <>
               {canEditWriting && <hr />}
               <p className={s.savedHeading}><span>{t('replay.write.menuGroupPlay')}</span></p>
+              {canEditWriting && current.status === 'READY' && <button type="button" onClick={() => {
+                closeActions();
+                onPausePlayback?.();
+                setSmartVideoId(current.id);
+              }}><Video aria-hidden="true" /><span>{t('replay.smart.title')}</span></button>}
               <button type="button" onClick={openShare}><Share2 aria-hidden="true" /><span>{t('replay.write.share')}</span></button>
               <button type="button" onClick={() => {
                 closeActions();
@@ -1795,6 +1802,19 @@ export function ReplayWritingPanel({
           <span className={s.visuallyHidden} role="status">{copiedLink ? t('replay.write.linkCopied') : ''}</span>
         </div>
       </dialog>}
+      {canEditWriting && current?.presentation && current.id === smartVideoId && <SmartVideoDialog
+        recordingKey={recordingKey} presentation={current.presentation} currentVoice={current.voice}
+        currentRef={current.avatars?.[0]?.ref ?? current.portraitRef ?? undefined} onClose={() => setSmartVideoId('')}
+        onGenerate={async (ref, voice, indices) => {
+          const response = await authFetch(endpoint, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ smartVideo: true, id: current.id, ref, voice, indices }) });
+          const { writings: saved }: { writings: ReplayWriting[] } = await readWritingResponse(response);
+          setWritings(saved);
+          const next = avatarsRef(saved.find(w => w.id === current.id));
+          setSavedAvatar(old => next ? { id: current.id, ref: next, revision: (old?.revision ?? 0) + 1 } : undefined);
+          notifyAvatarEdit(recordingKey, current.id);
+          setSmartVideoId('');
+        }} />}
       {canEditWriting && current && avatarRef && (current.presentation || current.status === 'GENERATING') &&
         <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
           recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef} checked={avatarRef.includes(' ')}

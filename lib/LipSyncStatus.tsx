@@ -182,6 +182,7 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         <input type="checkbox" checked={status.enabled} onChange={event => onToggle(event.target.checked)} />
         {t('replay.lipSync.switch')}
       </label>
+      {status.enabled && status.total > 0 && <strong>{status.done} / {status.total}</strong>}
       {status.enabled && status.blocked && status.face ? <span className={rs.lipSyncFailed}>
         {t('replay.lipSync.blocked', { reason: t('portraits.face.reason.' + status.face.verdict) })}
         {onChangePhoto && <button type="button" className={rs.lipSyncRetry} onClick={onChangePhoto}>{t('replay.lipSync.changePhoto')}</button>}

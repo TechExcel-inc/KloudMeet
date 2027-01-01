@@ -5,8 +5,9 @@ import { meetingSubject } from '@/lib/meetingSubject';
 import { exploreWritingProducts } from '@/lib/exploreWritingProducts.server';
 import { readTopicPlan } from '@/lib/writingTopicPlan';
 import { callSummaryAI } from '@/lib/meetingSummaryServer';
-import { allowsNarrationVoice } from '@/lib/portraitStore.server';
-import { canUseWritingPortrait, requestedAvatars } from '@/lib/writingPortrait.server';
+import { allowsNarrationVoice, readDetails as readAvatarDetails, readVoiceCatalog } from '@/lib/portraitStore.server';
+import { canUseWritingPortrait, portraitCompany, portraitPrefix, requestedAvatars } from '@/lib/writingPortrait.server';
+import { smartVideoPlan } from '@/lib/smartVideo';
 import { editLanguages } from '@/lib/writingLanguages.server';
 import { topicEvidence } from '@/lib/meetingEvidence';
 import { recordingTitles } from '@/lib/recordingTitles.server';
@@ -25,7 +26,7 @@ import { loadReplaySpokenNames } from '@/lib/replaySpokenNames.server';
 import { correctionDirection, shownNames } from '@/lib/meetingCorrections';
 import { loadMeetingCorrections } from '@/lib/meetingCorrectionStore.server';
 import { followCorrections } from '@/lib/meetingCorrections.server';
-import { queueLipSync, stopLipSync } from '@/lib/lipSync.server';
+import { lipSyncConfigured, queueLipSync, stopLipSync } from '@/lib/lipSync.server';
 import { prepareSmartPlayVoice } from '@/lib/smartPlayNarration.server';
 import { readPresentation, type MeetingPresentation } from '@/lib/meetingPresentation';
 import { writingAvatars } from '@/lib/avatarMoments';
@@ -436,6 +437,49 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (isRecordingResponse(loaded)) return loaded;
     const { recording } = loaded;
     const body = await req.json().catch(() => null);
+    if (body?.smartVideo === true) {
+      const { id, ref, voice, indices } = body;
+      if (!isWritingId(id) || !isWritingVoice(voice) || typeof ref !== 'string' || !Array.isArray(indices))
+        return apiJson({ error: 'Invalid Smart Video request' }, { status: 400, headers });
+      if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
+      if (!lipSyncConfigured()) return apiJson({ error: 'Lip sync is unavailable' }, { status: 503, headers });
+      try {
+        const company = portraitCompany(ref);
+        if (!company || !await canUseWritingPortrait(loaded.memberId, recording.meetingId, ref))
+          return apiJson({ error: 'Invalid avatar' }, { status: 400, headers });
+        const { sex } = await readAvatarDetails(portraitPrefix(company) + ref + '.json');
+        if (!sex || !(await readVoiceCatalog(company))[sex].includes(voice))
+          return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
+        const key = { recordingId: recording.id, id };
+        const row = await prisma.recordingWriting.findUnique({ where: { recordingId_id: key } });
+        const presentation = row?.status === 'READY' && row.minutes > 0 && readPresentation(row.content);
+        if (!row || !presentation) return apiJson({ error: 'AI Write not found' }, { status: 404, headers });
+        // Never trust client-supplied speakers, durations, or a list of paid jobs.
+        const plan = smartVideoPlan(presentation.slides, ref);
+        if (!plan.avatarPlan.length || JSON.stringify(indices) !== JSON.stringify(plan.avatarPlan.map(m => m.index)))
+          return apiJson({ error: 'Themes changed. Refresh and review Smart Video again.' }, { status: 409, headers });
+        const content = { ...row.content as Prisma.JsonObject };
+        delete content.portraitRef;
+        delete content.portraitOwner;
+        delete content.portraitFace;
+        delete content.lipSyncOff;
+        const updated = await prisma.recordingWriting.updateMany({
+          where: { ...key, status: 'READY', voice: row.voice, content: { equals: row.content as Prisma.InputJsonObject } },
+          data: { voice, content: { ...content, ...plan } as unknown as Prisma.InputJsonObject },
+        });
+        if (!updated.count) return apiJson({ error: 'AI Write changed. Try again.' }, { status: 409, headers });
+        after(async () => {
+          await Promise.all([
+            queueLipSync(recording.id, id),
+            voice !== row.voice && loadReplaySpokenNames(recording.meetingId, presentation.language)
+              .then(speak => prepareSmartPlayVoice(recording.id, presentation, voice, speak)),
+          ]);
+        });
+        return apiJson({ writings: await loadWritings(recording.id), selectedId: id }, { headers });
+      } catch {
+        return apiJson({ error: 'Could not start Smart Video' }, { status: 500, headers });
+      }
+    }
     if (body?.applyRepair === true && isWritingId(body.id)) {
       if (recording.status !== 'READY') return apiJson({ error: 'Recording is not ready' }, { status: 409, headers });
       try {

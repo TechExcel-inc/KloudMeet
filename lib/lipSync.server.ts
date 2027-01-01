@@ -125,10 +125,10 @@ export async function makeTalkingVideo(input: { imageUrl: string; audioUrl: stri
 }
 
 /** The talking opening for one narration clip with one portrait. A new voice, text, portrait or length is a new key. */
-export function lipObject(recordingId: number, narrationKey: string, portraitRef: string) {
+export function lipObject(recordingId: number, narrationKey: string, portraitRef: string, seconds = LIP_SYNC_SECONDS) {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) throw new Error('Storage is not configured');
-  const hash = createHash('sha256').update(JSON.stringify(['wavespeed-infinitetalk', service()?.model.path ?? '', service()?.model.resolution ?? '', narrationKey, portraitRef, `opening:${LIP_SYNC_SECONDS}`])).digest('hex');
+  const hash = createHash('sha256').update(JSON.stringify(['wavespeed-infinitetalk', service()?.model.path ?? '', service()?.model.resolution ?? '', narrationKey, portraitRef, `opening:${seconds}`])).digest('hex');
   return { Bucket: bucket, Key: `SmartPlay/${recordingId}/lips/${hash}.mp4` };
 }
 
@@ -168,8 +168,8 @@ async function sectionsOf(recordingId: number, writingId: string) {
   const speak = await loadReplaySpokenNames(recording.meetingId, presentation.language);
   const voice = isWritingVoice(row.voice) ? row.voice : DEFAULT_WRITING_VOICE;
   const openings = avatars.length ? await speakerOpenings(row.content, presentation.slides, avatars)
-    : await portraitVideoRef(content!.portraitRef as string).then(videoRef => avatarOpening(presentation.slides).map(index => ({ index, videoRef, imageUrl: undefined, say: undefined, use: undefined })));
-  const sections: Section[] = openings.map(({ index, videoRef, imageUrl, say, use }): Section | null => {
+    : await portraitVideoRef(content!.portraitRef as string).then(videoRef => avatarOpening(presentation.slides).map(index => ({ index, videoRef, imageUrl: undefined, say: undefined, use: undefined, seconds: undefined })));
+  const sections: Section[] = openings.map(({ index, videoRef, imageUrl, say, use, seconds }): Section | null => {
     const slide = presentation.slides[index];
     if (say) {
       // A face that fills half the frame or more needs the sharper clip; the small window does not.
@@ -180,7 +180,7 @@ async function sectionsOf(recordingId: number, writingId: string) {
     const text = speak(slide);
     if (!text.trim()) return null;
     const audio = narrationObject(recordingId, text, presentation.language, voice);
-    return { index, lip: lipObject(recordingId, audio.Key, videoRef), ...(imageUrl ? { imageUrl } : {}), audioUrl: async () => {
+    return { index, seconds, lip: lipObject(recordingId, audio.Key, videoRef, seconds), ...(imageUrl ? { imageUrl } : {}), audioUrl: async () => {
       for (let attempt = 0; attempt < 5; attempt++) {
         const clip = await smartPlayNarration(recordingId, text, presentation.language, true, { voice });
         if (typeof clip !== 'string') return clip.url;
@@ -204,17 +204,17 @@ async function sectionsOf(recordingId: number, writingId: string) {
 /** The sections where a speaker's avatar talks, each with that person's picture. */
 async function speakerOpenings(content: unknown, slides: Parameters<typeof avatarMoments>[1], avatars: readonly WritingAvatar[]) {
   const images = new Map<string, ReturnType<typeof playImage>>();
-  const found = await Promise.all(avatarMoments(content, slides).map(async ({ index, key, say, use }) => {
+  const found = await Promise.all(avatarMoments(content, slides).map(async ({ index, key, say, use, seconds }) => {
     const who = avatars.find(item => item.key === key)!;
     if (who.still) return null;
     if (!images.has(who.ref)) images.set(who.ref, playImage(who.ref));
     const image = await images.get(who.ref);
-    return image ? { index, say, use, videoRef: who.ref + ':' + image.version, imageUrl: () => signedPlayImage(image) } : null;
+    return image ? { index, say, use, seconds, videoRef: who.ref + ':' + image.version, imageUrl: () => signedPlayImage(image) } : null;
   }));
   return found.filter(item => item !== null);
 }
 
-type Section = { index: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string>; imageUrl?: () => Promise<string | null>; make?: Make;
+type Section = { index: number; seconds?: number; lip: ReturnType<typeof lipObject>; audioUrl: () => Promise<string>; imageUrl?: () => Promise<string | null>; make?: Make;
   /** The sound is already exactly what the clip should say */
   whole?: boolean };
 export type TalkingWrite = {
@@ -261,7 +261,7 @@ async function openingAudioUrl(section: Section, signal: AbortSignal) {
   if (section.whole) return section.audioUrl();
   const response = await fetch(await section.audioUrl(), { signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) });
   if (!response.ok) throw Error('Narration unavailable');
-  const opening = trimWav(new Uint8Array(await response.arrayBuffer()), LIP_SYNC_SECONDS);
+  const opening = trimWav(new Uint8Array(await response.arrayBuffer()), section.seconds ?? LIP_SYNC_SECONDS);
   if (!opening) throw Error('Narration is not a WAV that can be cut');
   const item = { ...section.lip, Key: section.lip.Key.replace(/\.mp4$/, '-audio.wav') };
   await storage.send(new PutObjectCommand({ ...item, Body: opening, ContentType: 'audio/wav' }), { abortSignal: signal });

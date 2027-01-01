@@ -128,6 +128,8 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     await server.makeTalkingVideo(input, new AbortController().signal);
     expect(calls[0].url).toBe('https://api.wavespeed.ai/api/v3/wavespeed-ai/infinitetalk');
     expect(JSON.parse(String(calls[0].init?.body))).toMatchObject({ resolution: '720p' });
+    expect(server.lipObject(1, 'a.wav', 'p1', 5).Key).not.toBe(server.lipObject(1, 'a.wav', 'p1', 7).Key);
+    expect(server.lipObject(1, 'a.wav', 'p1', 10).Key).toBe(server.lipObject(1, 'a.wav', 'p1').Key);
     expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(fast);
     expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'a.wav', 'p2').Key);
     expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'b.wav', 'p1').Key);

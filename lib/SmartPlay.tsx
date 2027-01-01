@@ -273,6 +273,9 @@ export function SmartPlay({
       requests.forEach(controller => controller.abort());
       cache.clear();
       setNextClip(undefined);
+      setDurations({});
+      setTimings({});
+      setObserved({});
       setSelection(prior => ({ ...prior, revision: prior.revision + 1 }));
     };
     window.addEventListener('narration-edit', reset);
@@ -292,7 +295,7 @@ export function SmartPlay({
     setSeconds(0);
     void requestClip(selection.index, selection.refresh).then(async (loaded) => {
       // Their own words start with the person already talking, not with a still photo.
-      if (loaded.say) await talkingClipReady(talkingFace.current(selection.index));
+      await talkingClipReady(talkingFace.current(selection.index), loaded.say ? 5000 : 2500);
       if (!current) return;
       setDurations((values) => ({ ...values, [selection.index]: loaded.seconds }));
       setClip(loaded);
@@ -562,12 +565,14 @@ export function SmartPlay({
     return continueAfterSeek(clip ? audio.current : null, wantsPlayback.current);
   }
 
-  function seekTopic(index: number, fraction = 0) {
+  function seekTopic(index: number, fraction = 0, play = false) {
     const media = audio.current;
+    if (play) wantsPlayback.current = true;
     if (index === selection.index && clip && media && media.readyState >= 1) {
       seekSection(media, fraction * clip.seconds);
+      if (play) playMedia(media);
     } else {
-      wantsPlayback.current = isRunning();
+      wantsPlayback.current = play || isRunning();
       select(index, fraction);
     }
   }
@@ -735,10 +740,13 @@ export function SmartPlay({
   const moments = avatar?.moments;
   // A clip of their own words belongs only to a sound that has those words.
   const picture = appearing && !!appearing.say === lead > 0 ? avatar?.pictures?.[appearing.ref] : undefined;
-  const momentStop = !clip || !picture ? 0 : lead || momentEnd(ends.map(end => end * clip.seconds), clip.seconds);
+  const momentStop = !clip || !picture ? 0 : lead || (appearing?.seconds
+    ? Math.min(appearing.seconds, clip.seconds) : momentEnd(ends.map(end => end * clip.seconds), clip.seconds));
   const landscape = !render || render.aspect === '16:9';
+  const protectContent = appearing?.seconds && avatarChoice !== 'side' &&
+    (liveContent || shot || diagram || showReplayVisual || marked);
   const sectionUse = !picture || avatarChoice === 'off' || drawing.editing ? undefined
-    : !landscape || avatarChoice === 'corner' ? 'window' as const
+    : !landscape || avatarChoice === 'corner' || protectContent ? 'window' as const
     : placeFor(avatarChoice === 'side' ? 'half' : appearing!.use, picture.soft);
   // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
   // It stays mounted for a moment after that, to go back to the name instead of vanishing.
@@ -1012,6 +1020,8 @@ export function SmartPlay({
             <ThemePreviews items={previews[index]} page={sections[index].page} language={presentation.language}
               start={timestamps[index]} duration={timestamps[index + 1] - timestamps[index]} look={look}
               recordingKey={recordingKey} seek={at => seekTopic(index, at)} progress={active ? progress : undefined}
+              avatarActive={active && !!momentUse && !poster}
+              playAvatar={avatar?.enabled && avatar.faces[index] ? at => seekTopic(index, at, true) : undefined}
               host={setPageHost} livePage={active ? inlinePage?.number : undefined} />
             </div>
           </section>

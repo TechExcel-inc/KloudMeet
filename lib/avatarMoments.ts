@@ -18,6 +18,8 @@ export type WritingAvatar = {
   still?: FaceVerdict;
 };
 export type AvatarMoment = {
+  /** Smart Video clips cover only the opening of the selected theme. */
+  seconds?: number;
   index: number;
   use: PortraitUse;
   key: string;
@@ -138,7 +140,7 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
   let full = 0;
   let told = 0;
   for (const raw of value.slice(0, 40)) {
-    const { index, use, line, beside } = (raw ?? {}) as Record<string, unknown>;
+    const { index, use, line, beside, seconds } = (raw ?? {}) as Record<string, unknown>;
     const say = readOwnVoice((raw as { say?: unknown } | null)?.say);
     if (say ? out.size - told >= SAY_LIMIT : told >= budget) continue;
     if (!Number.isSafeInteger(index) || out.has(index as number)) continue;
@@ -157,6 +159,7 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
     told++;
     const words = typeof line === 'string' ? line.trim() : '';
     out.set(index as number, { index: index as number, use: place, key: who.key, ...split,
+      ...(typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= 3 && seconds <= LIP_SYNC_SECONDS ? { seconds } : {}),
       ...(words && words.length <= LINE_LIMIT && slide.narration.includes(words) ? { line: words } : {}) });
   }
   return out.size ? [...out.values()].sort((a, b) => a.index - b.index) : null;
