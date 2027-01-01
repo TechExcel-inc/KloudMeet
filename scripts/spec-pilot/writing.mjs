@@ -33,3 +33,51 @@ export function compositionPrompt(brief, transcript, functions) {
     'Explore relevant product maps in the brief for terminology, workflows and gaps. Product map entries are context, never verified behavior. ' + JSON.stringify({ functions, brief, transcript }),
   ].filter(Boolean).join('\n');
 }
+
+// A save can finish after the draft response. Only the authenticated browser
+// that started this run can attach its status receipt and recording path.
+export function replayTracker(request = fetch) {
+  const pending = new Map();
+  function begin(id, origin, token, report) {
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      report('unconfirmed');
+    }, 120000);
+    timer.unref();
+    pending.set(id, { origin, token, report, timer });
+    report('saving');
+  }
+  function attach({ id, path, receipt }, origin, token) {
+    const job = pending.get(id);
+    if (!job || job.origin !== origin || job.token !== token) throw Error('Unknown Pilot replay');
+    const { timer, report } = job;
+    clearTimeout(timer);
+    pending.delete(id);
+    if (!path) return report('failed');
+    if (typeof path !== 'string' || !/^\/recordings\/[\w-]{1,128}\?write=(?:legacy-(?:3|5|10|20)|[a-f0-9-]{36})$/i.test(path)
+      || typeof receipt !== 'string' || receipt.length > 1000) return report('unconfirmed');
+    const end = Date.now() + 45 * 60000;
+    let idle = 0;
+    async function check() {
+      if (Date.now() >= end) return report('unconfirmed');
+      try {
+        const response = await request(origin + '/api/account/ead-pilot/replay', {
+          method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer ' + receipt },
+          signal: AbortSignal.timeout(15000),
+        });
+        if ([401,403,404].includes(response.status)) return report('unconfirmed');
+        if (response.ok) {
+          const { phase } = await response.json();
+          if (phase === 'ready') return report('ready', origin + path);
+          if (phase === 'failed' || phase === 'incomplete') return report(phase);
+          if (phase === 'rendering') report('rendering');
+          if (phase === 'idle' && ++idle >= 5) return report('incomplete');
+          if (phase !== 'idle') idle = 0;
+        }
+      } catch { /* Retry a transient connection failure without re-submitting the write. */ }
+      setTimeout(check, 6000).unref();
+    }
+    void check();
+  }
+  return { begin, attach };
+}

@@ -8,9 +8,10 @@ import { randomBytes } from 'node:crypto';
 import { assist, capabilities, routes } from './assistants.mjs';
 import { pilotRequire } from './astra.mjs';
 import { pairing, approvalPage } from './pairing.mjs';
-import { compositionPrompt, writingJob } from './writing.mjs';
+import { compositionPrompt, writingJob, replayTracker } from './writing.mjs';
 const desktop = process.env.SIMEET_DESKTOP_ACTIVATION === '1' && !!process.send;
 const connections = pairing();
+const replays = replayTracker();
 const host = '127.0.0.1:5197';
 const production = 'https://meet.kloud.cn';
 const origins = new Set([production, 'http://localhost:3201', 'http://127.0.0.1:3201']);
@@ -264,6 +265,11 @@ const server = createServer(async (req, res) => {
     if (b.action === 'status')
       return res.end(JSON.stringify({ connected: connections.valid(origin, token) }));
     if (b.action === 'capabilities') return res.end(JSON.stringify({ ...await capabilities(), desktopActivation: desktop }));
+    if (desktop && b.action === 'watchReplay') {
+      if (!connections.valid(origin, token)) throw Error('Connect Pilot first.');
+      replays.attach(b, origin, token);
+      return res.end(JSON.stringify({ accepted: true }));
+    }
     if (b.action === 'summaryTiming' || b.action === 'compose' || b.action === 'improvementPlan') {
       const route = b.route ?? 'pilot';
       if (!routes.includes(route)) throw Error('Unsupported assistant.');
@@ -277,8 +283,9 @@ const server = createServer(async (req, res) => {
       timingBusy = true;
       const job = desktop && writingJob(b);
       const id = job && key();
-      const report = phase => {
-        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase }, () => {});
+      const track = job?.improve && b.followReplay === true;
+      const report = (phase, playback) => {
+        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback }, () => {});
       };
       try {
         report('preparing');
@@ -317,9 +324,10 @@ const server = createServer(async (req, res) => {
             typeof s?.title === 'string' && s.title.trim() && typeof s.text === 'string' && s.text.trim());
           if (!valid) throw Error('Invalid Pilot draft');
           report('returning');
-          res.once('finish', () => report('drafted'));
+          res.once('finish', () => track ? replays.begin(id, origin, token, report) : report('drafted'));
           res.once('close', () => { if (!res.writableFinished) report('cancelled'); });
         }
+        if (track) return res.end(JSON.stringify({ draft: result, replayRun: id }));
         return res.end(JSON.stringify(b.action === 'summaryTiming'
           ? { ...result, localProducts: catalog.filter(p => p.id < 0) } : result));
       } catch (error) {

@@ -51,6 +51,8 @@ export interface PresentationSlide {
   /** One transcript line from the section speaker, word for word, with its time on the recording. */
   visualQuote?: { text: string; speaker: string; sec: number };
   preferRecording?: boolean;
+  /** The writer's suggestion. SiMeet verifies the speaker and protects on-screen evidence. */
+  presenterUse?: 'window' | 'half' | 'full';
   visualCues?: import('./replayScenes').VisualCue[];
   kind: SlideKind;
   title: string;

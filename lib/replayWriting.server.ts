@@ -1,4 +1,4 @@
-import { avatarDirection, addAvatarSegments, type AvatarSegments } from './meetingAvatarSegments';
+import { avatarDirection, addAvatarSegments, topicPresenters, type AvatarSegments } from './meetingAvatarSegments';
 import { lipSyncEnabled } from './lipSync';
 import { withoutAvatars, writingAvatars } from './avatarMoments';
 import { pageDirection } from './topicPage';
@@ -312,6 +312,7 @@ export async function generateReplayWriting(
     portraitOwner?: number;
     avatars?: ReplayWriting['avatars'];
     /** The manager turned lip sync off for this write: writing it again keeps it off. */
+    pilotReplayId?: string;
     lipSyncOff?: boolean;
     disableAfterSuccess?: string[];
     productContext?: string;
@@ -455,7 +456,11 @@ export async function generateReplayWriting(
     const staged = options.avatarSegments && addAvatarSegments({ ...presentation, title: savedName },
       options.avatarSegments, options.avatarSegments.presenter,
       { intro: spoken(fields.avatarIntro), closing: spoken(fields.avatarClosing), next: spoken(fields.avatarNext) }, options.avatarSegments.partner);
-    if (staged) presentation = { ...presentation, slides: staged.slides };
+    if (staged) {
+      presentation = { ...presentation, slides: staged.slides };
+      const topics = topicPresenters(staged.slides, options.avatars ?? []);
+      staged.avatarPlan = [...staged.avatarPlan, ...topics].sort((a, b) => a.index - b.index);
+    }
     let savedMinutes = minutes;
     if (options.auto) {
       const estimatedSeconds = presentation.slides.reduce((total, slide) => total + slide.seconds, 0);
@@ -472,6 +477,7 @@ export async function generateReplayWriting(
     const draftContent = { ...withoutAvatars(withoutCorrectionData(presentation)), title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
       ...(options.avatars ? { avatars: options.avatars } : {}),
+      ...(options.pilotReplayId ? { pilotReplayId: options.pilotReplayId } : {}),
       ...(staged ? { avatarPlan: staged.avatarPlan } : {}),
       ...(options.lipSyncOff ? { lipSyncOff: true } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
@@ -499,10 +505,10 @@ export async function generateReplayWriting(
       await meterSafely('replay-writing', () => meterAiSummary(memberId, recording.meetingId));
       await options.prepare(presentation);
     }
-    if (translated && !options.prepare) {
+    if ((translated || options.pilotReplayId) && !options.prepare) {
       const speak = await loadReplaySpokenNames(recording.meetingId, language);
       if (!await prepareSmartPlayVoice(recording.id, presentation, writing.voice, speak)) {
-        throw Error('Incomplete translated narration');
+        throw Error('Incomplete replay narration');
       }
     }
     const publish = { where:held, data:{...written,status:'READY'} };

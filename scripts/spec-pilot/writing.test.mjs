@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { writingActivity } from './activity.cjs';
-import { compositionPrompt, writingJob } from './writing.mjs';
+import { compositionPrompt, writingJob, replayTracker } from './writing.mjs';
 
 it('opens only for interactive desktop writing jobs and omits meeting data', () => {
   const request = { action: 'compose', route: 'pilot', brief: { original: 'Current write' } };
@@ -43,13 +43,14 @@ function fixture() {
   });
   const app = { emit: vi.fn(), focus: vi.fn(), getLocale: () => 'en' };
   const ipcMain = new EventEmitter();
-  const activity = writingActivity({ app, session: { fromPartition: name => name }, ipcMain }, { codex: 5295, claude: 5296 });
+  const shell = { openExternal: vi.fn().mockResolvedValue(undefined) };
+  const activity = writingActivity({ app, shell, session: { fromPartition: name => name }, ipcMain }, { codex: 5295, claude: 5296 });
   const ready = async (senderFrame = frame) => {
     ipcMain.emit('simeet:ready', { sender: web, senderFrame });
     await Promise.resolve();
   };
   const send = (phase, id = 'a') => activity.update({ id, host: 'codex', kind: 'summary', phase, transcript: 'private' });
-  return { web, app, ready, send, activity };
+  return { web, app, ready, send, activity, ipcMain, shell };
 }
 
 it('replays the current step on cold start and reload, without reactivating on progress or leaking content', async () => {
@@ -95,4 +96,47 @@ it('requests distinct closing lines only for the two-presenter option', () => {
     const prompt = compositionPrompt({ areas: ['avatarClosing'], duet }, 'Test', []);
     expect(prompt.includes('"avatarNext"')).toBe(duet);
   }
+});
+
+it('tracks only the paired run and opens the exact meeting on click after media completion', async () => {
+  vi.useFakeTimers();
+  try {
+    const { web, ready, send, activity, ipcMain, shell } = fixture();
+    await ready();
+    send('preparing');
+    send('writing');
+    send('returning');
+    const origin = 'https://meet.kloud.cn';
+    const path = '/recordings/key?write=legacy-5';
+    const request = vi.fn().mockResolvedValueOnce(Response.json({phase:'rendering'}))
+      .mockResolvedValueOnce(Response.json({phase:'ready'}));
+    const tracker = replayTracker(request);
+    const click = (id, senderFrame = web.mainFrame) => ipcMain.emit('simeet:play', {sender:web, senderFrame}, id);
+    const info = {id:'a', receipt:'test', path};
+    tracker.begin('a', origin, 'grant', (phase, playback) => activity.update({ id:'a', host:'codex', phase, playback }));
+    expect(() => tracker.attach(info, origin, 'wrong')).toThrow();
+    tracker.attach(info, origin, 'grant');
+    expect(() => tracker.attach(info, origin, 'grant')).toThrow();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(web.send.mock.calls.at(-1)[1].phase).toBe('rendering');
+    click('a');
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(web.send.mock.calls.at(-1)[1].phase).toBe('ready');
+    expect(JSON.stringify(web.send.mock.calls)).not.toContain(path);
+    click('stale');
+    click('a', {});
+    expect(shell.openExternal).not.toHaveBeenCalled();
+    click('a');
+    expect(shell.openExternal).toHaveBeenCalledWith(origin + path);
+    expect(request).toHaveBeenCalledTimes(2);
+  } finally { vi.useRealTimers(); }
+});
+
+it('never loads an arbitrary URL supplied with a handoff', () => {
+  const request = vi.fn(), report = vi.fn();
+  const tracker = replayTracker(request);
+  tracker.begin('a','origin','grant',report);
+  tracker.attach({ id:'a', path:'https://other.test/', receipt:'ticket' },'origin','grant');
+  expect(report).toHaveBeenLastCalledWith('unconfirmed');
+  expect(request).not.toHaveBeenCalled();
 });

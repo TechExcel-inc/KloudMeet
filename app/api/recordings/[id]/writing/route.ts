@@ -1,3 +1,4 @@
+import { replayReceipt } from '@/lib/pilotReplay.server';
 import { avatarDirection, leadPresenters } from '@/lib/meetingAvatarSegments';
 import { improvementOptions, isAvatarImprovement } from '@/lib/writingImprovements';
 import { pageDirection } from '@/lib/topicPage';
@@ -403,6 +404,12 @@ export async function POST(req: NextRequest, { params }: Params) {
           .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
           .catch(() => null)
         : null);
+      const pilotReplayId = startedAt && improve && pilotDraft && body.followReplay === true &&
+        (body.pilotRoute === 'pilot' || body.pilotRoute === 'claude') ? randomUUID() : undefined;
+      const receipt = pilotReplayId && startedAt ? replayReceipt({
+        recordingId: recording.id, writingId: writing.id, run: pilotReplayId, start: startedAt.getTime(),
+        presenters: !!avatarParts || (!!avatars?.some(a => !a.still) && !improve?.lipSyncOff),
+      }) : undefined;
       if (startedAt) after(async () => {
         try {
           if (pilotDraft) reuseMeetingScreens(recording, evidence);
@@ -414,6 +421,7 @@ export async function POST(req: NextRequest, { params }: Params) {
             ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
             : undefined;
           await generateReplayWriting(recording, writing, startedAt, memberId, evidence, {
+            pilotReplayId,
             preserveMeetingTitle: !loaded.canManage, productContext, editionOf,
             portraitRef: avatars?.length ? undefined : portraitRef ?? undefined, portraitOwner, avatars,
             avatarSegments: avatarParts && narrator ? { ...avatarParts, presenter: narrator, partner, duet: !!partner } : undefined,
@@ -435,7 +443,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
         }
       });
-      return apiJson({ writings: await loadWritings(recording.id), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
+      return apiJson({ writings: await loadWritings(recording.id), ...(receipt ? { receipt } : {}), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch (error) {
       const preparing = body?.pilotPrepare === true;
       console.error('[ai-write]', preparing ? 'Pilot preparation failed' : 'Start failed', error instanceof Error ? error.name : 'Unknown');

@@ -1,12 +1,18 @@
 const css = require('node:fs').readFileSync(require('node:path').join(__dirname, 'wizard.css'), 'utf8');
-const stages = ['preparing', 'writing', 'returning'];
-const terminal = ['drafted', 'failed', 'cancelled'];
+const stages = ['preparing', 'writing', 'returning', 'saving', 'rendering'];
+const terminal = ['drafted', 'failed', 'cancelled', 'ready', 'incomplete', 'unconfirmed'];
 
 // The bridge runs a single compose at a time. Retain its latest state across
 // the startup page and reloads. Only the matching host's main frame receives it.
-function writingActivity({ app, session, ipcMain }, ports) {
+function writingActivity({ app, session, ipcMain, shell }, ports) {
   const windows = new Map();
-  let run;
+  let run, playbackUrl;
+  // Never accept a URL from a renderer. Only the owning desktop window can open its completed run.
+  ipcMain.on('simeet:play', ({ sender, senderFrame }, id) => {
+    if (!playbackUrl || run?.id !== id || run.phase !== 'ready' || sender !== windows.get(run.host) ||
+        senderFrame !== sender.mainFrame) return;
+    void shell.openExternal(playbackUrl).catch(() => sender.send('simeet:openFailed', id));
+  });
   function publish() {
     const web = windows.get(run.host);
     if (web && !web.isDestroyed()) web.send('simeet:writing', run);
@@ -26,16 +32,22 @@ function writingActivity({ app, session, ipcMain }, ports) {
     if (run?.host === host) publish();
   });
 
-  function update({ host, phase, id, kind, improve, intro, recap }) {
+  function update({ host, phase, id, kind, improve, intro, recap, playback }) {
     if (!['codex', 'claude'].includes(host) || !id) return;
     if (phase === 'preparing') {
       if (run?.id === id || !['summary','coding','testing','combined','recap','write'].includes(kind)) return;
+      playbackUrl = undefined;
       run = { host, id, kind, improve: !!improve, intro: !!intro, recap: !!recap,
         phase, step: 0, started: Date.now(), zh: app.getLocale().startsWith('zh') };
       app.emit('open-url', { preventDefault() {} }, 'pilotx://open/' + host);
       if (process.platform === 'darwin') app.focus({ steal: true });
     } else {
       if (run?.id !== id || run.host !== host || terminal.includes(run.phase)) return;
+      if (phase === 'ready') {
+        if (run.step < 3 || typeof playback !== 'string' ||
+            !/^(?:https:\/\/meet\.kloud\.cn|http:\/\/(?:localhost|127\.0\.0\.1):3201)\/recordings\/[\w-]{1,128}\?write=(?:legacy-(?:3|5|10|20)|[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$/.test(playback)) return;
+        playbackUrl = playback;
+      }
       const step = stages.indexOf(phase);
       if (terminal.includes(phase)) run.ended = Date.now();
       else if (step > run.step) run.step = step;

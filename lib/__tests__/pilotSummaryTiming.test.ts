@@ -162,3 +162,21 @@ it.each(['cancel', 'timeout', 'empty'])('prevents a save when Pilot composition 
   expect(writing).toHaveBeenCalledOnce();
   expect(authFetch).toHaveBeenCalledOnce();
 });
+
+it('keeps desktop run IDs outside of the draft and sends the receipt after save', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'grant' });
+  const replayRun = 'a'.repeat(48);
+  const draft = { sections: [{ title: 'Title', text: 'Text' }] };
+  const local = vi.fn().mockResolvedValueOnce(Response.json({connected:true}))
+    .mockResolvedValueOnce(Response.json({draft, replayRun})).mockResolvedValueOnce(Response.json({accepted:true}));
+  vi.stubGlobal('fetch', local);
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ ...input, brief: {original:'Test'} }));
+  const receive = vi.fn();
+  expect(await composeWithPilot('/writing', {}, 'claude', new AbortController().signal, vi.fn(), undefined, undefined, receive)).toEqual(draft);
+  expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({followReplay:true, route:'claude'});
+  expect(local).toHaveBeenCalledTimes(2);
+  receive.mock.calls[0][0]('receipt','/recordings/key?write=legacy-5');
+  expect(JSON.parse(local.mock.calls[2][1].body)).toEqual({
+    action:'watchReplay',receipt:'receipt',path:'/recordings/key?write=legacy-5',id:replayRun,
+  });
+});

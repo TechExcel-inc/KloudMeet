@@ -707,6 +707,8 @@ export function buildReplayWriting(raw: unknown, lines: WritingTranscriptLine[],
     const quote = attribution && quoteLine?.offsetSeconds != null && quoteText.length >= 6 && quoteText.length <= 140
       ? { text: quoteText, speaker: attribution.name, sec: quoteLine.offsetSeconds } : undefined;
     return [{
+      ...(section.presenter === 'window' || section.presenter === 'half' || section.presenter === 'full'
+        ? { presenterUse: section.presenter } : {}),
       ...(points.length ? { visualPhrases: points } : {}),
       ...(figure ? { visualFigure: figure } : {}),
       ...(contrast ? { visualContrast: contrast } : {}),

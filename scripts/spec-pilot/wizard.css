@@ -32,3 +32,17 @@ body[data-view=agent]:is([data-spec-starting],[data-spec-running]) #sessions-tit
 body[data-view=agent]:is([data-spec-starting],[data-spec-running]) #sessions-title::before {
   content:'Coding & testing spec · Running'; font-size:15px; color:#d9caff
 }
+.sm-wizard:is([data-phase=ready],[data-phase=incomplete],[data-phase=unconfirmed]) strong::before { display:none }
+.sm-wizard[data-phase=ready] strong { color:#81dcb2 }
+.sm-wizard:is([data-phase=incomplete],[data-phase=unconfirmed]) strong { color:#ffcf93 }
+.sm-wizard button.sm-playback:not([hidden]) {
+  display:grid; grid-template-columns:auto 1fr; gap:3px 16px; align-items:center; text-align:left;
+  width:100%; min-height:104px; padding:20px; color:#fff; border:1px solid #8971d7; border-radius:16px;
+  background:radial-gradient(ellipse at 95% 120%,#6744bb,transparent 65%),linear-gradient(115deg,#282045,#392967);
+  cursor:pointer; white-space:normal;
+}
+.sm-playback > span:first-child { grid-row:span 2; display:grid; place-items:center; width:46px; height:46px;
+  background:#dfd8ff; border-radius:50%; color:#39207d; font-size:19px }
+.sm-playback > span + span { color:#ddd5ff; font-size:13px }
+.sm-playback b { font-size:16px }
+.sm-wizard button.sm-playback:is(:hover,:focus-visible) { border-color:#fff; box-shadow:0 0 0 3px #9176ff40 }

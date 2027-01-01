@@ -1,4 +1,4 @@
-import { slideAvatar, type AvatarMoment, type WritingAvatar } from './avatarMoments';
+import { keySentence, momentBudget, pageLeads, slideAvatar, type AvatarMoment, type WritingAvatar } from './avatarMoments';
 import { LIP_SYNC_SECONDS } from './lipSync';
 import { speakSeconds, type MeetingPresentation, type PresentationSlide } from './meetingPresentation';
 
@@ -8,6 +8,7 @@ export function avatarDirection(options?: AvatarSegments) {
   if (!options) return '';
   return [
     'Write the selected presenter lines separately from sections as top-level JSON strings in the narration language. Each must fit in 8 seconds (18 English words or 32 CJK characters). Never include speaker labels, stage directions or quotations.',
+    'For 1–3 well-spaced substantive topics (up to 4 in long meetings), suggest a "presenter" field on the section. Use "window" over a useful slide or shared screen, "half" beside a clear decision, or "full" for a pivotal spoken takeaway without visual evidence. Cite the actual speakerKey and sourceLineIds. Keep other topics visual and omit presenter. Never invent a speaker.',
     options.intro && '"avatarIntro" should introduce the specific meeting purpose in one natural sentence.',
     options.closing && options.duet && 'For two lead speakers, put the main takeaway in "avatarClosing" and a distinct confirmed next step, open question or other supported takeaway in "avatarNext". Use one short sentence each. Omit avatarNext when there is nothing distinct to add or a single speaker is requested. Never invent a decision, commitment, owner or date.',
     options.closing && !options.duet && '"avatarClosing" should connect the main takeaway to the next confirmed step or open question. Never invent a decision, commitment, owner or date.',
@@ -39,6 +40,40 @@ const labels = {
 function shortLine(text?: string) {
   const line = text?.replace(/\s+/g, ' ').trim();
   return line && line.length <= 140 && speakSeconds(line) <= LIP_SYNC_SECONDS - 1 && !/\[\[|https?:\/\//i.test(line) ? line : undefined;
+}
+
+// Topic appearances use the existing narration, so they never add words or change its timing.
+export function topicPresenters(slides: PresentationSlide[], avatars: WritingAvatar[]): AvatarMoment[] {
+  const topics = slides.filter(s => !s.avatarSegment);
+  const duration = topics.reduce((total, slide) => total + slide.seconds, 0);
+  if (duration < 12) return [];
+  const limit = Math.min(momentBudget(topics), Math.max(1, Math.floor(duration / 35)));
+  const candidates = slides.flatMap((slide, index) => {
+    if (slide.avatarSegment || slide.seconds < 5 || slide.preferRecording) return [];
+    const who = slideAvatar(slide, avatars);
+    if (!who || who.still) return [];
+    const visual = pageLeads(slide) || slide.visualContrast || slide.visualPhrases?.length;
+    const important = slide.decisions?.length || slide.todos?.length || slide.visualQuote;
+    const weight = (slide.presenterUse ? 12 : 0) + (important ? 4 : 0) + (slide.importance || 0)
+      - (slides[index - 1]?.avatarSegment || slides[index + 1]?.avatarSegment ? 5 : 0);
+    return [{ slide, index, key: who.key, visual, important, weight }];
+  });
+  const picked: AvatarMoment[] = [];
+  while (picked.length < limit) {
+    const score = (item: typeof candidates[number]) => item.weight +
+      (picked.some(p => p.key === item.key) ? 0 : 4) +
+      Math.min(4, ...picked.map(p => Math.abs(p.index - item.index)));
+    const next = candidates.filter(c => picked.every(p => Math.abs(c.index - p.index) > 1))
+      .sort((a,b) => score(b) - score(a))[0];
+    if (!next) break;
+    const { slide, index, key, visual, important } = next;
+    const suggestion = slide.presenterUse ?? (important ? 'half' : 'window');
+    const use = visual ? 'window' : suggestion === 'full' && picked.some(m => m.use === 'full') ? 'half' : suggestion;
+    const line = use === 'half' ? keySentence(slide.narration) : undefined;
+    picked.push({ index, key, use, resolution: '720p', seconds: Math.min(8, Math.floor(slide.seconds)),
+      ...(line ? { beside: true, line } : {}) });
+  }
+  return picked.sort((a,b) => a.index - b.index);
 }
 
 /** Presenter narration has no transcript timestamp or quotation. Never claim a speaker said the recap. */

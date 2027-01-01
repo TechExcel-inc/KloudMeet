@@ -138,8 +138,9 @@ function plainMoments(slides: readonly Slide[], avatars: readonly WritingAvatar[
  */
 export function readMoments(value: unknown, slides: readonly Slide[], avatars: readonly WritingAvatar[]): AvatarMoment[] | null {
   if (!Array.isArray(value)) return null;
-  // Explicitly requested opening and closing clips can both play even on a short write.
-  const budget = Math.max(momentBudget(slides), Math.min(3, slides.filter(s => s.avatarSegment).length));
+  // Reserve space for the introduction and both closing turns independently of topic clips.
+  const segments = Math.min(3, slides.filter(s => s.avatarSegment).length);
+  const budget = segments + momentBudget(slides.filter(s => !s.avatarSegment));
   const out = new Map<number, AvatarMoment>();
   let full = 0;
   let told = 0;

@@ -9,7 +9,7 @@ import { narrationAvatar, narrationVoices, WritingAvatarPicker, type AvatarChoic
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
-import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant } from './pilotSummaryTiming';
+import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type ReplayHandoff } from './pilotSummaryTiming';
 import { connectWriters, desktopUrl, showWriter, type Writers } from './pilotWriterConnection';
 import { formatClock } from './notesReplay/captions';
 import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
@@ -19,7 +19,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useRouter } from 'next/navigation';
 import { ArrowUpRight, ChevronDown, Scan, Pencil, Play, BookOpen, X, Check, MoreHorizontal, Plus, Sparkles, Trash2, FileDown, Paperclip, ExternalLink, Share2, RefreshCw, Mic, Settings2, History } from 'lucide-react';
 import { writingPlayPath } from './writingPlayPath';
-import { writingSharePath } from '@/lib/recordingReplayPath';
+import { recordingReplayPath, writingSharePath } from '@/lib/recordingReplayPath';
 import { authFetch } from '@/lib/kloudSession';
 import { resolveLiveDocBaseUrl } from '@/lib/livedoc/client';
 import { saveWritingPdf } from '@/lib/livedoc/saveWritingPdf';
@@ -683,7 +683,7 @@ export function ReplayWritingPanel({
   function rememberAssistant() {
     if (assistant) try { localStorage.setItem(LAST_ASSISTANT, assistant); } catch {}
   }
-  async function writingPayload(input: { productId?: number; [key: string]: unknown }, mode: Draft['mode'] = 'new') {
+  async function writingPayload(input: { productId?: number; [key: string]: unknown }, mode: Draft['mode'] = 'new', onReplay?: (send: ReplayHandoff) => void) {
     const settings = input;
     const writer = writingRoute(input.type, mode, meetingOnly);
     if (writer === 'default') return settings;
@@ -699,7 +699,7 @@ export function ReplayWritingPanel({
       setPilotPhase('preparing');
       await waitForWriter(controller.signal);
       const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, undefined,
-        () => setPilotPhase('composing'));
+        () => setPilotPhase('composing'), onReplay);
       rememberAssistant();
       return { ...settings, pilotDraft, pilotRoute: assistant };
     } catch (error) {
@@ -1068,6 +1068,7 @@ export function ReplayWritingPanel({
     if (submitting) return;
     setSubmitting(true);
     setRequestFailed(false);
+    let handoff: ReplayHandoff | undefined;
     try {
       const editing = entry.mode === 'edit';
       const deleting = entry.mode === 'delete';
@@ -1080,9 +1081,13 @@ export function ReplayWritingPanel({
           ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, animatePresenter: entry.animatePresenter, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
-              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate' }, entry.mode)),
+              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate',
+              followReplay: entry.mode === 'improve' && !!entry.sourceId },
+            entry.mode, entry.mode === 'improve' && entry.sourceId ? send => { handoff = send; } : undefined)),
       });
-      const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
+      const { writings: saved, selectedId, receipt }: { writings: ReplayWriting[]; selectedId?: string; receipt?: string } = await readWritingResponse(response);
+      handoff?.(receipt, recordingReplayPath(recordingKey, selectedId ?? entry.id));
+      handoff = undefined;
       setWritings(saved);
       const shownRef = avatarsRef(entry);
       setSavedAvatar(previous => !deleting && shownRef
@@ -1095,6 +1100,7 @@ export function ReplayWritingPanel({
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
     } catch (error) {
+      handoff?.();
       if (!(error instanceof PilotApprovalError) && !(error instanceof Error && error.name === 'AbortError')) {
         setRequestFailed(error instanceof WritingRequestError ? error : true);
       }

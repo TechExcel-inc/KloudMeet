@@ -761,7 +761,11 @@ export function SmartPlay({
     : placeFor(avatarChoice === 'side' ? 'half' : appearing!.use, picture.soft);
   // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
   // It stays mounted for a moment after that, to go back to the name instead of vanishing.
-  const momentUse = recap || !clip || !momentStop || sectionElapsed >= momentStop + (momentStop < clip.seconds ? LEAVE_SECONDS : 0) ? undefined : sectionUse;
+  // Let the last presenter finish and stay on the takeaway, including when playback stops.
+  const holdClosing = slide.avatarSegment === 'closing' && nextIndex < 0 && !!sectionUse &&
+    !!avatar?.enabled && !!avatar.faces[selection.index] && !!clip;
+  const momentUse = !holdClosing && (recap || !clip || !momentStop ||
+    sectionElapsed >= momentStop + (momentStop < clip.seconds ? LEAVE_SECONDS : 0)) ? undefined : sectionUse;
   const coming = moments && avatarChoice !== 'off' ? moments.find(item => item.index > selection.index) : undefined;
   const avatarPlace = moments || !portraitUrl || avatarChoice === 'off' || !appearances.has(selection.index) ? undefined
     : avatarChoice === 'side' && topicStage ? 'side' : 'corner';
@@ -922,14 +926,14 @@ export function SmartPlay({
           face={avatarPlace && avatar?.enabled ? avatar.faces[selection.index] : undefined}
           nextFace={nextFace} />}
         {momentUse && picture && appearing && <AvatarStage key={'avatar' + selection.index + appearing.ref} avatar={picture} use={momentUse} beside={beside}
-          leaving={sectionElapsed >= momentStop} say={saying ?? (lead ? clip?.say : undefined)}
+          holdLast={holdClosing} leaving={!holdClosing && sectionElapsed >= momentStop} say={saying ?? (lead ? clip?.say : undefined)}
           line={lead ? undefined : show(wordsBeside(appearing.line, slide.narration, momentStop, clip?.seconds ?? 0) ?? '')} waiting={!!poster} name={slide.attribution?.name ?? slide.speaker ?? undefined}
           audio={audio} still={motionLevel === 'off'}
           face={avatar?.enabled ? avatar.faces[selection.index] : undefined} />}
         {moments && avatar?.pictures && avatarChoice !== 'off' && <AvatarPreload urls={Object.values(avatar.pictures).map(item => item.url)}
           clip={coming && avatar.enabled ? avatar.faces[coming.index] : undefined} />}
         {stageFrame && drawing.layer}
-        {closing && (endMarks.length
+        {closing && !holdClosing && (endMarks.length
           ? <EndCard title={show(presentation.title)} brand={t('replay.play.endBrand')} marks={endMarks} />
           : <ClosingPoster title={show(presentation.title)} brand={t('replay.play.endBrand')}
               presentation={presentation} credits={credits} />)}
