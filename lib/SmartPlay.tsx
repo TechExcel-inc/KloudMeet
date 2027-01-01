@@ -834,7 +834,8 @@ export function SmartPlay({
   return (
     <>
       {annotationHost && createPortal(drawing.toolbar, annotationHost)}
-      <div className={s.smartVisual} data-speaker={primarySpeaker ? true : undefined} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace} data-window={sectionUse === 'window' && landscape || undefined}>
+      <div className={s.smartVisual} data-speaker={primarySpeaker ? true : undefined} data-summary={brief || recap || diagram || poster ? true : undefined} data-recap={recap || !!diagram || undefined} data-paused={!playing || buffering ? '' : undefined} data-motion={motionLevel} data-look={look} data-avatar={avatarPlace} data-window={sectionUse === 'window' && landscape || undefined}
+        data-overlay={sectionUse === 'half' && !beside && !poster ? momentUse ? 'on' : 'gone' : undefined}>
         {availableLiveDoc && (
           <div className={s.smartLiveDoc} aria-hidden={hideDocument}>
             <LiveDocReplayStage info={availableLiveDoc} viewerName={viewerName} fill fillClass={s.smartLiveDocFrame}

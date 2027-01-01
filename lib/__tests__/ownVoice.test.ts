@@ -85,6 +85,12 @@ describe('the words on screen', () => {
     const found = clean('We push grow sale now.', 'We push GrowSail now.');
     expect([found.text, found.words]).toEqual(['We push GrowSail now.', [1, 2, 4, 5]]);
   });
+  it('takes a name that was heard shorter, but never another day or another name of the write', () => {
+    expect(clean('Your GoSell site is for them.', 'Your GrowSail site is for them.').text).toBe('Your GrowSail site is for them.');
+    expect(clean('We ship it on Sunday.', 'We ship it on Monday.').text).toBe('We ship it on Sunday.');
+    const both = sayWords('Will and Bill');
+    expect(cleanSaid('Ask Bill about it.', at('Ask Bill about it.'), 'Ask Will about it.', both).text).toBe('Ask Bill about it.');
+  });
   it('puts punctuation right and leaves out a stutter', () => {
     const said = '\u6bcf\u5468\u6211\u4eec\u3002 \u8981\u505a\u51e0\u4e2a\uff1f \u6211\u4eec\u53c8\u53c8\u53ef\u4ee5';
     const shown = '\u6bcf\u5468\u6211\u4eec\u8981\u505a\u51e0\u4e2a\uff1f\u6211\u4eec\u53c8\u53ef\u4ee5';

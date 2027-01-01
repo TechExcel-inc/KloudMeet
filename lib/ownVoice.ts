@@ -134,15 +134,19 @@ export function findSaid(quote: string, heard: readonly HeardWord[]): { start: n
 
 const fillers = new Set(['um', 'uh', 'er', 'erm', 'hmm', '\u55ef', '\u5443', '\u989d', '\u554a', '\u54e6']);
 
-/** Whether one spelling could be a mishearing of the other: more than half of the letters are in place. */
+/** Close in spelling, far apart in meaning. */
+const dates = /^(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)$/;
+
+/** Whether one spelling could be a mishearing of the other: more than half of the letters are in place, or just half after the same first one. */
 function soundsLike(a: string, b: string) {
+  if (dates.test(a) || dates.test(b)) return false;
   let row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
     row = next;
   }
-  return row[b.length] < Math.max(a.length, b.length) / 2;
+  return row[b.length] < Math.max(a.length, b.length) / 2 + (a[0] === b[0] ? .5 : 0);
 }
 
 /** The words of a text in the form `cleanSaid` compares. */
@@ -179,6 +183,8 @@ export function cleanSaid(text: string, words: readonly number[], shown: unknown
     // Only a name in Latin letters: a wrong Chinese character can't be told from another word.
     if (!gone.length || gone.length > 6 || put.length > 4 || gone.some(word => /\p{N}/u.test(word))
       || !put.every(at => known.has(want[at]) && /\p{Lu}/u.test(tokens[at]) && !/\p{N}/u.test(want[at]) && !CJK.test(want[at]))) return false;
+    // A name the write also uses was heard right.
+    if (gone.length === 1 && known.has(gone[0])) return false;
     const heard = gone.join('');
     if (!CJK.test(heard) && !soundsLike(heard, put.map(at => want[at]).join(''))) return false;
     replaced += gone.length;
