@@ -5,8 +5,13 @@ import { useI18n } from '@/lib/i18n';
 import styles from '@/styles/MeetingPipSuggestPrompt.module.css';
 
 const MARGIN = 16;
-/** Above the toolbar, and clear of the bottom-right tile's pin button (bottom 8px, 32px tall). */
-const TOOLBAR_GAP = 136;
+/** Space between the pill and the toolbar; same as SpeakWhileMutedPrompt, so the two line up. */
+const TOOLBAR_GAP = 12;
+/** Space kept beside a tile's pin button when the default spot would cover it. */
+const PIN_GAP = 8;
+/** Right edge of SpeakWhileMutedPrompt (16px + 420px) plus a gap: further left, the two would overlap. */
+const SPEAK_PROMPT_EDGE = 448;
+const PIN_BUTTONS = '.lk-participant-tile .lk-focus-toggle-button';
 const DRAG_THRESHOLD = 4;
 
 export interface MeetingPipSuggestPromptProps {
@@ -17,6 +22,11 @@ export interface MeetingPipSuggestPromptProps {
 
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
+}
+
+function rootPx(name: string, fallback: number): number {
+  const value = parseFloat(document.documentElement.style.getPropertyValue(name));
+  return Number.isFinite(value) ? value : fallback;
 }
 
 function DockGlyph() {
@@ -61,24 +71,64 @@ export function MeetingPipSuggestPrompt({
   const showFull = !collapsed;
   const badge = Math.max(1, attendeeCount);
 
+  /** Width of the full pill; the collapsed icon stays centred where the pill was. */
+  const fullWidthRef = useRef(0);
+
+  // Default spot: bottom-right, just above the toolbar and clear of the side panel. When a tile
+  // reaches down there, the pill moves left of its pin button instead of covering it.
   const pinToDefault = useCallback(() => {
     const el = rootRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setPos({
-      cx: rect.left + rect.width / 2,
-      y: clamp(window.innerHeight - rect.height - TOOLBAR_GAP, MARGIN, window.innerHeight - rect.height - MARGIN),
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    if (showFull) fullWidthRef.current = w;
+    const full = Math.max(fullWidthRef.current, w);
+    const bottom = window.innerHeight - rootPx('--km-toolbar-h', 72) - TOOLBAR_GAP;
+    const top = clamp(bottom - h, MARGIN, Math.max(MARGIN, window.innerHeight - h - MARGIN));
+    let right = window.innerWidth - rootPx('--km-dock-w', 0) - MARGIN;
+    document.querySelectorAll(PIN_BUTTONS).forEach((button) => {
+      const pin = button.getBoundingClientRect();
+      if (!pin.width || pin.bottom <= top || pin.top >= top + h) return;
+      if (pin.right <= right - full || pin.left >= right) return;
+      right = pin.left - PIN_GAP;
     });
-  }, []);
+    const cx = Math.max(MARGIN + w / 2, right - full / 2);
+    setPos((prev) => (prev && prev.cx === cx && prev.y === top ? prev : { cx, y: top }));
+  }, [showFull]);
 
+  // Until it is dragged, the pill follows the layout: people joining, the view or the window changing.
   useEffect(() => {
-    if (!visible || pos) return;
-    pinToDefault();
-  }, [visible, pos, pinToDefault, showFull]);
+    if (!visible) return;
+    const follow = () => {
+      if (!userMovedRef.current && !dragRef.current) pinToDefault();
+    };
+    follow();
+    const timer = window.setInterval(follow, 1000);
+    window.addEventListener('resize', follow);
+    window.addEventListener('km-dock-change', follow);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('resize', follow);
+      window.removeEventListener('km-dock-change', follow);
+    };
+  }, [visible, pinToDefault]);
+
+  // No room beside the speaking prompt (narrow window, side panel open): it sits above the pill.
+  const freePlaced = !visible || !pos || userMovedRef.current;
+  useEffect(() => {
+    const el = rootRef.current;
+    if (freePlaced || !pos || !el || pos.cx - el.offsetWidth / 2 >= SPEAK_PROMPT_EDGE) return;
+    const root = document.documentElement;
+    root.dataset.kmPillCrowded = 'true';
+    return () => {
+      delete root.dataset.kmPillCrowded;
+    };
+  }, [freePlaced, pos, showFull]);
 
   useEffect(() => {
     if (!pos) return;
     const fit = () => {
+      if (!userMovedRef.current) return;
       const el = rootRef.current;
       if (!el) return;
       const w = el.offsetWidth;
@@ -95,16 +145,6 @@ export function MeetingPipSuggestPrompt({
     window.addEventListener('resize', fit);
     return () => window.removeEventListener('resize', fit);
   }, [pos, showFull]);
-
-  // The desktop side panel (Doc AI / Chat / People) opened or closed: an undragged pill moves back
-  // to its default corner, which CSS keeps clear of the panel (--km-dock-w).
-  useEffect(() => {
-    const onDockChange = () => {
-      if (!userMovedRef.current) setPos(null);
-    };
-    window.addEventListener('km-dock-change', onDockChange);
-    return () => window.removeEventListener('km-dock-change', onDockChange);
-  }, []);
 
   useEffect(() => () => stopDragRef.current?.(), []);
 

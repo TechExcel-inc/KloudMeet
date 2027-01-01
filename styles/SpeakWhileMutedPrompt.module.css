@@ -1,7 +1,8 @@
 .root {
   position: fixed;
   left: 16px;
-  bottom: 108px;
+  /* Just above the toolbar, level with the SmartCam pill on the right */
+  bottom: calc(var(--km-toolbar-h, 72px) + 12px);
   transform: none;
   z-index: 11800;
   width: min(420px, calc(100vw - 32px));
@@ -102,6 +103,11 @@
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* No room beside the SmartCam pill (set by MeetingPipSuggestPrompt): the prompt goes above it */
+:global(html[data-km-pill-crowded]) .root {
+  bottom: calc(var(--km-toolbar-h, 72px) + 60px);
 }
 
 @media (max-width: 640px) {
