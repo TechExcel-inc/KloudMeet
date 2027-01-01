@@ -404,11 +404,11 @@ export async function POST(req: NextRequest, { params }: Params) {
           .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
           .catch(() => null)
         : null);
-      const pilotReplayId = startedAt && improve && pilotDraft && body.followReplay === true &&
+      const pilotReplayId = startedAt && pilotDraft && body.followReplay === true &&
         (body.pilotRoute === 'pilot' || body.pilotRoute === 'claude') ? randomUUID() : undefined;
       const receipt = pilotReplayId && startedAt ? replayReceipt({
         recordingId: recording.id, writingId: writing.id, run: pilotReplayId, start: startedAt.getTime(),
-        presenters: !!avatarParts || (!!avatars?.some(a => !a.still) && !improve?.lipSyncOff),
+        presenters: !!avatarParts || ((avatars?.length ? avatars.some(a => !a.still) : !!portraitRef) && !improve?.lipSyncOff),
       }) : undefined;
       if (startedAt) after(async () => {
         try {

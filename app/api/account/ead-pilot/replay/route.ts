@@ -15,9 +15,13 @@ export async function POST(req: Request) {
     select: { status: true, startedAt: true, content: true },
   });
   let phase = replayPhase(scope, await read());
+  let progress;
   if (phase === 'rendering') {
     const media = await lipSyncStatus(recordingId, writingId);
     phase = replayPhase(scope, await read(), media);
+    if (phase === 'rendering' || phase === 'ready') {
+      progress = { done: media.done, total: media.total, stage: media.phase };
+    }
   }
-  return Response.json({ phase }, { headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ phase, progress }, { headers: { 'Cache-Control': 'no-store' } });
 }

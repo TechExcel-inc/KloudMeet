@@ -46,3 +46,65 @@ body[data-view=agent]:is([data-spec-starting],[data-spec-running]) #sessions-tit
 .sm-playback > span + span { color:#ddd5ff; font-size:13px }
 .sm-playback b { font-size:16px }
 .sm-wizard button.sm-playback:is(:hover,:focus-visible) { border-color:#fff; box-shadow:0 0 0 3px #9176ff40 }
+
+/* The product browser retains its tabs when switching between storyboard and AI Play. */
+.sm-tabs,.sm-feedback,.sm-board,.sm-player { display:none }
+body[data-simeet-wizard] #verification:not([data-sm=product]) > :is(nav,.verification-body) { display:none!important }
+body[data-simeet-wizard] #verification .sm-tabs {
+  display:flex; padding:10px 14px; gap:6px; border-bottom:1px solid var(--border); align-items:center;
+}
+body[data-simeet-wizard] #verification .sm-tabs button {
+  padding:8px 12px; background:transparent; color:#c8c6d1; border:1px solid transparent; font-size:13px;
+}
+body[data-simeet-wizard] #verification .sm-tabs button[aria-pressed=true] {
+  background:#352d4b; border-color:#554776; color:#e0d5ff;
+}
+body[data-simeet-wizard] #verification .sm-tabs button:disabled { opacity:.48 }
+body[data-simeet-wizard] #verification[data-sm=play] .sm-player,
+body[data-simeet-wizard] #verification[data-sm=story] .sm-board {
+  display:flex; flex-direction:column; min-height:0; flex:1; overflow:auto;
+}
+.sm-player iframe { flex:1; min-height:280px }
+.sm-player .sm-observation { color:#d1cee2; padding:10px 16px; font-size:13px; margin:0 }
+body[data-simeet-wizard] #verification .sm-feedback {
+  display:block; order:10; padding:12px 16px; border-top:1px solid var(--border);
+  color:#d2c1ff; font-size:13px; background:#201f25;
+}
+.sm-feedback summary { cursor:pointer }
+.sm-feedback textarea { display:block; width:100%; box-sizing:border-box; margin:10px 0; padding:10px; resize:vertical; max-height:20vh }
+.sm-board { padding:16px; gap:14px; container-type:inline-size }
+.sm-stage {
+  background:radial-gradient(ellipse at 92% 0%,#413780,transparent 62%),linear-gradient(138deg,#191938,#111328);
+  padding:clamp(18px,5cqw,36px); border-radius:16px; border:1px solid #49457c; display:flex; flex-direction:column;
+  flex:none; justify-content:center; min-height:clamp(160px,43cqw,340px); color:#f6f4ff; overflow-wrap:anywhere;
+}
+.sm-stage small { font-weight:600; font-size:11px; color:#c0b4ff; letter-spacing:.09em }
+.sm-stage h2 { font-size:clamp(20px,4.7cqw,34px); line-height:1.18; margin:14px 0 10px; letter-spacing:-.025em }
+.sm-stage p { color:#dbdbf3; margin:0; font-size:clamp(14px,2.65cqw,18px); line-height:1.5 }
+.sm-flow { display:flex; flex-wrap:wrap; gap:18px; margin-top:20px }
+.sm-flow span,.sm-tag { border-radius:8px; background:#ada1ed1c; color:#dfd6ff; padding:9px; font-size:13px }
+.sm-flow span { flex:1 1 80px; position:relative; border:1px solid #998ddd66 }
+.sm-flow span + span:before { content:'→'; position:absolute; top:calc(50% - 9px); left:-16px; color:#b6a6ff }
+.sm-scenes { display:flex; gap:6px; flex-wrap:wrap }
+#verification .sm-scenes button {
+  display:flex; padding:11px 12px; gap:12px; align-items:center; width:100%; font-size:14px; color:#ebe9f3;
+  border:1px solid transparent; text-align:left; background:#242429;
+}
+.sm-scenes span { flex:1; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
+.sm-scenes small { color:#c4b5fb; font-variant-numeric:tabular-nums }
+.sm-scenes small:last-child { color:#ffd49a }
+#verification .sm-scenes button[aria-current=true],#verification .sm-scenes button:hover {
+  border-color:#7867ba; background:#352f48;
+}
+.sm-wizard progress { width:100%; height:7px; accent-color:#a599f4 }
+body[data-view=agent][data-simeet-wizard] #chat-panel > .sm-wizard { padding:clamp(16px,1.6vw,24px) }
+body[data-simeet-wizard] .sm-wizard li { font-size:14px; margin-bottom:12px }
+body[data-simeet-wizard] .sm-wizard p:empty { display:none }
+@media(max-width:1100px) {
+  body[data-simeet-wizard] #verification .sm-tabs button { padding:7px; font-size:12px }
+}
+.sm-focus { padding:14px; background:#252331; border:1px solid #423d57; border-radius:12px; margin-top:16px; overflow-wrap:anywhere }
+.sm-focus small { display:block; letter-spacing:.1em; font-size:11px; margin-bottom:6px; color:#c8b8ff }
+.sm-focus b { font-size:14px }
+.sm-focus p { margin:6px 0 0; font-size:13px; color:#d4d1df }
+.sm-focus button { font-size:13px }

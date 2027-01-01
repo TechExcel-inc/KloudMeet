@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { expect, it, vi } from 'vitest';
 import { writingActivity } from './activity.cjs';
-import { compositionPrompt, writingJob, replayTracker } from './writing.mjs';
+import { compositionPrompt, writingJob, replayTracker, writingPreview } from './writing.mjs';
 
 it('opens only for interactive desktop writing jobs and omits meeting data', () => {
   const request = { action: 'compose', route: 'pilot', brief: { original: 'Current write' } };
@@ -139,4 +139,35 @@ it('never loads an arbitrary URL supplied with a handoff', () => {
   tracker.attach({ id:'a', path:'https://other.test/', receipt:'ticket' },'origin','grant');
   expect(report).toHaveBeenLastCalledWith('unconfirmed');
   expect(request).not.toHaveBeenCalled();
+});
+
+it('previews cited topics and workflows without passing through prompts, URLs or fabricated test results', () => {
+  const info = writingPreview({original:'private',areas:['visuals','avatarIntro'],product:'SiMeet'},
+    '[0] [line 17] Unidentified speaker: private', ['Test'], {
+      avatarIntro:'Introduction',avatarClosing:'unrequested',tests:'passed',
+      sections:[{title:'Topic',text:'See https://example.com/private',visual:'workflow',workflow:['Start','Save'],
+        sourceLineIds:[17,'L17',22],presenter:'window'}, {title:'Question',text:'Open',sourceLineIds:[4]}],
+    });
+  expect(info).toMatchObject({siMeet:true,lines:1,features:1,intro:'Introduction',recap:'',
+    sections:[{references:1,presenter:'window',flow:['Start','Save']},{references:0}]});
+  expect(JSON.stringify(info)).not.toMatch(/private|example|passed|unrequested/);
+});
+
+it('keeps reporting scene progress and gates the embedded preview on the matching window', async () => {
+  const {web,ready,send,activity,ipcMain,shell}=fixture();
+  await ready();
+  for (const phase of ['preparing','writing','returning','saving']) send(phase);
+  const playback='https://meet.kloud.cn/recordings/abc?write=legacy-5';
+  const render=done=>activity.update({host:'codex',id:'a',phase:'rendering',playback,progress:{done,total:6}});
+  render(1);
+  render(4);
+  expect(web.send.mock.calls.at(-1)[1]).toMatchObject({progress:{done:4,total:6},canPreview:true});
+  const n=web.send.mock.calls.length;
+  render(4);
+  ipcMain.emit('simeet:preview',{sender:web,senderFrame:{}},'a');
+  ipcMain.emit('simeet:preview',{sender:web,senderFrame:web.mainFrame},'old');
+  expect(web.send.mock.calls).toHaveLength(n);
+  ipcMain.emit('simeet:preview',{sender:web,senderFrame:web.mainFrame},'a');
+  expect(web.send).toHaveBeenLastCalledWith('simeet:frame','a',playback+'&view=playback');
+  expect(shell.openExternal).not.toHaveBeenCalled();
 });

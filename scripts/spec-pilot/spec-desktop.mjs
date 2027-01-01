@@ -67,4 +67,23 @@ export function installSpecDesktop(root) {
     ["el('chat-panel').toggleAttribute('data-turn-active',active);",
      "el('chat-panel').toggleAttribute('data-turn-active',active);\n    document.body.toggleAttribute('data-spec-running',active && specScopes.has(selectedId));"],
   ]);
+  // Keep the writing split separate from the user's normal Agent layout.
+  // Existing keyboard, drag and visibility controls operate on the temporary layout.
+  patch('public/workspace.js', [
+    ['const layout={sessions:true,workspace:', 'let layout={sessions:true,workspace:'],
+    ['const save=()=>{try{localStorage.setItem(key,JSON.stringify(layout));', `const normalLayout=layout;
+  const writingLayout={sessions:true,workspace:true,left:0,right:0};
+  if(document.body.hasAttribute('data-simeet-wizard')) layout=writingLayout;
+  const inWriting=()=>layout===writingLayout;
+  new MutationObserver(()=>{
+    layout=document.body.hasAttribute('data-simeet-wizard') ? writingLayout : normalLayout;
+    render();
+  }).observe(document.body,{attributes:true,attributeFilter:['data-simeet-wizard']});
+  const save=()=>{if(inWriting())return;try{localStorage.setItem(key,JSON.stringify(layout));`],
+    ['const leftMax=Math.max(220,width-360-', 'const leftMin=inWriting()?180:220;\n    const leftMax=Math.max(leftMin,width-360-'],
+    ['Math.max(220,layout.left)', 'Math.max(leftMin,layout.left || Math.round((width-12)*.2))'],
+    ['Math.round(width*.45)', 'Math.round(inWriting()?(width-12)*.5:width*.45)'],
+    ['min:i?320:220,max:i?', 'min:i?320:leftMin,max:i?'],
+    ['layout[name]=i?0:272;render()', 'layout[name]=i||inWriting()?0:272;render()'],
+  ]);
 }

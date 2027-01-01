@@ -708,6 +708,24 @@ export function ReplayWritingPanel({
       throw error;
     } finally { setApprovalUrl(''); setPilotPhase(undefined); }
   }
+  // All Pilot-backed draft paths (including a single topic from a batch) own
+  // their own handoff. A rejected save must release the corresponding wizard.
+  async function submitWriting(input: { id: string; productId?: number; [key: string]: unknown }, mode: Draft['mode'] = 'new') {
+    let handoff: ReplayHandoff | undefined;
+    try {
+      const payload = await writingPayload(input, mode, send => { handoff = send; });
+      const response = await authFetch(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(handoff ? { ...payload, followReplay: true } : payload),
+      });
+      const saved = await readWritingResponse(response);
+      handoff?.(saved.receipt, recordingReplayPath(recordingKey, saved.selectedId ?? input.id));
+      return saved;
+    } catch (error) {
+      handoff?.();
+      throw error;
+    }
+  }
   const proposing = draft?.custom && !draft.plans;
   const improving = draft?.mode === 'improve';
   function assistantField() {
@@ -1030,16 +1048,12 @@ export function ReplayWritingPanel({
       let first = '';
       for (const item of entry.plans) {
         if (!item.selected) continue;
-        const response = await authFetch(endpoint, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(await writingPayload({
+        const { writings: saved } = await submitWriting({
             id: item.id, type: item.type, name: item.name.trim(), description: item.prompt.trim(), prompt: item.prompt.trim(),
             productId: item.productId, combinedSpec: item.type === 'coding', sourceId: item.sourceId, areas: ['other'],
             minutes: entry.minutes, voice: entry.voice, language: DEFAULT_WRITING_LANGUAGE,
-          })),
-        });
-        if (!response.ok) throw new Error('Could not start topic');
-        setWritings((await response.json()).writings);
+          });
+        setWritings(saved);
         first ||= item.id;
         remaining.splice(remaining.indexOf(item), 1);
       }
@@ -1068,26 +1082,20 @@ export function ReplayWritingPanel({
     if (submitting) return;
     setSubmitting(true);
     setRequestFailed(false);
-    let handoff: ReplayHandoff | undefined;
     try {
       const editing = entry.mode === 'edit';
       const deleting = entry.mode === 'delete';
       const applying = entry.mode === 'apply';
       const restoring = entry.mode === 'restore';
-      const response = await authFetch(endpoint, {
-        method: deleting ? 'DELETE' : editing || applying || restoring ? 'PATCH' : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, animatePresenter: entry.animatePresenter, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
-          : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
+      const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } =
+        editing || deleting || applying || restoring ? await readWritingResponse(await authFetch(endpoint, {
+          method: deleting ? 'DELETE' : 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id }
+            : { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, animatePresenter: entry.animatePresenter, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }),
+        }))
+          : await submitWriting({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
-              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate',
-              followReplay: entry.mode === 'improve' && !!entry.sourceId },
-            entry.mode, entry.mode === 'improve' && entry.sourceId ? send => { handoff = send; } : undefined)),
-      });
-      const { writings: saved, selectedId, receipt }: { writings: ReplayWriting[]; selectedId?: string; receipt?: string } = await readWritingResponse(response);
-      handoff?.(receipt, recordingReplayPath(recordingKey, selectedId ?? entry.id));
-      handoff = undefined;
+              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate' }, entry.mode);
       setWritings(saved);
       const shownRef = avatarsRef(entry);
       setSavedAvatar(previous => !deleting && shownRef
@@ -1100,7 +1108,6 @@ export function ReplayWritingPanel({
       if (entry.mode === 'new') setPickedIds(ids => ids.filter(id => id !== entry.id));
       selectWrite(deleting ? writingEditions(saved).entries[0]?.id ?? '' : selectedId ?? entry.id);
     } catch (error) {
-      handoff?.();
       if (!(error instanceof PilotApprovalError) && !(error instanceof Error && error.name === 'AbortError')) {
         setRequestFailed(error instanceof WritingRequestError ? error : true);
       }
@@ -1163,18 +1170,13 @@ export function ReplayWritingPanel({
       try {
         const source = suggestionSource(item);
         const id = source ? crypto.randomUUID() : newWriteId(item.id, item.type);
-        const response = await authFetch(endpoint, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(await writingPayload({
+        const { writings: saved } = await submitWriting({
             id, suggestionId: item.id, name: item.name, description: item.description, prompt: item.description,
             fromSuggestion: !isSummaryLevel(item.type) && !source && !writings.some(w => w.id === item.id && w.status === 'READY'),
             sourceId: source?.id, areas: ['other'],
             language: DEFAULT_WRITING_LANGUAGE,
             minutes: chosenMinutes(item), voice: DEFAULT_WRITING_VOICE, type: item.type ?? 'recap',
-          })),
-        });
-        if (!response.ok) throw new Error('Could not generate AI Write');
-        const { writings: saved }: { writings: ReplayWriting[] } = await response.json();
+          });
         setWritings(saved);
         firstStarted ??= id;
         setPickedIds(ids => ids.filter(id => id !== item.id));

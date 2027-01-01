@@ -1,5 +1,5 @@
-// Only an authenticated compose request opens the desktop. Never include the
-// user's prompt, transcript, product or meeting title in the desktop events.
+// Only authenticated compose requests open the desktop. Keep raw evidence and
+// prompts out of the wizard. The local preview uses bounded draft excerpts.
 export function writingJob({ action, route = 'pilot', brief }) {
   if (action !== 'compose' || !brief || (!brief.original && !brief.name && !brief.type)) return;
   const host = route === 'pilot' ? 'codex' : route === 'claude' ? 'claude' : undefined;
@@ -67,10 +67,10 @@ export function replayTracker(request = fetch) {
         });
         if ([401,403,404].includes(response.status)) return report('unconfirmed');
         if (response.ok) {
-          const { phase } = await response.json();
-          if (phase === 'ready') return report('ready', origin + path);
+          const { phase, progress } = await response.json();
+          if (phase === 'ready') return report('ready', origin + path, progress);
           if (phase === 'failed' || phase === 'incomplete') return report(phase);
-          if (phase === 'rendering') report('rendering');
+          if (phase === 'rendering') report('rendering', origin + path, progress);
           if (phase === 'idle' && ++idle >= 5) return report('incomplete');
           if (phase !== 'idle') idle = 0;
         }
@@ -80,4 +80,35 @@ export function replayTracker(request = fetch) {
     void check();
   }
   return { begin, attach };
+}
+
+// Only pass bounded display text from the generated draft to the local wizard.
+// The model cannot supply links, UI markup, tool events or claims of test success.
+export function writingPreview(brief, transcript, functions = [], draft) {
+  const text = (value, limit) => typeof value === 'string' ? value
+    .replace(/\[\[speaker:[^\]]+\]\]/g, '…').replace(/https?:\/\/\S+/gi, '…')
+    .replace(/\s+/g, ' ').trim().slice(0, limit) : '';
+  const lines = new Set(Array.from(transcript.matchAll(/^\[[\d.?]+\] \[line (\d+)\]/gm), m => Number(m[1])));
+  const maps = Array.isArray(brief.context?.maps) ? brief.context.maps.slice(0, 4) : [];
+  const features = maps.length ? maps.flatMap(m => Array.isArray(m?.features) ? m.features : []) : functions;
+  const info = {
+    lines: lines.size, features: features.length, siMeet: /^(simeet|kloud\s*meet)$/i.test(text(brief.product || maps[0]?.name, 72)),
+    areas: ['speakers','terms','visuals','product','avatarIntro','avatarClosing','other']
+      .filter(area => Array.isArray(brief.areas) && brief.areas.includes(area)),
+  };
+  if (!draft) return info;
+  const sections = draft.sections.slice(0, 40).flatMap(s => {
+    const title = text(s?.title, 150), excerpt = text(s?.text, 520);
+    if (!title || !excerpt) return [];
+    const ids = Array.isArray(s.sourceLineIds) ? s.sourceLineIds : [];
+    const cited = new Set(ids.map(n => Number(String(n).replace(/^L/, ''))).filter(n => lines.has(n)));
+    const flow = Array.isArray(s.workflow) ? s.workflow.slice(0,4).map(v=>text(v,64)).filter(Boolean) : [];
+    return [{ title, excerpt, references: cited.size, flow,
+      presenter: ['window','half','full'].includes(s.presenter) ? s.presenter : '',
+      visual: ['screen','workflow','recording'].includes(s.visual) ? s.visual : '' }];
+  });
+  return { ...info, sections,
+    intro: info.areas.includes('avatarIntro') ? text(draft.avatarIntro, 160) : '',
+    recap: info.areas.includes('avatarClosing') ? text(draft.avatarClosing, 160) : '',
+    next: brief.duet && info.areas.includes('avatarClosing') ? text(draft.avatarNext, 160) : '' };
 }

@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { assist, capabilities, routes } from './assistants.mjs';
 import { pilotRequire } from './astra.mjs';
 import { pairing, approvalPage } from './pairing.mjs';
-import { compositionPrompt, writingJob, replayTracker } from './writing.mjs';
+import { compositionPrompt, writingJob, replayTracker, writingPreview } from './writing.mjs';
 const desktop = process.env.SIMEET_DESKTOP_ACTIVATION === '1' && !!process.send;
 const connections = pairing();
 const replays = replayTracker();
@@ -283,12 +283,12 @@ const server = createServer(async (req, res) => {
       timingBusy = true;
       const job = desktop && writingJob(b);
       const id = job && key();
-      const track = job?.improve && b.followReplay === true;
-      const report = (phase, playback) => {
-        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback }, () => {});
+      const track = job && b.followReplay === true;
+      const report = (phase, playback, progress, preview) => {
+        if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback, progress, preview }, () => {});
       };
       try {
-        report('preparing');
+        if (job) report('preparing', undefined, undefined, writingPreview(b.brief, b.transcript));
         const localProducts = b.action === 'summaryTiming' ? await localCatalog(abort.signal) : [];
         const catalog = Array.isArray(b.products) ? [...b.products] : [];
         // Negative IDs are local draft context only and never authorize a server product link.
@@ -317,13 +317,13 @@ const server = createServer(async (req, res) => {
           'Transcript data: ' + JSON.stringify(b.transcript),
         ].join('\n');
         abort.signal.throwIfAborted();
-        const result = await assist(route, 0, task, [], abort.signal, () => report('writing'));
+        const result = await assist(route, 0, task, [], abort.signal, () => job && report('writing', undefined, undefined, writingPreview(b.brief, b.transcript, functions)));
         abort.signal.throwIfAborted();
         if (job) {
           const valid = Array.isArray(result?.sections) && result.sections.some(s =>
             typeof s?.title === 'string' && s.title.trim() && typeof s.text === 'string' && s.text.trim());
           if (!valid) throw Error('Invalid Pilot draft');
-          report('returning');
+          report('returning', undefined, undefined, writingPreview(b.brief, b.transcript, functions, result));
           res.once('finish', () => track ? replays.begin(id, origin, token, report) : report('drafted'));
           res.once('close', () => { if (!res.writableFinished) report('cancelled'); });
         }
