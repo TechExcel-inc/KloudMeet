@@ -1,7 +1,8 @@
 'use client';
 
 import { notifyAvatarEdit } from './LipSyncStatus';
-import { WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
+import type { Portrait } from './portraits';
+import { narrationAvatar, narrationVoices, WritingAvatarPicker, type AvatarChoice } from './WritingAvatarPicker';
 import type { TalkShare } from './talkShare';
 
 import { useEffect, useRef, useState } from 'react';
@@ -42,6 +43,13 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
   const { avatars, portraitRef } = choice;
   const portraitChanged = JSON.stringify(choice) !== JSON.stringify(saved);
   const [voice, setVoice] = useState(writing.voice);
+  const [voiceLibrary, setVoiceLibrary] = useState<Portrait[]>([]);
+  const narrator = narrationAvatar(voiceLibrary, choice);
+  const allowedVoices = narrationVoices(narrator);
+  useEffect(() => {
+    const fallback = narrator?.defaultVoice;
+    if (allowedVoices && !allowedVoices.includes(voice) && fallback && isWritingVoice(fallback)) setVoice(fallback);
+  }, [allowedVoices, narrator, voice]);
   const [languages, setLanguages] = useState(availableLanguages);
   const languageChanged = languages.length !== availableLanguages.length || languages.some(l => !availableLanguages.includes(l));
   const spoken = writing.presentation?.slides.reduce((sum, slide) => sum + slide.seconds, 0) ?? 0;
@@ -101,12 +109,15 @@ export function WritingEditDialog({ recordingKey, endpoint, writing, availableLa
         <label>{t('replay.write.voice')}
           <span className={s.writingSelect}>
             <select value={voice} onChange={event => { if (isWritingVoice(event.target.value)) setVoice(event.target.value); }}>
-              {WRITING_VOICES.map(item => <option key={item} value={item}>{t(`replay.write.voice.${item}`)}</option>)}
+              {(allowedVoices ?? WRITING_VOICES).map(item => <option key={item} value={item}>{t(`replay.write.voice.${item}`)}</option>)}
             </select>
             <ChevronDown aria-hidden="true" />
           </span>
         </label>
-        <WritingAvatarPicker recordingKey={recordingKey} speakers={speakers} value={choice} onChange={setChoice} />
+        <WritingAvatarPicker onLibrary={setVoiceLibrary} recordingKey={recordingKey} speakers={speakers} value={choice} onChange={(next, voice) => {
+          setChoice(next);
+          if (voice && isWritingVoice(voice)) setVoice(voice);
+        }} />
         <fieldset disabled={textChanged} className={s.languageFields}><PlaybackLanguages languages={languages} onChange={setLanguages} /></fieldset>
         <label>{t('replay.write.length')}
           <span className={s.writingSelect}>

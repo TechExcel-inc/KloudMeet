@@ -112,12 +112,12 @@ step "Checking $SITE serves $release"
 page=
 for _ in $(seq 1 30); do
   page=$(curl -s -m 10 "$SITE" || true)
-  grep -qF "$expected" <<< "$page" && break
+  grep -qF -- "$expected" <<< "$page" && break
   sleep 2
 done
 chunk=$(grep -o '/_next/static/chunks/[^"]*\.js' <<< "$page" | head -1 || true)
 asset=$([[ -n "$chunk" ]] && curl -s -o /dev/null -w '%{http_code}' -m 10 "$SITE$chunk" || echo none)
-if grep -qF "$expected" <<< "$page" && [[ "$asset" == 200 ]]; then
+if grep -qF -- "$expected" <<< "$page" && [[ "$asset" == 200 ]]; then
   echo "Deployed: $SITE serves $release (build $expected, scripts $asset)."
 else
   echo "Switched, but $SITE does not serve build $expected (scripts $asset)." >&2

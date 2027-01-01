@@ -15,7 +15,7 @@ import {
   avatarKeys,
   avatarPhoto,
   nameInKey,
-  readDetails,
+  readDetails, readVoiceCatalog, catalogFile,
   writeDetails,
   type AvatarDetails,
 } from '@/lib/portraitStore.server';
@@ -25,7 +25,7 @@ import sharp from 'sharp';
 import { storeClient } from '@/lib/objectStore';
 import {
   frameRect,
-  isAvatarSex,
+  isAvatarSex, avatarDefaultVoice, avatarVoices,
   portraitLimits as limits,
   readFrames,
   sameFrame,
@@ -80,7 +80,7 @@ async function handle(request: NextRequest) {
   const params = request.nextUrl.searchParams;
   const accountId = Number(params.get('accountId'));
   const Prefix = portraitPrefix(accountId);
-  async function item(id: string, companyId = accountId, details: AvatarDetails = {}) {
+  async function item(id: string, companyId = accountId, details: AvatarDetails = {}, catalog = avatarVoices) {
     const keys = avatarKeys(companyId, id);
     const sign = (Key: string) =>
       getSignedUrl(store, new GetObjectCommand({ Bucket, Key }), { expiresIn: 3600 });
@@ -90,7 +90,7 @@ async function handle(request: NextRequest) {
       name: details.name || nameInKey(id),
       url: await sign(keys.shown),
       ...(person ? { person } : {}),
-      ...(details.sex ? { sex: details.sex } : {}),
+      ...(details.sex ? { sex: details.sex, defaultVoice: avatarDefaultVoice(details.sex, details.defaultVoice, catalog), allowedVoices: catalog[details.sex] } : {}),
       // Frames are only ever stored together with the whole photo.
       ...(frames ? { frames, photo: await sign(keys.photo) } : {}),
       ...(details.photo ? { version: details.photo } : {}),
@@ -107,6 +107,7 @@ async function handle(request: NextRequest) {
       (result.Contents ?? []).map(row => row.Key?.startsWith(prefix) ? row.Key.slice(prefix.length) : ''),
     );
     return {
+      catalog: files.has(catalogFile) ? await readVoiceCatalog(companyId) : avatarVoices,
       ids: [...files].filter(id => id.startsWith('c' + companyId + '-') && idPattern.test(id)),
       described: (id: string) => files.has(id.slice(0, id.indexOf('_')) + '.json'),
     };
@@ -131,10 +132,10 @@ async function handle(request: NextRequest) {
       const selected = !params.has('recording') && params.has('accountId')
         ? companies.filter(company => company.id === accountId) : companies;
       const groups = await Promise.all(selected.map(async company => {
-        const { ids, described } = await list(company.id);
+        const { ids, described, catalog } = await list(company.id);
         const items = await Promise.all(ids.sort().reverse().map(async id =>
-          item(id, company.id, described(id) ? await readDetails(avatarKeys(company.id, id).details) : {})));
-        return { ...company, items };
+          item(id, company.id, described(id) ? await readDetails(avatarKeys(company.id, id).details) : {}, catalog)));
+        return { ...company, items, ...(catalog !== avatarVoices ? { catalog } : {}) };
       }));
       return NextResponse.json(params.has('library') ? groups : groups.flatMap(group => group.items), {
         headers: { 'Cache-Control': 'private, no-store' },
@@ -151,7 +152,7 @@ async function handle(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    const { ids } = await list(accountId);
+    const { ids, catalog } = await list(accountId);
     if (request.method === 'PATCH') {
       const data = await request.json().catch(() => null);
       if (!data || !idPattern.test(data.id) || !ids.includes(data.id)) return error('invalid');
@@ -165,6 +166,11 @@ async function handle(request: NextRequest) {
       if (data.sex !== undefined) {
         if (!isAvatarSex(data.sex)) return error('invalid');
         next.sex = data.sex;
+      }
+      if (data.defaultVoice !== undefined || data.sex !== undefined) {
+        const voice = avatarDefaultVoice(next.sex, data.defaultVoice ?? details.defaultVoice, catalog);
+        if (data.defaultVoice !== undefined && data.defaultVoice !== voice) return error('invalid');
+        next.defaultVoice = voice;
       }
       if (data.frames !== undefined) {
         const shown = await read(keys.shown);
@@ -189,7 +195,7 @@ async function handle(request: NextRequest) {
         next.frames = frames;
       }
       await writeDetails(keys.details, next);
-      return NextResponse.json(await item(data.id, accountId, next));
+      return NextResponse.json(await item(data.id, accountId, next, catalog));
     }
 
     const create = (name: string) =>
@@ -202,12 +208,12 @@ async function handle(request: NextRequest) {
       if (!name) return error('name');
       if (ids.length >= limits.count) return error('full', 409);
       const from = avatarKeys(accountId, data.copyOf);
-      const { person, frames, photo, sex } = await readDetails(from.details);
+      const { person, frames, photo, sex, defaultVoice } = await readDetails(from.details);
       const shown = await read(from.shown);
       if (!shown) return error('missing', 404);
       const id = create(name);
       const to = avatarKeys(accountId, id);
-      const details = { name, sex, person: person || nameInKey(data.copyOf), frames, photo };
+      const details = { name, sex, defaultVoice, person: person || nameInKey(data.copyOf), frames, photo };
       if (frames) {
         const whole = await read(from.photo);
         if (!whole) return error('missing', 404);
@@ -215,7 +221,7 @@ async function handle(request: NextRequest) {
       }
       await writeDetails(to.details, details);
       await store.send(jpeg(to.shown, shown.bytes));
-      return NextResponse.json(await item(id, accountId, details), { status: 201 });
+      return NextResponse.json(await item(id, accountId, details, catalog), { status: 201 });
     }
 
     if (Number(request.headers.get('content-length')) > limits.mb * 1024 * 1024 + 65536)
@@ -254,7 +260,7 @@ async function handle(request: NextRequest) {
       await store.send(jpeg(keys.photo, Body));
       await store.send(jpeg(keys.shown, shown, { Metadata: { crop: randomUUID() } }));
       await writeDetails(keys.details, details);
-      return NextResponse.json(await item(replaced, accountId, details));
+      return NextResponse.json(await item(replaced, accountId, details, catalog));
     }
 
     const id = create(String(name).trim());
@@ -262,8 +268,11 @@ async function handle(request: NextRequest) {
     const person = cleanText(data?.get('person'));
     const sex = data?.get('sex');
     if (sex && !isAvatarSex(sex)) return error('invalid');
+    const defaultVoice = data?.get('defaultVoice');
+    if (defaultVoice != null && (typeof defaultVoice !== 'string' || !isAvatarSex(sex)
+      || avatarDefaultVoice(sex, defaultVoice, catalog) !== defaultVoice)) return error('invalid');
     const details: AvatarDetails = framed.frames
-      ? { ...framed, ...(isAvatarSex(sex) ? { sex } : {}), photo: randomUUID(), ...(person ? { person } : {}) }
+      ? { ...framed, ...(isAvatarSex(sex) ? { sex, defaultVoice: defaultVoice ?? undefined } : {}), photo: randomUUID(), ...(person ? { person } : {}) }
       : {};
     if (framed.frames) {
       await store.send(jpeg(keys.photo, Body));
@@ -271,7 +280,7 @@ async function handle(request: NextRequest) {
     }
     // Last: the avatar is listed once this exists.
     await store.send(jpeg(keys.shown, shown));
-    const portrait = await item(id, accountId, details);
+    const portrait = await item(id, accountId, details, catalog);
     return NextResponse.json(portrait, { status: 201 });
   } catch (e) {
     console.error('[portraits]', request.method, e instanceof Error ? e.name : 'unknown');

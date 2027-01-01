@@ -141,7 +141,7 @@ export function WritingLipSync({ recordingKey, writingId, portraitRef, checked, 
     onChangePhoto={onChangePhoto} onForce={() => void sync.force()} />;
 }
 
-export function LipSyncProgress({ status }: { status?: Pick<LipSyncStatus, 'running' | 'phase' | 'startedAt'> }) {
+export function LipSyncProgress({ status }: { status?: Pick<LipSyncStatus, 'running' | 'phase' | 'startedAt' | 'batchPercent'> }) {
   const { t } = useI18n();
   const [firstSeen] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
@@ -151,7 +151,7 @@ export function LipSyncProgress({ status }: { status?: Pick<LipSyncStatus, 'runn
   }, []);
   const seconds = Math.max(0, Math.floor((now - (status?.startedAt ?? firstSeen)) / 1000));
   const phase = !status ? 'checking' : status.running ? status.phase : 'waiting';
-  const percent = estimatedLipSyncPercent(phase, seconds);
+  const percent = status?.batchPercent ?? estimatedLipSyncPercent(phase, seconds);
   const label = t('replay.lipSync.estimated', { percent });
   return <span className={rs.lipSyncProgress} aria-live="off">
     <span className={rs.writingProgressTrack} role="progressbar" aria-label={t('replay.lipSync.switch')}
@@ -182,6 +182,7 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         <input type="checkbox" checked={status.enabled} onChange={event => onToggle(event.target.checked)} />
         {t('replay.lipSync.switch')}
       </label>
+      {status.enabled && status.total > 0 && <strong>{status.done} / {status.total}</strong>}
       {status.enabled && status.blocked && status.face ? <span className={rs.lipSyncFailed}>
         {t('replay.lipSync.blocked', { reason: t('portraits.face.reason.' + status.face.verdict) })}
         {onChangePhoto && <button type="button" className={rs.lipSyncRetry} onClick={onChangePhoto}>{t('replay.lipSync.changePhoto')}</button>}
@@ -198,7 +199,7 @@ export function LipSyncLine({ status, onRetry, onToggle, onChangePhoto, onForce 
         : ready ? <span className={rs.lipSyncReady}><Check aria-hidden="true" />{t('replay.lipSync.ready')}</span>
         : <span className={rs.lipSyncMaking}>
           {status.running && <span className={rs.writingProgressOrb} aria-hidden="true" />}
-          {t('replay.lipSync.' + (status.phase ?? (status.running ? 'making' : 'waiting')))}
+          {t('replay.lipSync.' + (status.batchPercent != null ? 'making' : status.phase ?? (status.running ? 'making' : 'waiting')))}
           <LipSyncProgress status={status} />
         </span>)}
       {status.enabled && !ready && !status.blocked && status.phase !== 'uncertain' && !status.running && failed === undefined && (

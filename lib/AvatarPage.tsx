@@ -11,8 +11,8 @@ import { PortraitCrop } from './PortraitCrop';
 import { judgeFaces } from './portraitFace';
 import { useLipSyncAvailable, type PhotoFaces } from './portraitFace.client';
 import {
-  autoFrames, avatarLineLimit, avatarSampleSeconds, frameRect, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
-  type AvatarSex, type AvatarClips, type Frame, type Frames, type PortraitUse,
+  autoFrames, avatarLineLimit, avatarSampleSeconds, frameRect, avatarDefaultVoice, avatarVoices, sampleLimit, sampleNameLimit, frameSoft, portraitLimits, portraitTypes, portraitUses, sameFrame, spokenSeconds, wideFrame,
+  type VoiceCatalog, type AvatarSex, type AvatarClips, type Frame, type Frames, type PortraitUse,
 } from './portraits';
 import s from '../styles/AvatarPage.module.css';
 
@@ -85,13 +85,13 @@ export function Place({ use, photo, frame, clip, onPreview, label }: {
   );
 }
 
-export type AvatarChanges = { sex?: AvatarSex; name?: string; person?: string; frames?: Frames };
+export type AvatarChanges = { sex?: AvatarSex; defaultVoice?: string; name?: string; person?: string; frames?: Frames };
 
 /**
  * One avatar (board 36a): how it looks in the three places it can appear, and short clips of it
  * talking. A photo not saved yet has no `clips` and only sets its framing.
  */
-export function AvatarPage({ id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, onDelete }: {
+export function AvatarPage({ id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, defaultVoice: initialVoice, catalog = avatarVoices, onDelete }: {
   id: string;
   name: string;
   /** The picture shown until the whole photo loads */
@@ -109,6 +109,8 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   onSampled?: (samples: AvatarClips['saved'], legacy: boolean) => void;
   onReplace?: (file: File) => void;
   sex?: AvatarSex;
+  defaultVoice?: string;
+  catalog?: VoiceCatalog;
   onDelete?: () => void;
 }) {
   const { t, locale, setLocale } = useI18n();
@@ -125,6 +127,9 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   const [frames, setFrames] = useState<Frames | undefined>(saved);
   const [use, setUse] = useState<PortraitUse>('window');
   const [sex, setSex] = useState(initialSex);
+  const [chosenVoice, setChosenVoice] = useState(initialVoice);
+  const defaultVoice = avatarDefaultVoice(sex, chosenVoice, catalog);
+  const voiceChanged = sex !== initialSex || defaultVoice !== avatarDefaultVoice(initialSex, initialVoice, catalog);
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(name);
   const [asking, setAsking] = useState<'leave' | 'delete'>();
@@ -150,7 +155,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   const crop = frames && size && frameRect(frames[use], size.width, size.height);
   const moved = !!frames && !!start && portraitUses.some(key => !sameFrame(frames[key], start[key]));
   const renamed = title.trim() !== name;
-  const dirty = moved || renamed || sex !== initialSex;
+  const dirty = moved || renamed || voiceChanged;
   const auto = size && framePhoto(found ?? null, size.width, size.height);
   const verdict = canTalk && found && frames ? judgeFaces(found.faces, frames[use]) : undefined;
   const places = portraitUses.map(key => ({ key, label: t('portraits.use.' + key), about: t('portraits.use.' + key + '.about') }));
@@ -164,7 +169,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
       return false;
     }
     const ok = await onSave({
-      sex,
+      sex, defaultVoice,
       ...(renamed ? { name: title.trim() } : {}),
       ...((moved || !saved) && frames ? { frames } : {}),
     });
@@ -227,7 +232,13 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
                 {(['male','female'] as const).map(value => <option key={value} value={value}>{t('portraits.page.' + value)}</option>)}
               </select>
             </label>
-          </div>}
+            <label>{t('portraits.page.defaultVoice')}
+              <select disabled={busy || !sex} value={defaultVoice ?? ''} onChange={e => setChosenVoice(e.target.value)}>
+                {!sex && <option value="">{t('portraits.page.unset')}</option>}
+                {sex && catalog[sex].map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
+              </select>
+            </label>
+      </div>}
       {asking && <div className={s.ask} role="alertdialog" aria-label={t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}>
         <span>{t(asking === 'leave' ? 'portraits.page.leave' : 'portraits.page.delete', { name })}</span>
         {asking === 'leave' ? <>
@@ -245,8 +256,10 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
         <div className={s.meta}>
           <span>{t('portraits.page.photo')} <b>{size.width} × {size.height} px</b></span>
           <button type="button" onClick={() => setEditing(true)} disabled={busy}>{t('portraits.page.sex')} <b>{t('portraits.page.' + (sex || 'unset'))}</b></button>
+          {defaultVoice && <span>{t('portraits.page.defaultVoice')} <b>{t('replay.write.voice.' + defaultVoice)}</b></span>}
         </div>
-        <Talk layout={use} sex={sex} busy={busy} pending={dirty || !saved} voiceChanged={sex !== initialSex} saveAvatar={save} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} blocked={!!verdict && verdict !== 'ok'} photo={photo} frames={frames} person={title} onSampled={onSampled}>
+        <Talk catalog={catalog} layout={use} sex={sex} busy={busy} pending={dirty || !saved} voiceChanged={voiceChanged} defaultVoice={defaultVoice} saveAvatar={save} clipsUrl={canTalk ? clipsUrl : undefined} headers={headers} onChooseSex={!initialSex ? setSex : undefined}
+          faceWarning={!!verdict && verdict !== 'ok'} lowResolution={frameSoft(use, frames[use], size.width)} photo={photo} frames={frames} person={title} onSampled={onSampled}>
           {samples => <>
             <h3>{t('portraits.page.where')}</h3>
             <p className={s.hint}>{t('portraits.page.whereHint')}</p>
@@ -281,9 +294,9 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   );
 }
 
-function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAvatar, sex, layout, photo, frames, person, onSampled, children }: {
-  clipsUrl?: string; headers?: Record<string, string>; blocked: boolean; pending: boolean; busy: boolean;
-  voiceChanged: boolean; saveAvatar: () => Promise<boolean>;
+function Talk({ catalog, clipsUrl, headers, onChooseSex, faceWarning, lowResolution, pending, busy, voiceChanged, saveAvatar, defaultVoice, sex, layout, photo, frames, person, onSampled, children }: {
+  catalog: VoiceCatalog; clipsUrl?: string; headers?: Record<string, string>; onChooseSex?: (sex: AvatarSex) => void; faceWarning: boolean; lowResolution: boolean; pending: boolean; busy: boolean;
+  defaultVoice?: string; voiceChanged: boolean; saveAvatar: () => Promise<boolean>;
   sex?: AvatarSex; layout: PortraitUse; photo: string; frames: Frames; person: string;
   onSampled?: (samples: AvatarClips['saved'], legacy: boolean) => void;
   children: (samples: React.ReactNode) => React.ReactNode;
@@ -291,6 +304,9 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
   const { t } = useI18n();
   const [clips, setClips] = useState<AvatarClips>();
   const [text, setText] = useState('');
+  const script = useRef<HTMLTextAreaElement>(null);
+  const sexPicker = useRef<HTMLSelectElement>(null);
+  const [confirmQuality, setConfirmQuality] = useState(false);
   const [language, setLanguage] = useState('auto');
   const [preferred, setPreferred] = useState('');
   const [name, setName] = useState('');
@@ -307,8 +323,9 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
   const started = useRef(false);
   const job = [clips?.test, clips?.sample].find(clip => clip?.state === 'running');
   const running = !!job;
-  const voices = sex ? avatarVoices[sex] : [];
-  const voice = voices.includes(preferred) ? preferred : voices[0] ?? '';
+  const voices = sex ? catalog[sex] : [];
+  const voice = voices.includes(preferred) ? preferred : defaultVoice ?? '';
+  useEffect(() => { setPreferred(''); }, [defaultVoice]);
   const label = t('portraits.use.' + layout);
 
   useEffect(() => { setPlaying(''); setProblem(''); setNotice(''); }, [layout, sex]);
@@ -327,7 +344,6 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
           started.current = true;
           const last = next.test.text ? next.test : next.sample;
           setText(last.text || '');
-          setPreferred(last.voice || '');
           setLanguage(last.language || 'auto');
         }
       } catch { if (!controller.signal.aborted) setProblem('failed'); }
@@ -388,6 +404,23 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
   const defaultName = () => t('portraits.page.numbered', { n: number });
   while (number <= samples.length && samples.some(entry => entry.name.toLowerCase() === defaultName().toLowerCase())) number++;
   const sampleName = name.trim() || defaultName();
+  const generateLabel = t(voiceChanged ? 'portraits.page.saveGenerate' : 'portraits.page.generate');
+  function generate() {
+    setConfirmQuality(false);
+    void submit('generate', { kind: 'test', text: text.trim(), voice, language });
+  }
+  function requestGeneration() {
+    if (!text.trim()) {
+      setProblem('needScript');
+      script.current?.focus();
+    } else if (!voice) {
+      setProblem('choose');
+      sexPicker.current?.focus();
+    } else if (lowResolution || faceWarning) {
+      setProblem('');
+      setConfirmQuality(true);
+    } else generate();
+  }
   return <>
     {children(<div className={s.library}>
       <h3>{t('portraits.page.saved')} <small>{samples.length} / {sampleLimit}</small></h3>
@@ -413,16 +446,22 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
     <div className={s.card}>
       <div className={s.say}>
         <h3><label htmlFor="avatar-say">{t('portraits.page.try')}</label></h3>
-        <p className={s.hint}>{t(!sex ? 'portraits.page.choose' : blocked ? 'portraits.page.checkFace' : pending ? 'portraits.page.saveFirst' : 'portraits.page.tryHint')}</p>
-        <textarea id="avatar-say" rows={3} maxLength={avatarLineLimit} value={text}
-          placeholder={t('portraits.page.sampleLine', { name: person })} onChange={e => { setPlaying(''); setText(e.target.value); }} />
+        <p className={s.hint}>{t(voiceChanged ? 'portraits.page.saveVoice' : pending ? 'portraits.page.saveFirst' : 'portraits.page.tryHint')}</p>
+        <textarea ref={script} id="avatar-say" rows={3} maxLength={avatarLineLimit} value={text}
+          placeholder={t('portraits.page.sampleLine', { name: person })} onChange={e => { setPlaying(''); setText(e.target.value); if (problem === 'needScript') setProblem(''); }} />
         <div className={s.sayRow}>
-          <label className={s.voice}>{t('portraits.page.voice')}
-            <select disabled={!sex} value={voice} onChange={e => { setPlaying(''); setPreferred(e.target.value); }}>
-              {!sex && <option value="">—</option>}
+          {onChooseSex && <label className={s.voice}>{t('portraits.page.sex')}
+            <select ref={sexPicker} disabled={busy || !!asking} value={sex ?? ''} required
+              onChange={e => onChooseSex(e.target.value as AvatarSex)}>
+              <option disabled value="">{t('portraits.page.unset')}</option>
+              {(['male', 'female'] as const).map(value => <option key={value} value={value}>{t('portraits.page.' + value)}</option>)}
+            </select>
+          </label>}
+          {sex && <label className={s.voice}>{t('portraits.page.videoVoice')}
+            <select value={voice} onChange={e => { setPlaying(''); setPreferred(e.target.value); }}>
               {voices.map(v => <option key={v} value={v}>{t('replay.write.voice.' + v)}</option>)}
             </select>
-          </label>
+          </label>}
           <label className={s.voice}>{t('portraits.page.spoken')}
             <select value={language} onChange={e => setLanguage(e.target.value)}>
               <option value="auto">{t('replay.write.language.auto')}</option>
@@ -434,9 +473,17 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
           {seconds > 0 && <small data-bad={seconds > avatarSampleSeconds}>{t(seconds > avatarSampleSeconds ? 'portraits.page.tooLong' : 'portraits.page.seconds', { n: seconds, max: avatarSampleSeconds })}</small>}
           {reusable ? <button type="button" className={s.primary} aria-haspopup="dialog" onClick={() => setPlaying('preview')}>
             {t('portraits.page.play', { place: label })}
-          </button> : <button type="button" className={s.primary} disabled={!voice || blocked || busy || !text.trim() || making || !!asking}
-            onClick={() => void submit('generate', { kind: 'test', text: text.trim(), voice, language })}>{t(voiceChanged ? 'portraits.page.saveGenerate' : 'portraits.page.generate')}</button>}
+          </button> : <button type="button" className={s.primary} disabled={busy || making || !!asking}
+            onClick={requestGeneration}>{generateLabel}</button>}
         </div>
+        {confirmQuality && <GalleryDialog title={t('portraits.page.quality')} close={() => setConfirmQuality(false)}>
+          {lowResolution && <p>{t('portraits.page.soft')}</p>}
+          {faceWarning && <p>{t('portraits.page.checkFace')}</p>}
+          <div className={s.sayRow}>
+            <button type="button" onClick={() => setConfirmQuality(false)}>{t('common.cancel')}</button>
+            <button type="button" className={s.primary} disabled={busy || making || !!asking} onClick={generate}>{generateLabel}</button>
+          </div>
+        </GalleryDialog>}
         {notice && <p role="status">{notice}</p>}
         {problem && <p role="alert" className={s.error}>{t('portraits.page.' + problem)}</p>}
       </div>
@@ -444,6 +491,7 @@ function Talk({ clipsUrl, headers, blocked, pending, busy, voiceChanged, saveAva
         <h3>{label}</h3>
         {ready && <small>{t('replay.write.voice.' + latest.voice)} · {languageLabel(spoken || undefined)}</small>}
         {making ? <div className={s.job}>
+          {job?.voice && <small>{t('replay.write.voice.' + job.voice)}</small>}
           <strong role="status">{t('replay.lipSync.' + (job?.phase ?? 'preparing'))}</strong>
           <LipSyncProgress status={job && { running: true, phase: job.phase ?? 'preparing', startedAt: job.startedAt }} />
           <small>{t('portraits.page.making')}</small>

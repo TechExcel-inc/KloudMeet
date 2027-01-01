@@ -65,7 +65,7 @@ export function LiveDocReplayStage({
   fill = false,
   fillClass,
   boxClass,
-  onViewport, onContentChange, voiceTitle, voiceName, voiceText, recordingKey, cameraClock,
+  onLegacyPage, onScreenFrame, onViewport, onContentChange, voiceTitle, voiceName, voiceText, recordingKey, cameraClock,
   children,
 }: {
   info: LiveDocReplayInfo | null;
@@ -84,6 +84,8 @@ export function LiveDocReplayStage({
   fillClass?: string;
   /** 与普通回放视频同高，下面留出章节 */
   boxClass?: string;
+  onLegacyPage?: (frame?: string) => void;
+  onScreenFrame?: (video: HTMLVideoElement) => void;
   onContentChange?: (visible: boolean) => void;
   voiceTitle?: string;
   voiceName?: string;
@@ -99,6 +101,7 @@ export function LiveDocReplayStage({
   const [src, setSrc] = React.useState<string | null>(null);
   const [ready, setReady] = React.useState(false);
   const [page, setPage] = React.useState<PageState>('empty');
+  const [legacy, setLegacy] = React.useState<string>();
   const [pageNumber, setPageNumber] = React.useState<number>();
   const [loadedScreen, setLoadedScreen] = React.useState<string>();
   const [error, setError] = React.useState<string | null>(null);
@@ -182,6 +185,7 @@ export function LiveDocReplayStage({
       const eventPage = recordingId && replayPageMessage(data, recordingId);
       if (eventPage) {
         setPage(previous => nextPageState(previous, eventPage));
+        setLegacy(eventPage.kind === 'page' ? eventPage.frame : undefined);
         setPageNumber(eventPage.kind === 'page' ? eventPage.number :
           eventPage.view ? Number(eventPage.view.frame.split(':').pop()) : undefined);
         if (eventPage.kind === 'viewport') onViewport?.(eventPage.view);
@@ -258,13 +262,20 @@ export function LiveDocReplayStage({
   const screen = displayShotUrl || clock?.page ? null : sourceScreen;
   const pageVisible = showDocument && ready && !error && (page === 'page' || page === 'viewport') &&
     (!clock?.page || clock.page === pageNumber) && !screen && !displayShotUrl;
+  React.useEffect(() => {
+    onLegacyPage?.(pageVisible && page === 'page' ? legacy : undefined);
+    return () => onLegacyPage?.(undefined);
+  }, [pageVisible, page, legacy, onLegacyPage]);
   const contentVisible = screen ? loadedScreen === screen.url : !!displayShotUrl || pageVisible;
   const lastCheck = React.useRef(-1);
   const checkScreen = (video: HTMLVideoElement, force = false) => {
     if (!screen || video.readyState < 2 || video.seeking) return;
     if (!force && Math.abs(video.currentTime - lastCheck.current) < .8) return;
     lastCheck.current = video.currentTime;
-    setLoadedScreen(inspectReplayFrame(video) === true ? undefined : screen.url);
+    const usable = inspectReplayFrame(video) !== true;
+    setLoadedScreen(usable ? screen.url : undefined);
+    if (usable && Math.abs(video.currentTime - (onscreenMs - screen.startMs) / 1000) <= SCREEN_DRIFT_S)
+      onScreenFrame?.(video);
   };
   const showBrief = !contentVisible;
   React.useEffect(() => {

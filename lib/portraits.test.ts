@@ -1,7 +1,10 @@
+import { GET as getVoices, PUT as putVoices } from '@/app/api/account/company/avatars/voices/route';
+import { avatarVoices } from './portraits';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import sharp from 'sharp';
 import { NextRequest, NextResponse } from 'next/server';
 import { DeleteObjectCommand, ListObjectsV2Command, PutObjectCommand } from '@aws-sdk/client-s3';
+import { allowsNarrationVoice } from './portraitStore.server';
 import { canUseWritingPortrait, portraitVideoRef, writingPortraitUrl } from './writingPortrait.server';
 import { GET, POST, PATCH, DELETE } from '@/app/api/account/portraits/route';
 import {
@@ -31,6 +34,7 @@ vi.mock('@/lib/recordingShare', () => ({ loadWritingEditor: editor, isRecordingR
 vi.mock('@/lib/db', () => ({ prisma: { accountOwnerAndAdmin: { findMany: admins }, kloudMeetAccount: { findMany: companies } } }));
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
 vi.mock('@/lib/apiAuth', () => ({
+  forbidden: () => NextResponse.json({ error: 'forbidden' }, { status: 403 }),
   requireSession: session,
   isAuthError: (v: unknown) => v instanceof NextResponse,
 }));
@@ -308,11 +312,41 @@ describe('portrait library', () => {
       expect(writes()).not.toContain(item.id);
     });
 
+    it('restricts voice edits to company admins and applies changes to existing avatars', async () => {
+      const endpoint = 'https://meet.test/api/account/company/avatars/voices?accountId=42';
+      const save = (body: unknown) => putVoices(new NextRequest(endpoint, { method: 'PUT', body: JSON.stringify(body) }));
+      expect((await save(avatarVoices)).status).toBe(403);
+      admins.mockResolvedValue([{ account: { id: 42, accountName: 'Example' } }]);
+      expect(await (await getVoices(new NextRequest(endpoint))).json()).toEqual(avatarVoices);
+      expect((await getVoices(new NextRequest(endpoint.replace('42', '43')))).status).toBe(403);
+      for (const female of [[], ['cedar'], ['foo']]) {
+        expect((await save({ female, male: ['cedar'] })).status).toBe(400);
+      }
+      const item = await (await upload(await png())).json();
+      await patch({ id: item.id, sex: 'female', defaultVoice: 'marin' });
+      const custom = { female: ['coral'], male: ['cedar', 'alloy', 'marin'] };
+      expect((await save(custom)).status).toBe(200);
+      expect(await (await getVoices(new NextRequest(endpoint))).json()).toEqual(custom);
+      expect((await listed())[0]).toMatchObject({ defaultVoice: 'coral', allowedVoices: ['coral'] });
+      expect((await patch({ id: item.id, defaultVoice: 'marin' })).status).toBe(400);
+      expect(await allowsNarrationVoice(item.id.split('_')[0], 'marin')).toBe(false);
+    });
+
     it('persists the chosen sex and rejects other values', async () => {
       const item = await (await upload(await png())).json();
       expect((await patch({ id: item.id, sex: 'unknown' })).status).toBe(400);
       expect((await patch({ id: item.id, sex: 'female' })).status).toBe(200);
-      expect((await listed())[0].sex).toBe('female');
+      expect((await listed())[0]).toMatchObject({ sex: 'female', defaultVoice: 'marin' });
+      expect((await patch({ id: item.id, defaultVoice: 'cedar' })).status).toBe(400);
+      expect((await patch({ id: item.id, defaultVoice: 'alloy' })).status).toBe(400);
+      const ref = item.id.split('_')[0];
+      expect(await allowsNarrationVoice(ref, 'alloy')).toBe(false);
+      expect(await allowsNarrationVoice(ref, 'cedar')).toBe(false);
+      expect(await allowsNarrationVoice(ref, 'marin')).toBe(true);
+      expect((await patch({ id: item.id, defaultVoice: 'coral' })).status).toBe(200);
+      expect((await listed())[0].defaultVoice).toBe('coral');
+      expect((await patch({ id: item.id, sex: 'male' })).status).toBe(200);
+      expect((await listed())[0].defaultVoice).toBe('cedar');
     });
 
     it('names an avatar and its person without touching the picture', async () => {
@@ -330,15 +364,18 @@ describe('portrait library', () => {
       body.set('name', 'Office');
       body.set('person', 'Ying');
       body.set('sex', 'female');
+      body.set('defaultVoice', 'sage');
       body.set('frames', JSON.stringify(autoFrames(600, 800)));
       const item = await (await POST(new NextRequest(url, { method: 'POST', body }))).json();
       expect(item.sex).toBe('female');
+      expect(item.defaultVoice).toBe('sage');
       expect(item).toMatchObject({ name: 'Office', person: 'Ying', photo: expect.any(String), frames: autoFrames(600, 800) });
 
       const copy = await (await POST(new NextRequest(url, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copyOf: item.id, name: 'Studio' }),
       }))).json();
       expect(copy).toMatchObject({ name: 'Studio', person: 'Ying', frames: item.frames });
+      expect(copy.defaultVoice).toBe('sage');
       expect(copy.id).not.toBe(item.id);
 
       const next = new FormData();

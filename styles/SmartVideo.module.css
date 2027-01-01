@@ -1,0 +1,50 @@
+.dialog {
+  box-sizing: border-box;
+  width: min(590px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 26px);
+  margin: auto;
+  color-scheme: dark;
+  color: #f2f3ff;
+  background: #10132d;
+  border: 1px solid #383e70;
+  border-radius: 18px;
+  box-shadow: 0 22px 100px #020417aa;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: start;
+}
+.dialog::backdrop { background: #040619bb; backdrop-filter: blur(3px); }
+.dialog header, .dialog h2, .dialog h3, .dialog footer, .dialog button, .random { display: flex; gap: 9px; align-items: center; }
+.dialog header, .dialog h3 { justify-content: space-between; }
+.dialog h2 { font-size: 20px; margin: 0; }
+.dialog h2 svg, .dialog li b { color: #aaa2ff; }
+.dialog p { color: #b7bfdf; margin: 9px 0 14px; font-size: 13px; }
+.dialog p[role=alert] { color: #ffb2a9; }
+.dialog button, .fields select { background: #111534; color: inherit; font: inherit; cursor: pointer; padding: 8px 13px; border: 1px solid #404575; border-radius: 9px; }
+.dialog header button { padding: 7px; border-color: transparent; }
+.dialog button:enabled:hover { background: #292c59; }
+.dialog button:disabled { opacity: .55; cursor: default; }
+.fields { margin: 0; border: 0; border-radius: 12px; background: #1b2044; display: grid; grid-template-columns: 76px minmax(0, 1.7fr) minmax(0, 1fr); padding: 14px; gap: 9px 13px; min-width: 0; }
+.fields img { width: 100%; aspect-ratio: 1; object-fit: cover; grid-row: 1 / 3; align-self: center; border-radius: 9px; }
+.fields label, .dialog h3 span { font-size: 12px; color: #bac3ec; }
+.fields select { display: block; width: 100%; padding: 7px 5px; margin-top: 3px; font-size: 14px; color: #f2f3ff; }
+.random { grid-column: 2 / -1; flex-wrap: wrap; }
+.random button { padding: 2px 4px; font-size: 12px; background: none; border: none; color: #c0bbff; gap: 5px; }
+.dialog h3 { margin: 20px 0 4px; font-size: 15px; }
+.dialog ol { padding: 0; margin: 0 0 13px; }
+.dialog li { padding: 11px 0; border-bottom: 1px solid #30365c; display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; font-size: 13px; }
+.dialog li span { display: block; color: #bbc3e1; overflow-wrap: anywhere; }
+.dialog li small { color: #b9ceff; font-size: 12px; }
+.dialog footer { justify-content: flex-end; margin-top: 19px; flex-wrap: wrap; }
+.dialog .primary { background: #534cce; border-color: #8985fc; font-weight: 600; }
+.dialog .primary:enabled:hover { background: #625bed; }
+@media (max-width: 490px) {
+  .fields { grid-template-columns: 55px minmax(0, 1fr); }
+  .fields label { grid-column: 2; }
+  .random { grid-column: 1 / -1; }
+  .dialog li { grid-template-columns: auto 1fr; gap: 3px 10px; }
+  .dialog li small { grid-column: 2; }
+}

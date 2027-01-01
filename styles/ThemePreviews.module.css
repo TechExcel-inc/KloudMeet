@@ -1,0 +1,76 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin-top: 12px;
+}
+.card {
+  min-width: 0;
+  border-radius: 9px;
+  position: relative;
+  color: #e7eaff;
+  background: #10152d;
+  box-shadow: inset 0 0 0 1px #818cbd55;
+}
+.card:first-child:nth-last-child(odd):not([data-kind="avatar"]), .card:only-child,
+.card[data-kind="avatar"]:first-child:nth-last-child(3) ~ .card:last-child { grid-column: 1 / -1; }
+.card[data-current], .card:hover, .card:focus-within { outline: 2px solid #9186ff; }
+.card > button {
+  display: block;
+  border: none;
+  border-radius: inherit;
+  overflow: hidden;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 1px;
+  width: 100%;
+  font: inherit;
+  text-align: start;
+}
+.frame {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: radial-gradient(ellipse at top right, #36346d, #13182f);
+}
+.frame > * { grid-area: 1 / 1; min-width: 0; min-height: 0; align-self: center; }
+.frame img, .frame canvas { width: 100%; height: 100%; object-fit: contain; }
+.card[data-kind="avatar"] img { object-fit: cover; object-position: 50% 10%; }
+.play {
+  justify-self: start;
+  align-self: end;
+  margin: 7px;
+  padding: 7px;
+  border-radius: 50%;
+  display: grid;
+  background: #080b22de;
+  box-shadow: 0 1px 6px #0004;
+  color: white;
+}
+.card button:hover .play { background: #544bcc; }
+.copy { padding: 8%; font-size: clamp(11px, 7.5cqw, 19px); line-height: 1.28; font-weight: 600; }
+.copy span { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.frame:has(canvas, img:not([hidden]), [role="img"]) .copy { display: none; }
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  height: 28px;
+  font-size: 11px;
+  color: #d2d7f2;
+}
+.caption svg { color: #b5acff; flex-shrink: 0; }
+.caption span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.caption time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.live { position: absolute; inset: 1px 1px 29px; pointer-events: none; overflow: hidden; }
+.live > div { margin: 0; }
+
+.frame [role="img"] { height: 100%; border-radius: 0; }
+.copy b { font-size: 10cqw; color: #b6abff; display: block; line-height: 1; margin-bottom: 4%; }
+.copy:has(b) span { -webkit-line-clamp: 3; }
+.card[data-kind="recap"] .frame { background: linear-gradient(120deg, #103638, #152441); }
+.card[data-kind="step"] .copy { border-left: 3px solid #78e5d2; margin-left: 8%; }
