@@ -9,7 +9,8 @@ import { narrationAvatar, narrationVoices, WritingAvatarPicker, type AvatarChoic
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
-import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
+import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant } from './pilotSummaryTiming';
+import { connectWriters, desktopUrl, type Writers } from './pilotWriterConnection';
 import { formatClock } from './notesReplay/captions';
 import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel';
@@ -217,12 +218,17 @@ export function ReplayWritingPanel({
     setMeetingOnly(false);
     setFailedWrite('');
   }
-  const [ready, setReady] = useState<Ready[]>();
+  const [writers, setWriters] = useState<Writers>();
+  const ready = writers?.routes;
+  const connecting = useRef<{ controller: AbortController; result: Promise<Writers> }>();
+  const [starting, setStarting] = useState(false);
   const [route, setRoute] = useState<Assistant | ''>('');
   const [meetingOnly, setMeetingOnly] = useState(false);
   const assistant = meetingOnly ? '' : route;
-  const writerReady = meetingOnly || (!!ready && !!assistant);
-  const pilotUnavailable = !meetingOnly && !!ready && !assistant;
+  const selectedReady = !!assistant && !!ready?.some(r => r.route === assistant);
+  const writerReady = meetingOnly || selectedReady || (starting && !!assistant);
+  const pilotUnavailable = !meetingOnly && !!ready && !selectedReady && !starting;
+  const writerIssue = pilotUnavailable && (writers?.offline ? 'offline' : assistant ? writers?.issues[assistant] ?? 'unavailable' : 'choose');
   const [pilotFailed, setPilotFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
@@ -605,27 +611,66 @@ export function ReplayWritingPanel({
     return () => controller.abort();
   }, [endpoint, needsCatalog, refresh]);
   const showingWriter = canCreate && !review && (chooser || draft?.mode === 'improve' || draft?.mode === 'new' || (!hasSavedWrite && !!suggestions));
-  useEffect(() => {
-    if (!showingWriter) { setMeetingOnly(false); setPilotFailed(false); setReady(undefined); setRoute(''); return; }
+  const checkWriters = useCallback((choice?: Assistant, launch = false) => {
+    connecting.current?.controller.abort();
     const controller = new AbortController();
-    setReady(undefined);
-    discoverAssistants(AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])).then(routes => {
+    setStarting(!!choice);
+    const result = connectWriters(controller.signal, launch ? choice : undefined);
+    connecting.current = { controller, result };
+    void result.then(found => {
       if (controller.signal.aborted) return;
-      setReady(routes);
-      let last = null;
-      try { last = localStorage.getItem(LAST_ASSISTANT); } catch {}
-      setRoute(preferredAssistant(routes, last));
-    }).catch(() => { if (!controller.signal.aborted) { setReady([]); setRoute(''); } });
-    return () => controller.abort();
-  }, [showingWriter, refresh, endpoint]);
-  const waitingForPilot = (!!draft?.plans && draft.type === 'recap') && pilotUnavailable && !submitting;
+      setWriters(found);
+      if (!choice) {
+        let last = null;
+        try { last = localStorage.getItem(LAST_ASSISTANT); } catch {}
+        setRoute(preferredAssistant(found.routes, last));
+      }
+    }, () => { /* cancelled when changing assistant or closing the dialog */ }).finally(() => {
+      if (controller.signal.aborted) return;
+      connecting.current = undefined;
+      setStarting(false);
+    });
+  }, []);
   useEffect(() => {
-    if (!waitingForPilot) return;
-    const retry = () => setRefresh(n => n + 1);
+    setMeetingOnly(false);
+    setPilotFailed(false);
+    setWriters(undefined);
+    setRoute('');
+    setStarting(false);
+    if (showingWriter) checkWriters();
+    return () => { connecting.current?.controller.abort(); connecting.current = undefined; };
+  }, [showingWriter, endpoint, checkWriters]);
+  useEffect(() => {
+    if (!showingWriter || !pilotUnavailable || submitting) return;
+    const retry = () => checkWriters(assistant || undefined);
     window.addEventListener('focus', retry);
-    const timer = window.setTimeout(retry, 15000);
-    return () => { window.removeEventListener('focus', retry); window.clearTimeout(timer); };
-  }, [waitingForPilot]);
+    return () => window.removeEventListener('focus', retry);
+  }, [showingWriter, pilotUnavailable, submitting, assistant, checkWriters]);
+
+  function selectWriter(choice: Assistant | 'meeting', retry = false) {
+    setPilotFailed(false);
+    setApprovalIssue(undefined);
+    setRequestFailed(false);
+    setShowIssues(false);
+    setMeetingOnly(choice === 'meeting');
+    if (choice === 'meeting' || (!retry && ready?.some(r => r.route === choice))) {
+      connecting.current?.controller.abort();
+      connecting.current = undefined;
+      setStarting(false);
+      if (choice !== 'meeting') setRoute(choice);
+      return;
+    }
+    setRoute(choice);
+    checkWriters(choice, !writers || !!writers.offline || retry && pilotFailed);
+  }
+  async function waitForWriter(signal: AbortSignal) {
+    const pending = connecting.current;
+    if (pending) {
+      const found = await pending.result;
+      signal.throwIfAborted();
+      if (!found.routes.some(r => r.route === assistant)) throw Error('Selected assistant is unavailable');
+    } else if (!selectedReady) throw Error('Check the selected assistant');
+  }
   function rememberAssistant() {
     if (assistant) try { localStorage.setItem(LAST_ASSISTANT, assistant); } catch {}
   }
@@ -641,6 +686,7 @@ export function ReplayWritingPanel({
     setApprovalIssue(undefined);
     try {
       setPilotPhase('preparing');
+      await waitForWriter(controller.signal);
       const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, undefined,
         () => setPilotPhase('composing'));
       rememberAssistant();
@@ -656,28 +702,29 @@ export function ReplayWritingPanel({
   function assistantField() {
     return <div className={s.summaryPilot}>
       <label className={s.writingProductField}>{t('replay.write.assistant')}
-        <select data-assistant disabled={submitting} value={meetingOnly ? 'meeting' : assistant} onChange={e => {
-          const choice = e.target.value;
-          setMeetingOnly(choice === 'meeting');
-          if (choice !== 'meeting') setRoute(choice as Assistant);
-          setPilotFailed(false);
-          setApprovalIssue(undefined);
-          setRequestFailed(false);
-        }}>
-          {!route && <option value="" disabled>{t(ready ? 'replay.write.pilotUnavailable' : 'replay.write.checkPilot')}</option>}
+        <select data-assistant disabled={submitting} value={meetingOnly ? 'meeting' : assistant}
+          onChange={e => selectWriter(e.target.value as Assistant | 'meeting')}>
+          {!route && <option value="" disabled>{t(ready ? 'replay.write.writer.choose' : 'replay.write.checkPilot')}</option>}
           {assistantIds.map(id => {
             const match = ready?.find(r => r.route === id);
-            return <option key={id} value={id} disabled={!match}>{assistantNames[id]} · {match?.model ?? t('replay.write.offline')}</option>;
+            const status = starting && id === assistant ? 'starting' : desktopUrl(id) && writers?.offline ? 'start'
+              : writers?.issues[id] === 'adapter' ? 'needsAdapter' : 'check';
+            return <option key={id} value={id}>{assistantNames[id]} · {match?.model ?? t('replay.write.writer.' + status)}</option>;
           })}
           <option value="meeting">{t('replay.write.meetingOnly')}</option>
         </select>
       </label>
       {draft?.mode==='improve' && assistant && <small>{t('replay.write.improveShare')}</small>}
       {!meetingOnly && <small title={t('replay.write.pilotShare')}>{t('replay.write.explore')}</small>}
-      {!approvalUrl && !proposing && (improving ? !showIssues && pilotUnavailable : pilotUnavailable || pilotFailed) && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
-      <div><button type="button" className={s.writingSuggestAgain} disabled={submitting || !ready}
-        onClick={() => { setPilotFailed(false); setApprovalIssue(undefined); setRequestFailed(false); setRefresh(n => n + 1); }}>{t('replay.write.connect')}</button>
-      </div>
+      {!meetingOnly && !approvalUrl && <>
+        {starting && <small role="status">{t('replay.write.writer.starting')}</small>}
+        {writerIssue && writerIssue !== 'choose' && <p role="alert" className={s.writingDialogError}>{t('replay.write.writer.' + writerIssue)}</p>}
+        {!improving && !proposing && pilotFailed && !writerIssue && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
+        <div><button type="button" className={s.writingSuggestAgain} disabled={submitting || starting || !ready}
+          onClick={() => { setRefresh(n => n + 1); selectWriter(assistant || 'pilot', true); }}>
+          {t(!assistant && writers?.offline ? 'replay.write.writer.startCodex' : pilotUnavailable || pilotFailed ? 'replay.write.writer.retry' : 'replay.write.connect')}
+        </button></div>
+      </>}
       {approvalIssue && !improving && <p role="alert" className={s.writingDialogError}>{t('replay.write.approval.' + approvalIssue)}</p>}
       {analyzing && <div role="status">{t('replay.write.analyzingAreas')}</div>}
     </div>;
@@ -923,6 +970,7 @@ export function ReplayWritingPanel({
     setSubmitting(true);
     setRequestFailed(false);
     try {
+      await waitForWriter(controller.signal);
       const result = await analyzeImprovements(endpoint,{id:entry.id,sourceId:entry.sourceId,voice:entry.voice,minutes:entry.minutes,
         language:entry.language,type:entry.type,name:entry.name,description:entry.description,areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId,prompt:entry.description},assistant,
         controller.signal,setApprovalUrl);
@@ -1475,7 +1523,8 @@ export function ReplayWritingPanel({
     writerReady, checking: !ready, limit: WRITING_DESCRIPTION_LIMIT,
   }) : undefined;
   const visibleIssue = showIssues ? issue : undefined;
-  const feedback = !improving || submitting ? undefined : visibleIssue?.reason ??
+  const feedback = !improving || submitting ? undefined : writerIssue && (showIssues || requestFailed || pilotFailed)
+    ? 'writer.' + writerIssue : visibleIssue?.reason ??
     (approvalIssue ? 'approval.' + approvalIssue : pilotFailed ? 'pilotRetry' :
       requestFailed instanceof WritingRequestError ? requestFailed.reason : requestFailed ? 'startFailed' : undefined);
   const validDraft = improving ? !issue : selectedPlans

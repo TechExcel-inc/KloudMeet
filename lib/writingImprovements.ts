@@ -6,8 +6,8 @@ export function lineRef(value: unknown): number | undefined {
 }
 
 export const assistantNames = {
-  pilot: 'Kloud Pilot for Codex', claude: 'Kloud Pilot for Claude Code',
-  cursor: 'Kloud Pilot for Cursor', copilot: 'Kloud Pilot for GitHub Copilot',
+  pilot: 'Pilot X for Codex', claude: 'Pilot X for Claude Code',
+  cursor: 'Pilot X for Cursor', copilot: 'Pilot X for GitHub Copilot',
 };
 
 export function draftAssistant(draft: unknown, route: unknown) {

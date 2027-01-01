@@ -3,7 +3,7 @@ import { isSummaryLevel, type WritingProduct, type WritingSuggestion } from './r
 
 import { assistantNames } from './writingImprovements';
 
-const pilot = 'http://127.0.0.1:5197';
+export const pilot = 'http://127.0.0.1:5197';
 
 export { assistantNames };
 export type Assistant = keyof typeof assistantNames;
@@ -14,14 +14,6 @@ export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: b
 export function writingRoute(type: unknown, mode: string, meetingOnly: boolean) {
   if (mode !== 'improve' && (mode !== 'new' || isSummaryLevel(type))) return 'default';
   return meetingOnly ? 'meeting' : 'pilot';
-}
-
-export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> {
-  const response = await fetch(pilot, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'capabilities' }) });
-  if (!response.ok) throw Error('Pilot offline');
-  const { routes } = await response.json();
-  return routes.filter((r: Ready) => assistantIds.includes(r.route) && typeof r.model === 'string');
 }
 
 export function preferredAssistant(available: Ready[], last: string | null) {

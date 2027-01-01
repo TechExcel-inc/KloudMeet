@@ -5,7 +5,7 @@ import { fingerprint, sameScreen } from './evidence.mjs';
 import { narrate } from './voice.mjs';
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
-import { assist, readyRoutes, routes } from './assistants.mjs';
+import { assist, capabilities, routes } from './assistants.mjs';
 import { pilotRequire } from './astra.mjs';
 import { pairing, approvalPage } from './pairing.mjs';
 const connections = pairing();
@@ -226,7 +226,7 @@ async function act(j, b) {
   throw Error('Unknown request.');
 }
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   if (req.headers.host !== host) return res.writeHead(403).end();
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
@@ -261,7 +261,7 @@ createServer(async (req, res) => {
       token = req.headers.authorization?.replace(/^Bearer /, '');
     if (b.action === 'status')
       return res.end(JSON.stringify({ connected: connections.valid(origin, token) }));
-    if (b.action === 'capabilities') return res.end(JSON.stringify({ routes: await readyRoutes() }));
+    if (b.action === 'capabilities') return res.end(JSON.stringify(await capabilities()));
     if (b.action === 'summaryTiming' || b.action === 'compose' || b.action === 'improvementPlan') {
       const route = b.route ?? 'pilot';
       if (!routes.includes(route)) throw Error('Unsupported assistant.');
@@ -354,4 +354,16 @@ createServer(async (req, res) => {
   } finally {
     if (owns) j.busy = false;
   }
-}).listen(5197, '127.0.0.1', () => console.log('SiMeet review listening on http://' + host));
+});
+if (process.send) {
+  process.once('disconnect', async () => {
+    server.close();
+    server.closeAllConnections();
+    await Promise.allSettled([...jobs.values()].map(stop));
+    process.exit(0);
+  });
+}
+server.listen(5197, '127.0.0.1', () => {
+  process.send?.('listening');
+  console.log('SiMeet review listening on http://' + host);
+});
