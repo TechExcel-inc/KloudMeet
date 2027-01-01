@@ -1,4 +1,5 @@
-import { avatarDirection, leadPresenter } from '@/lib/meetingAvatarSegments';
+import { replayReceipt } from '@/lib/pilotReplay.server';
+import { avatarDirection, leadPresenters } from '@/lib/meetingAvatarSegments';
 import { improvementOptions, isAvatarImprovement } from '@/lib/writingImprovements';
 import { pageDirection } from '@/lib/topicPage';
 import { openingDirection } from '@/lib/openingFrame';
@@ -297,6 +298,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         ? { intro: areas.includes('avatarIntro'), closing: areas.includes('avatarClosing') } : undefined;
       if (avatarParts && !lipSyncConfigured()) return apiJson({ code: 'LIP_SYNC_UNAVAILABLE', error: 'Lip sync is unavailable' }, { status: 503, headers });
       if (body.pilotPrepare === true) {
+        const assignments = body.avatars ?? source?.avatars;
+        const duet = !!avatarParts?.closing && Array.isArray(assignments) && assignments.filter(a => a && !a.still).length > 1;
         await readMeetingScreens(recording, evidence, detailed);
         // The local assistant drafts from this text, so what people corrected leads it.
         const transcript = [correctionDirection(await loadMeetingCorrections(recording.meetingId)), writingTranscript(evidence, 35000, true)].filter(Boolean).join('\n');
@@ -316,8 +319,8 @@ export async function POST(req: NextRequest, { params }: Params) {
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
           ...(improve ? { sourceRevision: writingRevision(improve) } : {}),
-          brief: { context, ...(isSummaryLevel(type) || type === 'recap' || (!type && avatarParts) ? {
-            direction: [summaryDirection, openingDirection, avatarDirection(avatarParts), ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
+          brief: { context, ...(duet ? { duet } : {}), ...(isSummaryLevel(type) || type === 'recap' || (!type && avatarParts) ? {
+            direction: [summaryDirection, openingDirection, avatarDirection(avatarParts && { ...avatarParts, duet }), ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
               SUMMARY_TOPICS,
               'Revise the existing summary by topic. Preserve the original scope and useful visuals. Cite the supplied line IDs. Keep speaker changes within a topic together unless separate attribution is essential. Omit filler. Use the narration language for all headings, captions and presenter lines. Put uncertain names in reviewTerms.',
               'Return at most 40 concise sections. Keep avatarIntro and avatarClosing separate from sections. Use workflows only for demonstrated steps.',
@@ -367,12 +370,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (!await allowsNarrationVoice(avatars?.[0]?.ref ?? portraitRef, writing.voice)) {
         return apiJson({ code: 'VOICE_MISMATCH', error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
       }
-      const presenter = avatarParts && improve?.presentation && leadPresenter(improve.presentation.slides, avatars ?? []);
+      const ranked = avatarParts && improve?.presentation ? leadPresenters(improve.presentation.slides, avatars ?? []) : [];
+      const presenter = ranked[0];
       if (avatarParts && !presenter) return apiJson({ code: 'PRESENTER_REQUIRED', error: 'Select a video avatar' }, { status: 400, headers });
       // One voice narrates the entire write. Prefer the lead speaker when their voice matches.
       const narrator = presenter && presenter.ref !== avatars?.[0]?.ref && !await allowsNarrationVoice(presenter.ref, writing.voice)
         ? avatars?.[0] : presenter;
       if (avatarParts && (!narrator || narrator.still)) return apiJson({ code: 'PRESENTER_REQUIRED', error: 'Select a compatible video avatar' }, { status: 400, headers });
+      const other = avatarParts?.closing && narrator ? ranked.find(a => a.key !== narrator.key) : undefined;
+      const partner = other && (other.ref === narrator?.ref || await allowsNarrationVoice(other.ref, writing.voice)) ? other : undefined;
       const editionOf = improve ? improve.editionOf : newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
       // Reserve the original and its restore point together. Never publish an intermediate copy.
       const held = improve && await prisma.$transaction(async tx => {
@@ -398,6 +404,12 @@ export async function POST(req: NextRequest, { params }: Params) {
           .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
           .catch(() => null)
         : null);
+      const pilotReplayId = startedAt && pilotDraft && body.followReplay === true &&
+        (body.pilotRoute === 'pilot' || body.pilotRoute === 'claude') ? randomUUID() : undefined;
+      const receipt = pilotReplayId && startedAt ? replayReceipt({
+        recordingId: recording.id, writingId: writing.id, run: pilotReplayId, start: startedAt.getTime(),
+        presenters: !!avatarParts || ((avatars?.length ? avatars.some(a => !a.still) : !!portraitRef) && !improve?.lipSyncOff),
+      }) : undefined;
       if (startedAt) after(async () => {
         try {
           if (pilotDraft) reuseMeetingScreens(recording, evidence);
@@ -409,9 +421,10 @@ export async function POST(req: NextRequest, { params }: Params) {
             ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
             : undefined;
           await generateReplayWriting(recording, writing, startedAt, memberId, evidence, {
+            pilotReplayId,
             preserveMeetingTitle: !loaded.canManage, productContext, editionOf,
             portraitRef: avatars?.length ? undefined : portraitRef ?? undefined, portraitOwner, avatars,
-            avatarSegments: avatarParts && narrator ? { ...avatarParts, presenter: narrator } : undefined,
+            avatarSegments: avatarParts && narrator ? { ...avatarParts, presenter: narrator, partner, duet: !!partner } : undefined,
             lipSyncOff: avatarParts ? undefined : improve?.lipSyncOff ?? (regenerating ? existing?.lipSyncOff : undefined),
             pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers: areas.includes('speakers'),
             improveVisuals: areas.includes('visuals'), correctTerms: areas.includes('terms'),
@@ -430,7 +443,7 @@ export async function POST(req: NextRequest, { params }: Params) {
           if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
         }
       });
-      return apiJson({ writings: await loadWritings(recording.id), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
+      return apiJson({ writings: await loadWritings(recording.id), ...(receipt ? { receipt } : {}), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch (error) {
       const preparing = body?.pilotPrepare === true;
       console.error('[ai-write]', preparing ? 'Pilot preparation failed' : 'Start failed', error instanceof Error ? error.name : 'Unknown');

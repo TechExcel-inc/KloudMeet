@@ -91,7 +91,7 @@ export function useWritingPortrait(recordingKey: string, writingId: string, want
 let jumpSeconds = 0.5;
 
 /** Keeps a talking video in step with the narration it was made from. */
-export function useTalkingVideo(face: string | undefined, nextFace: string | undefined, audio: RefObject<HTMLAudioElement | null> | undefined) {
+export function useTalkingVideo(face: string | undefined, nextFace: string | undefined, audio: RefObject<HTMLAudioElement | null> | undefined, holdLast = false) {
   const video = useRef<HTMLVideoElement>(null);
   const [ready, setReady] = useState<Set<string>>(new Set());
   const [broken, setBroken] = useState<string | null>(null);
@@ -147,7 +147,7 @@ export function useTalkingVideo(face: string | undefined, nextFace: string | und
     /** Shows a clip only while it is loaded and still talking; the photo is under it. */
     clip: (src: string) => ({
       ref: src === face ? video : undefined, src, muted: true, playsInline: true, preload: 'auto' as const,
-      style: { opacity: src === face && ready.has(src) && over !== src ? 1 : 0 },
+      style: { opacity: src === face && ready.has(src) && (holdLast || over !== src) ? 1 : 0 },
       onLoadedData: () => setReady(previous => new Set([face, nextFace].filter(
         (value): value is string => !!value && (value === src || previous.has(value))
       ))),

@@ -2206,7 +2206,7 @@
   "replay.write.improvement.avatarIntro": "아바타로 회의 소개",
   "replay.write.improvement.avatarIntro.prompt": "화면 오른쪽 절반에 발표자가 나타나 회의 주제를 간단히 소개합니다.",
   "replay.write.improvement.avatarClosing": "아바타 요약으로 마무리",
-  "replay.write.improvement.avatarClosing.prompt": "주요 발언자의 아바타가 핵심 내용과 다음 단계를 정리합니다.",
+  "replay.write.improvement.avatarClosing.prompt": "주요 발언자 한두 명이 핵심 내용을 요약하고 확정된 다음 단계나 미해결 질문을 소개하며 마무리합니다.",
   "replay.write.choosePresenter": "아래에서 발언자의 동영상 아바타를 선택하거나 아바타 옵션을 해제하세요.",
   "replay.write.improvement.other": "기타 개선 사항",
   "replay.write.improvementHint": "예를 들어 미해결 질문과 후속 담당자를 강조해 주세요.",

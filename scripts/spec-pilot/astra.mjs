@@ -56,7 +56,7 @@ async function productContext(productId, workspace, signal) {
   }
 }
 
-export async function astra(route, productId, task, images = [], signal) {
+export async function astra(route, productId, task, images = [], signal, onStarted, onSummary) {
   const { CodexAppServerBackend } = await load('codex-companion/backends/codex-app-server.mjs');
   const workspace = await mkdtemp(path.join(tmpdir(), 'simeet-review-'));
   let client;
@@ -116,6 +116,12 @@ export async function astra(route, productId, task, images = [], signal) {
           return;
         }
         const item = params?.item;
+        // Forward only the public summary field for this ephemeral turn.
+        if (onSummary && method === 'item/completed' && item?.type === 'reasoning' &&
+            params.threadId === thread.thread.id && Array.isArray(item.summary)) {
+          const text = item.summary.filter(s => typeof s === 'string').join('\n\n').trim();
+          if (text) onSummary(text.slice(0, 8000));
+        }
         if (method === 'item/completed' && item?.type === 'agentMessage') answer = item.text;
         if (method === 'turn/completed') {
           if (params.turn.status !== 'completed')
@@ -129,8 +135,8 @@ export async function astra(route, productId, task, images = [], signal) {
         }
       });
       client
-        .request('turn/start', { threadId: thread.thread.id, model, input, effort: 'medium' })
-        .catch(reject);
+        .request('turn/start', { threadId: thread.thread.id, model, input, effort: 'medium', ...(onSummary ? { summary: 'detailed' } : {}) })
+        .then(() => onStarted?.()).catch(reject);
     });
   } finally {
     signal?.removeEventListener('abort', close);

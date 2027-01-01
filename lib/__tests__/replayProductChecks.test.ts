@@ -3,7 +3,7 @@ import { connectReplayChecks } from '../replayProductChecks';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-test('only the trusted parent and matching replay can invoke a listed check', async () => {
+test.each([5195,5196,5295,5296])('only a trusted Pilot parent and matching replay can invoke a listed check (%i)', async port => {
   vi.useFakeTimers();
   const parent = { postMessage: vi.fn() };
   const addEventListener = vi.fn();
@@ -18,7 +18,7 @@ test('only the trusted parent and matching replay can invoke a listed check', as
   const disconnect = connectReplayChecks('demo', { current: menu as unknown as HTMLDetailsElement }, { current: null }, false);
   const receive = addEventListener.mock.calls[0][1];
   const data = { type: 'pilot-run-check', requestId: 'abc', recording: 'demo', action: 'writes' };
-  const event = { origin: 'http://127.0.0.1:5195', source: parent, data };
+  const event = { origin: 'http://127.0.0.1:' + port, source: parent, data };
   await receive({ ...event, origin: 'https://example.org' });
   await receive({ ...event, source: {} });
   await receive({ ...event, data: { ...data, recording: 'other' } });

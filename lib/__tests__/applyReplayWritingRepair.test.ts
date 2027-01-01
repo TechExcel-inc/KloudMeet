@@ -1,5 +1,7 @@
 import type { RecordingWriting } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as replayStatus } from '@/app/api/account/ead-pilot/replay/route';
+import { lipSyncStatus } from '@/lib/lipSync.server';
 import { avatarMoments } from '../avatarMoments';
 import { PATCH, POST } from '@/app/api/recordings/[id]/writing/route';
 import { generateReplayWriting, writingRevision, writingState } from '@/lib/replayWriting.server';
@@ -27,7 +29,7 @@ vi.mock('@/lib/eadPilotProducts.server', async importOriginal => ({
 }));
 vi.mock('@/lib/portraitStore.server', () => ({ allowsNarrationVoice: async () => true }));
 vi.mock('@/lib/writingPortrait.server', () => ({ requestedAvatars: async (_m: number, _id: number, a: unknown) => a }));
-vi.mock('@/lib/lipSync.server', () => ({ lipSyncConfigured: () => true, queueLipSync: vi.fn() }));
+vi.mock('@/lib/lipSync.server', () => ({ lipSyncConfigured: () => true, queueLipSync: vi.fn(), lipSyncStatus: vi.fn() }));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: async () => (text: string) => text }));
 vi.mock('@/lib/smartPlayNarration.server', () => ({ prepareSmartPlayVoice: prepare }));
 vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: write }));
@@ -201,6 +203,73 @@ describe('Apply speaker repair to the original AI Write', () => {
     expect(await response.json()).toMatchObject({ code });
     expect(rows.get(originalId)).toEqual(before);
     expect(rows.size).toBe(1);
+  });
+
+  it('tracks a new Pilot recap until narration is actually ready', async () => {
+    rows.delete(repairId);
+    vi.stubEnv('AI_WRITER_LINK_SECRET', 'test-secret');
+    try {
+      const response = await POST(new Request('https://example.test/recording', {
+        method: 'POST', body: JSON.stringify({ id: repairId, type:'recap', name:'Standup', minutes:5,
+          voice:'marin', prompt:'Summarize the meeting.', pilotRoute:'claude', followReplay:true,
+          pilotDraft:{ sections:[{title:'关机',text:'需要关机。',sourceLineIds:[1]}] } }),
+      }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+      const {receipt} = await response.json();
+      expect(receipt).toBeTruthy();
+      await vi.waitFor(() => expect(rows.get(repairId)?.status).toBe('READY'));
+      expect(prepare).toHaveBeenCalledTimes(1);
+      const status = await replayStatus(new Request('https://example.test/status', {
+        method:'POST', headers:{Authorization:'Bearer ' + receipt},
+      }));
+      expect(await status.json()).toEqual({phase:'ready'});
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('tracks the in-place revision through narration and clip readiness without sharing the write', async () => {
+    rows.delete(repairId);
+    vi.stubEnv('AI_WRITER_LINK_SECRET', 'test-secret');
+    try {
+      const response = await POST(new Request('https://example.test/recording', {
+        method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+          areas: ['avatarClosing'], avatars: [{key:'member:1',name:'Sam',ref:'a'}],
+          name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
+          pilotRoute: 'pilot', followReplay: true,
+          pilotDraft: { avatarClosing: '关机安排已确认。', sections: [{ title: '关机', text: '需要关机。', sourceLineIds: [1] }] },
+        }),
+      }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+      const {receipt, selectedId} = await response.json();
+      expect(selectedId).toBe(originalId);
+      expect(receipt).toBeTruthy();
+      await vi.waitFor(() => expect(rows.get(originalId)?.status).toBe('READY'));
+      expect(prepare).toHaveBeenCalledTimes(1);
+      const check = (value: string) => replayStatus(new Request('https://example.test/status', {
+        method: 'POST', headers: {Authorization:'Bearer ' + value},
+      }));
+      expect((await check(receipt + 'x')).status).toBe(403);
+      const status = { available:true, enabled:true, total:1, done:0, running:true, failed:[] };
+      vi.mocked(lipSyncStatus).mockResolvedValueOnce(status).mockResolvedValueOnce({...status, done:1, running:false});
+      expect(await (await check(receipt)).json()).toEqual({phase:'rendering', progress:{done:0,total:1}});
+      expect(await (await check(receipt)).json()).toEqual({phase:'ready', progress:{done:1,total:1}});
+      expect(lipSyncStatus).toHaveBeenCalledWith(1, originalId);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('saves separate, playable closing turns for the two assigned speakers', async () => {
+    rows.delete(repairId);
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        areas: ['avatarIntro', 'avatarClosing'], avatars: [{key:'member:1',name:'Sam',ref:'a'}, {key:'member:2',name:'Lee',ref:'b'}],
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
+        pilotDraft: { avatarIntro: '今天讨论关机安排。', avatarClosing: '关机安排已确认。', avatarNext:'具体时间还需讨论。',
+          sections: [{ title: '关机', text: '需要关机。', sourceLineIds: [1] }] },
+      }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(202);
+    await vi.waitFor(() => expect(rows.get(originalId)?.status).toBe('READY'));
+    const saved = rows.get(originalId)!;
+    const slides = writingState(saved)!.presentation!.slides;
+    expect(slides.slice(-2).map(s => s.speaker)).toEqual(['Sam','Lee']);
+    expect(avatarMoments(saved.content, slides).map(m => m.index)).toEqual([0,2,3]);
   });
 
   it.each([1, 41])('improves the same write with %i sections, a restore point and two playable avatar moments', async count => {

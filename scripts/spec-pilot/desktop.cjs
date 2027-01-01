@@ -14,6 +14,11 @@ function supervise(root, start = fork, activity) {
   delete env.ELECTRON_RUN_AS_NODE;
   const execPath = ['/opt/homebrew/bin/node', '/usr/local/bin/node'].find(p => existsSync(p)) || 'node';
   let child, timer, stopped = false, failures = 0;
+  activity?.onStop?.(id => {
+    if (stopped || !child?.connected) return false;
+    child.send({ type: 'stopWriting', id }, error => { if (error) activity.stopFailed(id); });
+    return true;
+  });
   function launch() {
     if (stopped) return;
     child = start(path.join(__dirname, 'server.mjs'), [], {
@@ -23,7 +28,7 @@ function supervise(root, start = fork, activity) {
     child.on('message', msg => {
       if (stopped || current !== child) return;
       if (msg === 'listening') failures = 0;
-      if (msg?.type === 'writing') activity?.update(msg.host, msg.phase);
+      if (msg?.type === 'writing') activity?.update(msg);
     });
     function restart() {
       if (child !== current) return;
