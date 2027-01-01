@@ -41,6 +41,7 @@ export const MOMENT_LIMIT = 4;
 const LINE_LIMIT = 140;
 
 type Slide = {
+  avatarSegment?: 'intro' | 'closing';
   narration: string;
   speaker?: string | null;
   attribution?: { key: string; name: string } | null;
@@ -137,7 +138,8 @@ function plainMoments(slides: readonly Slide[], avatars: readonly WritingAvatar[
  */
 export function readMoments(value: unknown, slides: readonly Slide[], avatars: readonly WritingAvatar[]): AvatarMoment[] | null {
   if (!Array.isArray(value)) return null;
-  const budget = momentBudget(slides);
+  // Explicitly requested opening and closing clips can both play even on a short write.
+  const budget = Math.max(momentBudget(slides), Math.min(2, slides.filter(s => s.avatarSegment).length));
   const out = new Map<number, AvatarMoment>();
   let full = 0;
   let told = 0;
@@ -147,7 +149,9 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
     if (say ? out.size - told >= SAY_LIMIT : told >= budget) continue;
     if (!Number.isSafeInteger(index) || out.has(index as number)) continue;
     const slide = slides[index as number];
-    const who = slide && slideAvatar(slide, avatars);
+    const who = slide?.avatarSegment && !say
+      ? avatars.find(a => !a.still && a.key === raw.key && a.name === slide.speaker)
+      : slide && slideAvatar(slide, avatars);
     if (!who || !portraitUses.includes(use as PortraitUse)) continue;
     const place = use === 'full' && ++full > 2 ? 'half' : use as PortraitUse;
     const split = place === 'half' && use === 'half' && beside === true ? { beside: true as const } : {};

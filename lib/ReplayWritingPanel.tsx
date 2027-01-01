@@ -44,7 +44,7 @@ import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard, Video } from 'lucide-react';
 import { SmartVideoDialog } from './SmartVideoDialog';
 
-import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
+import { combinePrompts, corrections, improvementIssue, improvementOptions, isAvatarImprovement, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
 /** The suggestion groups, in the order they are shown, and the write types in each. */
 const SUGGESTION_GROUPS = [
@@ -125,8 +125,6 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   custom?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
   mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate' | 'restore';
-  /** Board 34 (G2): an improvement is saved as a copy to review (the default) or changes this write. */
-  inPlace?: boolean;
   /** Board 34: an 'edit' opened from the menu or the language chips shows one part of the write: its name, its narrator, or its languages. */
   section?: 'name' | 'voice' | 'languages';
   sourceId?: string;
@@ -423,15 +421,8 @@ export function ReplayWritingPanel({
     setOutdatedHidden(next);
     try { localStorage.setItem(OUTDATED_HIDDEN_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   }
-  // Board 34 (G2): a fix asked for in place is applied to the write as soon as it is ready, and the copy goes.
-  // The ids are kept on this device, so a fix finished while the page was closed is applied on the next visit.
+  // Finish pending requests made by older clients. New improvements run entirely on the server.
   const applyingFix = useRef(new Set<string>());
-  function rememberInPlace(id: string) {
-    try {
-      const ids: string[] = JSON.parse(localStorage.getItem(IN_PLACE_KEY) ?? '[]');
-      localStorage.setItem(IN_PLACE_KEY, JSON.stringify([...ids.filter(item => item !== id), id].slice(-20)));
-    } catch { /* private mode: the copy stays, with its Apply button */ }
-  }
   useEffect(() => {
     if (!canEditWriting) return;
     let ids: string[] = [];
@@ -816,7 +807,10 @@ export function ReplayWritingPanel({
         checks = ['other'];
         prompts.other = item?.prompt || brief?.description || '';
       } else if (canReviewProduct) checks = ['product'];
-      else if (!checks.length && !isSpec(item)) checks = ['visuals'];
+      else if (!checks.length && !isSpec(item)) {
+        checks = ['visuals'];
+        if (!item.lipSyncOff && (item.avatars?.some(a => !a.still) || item.portraitRef)) checks.push('avatarIntro', 'avatarClosing');
+      }
     }
     const suggestion = mode === 'new' && brief && availableSuggestions.find(row => row.id === brief.id);
     const prior = suggestion && suggestionSource(suggestion);
@@ -838,7 +832,6 @@ export function ReplayWritingPanel({
       type: type ?? item?.type ?? (mode === 'new' ? 'recap' : undefined),
       productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id) : undefined),
       sourceId: prior ? prior.id : mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
-      ...(mode === 'improve' && item?.presentation && !isSpec(item) ? { inPlace: false } : {}),
     });
   }
 
@@ -931,12 +924,12 @@ export function ReplayWritingPanel({
     setRequestFailed(false);
     try {
       const result = await analyzeImprovements(endpoint,{id:entry.id,sourceId:entry.sourceId,voice:entry.voice,minutes:entry.minutes,
-        language:entry.language,type:entry.type,name:entry.name,description:entry.description,areas:entry.checks,prompt:entry.description},assistant,
+        language:entry.language,type:entry.type,name:entry.name,description:entry.description,areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId,prompt:entry.description},assistant,
         controller.signal,setApprovalUrl);
       const prompts = {...entry.prompts};
       for (const area of entry.checks) {
         const suggestion=result.prompts[area];
-        if (area !== 'other' && typeof suggestion==='string' && suggestion.trim() && suggestion.length<=300 &&
+        if (!isAvatarImprovement(area) && area !== 'other' && typeof suggestion==='string' && suggestion.trim() && suggestion.length<=300 &&
             prompts[area]===t(`replay.write.improvement.${area}.prompt`)) prompts[area]=suggestion.trim();
       }
       setDraft({...entry,prompts,description:combinePrompts(entry.checks,prompts),
@@ -1028,11 +1021,10 @@ export function ReplayWritingPanel({
           ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
-              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
+              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate' }, entry.mode)),
       });
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
-      if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
       const shownRef = avatarsRef(entry);
       setSavedAvatar(previous => !deleting && shownRef
         ? { id: selectedId ?? entry.id, ref: shownRef, revision: (previous?.revision ?? 0) + 1 }
@@ -1479,6 +1471,7 @@ export function ReplayWritingPanel({
   const selectedPlans = draft?.plans?.filter(p => p.selected);
   const issue = improving ? improvementIssue(draft, {
     signedIn, canManage: canEditWriting, hasTranscript, canReviewProduct: !!canReviewProduct,
+    hasPresenter: !!draft.portraitRef || draft.avatars.some(a => !a.still),
     writerReady, checking: !ready, limit: WRITING_DESCRIPTION_LIMIT,
   }) : undefined;
   const visibleIssue = showIssues ? issue : undefined;
@@ -1954,18 +1947,11 @@ export function ReplayWritingPanel({
             </p> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
               {t('replay.write.deleteConfirm', { name: draft.name })}
             </p> : draft.mode === 'improve' ? <>
-              {draft.inPlace !== undefined && <div className={s.improveTarget} role="radiogroup" aria-label={t('replay.write.improveTarget')}>
-                {([false, true] as const).map(inPlace => <label key={String(inPlace)}>
-                  <input type="radio" name="improve-target" checked={draft.inPlace === inPlace}
-                    onChange={() => setDraft({ ...draft, inPlace })} />
-                  <span>{t(inPlace ? 'replay.write.improveInPlace' : 'replay.write.improveAsCopy')}
-                    <small>{t(inPlace ? 'replay.write.improveInPlaceHint' : 'replay.write.improveAsCopyHint')}</small></span>
-                </label>)}
-              </div>}
-              {draft.inPlace === undefined && <p className={s.muted}>{t('replay.write.improveCopy')}</p>}
+              {!isSpec(draft) && <p className={s.muted}>{t('replay.write.improveInPlaceHint')}</p>}
               <strong className={s.improveSubject}>{current?.name}</strong>
               <div className={s.writingChecks}>
                 {improvementOptions.map(area => {
+                  if (isAvatarImprovement(area) && isSpec(draft)) return null;
                   if (area==='product' && draft.type!=='coding' && draft.type!=='testing') return null;
                   const checked=draft.checks.includes(area);
                   const unavailable=area==='product' && !canReviewProduct;
@@ -1980,7 +1966,7 @@ export function ReplayWritingPanel({
                       {area==='terms' && draft.proposed && <small role="status">{t('replay.write.termCount',{n:draft.proposed.length})}</small>}
                     </label>
                     {unavailable && <small>{t('replay.write.liveUnavailable')}</small>}
-                    {checked && <>
+                    {isAvatarImprovement(area) ? <small>{draft.prompts?.[area]}</small> : checked && <>
                       {area==='terms' && draft.proposed?.map(pair=><small key={pair.before}>{pair.before} → {pair.after}</small>)}
                       <textarea name={area} aria-label={label+' · '+t('replay.write.improvementPrompt')} rows={3}
                         aria-invalid={visibleIssue?.area === area || undefined}
@@ -2086,7 +2072,7 @@ export function ReplayWritingPanel({
               <WritingAvatarPicker onLibrary={setVoiceLibrary} recordingKey={recordingKey} key={draft.id} speakers={speakers}
                 value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={(choice, voice) => setDraft(old => old && {
                   ...old, ...choice,
-                  voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new') ? voice : old.voice,
+                  voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new' || old.mode === 'improve') ? voice : old.voice,
                 })} />}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
@@ -2119,7 +2105,7 @@ export function ReplayWritingPanel({
             <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               aria-describedby={feedback ? issueId : undefined}
               disabled={submitting || (!improving && !validDraft)}>
-              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : draft.inPlace ? 'replay.write.fixInPlace' : 'replay.write.createCopy' : 'replay.write.generate')}
+              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.fixInPlace' : 'replay.write.generate')}
             </button>
           </div>}
         </form>}

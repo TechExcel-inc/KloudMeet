@@ -124,7 +124,7 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
 
 export async function composeWithPilot(endpoint: string, settings: object, route: Assistant,
   signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string, onWriting?: () => void) {
-  const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
+  const { pilotAccount, transcript, brief, sourceRevision } = await authFetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
   }).then(readWritingResponse);
@@ -133,7 +133,7 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   onWriting?.();
   const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });
   if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
-  return draft;
+  return sourceRevision ? { ...draft, sourceRevision } : draft;
 }
 
 export async function analyzeImprovements(endpoint:string, settings:object, route:Assistant, signal:AbortSignal, showApproval:(url:string)=>void) {

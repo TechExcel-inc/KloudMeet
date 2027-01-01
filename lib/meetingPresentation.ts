@@ -38,6 +38,7 @@ export interface SlideQuote {
 }
 
 export interface PresentationSlide {
+  avatarSegment?: 'intro' | 'closing';
   /** Approved product evidence, separate from meeting captures. */
   specShotId?: number;
   workflow?: string[];

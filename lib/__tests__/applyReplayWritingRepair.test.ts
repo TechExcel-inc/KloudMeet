@@ -1,6 +1,7 @@
 import type { RecordingWriting } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PATCH } from '@/app/api/recordings/[id]/writing/route';
+import { avatarMoments } from '../avatarMoments';
+import { PATCH, POST } from '@/app/api/recordings/[id]/writing/route';
 import { generateReplayWriting, writingRevision, writingState } from '@/lib/replayWriting.server';
 import { buildReplayWriting } from '@/lib/replayWriting';
 
@@ -14,6 +15,13 @@ vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(),
   after: (task: () => void) => task(),
 }));
+vi.mock('@/lib/meetingEvidence.server', () => ({
+  withMeetingEvidence: (_r: unknown, _m: number, lines: unknown) => lines,
+  reuseMeetingScreens: vi.fn(),
+}));
+vi.mock('@/lib/portraitStore.server', () => ({ allowsNarrationVoice: async () => true }));
+vi.mock('@/lib/writingPortrait.server', () => ({ requestedAvatars: async (_m: number, _id: number, a: unknown) => a }));
+vi.mock('@/lib/lipSync.server', () => ({ lipSyncConfigured: () => true, queueLipSync: vi.fn() }));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: async () => (text: string) => text }));
 vi.mock('@/lib/smartPlayNarration.server', () => ({ prepareSmartPlayVoice: prepare }));
 vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: write }));
@@ -46,8 +54,8 @@ vi.mock('@/lib/db', () => {
     recording: { findUnique: async () => ({ id: 1, meetingId: 5, teamMemberId: 2, status: 'READY', shareKey: 'recording' }) },
     accountOwnerAndAdmin: { findFirst: async ({ where }: { where: { teamMemberId: number; accountId: number } }) =>
       where.teamMemberId === 7 && where.accountId === 9 ? { id: 1 } : null },
-    meeting: { findUnique: async () => ({ createdByMemberId: 3, accountId: 9 }), findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
-    meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
+    meeting: { findUnique: async () => ({ _count: { recordings: 1 }, createdByMemberId: 3, accountId: 9 }), findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
+    meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 400 }] },
     meetingParticipant: { findMany: async () => [] },
     $transaction: (run: (tx: { recordingWriting: typeof recordingWriting; $queryRaw: () => void }) => unknown) =>
     run({ recordingWriting, $queryRaw: vi.fn() }) } };
@@ -85,6 +93,54 @@ describe('Apply speaker repair to the original AI Write', () => {
       ...row, id: repairId, name: 'Repaired', voice: 'cedar',
       content: JSON.parse(JSON.stringify({ ...repaired, sourceId: originalId, sourceRevision: writingRevision(writingState(row)!) })),
     });
+  });
+
+  it('rejects an improvement drafted before another edit without touching the current write', async () => {
+    const before = rows.get(originalId);
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: '22222222-1111-4111-8111-111111111111', sourceId: originalId,
+        improveCurrent: true, name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Fix names.',
+        pilotDraft: { sourceRevision: 'stale', sections: [{ title: 'Old', text: 'Outdated.' }] } }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(409);
+    expect(rows.get(originalId)).toEqual(before);
+    expect(rows.size).toBe(2);
+  });
+
+  it('keeps the original available when an in-place rewrite fails', async () => {
+    const row = rows.get(originalId)!;
+    const before = writingState(row)!;
+    row.status = 'GENERATING';
+    await generateReplayWriting({ id: 1, meetingId: 5 }, before, row.startedAt, 7, lines, {
+      auto: false, fromPrompt: true, keepOnFailure: true, pilotDraft: { sections: [] },
+      source: { id: originalId, revision: writingRevision(before), presentation: before.presentation! },
+    });
+    expect(writingState(rows.get(originalId)!)).toEqual(before);
+  });
+
+  it('improves the same write with a restore point and two playable avatar moments', async () => {
+    rows.delete(repairId);
+    const before = rows.get(originalId)!.content;
+    const request = new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        areas: ['avatarIntro', 'avatarClosing'], avatars: [{ key: 'sam', name: 'Sam', ref: 'avatar' }],
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
+        pilotDraft: { avatarIntro: '今天讨论关机安排。', avatarClosing: '关机安排已确认。',
+          sections: [{ title: '关机', text: '需要关机。', sourceLineIds: [1] }] },
+      }),
+    });
+    const response = await POST(request as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(await response.json()).toMatchObject({ selectedId: originalId });
+    await vi.waitFor(() => expect(rows.get(originalId)?.status).toBe('READY'));
+    const saved = rows.get(originalId)!;
+    const current = writingState(saved)!;
+    expect(current.sourceId).toBeUndefined();
+    expect(rows.has(repairId)).toBe(false);
+    expect([...rows.values()].find(r => r.status === 'SUPERSEDED')?.content).toMatchObject({ snapshot: { content: before } });
+    expect(avatarMoments(saved.content, current.presentation!.slides)).toMatchObject([
+      { index: 0, use: 'half', beside: true, resolution: '720p', line: '今天讨论关机安排。' },
+      { index: 2, use: 'half', key: 'sam', line: '关机安排已确认。' },
+    ]);
   });
 
   it('keeps the source revision and validated corrections on an actual generated copy', async () => {

@@ -15,8 +15,9 @@ export function draftAssistant(draft: unknown, route: unknown) {
     ? route as keyof typeof assistantNames : undefined;
 }
 
-export const improvementOptions = ['speakers', 'terms', 'visuals', 'product', 'other'] as const;
+export const improvementOptions = ['speakers', 'terms', 'visuals', 'product', 'avatarIntro', 'avatarClosing', 'other'] as const;
 export type ImprovementOption = (typeof improvementOptions)[number];
+export const isAvatarImprovement = (area: ImprovementOption) => area === 'avatarIntro' || area === 'avatarClosing';
 export type Instructions = Partial<Record<ImprovementOption, string>>;
 export type Correction = { before: string; after: string };
 
@@ -29,7 +30,7 @@ export function combinePrompts(checks: ImprovementOption[], prompts: Instruction
 }
 
 type ImprovementIssue = {
-  reason: 'chooseImprovement' | 'missingInstruction' | 'tooLong' | 'liveUnavailable' |
+  reason: 'choosePresenter' | 'chooseImprovement' | 'missingInstruction' | 'tooLong' | 'liveUnavailable' |
     'checkPilot' | 'pilotRetry' | 'signInRequired' | 'readOnly' | 'noTranscript';
   area?: ImprovementOption;
 };
@@ -39,7 +40,7 @@ export function improvementIssue(
   draft: { checks: ImprovementOption[]; prompts?: Instructions },
   context: {
     signedIn: boolean; canManage: boolean; hasTranscript: boolean; canReviewProduct: boolean;
-    writerReady: boolean; checking: boolean; limit: number;
+    hasPresenter?: boolean; writerReady: boolean; checking: boolean; limit: number;
   },
 ): ImprovementIssue | undefined {
   if (!context.signedIn) return { reason: 'signInRequired' };
@@ -47,6 +48,7 @@ export function improvementIssue(
   if (!context.hasTranscript) return { reason: 'noTranscript' };
   const areas = improvementOptions.filter(area => draft.checks.includes(area));
   if (!areas.length) return { reason: 'chooseImprovement' };
+  if (areas.some(isAvatarImprovement) && context.hasPresenter === false) return { reason: 'choosePresenter' };
   const prompts = draft.prompts ?? {};
   const missing = areas.find(area => !prompts[area]?.trim());
   if (missing) return { reason: 'missingInstruction', area: missing };

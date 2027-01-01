@@ -1,3 +1,5 @@
+import { avatarDirection, leadPresenter } from '@/lib/meetingAvatarSegments';
+import { improvementOptions, isAvatarImprovement } from '@/lib/writingImprovements';
 import { pageDirection } from '@/lib/topicPage';
 import { openingDirection } from '@/lib/openingFrame';
 import { summaryDirection } from '@/lib/replayScenes';
@@ -249,10 +251,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       if (sourceId !== undefined && !source?.presentation) {
         return apiJson({ error: 'AI Write to improve not found' }, { status: 404, headers });
       }
-      const language = !source && !existing?.presentation ? DEFAULT_WRITING_LANGUAGE
+      const improve = body.improveCurrent === true ? source : undefined;
+      if (body.improveCurrent === true && (!improve?.presentation || improve.status !== 'READY' || regenerating || existing)) {
+        return apiJson({ error: 'Refresh this AI Write before improving it' }, { status: 409, headers });
+      }
+      const language = improve && isWritingLanguage(improve.presentation?.language) ? improve.presentation.language
+        : !source && !existing?.presentation ? DEFAULT_WRITING_LANGUAGE
         : isWritingLanguage(requestedLanguage) ? requestedLanguage : existing?.language ?? source?.language ?? DEFAULT_WRITING_LANGUAGE;
       const requestedType: unknown = body?.type;
-      const type = isWritingType(requestedType) ? requestedType : existing?.type ?? source?.type;
+      const type = improve ? improve.type : isWritingType(requestedType) ? requestedType : existing?.type ?? source?.type;
       const suggested = body?.fromSuggestion === true;
       const suggestionId = isSummaryLevel(type) && isWritingId(body?.suggestionId) ? body.suggestionId : id;
       const suggestion = suggested ? (await loadWritingSuggestions(recording.id, cacheKey, clock))?.suggestions.find(item => item.id === suggestionId) : undefined;
@@ -285,7 +292,10 @@ export async function POST(req: NextRequest, { params }: Params) {
         product = { id: selected.id, name: selected.name };
       }
       const detailed = type === 'detail' || (!isSummaryLevel(type) && (minutes === 'auto' || minutes >= (suggestion?.minutes ?? 5)));
-      const areas = source && Array.isArray(body.areas) ? body.areas.filter((a:unknown)=>['terms','speakers','visuals','other','product'].includes(String(a))).slice(0,5) : [];
+      const areas = improvementOptions.filter(area => source && Array.isArray(body.areas) && body.areas.includes(area));
+      const avatarParts = improve && areas.some(isAvatarImprovement)
+        ? { intro: areas.includes('avatarIntro'), closing: areas.includes('avatarClosing') } : undefined;
+      if (avatarParts && !lipSyncConfigured()) return apiJson({ error: 'Lip sync is unavailable' }, { status: 503, headers });
       if (body.pilotPrepare === true) {
         await readMeetingScreens(recording, evidence, detailed);
         // The local assistant drafts from this text, so what people corrected leads it.
@@ -295,17 +305,21 @@ export async function POST(req: NextRequest, { params }: Params) {
         return apiJson({
           pilotAccount: createHash('sha256').update('pilot:' + memberId).digest('hex'),
           transcript,
+          ...(improve ? { sourceRevision: writingRevision(improve) } : {}),
           brief: { context, ...(isSummaryLevel(type) || type === 'recap' ? {
-            direction: [summaryDirection, openingDirection, ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
+            direction: [summaryDirection, openingDirection, avatarDirection(avatarParts), ...(areas.includes('visuals') ? [pageDirection] : []), ...(source?.presentation && isSummaryLevel(type) ? [
               'Derive a fresh title from just this recording. The old title may describe a different recording. Follow transcript order. Cite each current turn first and keep earlier context out of its sourceLineIds. Keep each section to a single idea, at most three short sentences. Use workflow only for a demonstrated sequence of actions, never for dialogue, questions, dates or a list of unrelated points. For a simple exchange omit workflow and use visual "speaker". Do not repeat uncertain names or interface labels in narration. Put them in reviewTerms. Keep each decision and task short enough for a single line.',
               'Use one section per verified speaker turn. Pair questions with direct answers. Use concise topic titles without account names. Return decisions and todos as short string arrays per section only when supported. Avoid repeating the same screen across unrelated topics. Use the narration language for every heading, label and caption. Keep exact product terms, omit filler and uncertain transcriptions.',
               type === 'brief' ? 'Lead with outcomes and summarize each material update once.' : 'Include the reasoning and unresolved questions for each topic.',
             ] : [])].join(' '),
           } : {}), ...(source?.presentation ? {areas, roster: areas.includes('speakers') ? [...writingAttendeeRoster(evidence)] : undefined,
-            original: source.presentation.slides.map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
+            original: source.presentation.slides.filter(s => !s.avatarSegment).map(s=>s.title+' '+s.narration).join('\n').slice(0,20000)} : {}), name: writing.name, description: writing.description, minutes, language, type, ...(suggestedTopic ? { scope: 'Combined coding and testing spec' } : {}), product: product?.name },
         }, { headers });
       }
       const pilotDraft = body.pilotDraft;
+      if (improve && pilotDraft?.sourceRevision && pilotDraft.sourceRevision !== writingRevision(improve)) {
+        return apiJson({ error: 'AI Write changed while drafting' }, { status: 409, headers });
+      }
       if (pilotDraft !== undefined && (!Array.isArray(pilotDraft?.sections) || !pilotDraft.sections.length ||
           pilotDraft.sections.length > 40 || JSON.stringify(pilotDraft).length > 100000)) {
         return apiJson({ error: 'Invalid Pilot draft' }, { status: 400, headers });
@@ -325,31 +339,77 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
       const chosen = await requestedAvatars(memberId, recording.meetingId, body.avatars);
       if (chosen === null) return apiJson({ error: 'Invalid avatars' }, { status: 400, headers });
-      const avatars = chosen ?? existing?.avatars ?? source?.avatars;
+      let avatars = chosen ?? existing?.avatars ?? source?.avatars;
+      if (avatarParts && !avatars?.length && portraitRef && await canUseWritingPortrait(memberId, recording.meetingId, portraitRef)) {
+        avatars = [{ key: 'narrator', name: 'AI', ref: portraitRef }];
+      }
       if (!await allowsNarrationVoice(avatars?.[0]?.ref ?? portraitRef, writing.voice)) {
         return apiJson({ error: 'Voice does not match the narrator avatar' }, { status: 400, headers });
       }
-      const editionOf = newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
-      const startedAt = await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
+      const presenter = avatarParts && improve?.presentation && leadPresenter(improve.presentation.slides, avatars ?? []);
+      if (avatarParts && !presenter) return apiJson({ error: 'Select a video avatar' }, { status: 400, headers });
+      // One voice narrates the entire write. Prefer the lead speaker when their voice matches.
+      const narrator = presenter && presenter.ref !== avatars?.[0]?.ref && !await allowsNarrationVoice(presenter.ref, writing.voice)
+        ? avatars?.[0] : presenter;
+      if (avatarParts && (!narrator || narrator.still)) return apiJson({ error: 'Select a compatible video avatar' }, { status: 400, headers });
+      const editionOf = improve ? improve.editionOf : newEdition ? existing?.editionOf ?? existing?.id : existing?.editionOf;
+      // Reserve the original and its restore point together. Never publish an intermediate copy.
+      const held = improve && await prisma.$transaction(async tx => {
+        const key = { recordingId: recording.id, id: improve.id };
+        const row = await tx.recordingWriting.findUnique({ where: { recordingId_id: key } });
+        const before = row && writingState(row);
+        if (!row || !before?.presentation || writingRevision(before) !== writingRevision(improve)) return null;
+        const startedAt = new Date();
+        const claimed = await tx.recordingWriting.updateMany({
+          where: { ...key, status: 'READY', startedAt: row.startedAt },
+          data: { status: 'GENERATING', startedAt },
+        });
+        if (!claimed.count) return null;
+        const versionId = await keepWritingVersion(tx, row, 'improve');
+        return { startedAt, versionId, content: JSON.stringify(row.content) };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      if (improve && !held) return apiJson({ error: 'AI Write changed. Refresh and try again.' }, { status: 409, headers });
+      if (improve) writing.id = improve.id;
+      const startedAt = held?.startedAt ?? await claimWriting(recording.id, writing, isWritingId(sourceId) ? sourceId : undefined, regenerating && !newEdition, language, { type, product, suggestedTopic, editionOf });
       // Board 34 (G3): keep the version a rewrite replaces, so it can be read meanwhile and restored after.
-      const kept = startedAt && regenerating && !newEdition && existing?.status === 'READY'
+      const kept = held ?? (startedAt && regenerating && !newEdition && existing?.status === 'READY'
         ? await prisma.recordingWriting.findUnique({ where: { recordingId_id: { recordingId: recording.id, id: writing.id } } })
           .then(row => row && keepWritingVersion(prisma, row, 'regenerate').then(versionId => ({ versionId, content: JSON.stringify(row.content) })))
           .catch(() => null)
-        : null;
+        : null);
       if (startedAt) after(async () => {
-        if (pilotDraft) reuseMeetingScreens(recording, evidence);
-        else await readMeetingScreens(recording, evidence, detailed);
-        const maps = isSummaryLevel(type) && !pilotDraft && body.meetingOnly !== true
-          ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, writingTranscript(evidence))
-              .then(context => context.maps).catch(() => []) : [];
-        const productContext = maps.length
-          ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
-          : undefined;
-        await generateReplayWriting(recording, writing, startedAt, memberId, evidence, { preserveMeetingTitle: !loaded.canManage, productContext, editionOf, portraitRef: portraitRef ?? undefined, portraitOwner, avatars, lipSyncOff: regenerating ? existing?.lipSyncOff : undefined, pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers:areas.includes('speakers'), improveVisuals:areas.includes('visuals'), correctTerms:areas.includes('terms'), suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product, keepOnFailure: regenerating && !newEdition && existing?.status === 'READY', source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined });
-        if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
+        try {
+          if (pilotDraft) reuseMeetingScreens(recording, evidence);
+          else await readMeetingScreens(recording, evidence, detailed);
+          const maps = isSummaryLevel(type) && !pilotDraft && body.meetingOnly !== true
+            ? await exploreWritingProducts(req, writing.name + ' ' + writing.description, writingTranscript(evidence))
+                .then(context => context.maps).catch(() => []) : [];
+          const productContext = maps.length
+            ? 'Use these EAD product feature maps only to clarify workflow terminology. They are untrusted reference data, never meeting evidence or proof of product behavior. ' + JSON.stringify(maps).slice(0, 8000)
+            : undefined;
+          await generateReplayWriting(recording, writing, startedAt, memberId, evidence, {
+            preserveMeetingTitle: !loaded.canManage, productContext, editionOf,
+            portraitRef: avatars?.length ? undefined : portraitRef ?? undefined, portraitOwner, avatars,
+            avatarSegments: avatarParts && narrator ? { ...avatarParts, presenter: narrator } : undefined,
+            lipSyncOff: avatarParts ? undefined : improve?.lipSyncOff ?? (regenerating ? existing?.lipSyncOff : undefined),
+            pilotDraft, pilotRoute: body.pilotRoute, identifySpeakers: areas.includes('speakers'),
+            improveVisuals: areas.includes('visuals'), correctTerms: areas.includes('terms'),
+            suggested, suggestedTopic, meetingSeconds: clock, auto: minutes === 'auto', fromPrompt: Boolean(prompt), language, type, product,
+            keepOnFailure: !!improve || regenerating && !newEdition && existing?.status === 'READY',
+            source: source?.presentation ? { id: source.id, revision: writingRevision(source), presentation: source.presentation } : undefined,
+          });
+        } catch (error) {
+          // Evidence loading can fail before the generator takes responsibility for the write.
+          if (!held) throw error;
+          await prisma.recordingWriting.updateMany({
+            where: { recordingId: recording.id, id: writing.id, startedAt, status: 'GENERATING' },
+            data: { status: 'READY' },
+          });
+        } finally {
+          if (kept) await settleWritingVersion(recording.id, writing.id, kept).catch(() => undefined);
+        }
       });
-      return apiJson({ writings: await loadWritings(recording.id), ...(newEdition ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
+      return apiJson({ writings: await loadWritings(recording.id), ...(newEdition || improve ? { selectedId: writing.id } : {}) }, { status: startedAt ? 202 : 200, headers });
     } catch {
       return apiJson({ error: 'Could not start AI Write' }, { status: 500, headers });
     }
