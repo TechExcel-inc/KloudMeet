@@ -41,7 +41,7 @@ import type { WritePlan } from '@/lib/editTalk';
 import { correctionForms, replaceForms, type ShownName } from '@/lib/meetingCorrections';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
+import { LipSyncLine, notifyAvatarEdit, useLipSync } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard, Video } from 'lucide-react';
 import { SmartVideoDialog } from './SmartVideoDialog';
 
@@ -468,6 +468,11 @@ export function ReplayWritingPanel({
   const [savedAvatar, setSavedAvatar] = useState<{ id: string; ref: string; revision: number }>();
   const avatarRef = current?.status === 'GENERATING' && savedAvatar?.id === current.id
     ? savedAvatar.ref : avatarsRef(current);
+  // Keep the player up to date even with Improve closed. Only the editor renders recovery actions.
+  const presenter = useLipSync(recordingKey, canEditWriting && current?.presentation && avatarRef ? {
+    writingId: current.id, portraitRef: avatarRef, prechecked: !!current.avatars?.length, voice: current.voice,
+    editRevision: savedAvatar?.id === current.id ? savedAvatar.revision : undefined,
+  } : undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -1863,10 +1868,6 @@ export function ReplayWritingPanel({
           notifyAvatarEdit(recordingKey, current.id);
           setSmartVideoId('');
         }} />}
-      {canEditWriting && current?.presentation && avatarRef &&
-        <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
-          recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef} checked={avatarRef.includes(' ')}
-          onChangePhoto={() => openSection(current, 'voice')} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
@@ -2003,6 +2004,18 @@ export function ReplayWritingPanel({
             </p> : draft.mode === 'improve' ? <>
               {!isSpec(draft) && <p className={s.muted}>{t('replay.write.improveInPlaceHint')}</p>}
               <strong className={s.improveSubject}>{current?.name}</strong>
+              {canEditWriting && current?.presentation && draft.sourceId === current.id && <>
+                {presenter.status && <LipSyncLine status={presenter.status}
+                  onRetry={presenter.retry} onForce={presenter.force} onChangePhoto={() => openSection(current, 'voice')} />}
+                {!!current.presentation.reviewTerms?.length && <details className={s.writingReview}>
+                  <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
+                  <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
+                </details>}
+                {!!current.presentation.termCorrections?.length && <details className={s.writingReview}>
+                  <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
+                  {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
+                </details>}
+              </>}
               <div className={s.writingChecks}>
                 {improvementOptions.map(area => {
                   if (isAvatarImprovement(area) && isSpec(draft)) return null;
@@ -2228,14 +2241,6 @@ export function ReplayWritingPanel({
                 {p1WriteId && <button type="button" className={s.writingSwitch} onClick={fileSelectedSpec}>{t('replay.write.fileP1')}</button>}</dd>
             </>}
           </dl>}
-          {!!current.presentation?.termCorrections?.length && <details className={s.improveCard}>
-            <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
-            {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
-          </details>}
-          {canEditWriting && !!current.presentation?.reviewTerms?.length && <details className={s.improveCard}>
-            <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
-            <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
-          </details>}
           {current.presentation?.writingAssistant && assistantIds.includes(current.presentation.writingAssistant) &&
             <span className={s.muted}><Sparkles size={14} aria-hidden="true" /> {assistantNames[current.presentation.writingAssistant]}</span>}
           {current.description && <p className={s.muted}>{sentenceCase(current.description, current.presentation.language)}</p>}

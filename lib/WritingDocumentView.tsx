@@ -182,12 +182,6 @@ export function WritingDocumentView({ doc, recordingKey, images, onSeek, cue, on
         ))}</ul>
       </section>
     )}
-    {doc.reviewTerms.length > 0 && (
-      <section className={s.writingReview}>
-        <h3>{words.review}</h3>
-        <ul>{doc.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
-      </section>
-    )}
     {enlarged && <dialog ref={viewer} className={s.writingShotViewer} aria-label={screenLabel(doc.language, enlarged.seconds)}
       onClose={() => setEnlarged(undefined)} onClick={event => {
         if (event.target === event.currentTarget) viewer.current?.close();

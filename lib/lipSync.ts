@@ -43,6 +43,14 @@ export function estimatedLipSyncPercent(phase: LipSyncStatus['phase'] | 'checkin
   return Math.round(start + (end - start) * (1 - Math.exp(-Math.max(0, seconds) / scale)));
 }
 
+/** The worker can start a few seconds after save or retry. A retry can still
+ * see the previous failure during this interval. Never hide an uncertain job. */
+export function presenterStatus(status: LipSyncStatus, checks: number, retryAccepted: boolean): LipSyncStatus {
+  if (!status.enabled || status.blocked || status.phase || status.running || status.done >= status.total ||
+      checks >= 3 || (status.failed.length && !retryAccepted)) return status;
+  return { ...status, running: true };
+}
+
 /** Keep watching during queue startup or across workers that cannot see each other's jobs.
  * Back off on idle queues and temporary network errors. Never start jobs from a read. */
 export function avatarPollDelay(status: LipSyncStatus | null, idleChecks: number) {
