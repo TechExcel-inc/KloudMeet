@@ -144,13 +144,16 @@ it('never loads an arbitrary URL supplied with a handoff', () => {
 it('previews cited topics and workflows without passing through prompts, URLs or fabricated test results', () => {
   const info = writingPreview({original:'private',areas:['visuals','avatarIntro'],product:'SiMeet'},
     '[0] [line 17] Unidentified speaker: private', ['Test'], {
+      title:'Workshop\noptions',description:'[[speaker:member:1]] See https://example.com/private ' + 'a'.repeat(600),
       avatarIntro:'Introduction',avatarClosing:'unrequested',tests:'passed',
       sections:[{title:'Topic',text:'See https://example.com/private',visual:'workflow',workflow:['Start','Save'],
         sourceLineIds:[17,'L17',22],presenter:'window'}, {title:'Question',text:'Open',sourceLineIds:[4]}],
     });
   expect(info).toMatchObject({siMeet:true,lines:1,features:1,intro:'Introduction',recap:'',
     sections:[{references:1,presenter:'window',flow:['Start','Save']},{references:0}]});
-  expect(JSON.stringify(info)).not.toMatch(/private|example|passed|unrequested/);
+  expect(info.title).toBe('Workshop options');
+  expect(info.description).toHaveLength(480);
+  expect(JSON.stringify(info)).not.toMatch(/private|example|passed|unrequested|member:1/);
 });
 
 it('keeps reporting scene progress and gates the embedded preview on the matching window', async () => {

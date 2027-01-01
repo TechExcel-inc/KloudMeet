@@ -121,7 +121,7 @@ export function writingPreview(brief, transcript, functions = [], draft) {
       presenter: ['window','half','full'].includes(s.presenter) ? s.presenter : '',
       visual: ['screen','workflow','recording'].includes(s.visual) ? s.visual : '' }];
   });
-  return { ...info, sections,
+  return { ...info, sections, title: text(draft.title, 150), description: text(draft.description, 480),
     intro: info.areas.includes('avatarIntro') ? text(draft.avatarIntro, 160) : '',
     recap: info.areas.includes('avatarClosing') ? text(draft.avatarClosing, 160) : '',
     next: brief.duet && info.areas.includes('avatarClosing') ? text(draft.avatarNext, 160) : '' };

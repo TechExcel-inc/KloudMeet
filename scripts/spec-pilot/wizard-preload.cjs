@@ -31,9 +31,7 @@ function install() {
   const card = node('button', '', 'sm-playback');
   const caption = node('span');
   const action = node('b');
-  const icon = node('span', '▶');
-  icon.setAttribute('aria-hidden', 'true');
-  card.append(icon, caption, action);
+  card.append(action, caption);
   card.hidden = true;
   card.onclick = () => {
     if (current?.phase === 'ready') ipcRenderer.send('simeet:play', current.id);
@@ -66,22 +64,50 @@ function install() {
   const subject = node('b');
   const test = node('p');
   const request = node('article', '', 'message user');
+  const context = node('div', '', 'sm-activity sm-document');
   const reply = node('article', '', 'message assistant');
+  const findings = node('article', '', 'message assistant');
   const checks = node('details', '', 'sm-checks');
-  const checkTitle = node('summary');
+  const checkTitle = node('summary', '', 'sm-activity sm-check');
   const details = node('div');
   checks.append(checkTitle, details);
   const result = node('section', '', 'sm-result');
+  const delivery = node('div', '', 'sm-activity sm-send');
+  const narration = node('div', '', 'sm-activity sm-document');
+  const media = node('div', '', 'sm-activity sm-video');
+  const answer = node('section', '', 'sm-answer');
+  const jumpResult = node('button', '', 'sm-jump');
+  answer.setAttribute('aria-live','polite');
+  answer.tabIndex = -1;
+  jumpResult.onclick = () => {
+    answer.scrollIntoView({ block:'start' });
+    answer.focus({ preventScroll:true });
+  };
   const preview = node('button', '', 'sm-preview');
   const reviewed = node('p', '', 'sm-reviewed');
   const scroll = el('conversation-scroll');
   const input = el('chat-input');
   let confirmed = false, stopPending = false, stopStep, waiting = false;
   pin.append(bar, meter, note, actions);
-  actions.append(stopInfo, keep, stop, back);
-  panel.append(request, reply, checks, result, preview, card, reviewed);
+  actions.append(stopInfo, keep, stop, jumpResult, back);
+  const playback = node('div', '', 'sm-play-actions');
+  playback.append(preview, card);
+  panel.append(request, context, reply, checks, findings, result, delivery, narration, media, answer, playback, reviewed);
   const contextHint = node('small', '', 'sm-context');
   el('chat-form').prepend(contextHint);
+  // Reuse Pilot's controls and handlers. Return them to the original toolbar
+  // when leaving the meeting, including a switch away during a chat turn.
+  const menu = el('chat-file-menu');
+  const extraTools = [el('chat-add-skill'), el('chat-open-context')];
+  menu.addEventListener('click', event => {
+    if (extraTools.includes(event.target) && menu.matches(':popover-open')) menu.hidePopover();
+  }, true);
+  menu.addEventListener('beforetoggle', event => {
+    if (event.newState !== 'open' || !chat.dataset.smChat) return;
+    const rect = el('chat-add-files').getBoundingClientRect();
+    menu.style.setProperty('--sm-x', rect.left + 'px');
+    menu.style.setProperty('--sm-y', (window.innerHeight - rect.top + 5) + 'px');
+  });
   scroll.prepend(panel);
   feedback.append(summary, suggest, confirmReview);
   const stage = node('div', '', 'sm-stage');
@@ -101,12 +127,13 @@ function install() {
   const checkProduct = node('button', '', 'sm-check-product');
   const report = node('div', '', 'sm-report');
   report.setAttribute('role','status');
-  checks.after(report);
+  panel.append(report);
   tabs.append(checkProduct);
   checkProduct.onclick = () => {
     if (!current.recording || mode !== 'product' || !chat.dataset.smChat) return;
     checkProduct.disabled = true;
     report.textContent = t('Checking the live recording and writing controls…','正在检查录制内容和文稿操作…');
+    report.scrollIntoView({block:'nearest'});
     document.dispatchEvent(new Event('simeet-check'));
   };
   document.addEventListener('simeet-checked', () => {
@@ -119,6 +146,7 @@ function install() {
       report.append(node('p',label + ' · ' + row.label, 'sm-' + row.status));
     }
     if (rows.length) report.append(node('button', t('Discuss findings','讨论检查结果')));
+    report.scrollIntoView({block:'nearest'});
     const discuss = report.querySelector('button');
     if (discuss) discuss.onclick = () => {
       if (input.readOnly) return;
@@ -272,11 +300,11 @@ function install() {
         : index === items.length-1 && info.recap ? t('Check that the recap separates confirmed actions from open questions.', '确认总结区分了已经确认的行动和待定的问题。')
         : t('Listen for pacing and verify names and key terms against the meeting.', '请试听语速，核对会议中的人名与关键词。');
       const quote = node('blockquote');
-      quote.append(subject, node('p', item.excerpt));
+      quote.append(node('p', item.excerpt));
       if (item.flow?.length) quote.append(node('small', item.flow.join(' → ')));
       const jump = node('button', t('View storyboard →','查看分镜 →'));
       jump.onclick = () => select('story');
-      result.replaceChildren(node('small', t('DRAFT EXCERPT','文稿节选') + '  ·  ' + (index + 1) + ' / ' + items.length),quote,test,jump);
+      result.replaceChildren(subject,quote,test,jump);
       const label = [visual[item.visual],visual[item.presenter]].filter(Boolean).join('  ·  ');
       stage.replaceChildren(node('small', t('DRAFT','草稿') + '   ' + (index + 1) + ' / ' + items.length + (label ? '    ·    ' + label : '')),
         node('h2',item.title), node('p',item.excerpt));
@@ -291,11 +319,77 @@ function install() {
       const b = node('button');
       b.append(node('small',String(i+1).padStart(2,'0')),node('span',item.title));
       if (item.references === 0) b.append(node('small', t('Check source','核对来源')));
-      b.onclick = () => show(i);
+      b.onclick = () => { show(i); result.scrollIntoView({ block:'nearest' }); };
       scenes.append(b);
     });
     show(Math.min(scene,items.length-1));
   }
+
+  // Build the transcript from the latest snapshot, including after a window
+  // reload. A repeated progress poll updates one row without posting a new turn.
+  function conversation(run, info, title, writer) {
+    const topics = info.sections || [];
+    const draft = topics.length > 0;
+    const missing = topics.filter(s => !s.references);
+    const visuals = topics.filter(s => s.flow?.length).length;
+    const sceneCount = topics.length + Number(!!info.intro) + Number(!!info.recap);
+    context.textContent = t('Prepared ' + info.lines + (info.lines === 1 ? ' transcript line' : ' transcript lines'), '已整理 ' + info.lines + ' 行转录') +
+      (info.features ? t(' and ' + info.features + ' product features','和 ' + info.features + ' 项产品功能') : '');
+    reply.textContent = run.step < 1 ? '' : run.improve
+      ? t('I’m revising the draft against the transcript. I’ll flag any topics without a matching reference so you can review them.',
+        '我会对照转录改进文稿，标出没有匹配引用的主题，方便你核对。')
+      : t('I’ll group related points by topic and check which parts of the transcript each topic cites.',
+        '我会把相关内容按主题整理，并核对各主题引用的转录行。');
+    checks.hidden = !draft;
+    checkTitle.textContent = t('Checked transcript references','已核对转录引用');
+    const evidence = draft ? JSON.stringify(topics.map(s => [s.title,s.references])) : '';
+    if (evidence !== lastEvidence) {
+      lastEvidence = evidence;
+      details.replaceChildren(node('p', t('Only line numbers were matched. Review the wording against the recording.',
+        '只匹配了转录行号。请对照录音核实措辞。')));
+      topics.forEach((s,i) => {
+        const b = node('button', (s.references ? '✓ ' : '? ') + s.title);
+        b.onclick = () => { select('story'); scenes.children[i + Number(!!info.intro)]?.click(); };
+        details.append(b);
+      });
+    }
+    findings.textContent = !draft ? '' : [
+      t('I organized the draft into ' + topics.length + (topics.length === 1 ? ' topic.' : ' topics.'), '我将文稿整理为 ' + topics.length + ' 个主题。'),
+      missing.length ? t('Check “' + missing[0].title + '” against the recording. I couldn’t match its citations to the transcript.',
+        '请对照录音核实“' + missing[0].title + '”，它的引用未匹配到转录行。')
+        : t('Each topic cites the transcript.', '每个主题都有转录引用。'),
+      visuals ? t('The storyboard includes ' + visuals + (visuals === 1 ? ' proposed workflow.' : ' proposed workflows.'),
+        '分镜中包含 ' + visuals + ' 个建议流程。') : '',
+    ].filter(Boolean).join(t(' ',''));
+    delivery.textContent = run.phase === 'returning' ? t('Sending draft to SiMeet…','正在发送文稿到 SiMeet…')
+      : run.step >= 3 || run.phase === 'drafted' ? t('Sent draft to SiMeet','已发送文稿到 SiMeet') : '';
+    narration.textContent = run.phase === 'saving' ? t('Preparing narration…','正在准备旁白…')
+      : run.step >= 4 ? t('Prepared narration','已准备旁白') : '';
+    media.textContent = run.phase === 'rendering' ? t('Creating presenter video…','正在制作数字人视频…')
+      : run.phase === 'ready' ? t('Prepared replay','已生成回放') : '';
+    jumpResult.hidden = !run.ended;
+    jumpResult.textContent = t('View outcome','查看结果');
+    answer.replaceChildren();
+    if (!run.ended) return;
+    const seconds = Math.max(0, Math.floor((run.ended - run.started) / 1000));
+    const elapsed = (seconds >= 60 ? Math.floor(seconds / 60) + t('m ',' 分 ') : '') + seconds % 60 + t('s',' 秒');
+    answer.append(node('div',t('Worked for ' + elapsed,'用时 ' + elapsed),'sm-elapsed'));
+    const ready = run.phase === 'ready';
+    if (!ready && run.phase !== 'drafted') {
+      answer.append(node('b', status.textContent), node('p', note.textContent));
+      return;
+    }
+    answer.append(node('h3', info.title || title));
+    const takeaway = info.description || info.recap;
+    if (takeaway) answer.append(node('p', takeaway));
+    if (info.next && !takeaway?.includes(info.next)) answer.append(node('p',info.next));
+    answer.append(node('p', ready
+      ? t('Your replay is ready.', '回放已就绪。')
+      : t('Your draft is in SiMeet. You can review the scenes here and ask ' + writer + ' for changes.',
+        '文稿已发回 SiMeet。你可以在这里审阅分镜，并向 ' + writer + ' 提出修改。')));
+    caption.textContent = sceneCount ? t(sceneCount + (sceneCount === 1 ? ' scene' : ' scenes'), sceneCount + ' 个场景') : title;
+  }
+  let lastEvidence;
 
   function studio(run, fresh, title, writer) {
     const info = run.preview || {lines:0, features:0};
@@ -314,6 +408,7 @@ function install() {
       confirmed = stopPending = productOpened = false;
       stopInfo.hidden = true;
       checks.open = false;
+      lastEvidence = undefined;
       chat.dataset.smRequest = 'writing-' + run.id;
       chat.dataset.smTitle = badge.textContent;
       chat.dataset.smPlaceholder = t('Ask ' + writer + ' or suggest a change…','询问 ' + writer + ' 或提出修改…');
@@ -324,23 +419,7 @@ function install() {
       product:t('product workflows','产品流程'), avatarIntro:t('presenter opening','数字人开场'), avatarClosing:t('closing recap','结尾总结'), other:t('custom edits','其他改进')};
     const areas = (info.areas||[]).map(k=>scope[k]).filter(Boolean).join(t(', ','、'));
     request.textContent = [heading.textContent + ' · ' + title, areas].filter(Boolean).join('\n');
-    const missing = topics.filter(s=>!s.references);
-    reply.textContent = topics.length
-      ? t('I grouped the draft into ' + topics.length + ' topics. ' + (missing.length ? 'Review the uncited topics before sharing.' : 'Each topic cites a supplied transcript line.'),
-        '文稿分为 ' + topics.length + ' 个主题。' + (missing.length ? '分享前请核对缺少引用的主题。' : '每个主题都引用了已有转录内容。'))
-      : run.ended ? note.textContent : t('I’ll use the meeting evidence to distinguish decisions from open questions. You can explore the product alongside the draft.',
-        '我会根据会议内容区分已确定的决定和待解决的问题。你可以同时浏览实际产品。');
-    checkTitle.textContent = topics.length ? t('Transcript references','转录引用') : t('Meeting context','会议资料');
-    details.replaceChildren(node('p',t(info.lines + ' transcript lines · ' + info.features + ' product features',
-      info.lines + ' 条转录 · ' + info.features + ' 项产品功能')));
-    if (topics.length) {
-      details.append(node('p',t('Matched line numbers only. Review the wording against the meeting.', '仅核对了引用行号，仍需根据会议核实内容。')));
-      topics.forEach((s,i) => {
-        const b = node('button', (s.references ? '✓ ' : '? ') + s.title);
-        b.onclick = () => { select('story'); scenes.children[i + Number(!!info.intro)]?.click(); };
-        details.append(b);
-      });
-    }
+    conversation(run, info, title, writer);
     if (fresh || run.phase === 'writing' || run.phase === 'returning' || !stage.children.length) storyboard(info);
     const progress = run.progress;
     meter.hidden = run.phase !== 'rendering' || !progress?.total;
@@ -374,13 +453,16 @@ function install() {
     waiting = false;
     checkProduct.disabled = false;
     document.body.setAttribute('data-simeet-wizard', '');
+    menu.append(...extraTools);
     agent.click();
     select(productOpened ? mode : 'product');
     resume.hidden = true;
-    scroll.scrollTop = 0;
+    scroll.scrollTop = current.ended ? scroll.scrollHeight : 0;
     stopControls();
   }
   function hide() {
+    if (menu.matches(':popover-open')) menu.hidePopover();
+    menu.after(...extraTools);
     if (mode === 'play') select('product');
     stopInfo.hidden = true;
     document.body.removeAttribute('data-simeet-wizard');
@@ -425,7 +507,7 @@ function install() {
     const finished = ready || run.phase === 'drafted';
     card.hidden = !ready;
     caption.textContent = title;
-    action.textContent = t('Open AI Play in SiMeet ↗','在 SiMeet 中打开 AI 回放 ↗');
+    action.textContent = t('Open in SiMeet ↗','在 SiMeet 中打开 ↗');
     const outcome = { drafted: t('Draft sent','文稿已发送'), failed: t('Writing failed','撰写失败'),
       ready: t('Ready to play','回放已就绪'), incomplete: t('Presenter video incomplete','数字人视频未完成'),
       unconfirmed: t('Check SiMeet','请查看 SiMeet'), cancelled: t('Stopped','已停止') }[run.phase];
@@ -456,7 +538,10 @@ function install() {
       failed: t('Could not finish this revision. Check the meeting in SiMeet.','未能完成本次修改，请在 SiMeet 中查看会议。'),
       cancelled: run.step >= 2 ? t('Pilot stopped. Submitted work continues in SiMeet.','Pilot 已停止。已提交的工作在 SiMeet 中继续。') : t('Writing stopped.','撰写已停止。'),
     }[run.phase];
+    const follow = !fresh && chat.dataset.smChat === chat.dataset.smRequest &&
+      scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 64;
     studio(run, fresh, title, writer);
+    if (follow) scroll.scrollTop = scroll.scrollHeight;
     back.textContent = run.ended ? t('Back to workspace','返回工作区') : t('Run in background','在后台运行');
     clearInterval(timer);
     function tick() {
