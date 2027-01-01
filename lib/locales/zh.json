@@ -2174,6 +2174,7 @@
   "replay.smart.scope": "一位数字人代表下方标注的发言人。所选声音用于整个{language}版本，其他语言和文字内容保持不变。",
   "replay.smart.male": "随机男数字人",
   "replay.smart.female": "随机女数字人",
+  "replay.smart.adaptive": "悬浮或半屏",
   "replay.smart.themes": "显示数字人的主题",
   "replay.smart.none": "没有发言人明确且旁白足够长的主题。",
   "replay.smart.empty": "请先在数字人设置中为公司数字人选择性别和默认声音。",

@@ -2188,6 +2188,7 @@
   "replay.smart.scope": "하나의 디지털 아바타가 표시된 발언자들을 대신합니다. 음성은 {language} 버전 전체에 적용되며 다른 언어와 본문은 그대로 유지됩니다.",
   "replay.smart.male": "남성 무작위 선택",
   "replay.smart.female": "여성 무작위 선택",
+  "replay.smart.adaptive": "플로팅 또는 반 화면",
   "replay.smart.themes": "동영상이 표시될 주제",
   "replay.smart.none": "발언자가 확인되고 설명이 충분히 긴 주제가 없습니다.",
   "replay.smart.empty": "먼저 회사 디지털 아바타의 성별과 기본 음성을 설정하세요.",

@@ -22,6 +22,8 @@ export type LipSyncStatus = {
   interrupted?: boolean;
   phase?: 'preparing' | 'submitting' | 'generating' | 'recovering' | 'saving' | 'uncertain';
   startedAt?: number;
+  /** Combined estimate for several clips in the same write. */
+  batchPercent?: number;
   /** The face check of the write's portrait (board 28C), when the browser has sent one. */
   face?: { verdict: FaceVerdict; forced: boolean };
   /** The portrait failed the face check and nobody chose to make it anyway: nothing is made. */

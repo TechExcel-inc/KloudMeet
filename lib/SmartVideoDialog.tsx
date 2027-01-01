@@ -7,6 +7,7 @@ import { useI18n } from './i18n';
 import type { MeetingPresentation } from './meetingPresentation';
 import { companyAvatarEndpoint, portraitLabel, replayAvatarLibrary, type Portrait } from './portraits';
 import { pickPresenter, smartVideoPlan } from './smartVideo';
+import { withoutLeadingName } from './notesReplay/captions';
 import s from '@/styles/SmartVideo.module.css';
 
 const refOf = (item: Portrait) => item.id.split('_')[0];
@@ -99,12 +100,15 @@ export function SmartVideoDialog({ recordingKey, presentation, currentVoice, cur
       <h3>{t('replay.smart.themes')} <span>{avatarPlan.length} / {presentation.slides.length}</span></h3>
       {!avatarPlan.length && <p role="alert">{t('replay.smart.none')}</p>}
       <ol>
-        {avatarPlan.map(m => <li key={m.index}>
-          <b>{String(m.index + 1).padStart(2, '0')}</b>
-          <div><strong>{avatars.find(a => a.key === m.key)?.name}</strong>
-            <span>{presentation.slides[m.index].title}</span></div>
-          <small>{t('portraits.use.' + m.use)} · {m.seconds}s</small>
-        </li>)}
+        {avatarPlan.map(m => {
+          const speaker = avatars.find(a => a.key === m.key)!.name;
+          const title = withoutLeadingName(presentation.slides[m.index].title, [speaker]);
+          return <li key={m.index}>
+            <b>{String(m.index + 1).padStart(2, '0')}</b>
+            <div><strong>{speaker}</strong><span>{title}</span></div>
+            <small>{m.use === 'half' ? t('replay.smart.adaptive') : t('portraits.use.' + m.use)} · {m.seconds}s</small>
+          </li>;
+        })}
       </ol>
       {!!avatarPlan.length && <p>{t('replay.smart.cost')}</p>}
     </>}

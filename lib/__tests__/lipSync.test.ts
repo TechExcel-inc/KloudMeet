@@ -178,6 +178,11 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     const first = renderTalkingWrite('18/test', write);
     expect(renderTalkingWrite('18/test', write)).toBe(first);
     await vi.waitFor(() => expect(started).toBe(2));
+    const progress = await talkingStatus('18/test', write);
+    expect(progress).toMatchObject({ running: true, total: 4, done: 0, startedAt: expect.any(Number) });
+    expect(progress.batchPercent).toBeGreaterThan(0);
+    expect(progress.batchPercent).toBeLessThan(20);
+    expect((await talkingStatus('18/test', write)).startedAt).toBe(progress.startedAt);
     release();
     await first;
     await renderTalkingWrite('18/test', write);

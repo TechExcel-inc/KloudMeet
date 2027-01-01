@@ -131,6 +131,9 @@ export function SmartPlay({
   const [seconds, setSeconds] = useState(0);
   const [rate, setRate] = useState(1);
   const [durations, setDurations] = useState<Record<number, number>>({});
+  // The narrator may have changed in Smart Video. Refresh timeline estimates as
+  // the new narration and its matching clips land, including unvisited themes.
+  const readyClips = avatar?.moments?.some(m => m.seconds) ? Object.keys(avatar.faces).length : 0;
   const [timings, setTimings] = useState<Record<number, number[]>>({});
   const [playing, setPlaying] = useState(false);
   const [buffering, setBuffering] = useState(true);
@@ -250,7 +253,7 @@ export function SmartPlay({
       }
     }).catch(() => {}); // Older servers and pending writes still have estimates.
     return () => controller.abort();
-  }, [recordingKey, writingId, slides]);
+  }, [recordingKey, writingId, slides, readyClips]);
 
   const requestClip = useCallback((index: number, refresh = false) => {
     const existing = clips.current.get(index);
@@ -758,7 +761,10 @@ export function SmartPlay({
   // without starting another video download or polling an iframe for pixels.
   const [observed, setObserved] = useState<Record<number, { item: Moment; frame?: string; ms?: number }>>({});
   const seen = observed[selection.index];
-  const canPreview = !!scriptHost && !seen && !poster && !recap && !shot && !diagram && !cameraTime && !momentUse;
+  // A floating presenter leaves the source visible. Capture that source from
+  // its own layer immediately so both thumbnails can appear together.
+  const canPreview = !!scriptHost && !seen && !poster && !recap && !shot && !diagram && !cameraTime &&
+    (!momentUse || momentUse === 'window');
   const observedText = excerpt || topic;
   const captureScreen = (video: HTMLVideoElement) => {
     if (!canPreview || !video.videoWidth || !video.videoHeight) return;

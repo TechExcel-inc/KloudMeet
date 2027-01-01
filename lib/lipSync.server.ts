@@ -9,7 +9,7 @@ import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectComm
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { prisma } from '@/lib/db';
 import type { Prisma } from '@prisma/client';
-import { LIP_SYNC_SECONDS, lipSyncBlocked, lipSyncEnabled, readPortraitFace, trimWav, type LipSyncStatus } from '@/lib/lipSync';
+import { LIP_SYNC_SECONDS, estimatedLipSyncPercent, lipSyncBlocked, lipSyncEnabled, readPortraitFace, trimWav, type LipSyncStatus } from '@/lib/lipSync';
 import type { FaceVerdict } from '@/lib/portraitFace';
 import { readPresentation } from '@/lib/meetingPresentation';
 import { seekableClip } from '@/lib/seekableClip.server';
@@ -224,7 +224,7 @@ export type TalkingWrite = {
   sections: Section[];
   imageUrl: () => Promise<string | null>;
 };
-type Run = { stop: AbortController; job: Promise<void>; version: string };
+type Run = { stop: AbortController; job: Promise<void>; version: string; startedAt: number };
 // Route handlers are bundled separately by Next. Share the queue inside this Node process.
 function newQueue() {
   return {
@@ -427,7 +427,7 @@ export function renderTalkingWrite(id: string, write: TalkingWrite, retry = fals
       if (!failed.size) failures.delete(id);
     }
   });
-  runs.set(id, { version, stop, job });
+  runs.set(id, { version, stop, job, startedAt: Date.now() });
   return job;
 }
 
@@ -459,11 +459,18 @@ export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabl
   let done = 0;
   let interrupted = false;
   let running = runs.has(id);
+  const batch = write.sections.length > 1 ? runs.get(id) : undefined;
+  const now = Date.now();
+  let partial = 0;
   let progress: Pick<LipSyncStatus, 'phase' | 'startedAt'> | undefined;
   await Promise.all(write.sections.map(async section => {
     if (!await exists(section.lip)) {
       // A billed job with no video and nothing running here: a restart cut it short.
-      progress ??= queue.progress.get(section.lip.Key);
+      const current = queue.progress.get(section.lip.Key);
+      if (current) {
+        progress ??= current;
+        partial += estimatedLipSyncPercent(current.phase, (now - (current.startedAt ?? now)) / 1000);
+      }
       if (!running && write.enabled && !write.blocked) {
         const note = await readJobNote(section.lip);
         if (note && !note.id) {
@@ -485,6 +492,10 @@ export async function talkingStatus(id: string, write: Pick<TalkingWrite, 'enabl
     failed: write.sections.filter(section => failed?.has(section.lip.Key)).map(section => section.index),
     appearances: write.sections.map(section => section.index), running,
     ...progress,
+    // Parallel storage checks can finish in any order. Report one clock and
+    // count every finished clip instead of switching to an arbitrary job.
+    ...(batch ? { startedAt: batch.startedAt,
+      batchPercent: Math.min(99, Math.round((100 * done + partial) / write.sections.length)) } : {}),
     ...(interrupted ? { interrupted } : {}),
   };
 }

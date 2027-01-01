@@ -2188,6 +2188,7 @@
   "replay.smart.scope": "1人のデジタルアバターが各発言者を表します。音声は{language}版全体に適用されます。他の言語と本文は変わりません。",
   "replay.smart.male": "男性をランダムに選択",
   "replay.smart.female": "女性をランダムに選択",
+  "replay.smart.adaptive": "フローティングまたは半画面",
   "replay.smart.themes": "動画を表示するテーマ",
   "replay.smart.none": "発言者が明確で十分な長さのテーマがありません。",
   "replay.smart.empty": "会社のデジタルアバターに性別と既定の音声を設定してください。",
