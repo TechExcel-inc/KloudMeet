@@ -2267,6 +2267,7 @@
   "replay.write.checkPilot": "正在检测本地助手…",
   "replay.write.connect": "检查 Pilot X 连接",
   "replay.write.offline": "尚未就绪",
+  "replay.write.showPilot": "显示 Pilot X",
   "replay.write.composing": "{assistant} 正在撰写…",
   "replay.write.fileP1": "提交到 P1",
   "replay.write.catalogRetry": "无法加载产品。请检查连接后重试。",

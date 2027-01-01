@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { connectWriters, desktopUrl } from '../pilotWriterConnection';
+import { connectWriters, desktopUrl, showWriter } from '../pilotWriterConnection';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -18,6 +18,7 @@ it('does not open apps during passive discovery and supports older bridges', asy
   ] })));
   const result = await connectWriters(new AbortController().signal);
   expect(result.routes).toEqual([{ route: 'pilot', model: 'Astra' }]);
+  expect(result.desktopActivation).toBe(false);
   expect(assign).not.toHaveBeenCalled();
 });
 
@@ -57,4 +58,20 @@ it('returns a bounded offline state when opening the desktop app is denied', asy
   const result = connectWriters(new AbortController().signal, 'pilot');
   await vi.advanceTimersByTimeAsync(22000);
   expect(await result).toMatchObject({ offline: true, routes: [] });
+});
+
+it('uses the native activation capability and can re-show Pilot without resubmitting', async () => {
+  const assign = vi.fn();
+  const request = vi.fn().mockResolvedValueOnce(Response.json({
+    routes: [{ route: 'pilot', model: 'Astra' }], desktopActivation: true,
+  }));
+  vi.stubGlobal('window', { location: { assign } });
+  vi.stubGlobal('fetch', request);
+  expect((await connectWriters(new AbortController().signal)).desktopActivation).toBe(true);
+  expect(assign).not.toHaveBeenCalled();
+  showWriter('pilot');
+  showWriter('cursor');
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(assign).toHaveBeenCalledWith('pilotx://open/codex');
+  expect(request).toHaveBeenCalledTimes(1);
 });

@@ -6,6 +6,10 @@ Select a SiMeet Coding and Testing Spec and choose **Generate Writing**. In the 
 
 In SiMeet, open **Improve AI Write** and choose **Pilot X for Codex** or **Pilot X for Claude Code** under **Write with**. If the local service is offline, the choice opens the installed Pilot X desktop app. Allow the browser to open Pilot X and reach the local network if prompted. SiMeet checks readiness for the chosen assistant and waits for it before submitting. **Meeting content only** skips Pilot X. Cursor and Copilot require their configured read-only adapters.
 
+When you select **Improve this write**, Pilot X brings the chosen window forward once it accepts the authorized request. A temporary status appears above your existing workspace. **Show Pilot X** brings it back without starting another job. Older services use the desktop launch link on submit. No background connection check, timing estimate or prompt suggestion activates a window.
+
+Pilot X returns topic sections, evidence references, visual suggestions and the requested introduction and closing lines. SiMeet saves the revision, prepares narration and queues avatar video rendering. Keep SiMeet open until it accepts the draft. Returning a draft does not mean the video is ready.
+
 The app owns a single writing service on 127.0.0.1 port 5197. The launch link only selects a host. The local service checks assistant readiness independently of the desktop windows on ports 5295 and 5296. The browser must still obtain an origin-bound grant before sending meeting content. Reconnecting never replays a submitted job.
 
 ### Build the macOS developer preview

@@ -2281,6 +2281,7 @@
   "replay.write.checkPilot": "ローカル接続を確認中…",
   "replay.write.connect": "Pilot X の接続を確認",
   "replay.write.offline": "接続待ち",
+  "replay.write.showPilot": "Pilot X を表示",
   "replay.write.composing": "{assistant} で執筆中…",
   "replay.write.fileP1": "P1 に登録",
   "replay.write.catalogRetry": "製品を読み込めません。接続を確認して再試行してください。",

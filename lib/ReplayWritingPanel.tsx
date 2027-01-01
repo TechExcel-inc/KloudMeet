@@ -10,7 +10,7 @@ import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
 import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant } from './pilotSummaryTiming';
-import { connectWriters, desktopUrl, type Writers } from './pilotWriterConnection';
+import { connectWriters, desktopUrl, showWriter, type Writers } from './pilotWriterConnection';
 import { formatClock } from './notesReplay/captions';
 import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel';
@@ -684,6 +684,8 @@ export function ReplayWritingPanel({
     if (writer === 'default') return settings;
     if (writer === 'meeting') return { ...settings, productId: undefined, meetingOnly: true };
     if (!assistant) throw Error('Kloud Pilot unavailable');
+    // Older services cannot signal their desktop. Keep the launch in the submit gesture.
+    if (mode === 'improve' && selectedReady && !starting && !writers?.desktopActivation) showWriter(assistant);
     setPilotFailed(false);
     const controller = new AbortController();
     timingRequest.current = controller;
@@ -2159,6 +2161,8 @@ export function ReplayWritingPanel({
             </div>}
             {improving && pilotLabel && <div className={s.pilotWorking} role="status">
               <span className={s.writingProgressOrb} aria-hidden="true" />{pilotLabel}
+              {assistant && desktopUrl(assistant) && <button type="button" className={s.writingSuggestAgain}
+                onClick={() => showWriter(assistant)}>{t('replay.write.showPilot')}</button>}
             </div>}
             <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing && !(improving && pilotPhase)}
               onClick={() => analyzing || pilotPhase ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>

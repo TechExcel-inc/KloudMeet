@@ -5,9 +5,9 @@ const { existsSync } = require('node:fs');
 const { homedir } = require('node:os');
 const path = require('node:path');
 
-function supervise(root, start = fork) {
+function supervise(root, start = fork, activity) {
   const env = {
-    ...process.env, EAD_PILOT_ROOT: root,
+    ...process.env, EAD_PILOT_ROOT: root, SIMEET_DESKTOP_ACTIVATION: activity ? '1' : '0',
     PATH: [path.join(homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].join(':'),
   };
   delete env.NODE_OPTIONS;
@@ -19,11 +19,16 @@ function supervise(root, start = fork) {
     child = start(path.join(__dirname, 'server.mjs'), [], {
       execPath, execArgv: [], cwd: root, env, stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     });
-    child.on('message', msg => { if (msg === 'listening') failures = 0; });
     const current = child;
+    child.on('message', msg => {
+      if (stopped || current !== child) return;
+      if (msg === 'listening') failures = 0;
+      if (msg?.type === 'writing') activity?.update(msg.host, msg.phase);
+    });
     function restart() {
       if (child !== current) return;
       child = undefined;
+      activity?.clear();
       // An existing standalone service may already own the port. Leave it and its jobs alone.
       if (!stopped) timer = setTimeout(launch, Math.min(30000, 1000 * 2 ** failures++)).unref();
     }
@@ -34,6 +39,7 @@ function supervise(root, start = fork) {
   launch();
   return () => {
     stopped = true;
+    activity?.clear();
     clearTimeout(timer);
     if (child?.connected) child.disconnect();
   };

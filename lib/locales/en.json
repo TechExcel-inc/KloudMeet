@@ -1606,6 +1606,7 @@
   "replay.write.checkPilot": "Checking local assistants…",
   "replay.write.connect": "Check Pilot X connection",
   "replay.write.offline": "No ready connection",
+  "replay.write.showPilot": "Show Pilot X",
   "replay.write.composing": "Writing with {assistant}…",
   "replay.write.fileP1": "File in P1",
   "replay.write.catalogRetry": "Couldn’t load products. Check the connection and retry.",

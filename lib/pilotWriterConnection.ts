@@ -1,7 +1,7 @@
 import { assistantIds, type Assistant, type Ready, pilot } from './pilotSummaryTiming';
 
 export type WriterIssue = 'offline' | 'signin' | 'adapter' | 'unavailable' | 'model';
-export type Writers = { routes: Ready[]; issues: Partial<Record<Assistant, WriterIssue>>; offline?: boolean };
+export type Writers = { routes: Ready[]; issues: Partial<Record<Assistant, WriterIssue>>; offline?: boolean; desktopActivation?: boolean };
 
 export function desktopUrl(route: Assistant) {
   // These are the only selection-only links registered by Pilot X. Adapter routes
@@ -24,7 +24,7 @@ async function probe(signal: AbortSignal): Promise<Writers> {
     const reason = data.issues?.[id];
     if (['signin', 'model', 'adapter', 'unavailable'].includes(reason)) issues[id] = reason;
   }
-  return { routes, issues };
+  return { routes, issues, desktopActivation: data.desktopActivation === true };
 }
 
 function pause(ms: number, signal: AbortSignal) {
@@ -35,13 +35,17 @@ function pause(ms: number, signal: AbortSignal) {
   });
 }
 
+export function showWriter(route: Assistant) {
+  const url = desktopUrl(route);
+  if (!url) return;
+  try { window.location.assign(url); } catch { /* The local writer can still be available. */ }
+}
+
 // Launch only during a direct user action. Retry discovery, never a submitted writing job.
 export async function connectWriters(signal: AbortSignal, launch?: Assistant): Promise<Writers> {
   signal.throwIfAborted();
   const url = launch && desktopUrl(launch);
-  if (url) {
-    try { window.location.assign(url); } catch { /* Still check for an existing service. */ }
-  }
+  if (launch && url) showWriter(launch);
   const deadline = Date.now() + (url ? 20000 : 0);
   for (;;) {
     try {

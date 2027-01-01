@@ -27,3 +27,19 @@ test('one writing service survives a failure, then stops with the parent', async
   vi.useRealTimers();
   assert.equal(children.length, 2);
 });
+
+test('only the live desktop child can report writing activity', () => {
+  const child = new EventEmitter();
+  const activity = { update: vi.fn(), clear: vi.fn() };
+  const stop = supervise('/pilot-app', (_script, _args, opts) => {
+    assert.equal(opts.env.SIMEET_DESKTOP_ACTIVATION, '1');
+    return child;
+  }, activity);
+  child.emit('message', 'listening');
+  const msg = { type: 'writing', host: 'codex', phase: 'writing' };
+  child.emit('message', msg);
+  stop();
+  child.emit('message', msg);
+  assert.deepEqual(activity.update.mock.calls, [['codex', 'writing']]);
+  assert.equal(activity.clear.mock.calls.length, 1);
+});
