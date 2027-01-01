@@ -2671,8 +2671,14 @@
   overflow-wrap: anywhere;
 }
 
+.writingReview summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .writingReview ul {
-  margin: 0;
+  margin: 8px 0 0;
   padding-inline-start: 20px;
 }
 
@@ -7079,16 +7085,24 @@
 }
 .transportSeekRow > :not(input) button { pointer-events: auto; }
 
-/* Board 28: the Lip sync line beside the write's narrator, for who manages it */
-.lipSyncLine { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px; border: 1px solid var(--km-border); border-radius: var(--km-radius-sm); background: var(--km-surface); font-size: 13px; color: var(--km-text); }
-.lipSyncLine small { flex-basis: 100%; color: var(--km-text-muted); font-size: 12px; }
-.lipSyncSwitch { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
-.lipSyncMaking, .lipSyncReady, .lipSyncFailed { display: inline-flex; align-items: center; gap: 6px; color: var(--km-text-muted); }
-.lipSyncReady { color: var(--km-success-text, #1f7a4d); }
-.lipSyncReady svg { width: 14px; height: 14px; }
-.lipSyncFailed { color: var(--km-danger-text); }
-.lipSyncMaking .writingProgressOrb { width: 10px; height: 10px; }
-.lipSyncMaking { flex-wrap: wrap; min-width: 0; }
+.presenterNotice, .pilotWorking {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  color: var(--km-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.presenterNotice { padding: 8px 12px; border-radius: 10px; background: var(--km-surface); }
+.presenterNotice[data-error='true'] { color: var(--km-danger-text); }
+.pilotWorking { flex: 1; color: var(--km-text); padding-inline-start: 6px; font-weight: 600; }
+.presenterNotice .writingProgressOrb, .pilotWorking .writingProgressOrb {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+  box-shadow: none;
+}
 .lipSyncProgress {
   display: inline-flex;
   align-items: center;
@@ -7203,52 +7217,6 @@
   padding: 0;
 }
 
-/* Board 34 (G2, G3): where a fix goes, and the previous version shown while a write is rewritten. */
-.improveTarget {
-  display: grid;
-  gap: 6px;
-}
-
-.improveTarget label {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 8px 10px;
-  border: 1px solid var(--km-border);
-  border-radius: var(--km-radius-sm);
-  cursor: pointer;
-}
-
-.improveTarget label:has(input:checked) {
-  border-color: var(--km-primary);
-}
-
-.improveTarget input[type='radio'] {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  min-height: 0;
-  margin: 2px 0 0;
-  padding: 0;
-  appearance: auto;
-  background: none;
-  border: 0;
-  box-shadow: none;
-  accent-color: var(--km-primary);
-}
-
-.improveTarget span {
-  flex: 1;
-  text-align: start;
-  font-size: 14px;
-}
-
-.improveTarget small {
-  display: block;
-  color: var(--km-text-muted);
-  font-size: 12px;
-}
-
 .previousVersion {
   margin-top: 12px;
   opacity: 0.85;
@@ -7284,8 +7252,6 @@
 
 /* Dialogs of a write (2027-01) */
 /* The page follows its own theme, the system's radio did not: an empty choice was a solid black dot. */
-:global(html:not([data-theme='dark'])) .improveTarget input[type='radio'] { color-scheme: light; }
-:global(html[data-theme='dark']) .improveTarget input[type='radio'] { color-scheme: dark; }
 /* Tick boxes are square, not round like a single choice. */
 .writingFields label > input[type=checkbox] { border-radius: 4px; }
 .writingFields label > input[type=checkbox]:not(:checked) { border-color: var(--km-text-muted); }
@@ -7397,6 +7363,3 @@
   .writeTabs { gap: 0; }
   .writeTabs button { padding-inline: 2px; font-size: 12px; letter-spacing: -0.01em; }
 }
-
-/* A write's folded notes keep their distance from the text under them. */
-.writingContent > .improveCard { margin-bottom: 12px; }

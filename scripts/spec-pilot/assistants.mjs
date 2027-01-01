@@ -66,13 +66,22 @@ async function runningTools() {
 }
 
 let checking;
-export function readyRoutes() {
+export function capabilities() {
   if (!checking) checking = runningTools().then(running => Promise.all(routes.map(async route => {
     try {
       const model = await assist(route, 0, null, [], AbortSignal.timeout(9000));
       const active = running.has(route === 'pilot' ? 'codex' : route);
       return { route, model, active, mcp: route === 'pilot' && !!process.env.EADPFM_API_TOKEN && !!process.env.EADPFM_API_URL };
-    } catch { return null; }
-  }))).then(items => items.filter(Boolean)).finally(() => { checking = undefined; });
+    } catch (error) {
+      // Only send fixed diagnostics to the browser, never local command output.
+      const reason = route === 'cursor' || route === 'copilot' ? 'adapter'
+        : error.message?.startsWith('Sign in to') ? 'signin'
+        : error.message === 'GPT-6.3 Astra is unavailable.' ? 'model' : 'unavailable';
+      return { route, reason };
+    }
+  }))).then(items => ({
+    routes: items.filter(item => item.model),
+    issues: Object.fromEntries(items.filter(item => item.reason).map(item => [item.route, item.reason])),
+  })).finally(() => { checking = undefined; });
   return checking;
 }

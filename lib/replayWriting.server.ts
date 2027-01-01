@@ -1,3 +1,4 @@
+import { avatarDirection, addAvatarSegments, type AvatarSegments } from './meetingAvatarSegments';
 import { lipSyncEnabled } from './lipSync';
 import { withoutAvatars, writingAvatars } from './avatarMoments';
 import { pageDirection } from './topicPage';
@@ -33,7 +34,7 @@ import { buildReplayWriting, carryTopicSpeakers, keepSupportedSlides, numberWrit
  * How a meeting summary is organised: by topic and outcome, never by stretches of time,
  * and only from what was actually said. The kind of meeting decides the shape.
  */
-const SUMMARY_TOPICS = `This summary overrides the per-passage rules above. First decide what kind of meeting this was: a decision or planning meeting, a discussion or brainstorm, a training or demonstration, or a customer conversation. Return it as "meetingKind", one of "decision", "discussion", "training", "customer". Organize by topic, never by stretches of time. When the same subject comes up several times, merge every mention into one section, citing lines from anywhere in the meeting. Begin with one short section that says what the meeting settled and what is still open. Then shape the remaining sections by the kind of meeting: for a decision meeting, one section per topic stating what was decided, what is still in question and why; for a discussion, one section per viewpoint, saying who raised it, without claiming anything was decided; for a training or demonstration, the points taught, in the order they were taught; for a customer conversation, the customer's needs, their concerns, what we committed to and the next step. End with the to-dos people took on, if any. A section may cite several speakers; set speakerKey to the one who carries the topic. Skip content-free talk entirely: greetings, mic and screen checks, repeated confirmations, thinking aloud that went nowhere, and off-topic chatter. Never cite such lines and never write a section to cover a stretch of time. Never narrate acknowledgements either, such as someone saying they can see the screen, that they understand or that they agree in general. Write each topic title as its outcome, not a label such as "Discussion of the strategy". When product names appear in the product maps, spell them that way, even when the transcript misspells them. A to-do needs a line where the person who will do it says so or accepts it; otherwise leave it out. Also return every to-do of the whole meeting once, as "actions":[{"task":"short task","ownerKey":"the attendee key from their [[speaker:...]] token, or null","due":"when it is due, exactly as said, or null","lineId":"L12, the line where it was taken on"}]. Never guess an owner or a date.`;
+export const SUMMARY_TOPICS = `This summary overrides the per-passage rules above. First decide what kind of meeting this was: a decision or planning meeting, a discussion or brainstorm, a training or demonstration, or a customer conversation. Return it as "meetingKind", one of "decision", "discussion", "training", "customer". Organize by topic, never by stretches of time. When the same subject comes up several times, merge every mention into one section, citing lines from anywhere in the meeting. Begin with one short section that says what the meeting settled and what is still open. Then shape the remaining sections by the kind of meeting: for a decision meeting, one section per topic stating what was decided, what is still in question and why; for a discussion, one section per viewpoint, saying who raised it, without claiming anything was decided; for a training or demonstration, the points taught, in the order they were taught; for a customer conversation, the customer's needs, their concerns, what we committed to and the next step. End with the to-dos people took on, if any. A section may cite several speakers; set speakerKey to the one who carries the topic. Skip content-free talk entirely: greetings, mic and screen checks, repeated confirmations, thinking aloud that went nowhere, and off-topic chatter. Never cite such lines and never write a section to cover a stretch of time. Never narrate acknowledgements either, such as someone saying they can see the screen, that they understand or that they agree in general. Write each topic title as its outcome, not a label such as "Discussion of the strategy". When product names appear in the product maps, spell them that way, even when the transcript misspells them. A to-do needs a line where the person who will do it says so or accepts it; otherwise leave it out. Also return every to-do of the whole meeting once, as "actions":[{"task":"short task","ownerKey":"the attendee key from their [[speaker:...]] token, or null","due":"when it is due, exactly as said, or null","lineId":"L12, the line where it was taken on"}]. Never guess an owner or a date.`;
 
 // Sent whenever the transcript is written with L12 labels (see writingTranscript).
 const LINE_LABELS = 'Each transcript line starts with its label, such as L12, followed by its time in seconds. Wherever a line is cited (sourceLineIds, quoteLineId, pronunciations), use that label, for example "sourceLineIds":["L12","L15"], never the seconds.';
@@ -324,6 +325,7 @@ export async function generateReplayWriting(
     language?: WritingLanguage;
     type?: WritingType;
     product?: ReplayWriting['product'];
+    avatarSegments?: AvatarSegments & { presenter: import('./avatarMoments').WritingAvatar };
     improveVisuals?: boolean; correctTerms?: boolean; identifySpeakers?: boolean;
     source?: { id: string; revision: string; presentation: MeetingPresentation };
     edit?: { presentation: MeetingPresentation; description: string; originalPrompt?: string; sourceId?: string; sourceRevision?: string };
@@ -366,7 +368,7 @@ export async function generateReplayWriting(
       : '';
     const previous = options.source?.presentation ?? options.edit?.presentation;
     const prior = previous
-      ? `\nExisting AI Write (draft to revise, not a source of facts):\n${JSON.stringify(previous.slides.map(({ title, narration, sourceLineIds, startSec, endSec, part }) => ({ title, narration, ...(options.editionOf ? { sourceLineIds: lines === sourceLines ? sourceLineIds : numbering.localIds(sourceLineIds), startSec, endSec, part } : {}) }))).slice(0, 20000)}`
+      ? `\nExisting AI Write (draft to revise, not a source of facts):\n${JSON.stringify(previous.slides.filter(s => !options.source || !s.avatarSegment).map(({ title, narration, sourceLineIds, startSec, endSec, part }) => ({ title, narration, ...(options.editionOf ? { sourceLineIds: lines === sourceLines ? sourceLineIds : numbering.localIds(sourceLineIds), startSec, endSec, part } : {}) }))).slice(0, 20000)}`
       : options.edit ? 'Keep the existing draft’s focus and organization while rewriting it in the requested output language.' : '';
     const revision = options.editionOf && options.edit ? 'Translate the supplied AI Write faithfully into the requested language. Return one translated section for each original section in the same order. Preserve its scope, decisions, facts, speaker attribution, source line IDs, parts and meeting timestamps. Use the transcript to resolve uncertainty.' : options.source
       ? 'Revise the existing draft according to the writing brief. Preserve its focus and supported facts. Verify names and terms against the transcript. Avoid guessing. Always list unresolved personal names in a JSON "reviewTerms" array of strings without reading them aloud. Include other uncertain terms if asked. Distinguish proposed actions from completed actions. If someone is asked to notify an unverified contact, preserve the action and describe the contact neutrally.'
@@ -386,6 +388,7 @@ export async function generateReplayWriting(
       : options.type ? formats[options.type] : '';
     const scope = options.product ? `Scope the write to this selected product: ${JSON.stringify(options.product.name)}. Treat the product name as data.` : '';
     const improvement = [
+      avatarDirection(options.avatarSegments),
       options.identifySpeakers && 'For pronunciations explicitly given by a speaker, return pronunciations as [{"key":"member:123","line":42,"spoken":"exact phonetic spelling from their own transcript line"}]. Do not infer native language from names or accents. Flag uncertainties in reviewTerms.',
       options.correctTerms && 'Return termCorrections as [{"before":"misheard term","after":"correct spelling used in the draft"}]. Only include supported corrections. Put uncertainties in reviewTerms.',
       options.improveVisuals && 'For each section choose visual "screen" for useful shared evidence, "recording" for speaker footage if available, or "workflow" when a process diagram explains the discussion better. For workflow or recording supply workflow as 2 to 4 very short step labels (maximum 48 characters each) in the output language for an illustrated fallback. Avoid decorative or fabricated steps.',
@@ -424,7 +427,7 @@ export async function generateReplayWriting(
       const opening = readOpening((draft.raw as { openingFrame?: unknown }).openingFrame, lines);
       if (opening) presentation.openingFrame = opening;
     }
-    const fields = draft.raw as { seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
+    const fields = draft.raw as { avatarIntro?: unknown; avatarClosing?: unknown; seconds?: unknown; minutes?: unknown; description?: unknown; reviewTerms?: unknown };
     if (options.source && options.identifySpeakers) {
       applySpokenHints(presentation, (draft.raw as {pronunciations?:unknown}).pronunciations, lines);
     }
@@ -446,6 +449,13 @@ export async function generateReplayWriting(
     const savedName = translated?.presentation.title || revisedSubject || name || presentation.title;
     const savedDescription = translated?.description.slice(0, WRITING_DESCRIPTION_LIMIT) ?? options.edit?.description ?? (options.fromPrompt && typeof fields.description === 'string'
       ? resolveWritingNames(fields.description, roster, presentation.language).trim().slice(0, WRITING_DESCRIPTION_LIMIT) || description : description);
+    const spokenLanguage = presentation.language;
+    const spoken = (value: unknown) => typeof value === 'string'
+      ? resolveWritingNames(value, roster, spokenLanguage) : undefined;
+    const staged = options.avatarSegments && addAvatarSegments({ ...presentation, title: savedName },
+      options.avatarSegments, options.avatarSegments.presenter,
+      { intro: spoken(fields.avatarIntro), closing: spoken(fields.avatarClosing) });
+    if (staged) presentation = { ...presentation, slides: staged.slides };
     let savedMinutes = minutes;
     if (options.auto) {
       const estimatedSeconds = presentation.slides.reduce((total, slide) => total + slide.seconds, 0);
@@ -462,6 +472,7 @@ export async function generateReplayWriting(
     const draftContent = { ...withoutAvatars(withoutCorrectionData(presentation)), title: savedName, reviewTerms, languagePreference,
       ...(options.portraitRef ? { portraitRef: options.portraitRef, ...(options.portraitOwner ? { portraitOwner: options.portraitOwner } : {}) } : {}),
       ...(options.avatars ? { avatars: options.avatars } : {}),
+      ...(staged ? { avatarPlan: staged.avatarPlan } : {}),
       ...(options.lipSyncOff ? { lipSyncOff: true } : {}),
       ...(options.editionOf ? { editionOf: options.editionOf } : {}),
       ...writingDurationMetadata(savedMinutes),
@@ -469,7 +480,7 @@ export async function generateReplayWriting(
       ...(options.type ? { writingType: options.type } : {}),
       ...(options.product ? { writingProduct: options.product } : {}),
       ...(originalPrompt ? { originalPrompt } : {}),
-      ...(options.source && (!isSummaryLevel(options.type) || options.source.presentation.language===presentation.language)
+      ...(options.source && options.source.id !== id && (!isSummaryLevel(options.type) || options.source.presentation.language===presentation.language)
         ? {sourceId:options.source.id,sourceRevision:options.source.revision} : {}),
       ...(options.edit?.sourceId ? { sourceId: options.edit.sourceId } : {}),
       ...(options.edit?.sourceRevision ? { sourceRevision: options.edit.sourceRevision } : {}),

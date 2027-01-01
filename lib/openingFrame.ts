@@ -12,7 +12,7 @@ Also return an "openingFrame" object for the first narrated topic. Choose "shotI
 
 /** Use the narration clock, including pending seeks. Never cover most of a short opening. */
 export function showReplayCover(index: number, slide: MeetingPresentation['slides'][number], seconds: number, progress: number) {
-  return index === 0 && !slide.specShotId && !slide.part && seconds < 2 && progress < 0.5;
+  return index === 0 && !slide.avatarSegment && !slide.specShotId && !slide.part && seconds < 2 && progress < 0.5;
 }
 
 export function readOpening(value: unknown, lines: readonly EvidenceLine[]): OpeningFrame | undefined {

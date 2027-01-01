@@ -3,19 +3,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { GalleryDialog } from './GalleryDialog';
 import { CompanyPicker } from './CompanyPicker';
-import { AvatarPage, Place, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
+import { AvatarPage, PhotoPreview, Place, Framed, framePhoto, type AvatarChanges } from './AvatarPage';
 import {
   ArrowLeft,
   Building2,
   ChevronDown,
-  ChevronRight,
   Crop,
   ImageOff,
   ImagePlus,
   Images,
-  LayoutGrid,
   Lightbulb,
-  List,
   LoaderCircle,
   Play,
   Upload,
@@ -30,6 +27,9 @@ import {
   Frames,
   portraitLimits as limits,
   portraitTypes,
+  portraitUses,
+  useRatio,
+  type PortraitUse,
   portraitMaxSide,
   type AvatarClips, type VoiceCatalog,
   portraitSizeError,
@@ -73,8 +73,8 @@ function SampleViewer({ item, sampleId, clipsUrl, token }: {
   </>;
 }
 
-function Tile({ item, disabled, onOpen, token, clipsUrl, users }: {
-  item: Portrait; disabled: boolean; onOpen: () => void; token: string; clipsUrl: string;
+function Tile({ item, layout, disabled, onOpen, token, clipsUrl, users }: {
+  item: Portrait; layout: PortraitUse; disabled: boolean; onOpen: () => void; token: string; clipsUrl: string;
   users?: string[] | null;
 }) {
   const { t } = useI18n();
@@ -84,15 +84,24 @@ function Tile({ item, disabled, onOpen, token, clipsUrl, users }: {
   const samples = item.samples?.length ? item.samples : item.sampled
     ? [{ id: 'legacy', name: t('portraits.gallery.play'), layout: 'full' as const }] : [];
   const active = samples.find(entry => entry.id === popup);
+  const photo = item.photo ?? item.url;
+  const [fallback, setFallback] = useState<Frames>();
+  const frame = (item.frames ?? fallback)?.[layout];
   return <article className={s.galleryCard}>
-    <button type="button" disabled={disabled} className={s.tile} onClick={onOpen} title={item.name}>
-      <span className={s.portrait}>
-        <img src={item.url} loading="lazy" alt="" />
-        <FaceBadge verdict={verdict} />
-      </span>
-      <span className={s.caption}><strong>{item.name}</strong>{note && <small>{note}</small>}</span>
-      <ChevronRight className={s.go} size={18} aria-hidden="true" />
-    </button>
+    <div className={s.tileTop}>
+      <button type="button" disabled={disabled} className={s.tile} onClick={onOpen}>
+        <span className={s.portrait} style={{ aspectRatio: useRatio[layout] }}>
+          {frame ? <Framed frame={frame}><img src={photo} loading="lazy" alt="" /></Framed> :
+            <img src={photo} loading="lazy" alt="" onLoad={e => {
+              const { naturalWidth, naturalHeight } = e.currentTarget;
+              void avatarPhotoFaces(item).then(faces => setFallback(framePhoto(faces, naturalWidth, naturalHeight, true)));
+            }} />}
+          <FaceBadge verdict={verdict} />
+        </span>
+        <span className={s.caption}><strong>{item.name}</strong>{note && <small>{note}</small>}</span>
+      </button>
+      <PhotoPreview name={item.name} photo={photo} layout={layout} frame={frame} />
+    </div>
     <div className={s.sampleList}>
       <strong>{t('portraits.page.saved')} · {samples.length}</strong>
       {!samples.length && <small>{t('portraits.page.noSample')}</small>}
@@ -232,7 +241,7 @@ export function PortraitLibrary({
     });
   }
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [listView, setListView] = useState(false);
+  const [layout, setLayout] = useState<PortraitUse>('window');
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -511,6 +520,7 @@ export function PortraitLibrary({
           <AvatarPage
             key={selected.id + ':' + replaced}
             id={selected.id}
+            initialLayout={layout}
             name={selected.name}
             sex={selected.sex} catalog={library?.catalog} defaultVoice={selected.defaultVoice}
             url={selected.url}
@@ -677,25 +687,19 @@ export function PortraitLibrary({
                 </small>
               </h3>
               {items.length > 0 && (
-                <div className={s.views} role="group" aria-label={t('portraits.saved')}>
-                  <button
-                    type="button"
-                    aria-pressed={!listView}
-                    aria-label={t('portraits.grid')}
-                    title={t('portraits.grid')}
-                    onClick={() => setListView(false)}
-                  >
-                    <LayoutGrid size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={listView}
-                    aria-label={t('portraits.list')}
-                    title={t('portraits.list')}
-                    onClick={() => setListView(true)}
-                  >
-                    <List size={18} />
-                  </button>
+                <div className={s.views} role="group" aria-label={t('portraits.page.where')}>
+                  {portraitUses.map(use => {
+                    const label = t('portraits.use.' + use);
+                    return <button key={use} type="button" aria-pressed={layout === use} aria-label={label}
+                      title={label} onClick={() => setLayout(use)}>
+                      <svg width="24" height="18" viewBox="0 0 24 18" fill="none" aria-hidden="true">
+                        <rect x="1" y="1.5" width="22" height="15" rx="2.5" stroke="currentColor" strokeWidth="1.5" />
+                        <rect x={use === 'full' ? 3.5 : use === 'half' ? 12 : 14.5} y="4" rx="1"
+                          width={use === 'full' ? 17 : use === 'half' ? 8.5 : 6} height={use === 'window' ? 6 : 10} fill="currentColor" />
+                      </svg>
+                      <span>{label}</span>
+                    </button>;
+                  })}
                 </div>
               )}
             </div>
@@ -721,9 +725,9 @@ export function PortraitLibrary({
                 </p>
               )
             )}
-            <div className={listView ? s.list : s.grid}>
+            <div className={s.grid}>
               {items.map(p => (
-                <Tile key={p.id} item={p} disabled={busy} onOpen={() => edit(p.id)} token={token}
+                <Tile key={p.id + ':' + (p.version ?? '')} item={p} layout={layout} disabled={busy} onOpen={() => edit(p.id)} token={token}
                   clipsUrl={endpoint + '/clips?accountId=' + selectedId + recordingQuery + '&id=' + encodeURIComponent(p.id)}
                   users={usage?.account === selectedId && usage ? usage.names ? usage.names[p.id.split('_')[0]] ?? [] : null : undefined} />
               ))}

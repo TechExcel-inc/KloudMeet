@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Ellipsis, Globe, ImagePlus, LoaderCircle, Pause, Pencil, Play, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Ellipsis, Globe, ImagePlus, LoaderCircle, Maximize2, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import { LOCALE_OPTIONS, type Locale, useI18n } from './i18n';
 import { meetingLanguage } from './meetingPresentation';
 import { GalleryDialog } from './GalleryDialog';
@@ -33,6 +33,65 @@ export function Framed({ frame, children }: { frame: Frame; children: React.Reac
       left: (-frame.left / frame.width) * 100 + '%', top: (-frame.top / frame.height) * 100 + '%',
     } })}
   </span>;
+}
+
+/** Always inspect the source image. The frame is just a viewport, so no detail is lost. */
+export function PhotoPreview({ name, photo, frame, layout, original = false }: {
+  name: string; photo: string; frame?: Frame; layout: PortraitUse; original?: boolean;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const label = t('portraits.enlarge', { name });
+  return <>
+    <button type="button" className={s.enlarge} title={label} aria-label={label} aria-haspopup="dialog"
+      onClick={() => setOpen(true)}><Maximize2 size={18} /></button>
+    {open && <GalleryDialog photo title={name} close={() => setOpen(false)}>
+      <PhotoDetail name={name} photo={photo} frame={frame} layout={layout} original={original} />
+    </GalleryDialog>}
+  </>;
+}
+
+function PhotoDetail({ name, photo, frame, layout, original }: {
+  name: string; photo: string; frame?: Frame; layout: PortraitUse; original: boolean;
+}) {
+  const { t } = useI18n();
+  const [whole, setWhole] = useState(original || !frame);
+  const [actual, setActual] = useState(false);
+  const [size, setSize] = useState<{ width: number; height: number }>();
+  const [failed, setFailed] = useState(false);
+  const viewport = useRef<HTMLDivElement>(null);
+  const visible = !whole && frame ? frame : { left: 0, top: 0, width: 1, height: 1 };
+  const pixels = size && frameRect(visible, size.width, size.height);
+  // Start at the centre when the original pixels extend past the screen.
+  React.useLayoutEffect(() => {
+    const el = viewport.current;
+    if (el) el.scrollTo((el.scrollWidth - el.clientWidth) / 2, (el.scrollHeight - el.clientHeight) / 2);
+  }, [actual, whole]);
+  if (failed) return <p role="alert">{t('portraits.loadFailed')}</p>;
+  return <>
+    <div className={s.photoViewport} ref={viewport}>
+      <div className={s.imageBox} style={pixels ? {
+        aspectRatio: pixels.width / pixels.height,
+        width: actual ? pixels.width : `min(100cqw, ${100 * pixels.width / pixels.height}cqh)`,
+      } : undefined}>
+        <Framed frame={visible}>
+          <img src={photo} alt={name} onError={() => setFailed(true)}
+            onLoad={({ currentTarget: img }) => setSize({ width: img.naturalWidth, height: img.naturalHeight })} />
+        </Framed>
+      </div>
+      {!size && <span role="status">{t('common.loading')}</span>}
+    </div>
+    <div className={s.photoTools}>
+      {frame && <div role="group" aria-label={t('portraits.page.photo')}>
+        <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>{t('portraits.original')}</button>
+        <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>{t('portraits.use.' + layout)}</button>
+      </div>}
+      {pixels && <>
+        <span aria-live="polite">{pixels.width} × {pixels.height} px</span>
+        <button type="button" onClick={() => setActual(!actual)}>{actual ? t('portraits.fit') : '100%'}</button>
+      </>}
+    </div>
+  </>;
 }
 
 function sizeOf(url: string) {
@@ -91,7 +150,8 @@ export type AvatarChanges = { sex?: AvatarSex; defaultVoice?: string; name?: str
  * One avatar (board 36a): how it looks in the three places it can appear, and short clips of it
  * talking. A photo not saved yet has no `clips` and only sets its framing.
  */
-export function AvatarPage({ id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, defaultVoice: initialVoice, catalog = avatarVoices, onDelete }: {
+export function AvatarPage({ initialLayout = 'window', id, name, url, photo: address, frames: saved, faces, busy, message, onBack, onSave, clips: clipsUrl, headers, onSampled, onReplace, sex: initialSex, defaultVoice: initialVoice, catalog = avatarVoices, onDelete }: {
+  initialLayout?: PortraitUse;
   id: string;
   name: string;
   /** The picture shown until the whole photo loads */
@@ -125,7 +185,7 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
   const [broken, setBroken] = useState(false);
   const [start, setStart] = useState<Frames | undefined>(saved);
   const [frames, setFrames] = useState<Frames | undefined>(saved);
-  const [use, setUse] = useState<PortraitUse>('window');
+  const [use, setUse] = useState<PortraitUse>(initialLayout);
   const [sex, setSex] = useState(initialSex);
   const [chosenVoice, setChosenVoice] = useState(initialVoice);
   const defaultVoice = avatarDefaultVoice(sex, chosenVoice, catalog);
@@ -264,17 +324,19 @@ export function AvatarPage({ id, name, url, photo: address, frames: saved, faces
             <h3>{t('portraits.page.where')}</h3>
             <p className={s.hint}>{t('portraits.page.whereHint')}</p>
             <div className={s.places}>
-              {places.map(place => <div key={place.key} className={s.choice} data-on={use === place.key}>
+              {places.map(place => <div key={place.key} className={s.choice} data-layout={place.key} data-on={use === place.key}>
                 <Place use={place.key} photo={photo} frame={frames[place.key]} label={place.label} />
                 <button type="button" className={s.pick} aria-pressed={use === place.key} onClick={() => setUse(place.key)}>
                   <span><b>{place.label}</b><small>{place.about}</small></span>
                 </button>
+                <PhotoPreview name={title + ' · ' + place.label} photo={photo} layout={place.key} frame={frames[place.key]} />
               </div>)}
             </div>
             <div className={s.card}>
               <div className={s.stage}>
                 <PortraitCrop url={photo || url} name={name} use={use} frame={frames[use]} {...size} disabled={busy}
                   onChange={frame => setFrames({ ...frames, [use]: frame })} />
+                <PhotoPreview name={title} photo={photo} layout={use} frame={frames[use]} original />
               </div>
               <div className={s.side}>
                 <h3 aria-live="polite">{label} · {crop?.width} × {crop?.height} px</h3>

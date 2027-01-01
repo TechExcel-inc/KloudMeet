@@ -1,13 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { avatarPollDelay, lipStep, lipSyncEnabled } from '@/lib/lipSync';
 
-vi.mock('@/lib/db', () => ({ prisma: {} }));
+const writing = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/db', () => ({ prisma: {
+  recordingWriting: { findUnique: writing }, meeting: { findUnique: async () => null },
+} }));
+vi.mock('@/lib/replayScenes.server', () => ({ avatarSource: async () => ({ meetingId: 2 }) }));
+vi.mock('@/lib/avatarPlay.server', () => ({
+  planAvatars: vi.fn(), playImage: async () => ({ version: 'v1' }), signedPlayImage: async () => 'https://store/portrait.jpg',
+}));
+vi.mock('@/lib/smartPlayNarration.server', () => ({
+  narrationObject: () => ({ Key: 'narration.wav' }), smartPlayNarration: async () => ({ url: 'https://store/a.wav' }),
+}));
 const send = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/objectStore', () => ({ storeClient: () => ({ send }) }));
 vi.mock('@aws-sdk/s3-request-presigner', () => ({
   getSignedUrl: async (_client: unknown, command: { input: { Key: string } }) => 'https://signed.test/' + command.input.Key,
 }));
-vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: vi.fn() }));
+vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: async () => (slide: { narration: string }) => slide.narration }));
 vi.mock('@/lib/writingPortrait.server', () => ({ writingPortraitUrl: vi.fn() }));
 vi.mock('@/lib/seekableClip.server', () => ({ seekableClip: async (video: Buffer) => video }));
 
@@ -72,6 +82,8 @@ describe('the WaveSpeed InfiniteTalk client', () => {
   const calls: { url: string; init?: RequestInit }[] = [];
   beforeEach(() => {
     vi.resetModules();
+    send.mockReset();
+    writing.mockReset();
     calls.length = 0;
     process.env.WAVESPEED_API_KEY = 'test-key';
     process.env.LIPSYNC_POLL_MS = '1';
@@ -134,6 +146,38 @@ describe('the WaveSpeed InfiniteTalk client', () => {
     expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'a.wav', 'p2').Key);
     expect(server.lipObject(1, 'a.wav', 'p1').Key).not.toBe(server.lipObject(1, 'b.wav', 'p1').Key);
     expect(server.lipObject(1, 'a.wav', 'p1').Key).toMatch(/^SmartPlay\/1\/lips\/[0-9a-f]{64}\.mp4$/);
+  });
+
+  it('submits Smart Video at 720p even on Fast servers and keeps legacy playback separate', async () => {
+    const { smartVideoPlan } = await import('../smartVideo');
+    const server = await import('../lipSync.server');
+    const slides = [{ kind: 'topic' as const, title: 'Planning', narration: 'Let us review.',
+      speaker: 'Presenter', bullets: [], quote: null, importance: 3, startSec: 0, endSec: 20, seconds: 20 }];
+    const plan = smartVideoPlan(slides, 'photo');
+    const content = { version: 1, language: 'en', slides, ...plan };
+    writing.mockResolvedValue({ status: 'READY', voice: 'cedar', content });
+    const legacy = server.lipObject(82, 'narration.wav', 'photo:v1', plan.avatarPlan[0].seconds);
+    const hd = server.lipObject(82, 'narration.wav', 'photo:v1', plan.avatarPlan[0].seconds, { model: '720p' });
+    expect(hd.Key).not.toBe(legacy.Key);
+    send.mockImplementation(async command => {
+      if (command.constructor.name === 'HeadObjectCommand' && command.input.Key !== legacy.Key) throw { name: 'NotFound' };
+      if (command.constructor.name === 'GetObjectCommand') throw { name: 'NoSuchKey' };
+      return { ETag: 'revision' };
+    });
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === input.audioUrl) return new Response(wav);
+      if (init?.method === 'POST') { calls.push({ url, init }); return answer({ data: { id: 'hd' } }); }
+      if (url.includes('/predictions/')) return answer({ data: { status: 'completed', outputs: ['https://cdn/v.mp4'] } });
+      return new Response(Buffer.alloc(4000));
+    }));
+    await server.queueLipSync(82, 'hd');
+    await server.queueLipSync(82, 'hd');
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe('https://api.wavespeed.ai/api/v3/wavespeed-ai/infinitetalk');
+    expect(JSON.parse(String(calls[0].init?.body)).resolution).toBe('720p');
+    expect((await server.lipSyncStatus(82, 'hd', true)).faces?.[0]).toContain(hd.Key);
+    delete content.avatarPlan[0].resolution;
+    expect((await server.lipSyncStatus(82, 'hd', true)).faces?.[0]).toContain(legacy.Key);
   });
 
   it('fails when the job fails or the key is refused', async () => {

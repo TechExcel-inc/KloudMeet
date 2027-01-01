@@ -80,8 +80,9 @@
 
 
 .card { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 22px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; }
-.stage { display: grid; place-items: center; border-radius: 12px; background: #161b2b; overflow: hidden; }
-.crop { position: relative; width: min(100%, calc(52dvh * var(--ratio))); overflow: hidden; user-select: none; }
+/* Keep the image centered when possible, leaving the right crop handle clear of the enlarge button. */
+.stage { position: relative; display: grid; container-type: inline-size; grid-template-columns: minmax(8px, 1fr) auto minmax(54px, 1fr); place-items: center; border-radius: 12px; background: #161b2b; overflow: hidden; }
+.crop { grid-column: 2; position: relative; width: min(100cqw - 62px, calc(52dvh * var(--ratio))); overflow: hidden; user-select: none; }
 .crop > img { display: block; width: 100%; height: 100%; }
 .frame { position: absolute; cursor: move; touch-action: none; box-shadow: 0 0 0 2000px #080d22a8, inset 0 0 0 2px #fff; }
 .frame:focus-visible { outline: 3px solid var(--km-primary); outline-offset: -3px; }
@@ -135,7 +136,7 @@
   .page .play { width: 44px; height: 44px; }
   .page .preview .play { inset-inline-start: 2px; bottom: 2px; width: 32px; height: 32px; }
   .card { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px; }
-  .crop { width: min(100%, calc(42dvh * var(--ratio))); }
+  .crop { width: min(100cqw - 62px, calc(42dvh * var(--ratio))); }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
 
@@ -204,3 +205,51 @@
   box-shadow: 0 2px 8px #0006;
 }
 .openPreview:hover span { background: #ecebff; }
+
+button.enlarge[aria-haspopup] {
+  position: absolute;
+  z-index: 2;
+  top: 9px;
+  right: 9px;
+  width: 38px;
+  height: 38px;
+  background: #090d23d9;
+  color: white;
+  border: 1px solid #ffffff40;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px #0003;
+}
+button.enlarge[aria-haspopup]:hover, button.enlarge[aria-haspopup]:focus-visible { background: #514ad7; color: white; }
+.choice > button.enlarge { top: 14px; right: 14px; width: 34px; height: 34px; padding: 0; }
+/* Leave the small Floating portrait visible in the top right. */
+.choice[data-layout='window'] > button.enlarge { right: 26%; }
+@container avatarEditor (max-width: 650px) {
+  .choice > button.enlarge { top: 8px; right: 8px; width: 32px; height: 32px; }
+  .choice[data-layout='half'] > button.enlarge { right: auto; left: 8px; }
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+  :not(:hover):not(:focus-within) > button.enlarge { opacity: 0; pointer-events: none; }
+}
+.photoViewport {
+  container-type: size;
+  display: flex;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: #02030a;
+}
+.photoViewport > span { margin: auto; }
+.imageBox { position: relative; flex: none; margin: auto; }
+.imageBox img { max-width: none; max-height: none; }
+.photoTools, .photoTools > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.photoTools > div { background: #ffffff10; padding: 3px; gap: 3px; border-radius: 11px; }
+.photoTools > span { color: #c0c5df; font-size: 13px; font-variant-numeric: tabular-nums; margin-inline: 6px; }
+.photoTools button[type] { font-size: 13px; height: 36px; padding-inline: 12px; color: #d1d6ef; }
+.photoTools > button[type] { background: #ffffff17; min-width: 64px; }
+.photoTools button[type]:hover { background: #ffffff24; }
+.photoTools button[type][aria-pressed='true'] { background: #5049c9; color: white; }

@@ -3,7 +3,7 @@ import { isSummaryLevel, type WritingProduct, type WritingSuggestion } from './r
 
 import { assistantNames } from './writingImprovements';
 
-const pilot = 'http://127.0.0.1:5197';
+export const pilot = 'http://127.0.0.1:5197';
 
 export { assistantNames };
 export type Assistant = keyof typeof assistantNames;
@@ -14,14 +14,6 @@ export type Ready = { route: Assistant; model: string; active?: boolean; mcp?: b
 export function writingRoute(type: unknown, mode: string, meetingOnly: boolean) {
   if (mode !== 'improve' && (mode !== 'new' || isSummaryLevel(type))) return 'default';
   return meetingOnly ? 'meeting' : 'pilot';
-}
-
-export async function discoverAssistants(signal: AbortSignal): Promise<Ready[]> {
-  const response = await fetch(pilot, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'capabilities' }) });
-  if (!response.ok) throw Error('Pilot offline');
-  const { routes } = await response.json();
-  return routes.filter((r: Ready) => assistantIds.includes(r.route) && typeof r.model === 'string');
 }
 
 export function preferredAssistant(available: Ready[], last: string | null) {
@@ -39,7 +31,9 @@ async function read(response: Response) {
 // A rejected local Pilot grant has a different recovery path.
 export class WritingRequestError extends Error {
   constructor(readonly reason: 'signInRequired' | 'readOnly' | 'writeChanged' | 'noTranscript' |
-    'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit') {
+    'invalidSettings' | 'startFailed' | 'tryLater' | 'summaryLimit' | 'productAccessRequired' |
+    'avatarUnavailable' | 'prepareFailed' | 'draftTooLong' | 'draftInvalid' | 'choosePresenter' |
+    'avatarInvalid' | 'voiceMismatch' | 'writerTimeout') {
     super(reason);
   }
 }
@@ -51,10 +45,21 @@ export async function readWritingResponse(response: Response) {
   if (status === 402) throw new WritingRequestError('summaryLimit');
   if (status === 403) throw new WritingRequestError('readOnly');
   if (status === 429) throw new WritingRequestError('tryLater');
-  if (status === 400) throw new WritingRequestError('invalidSettings');
-  if (status === 409) {
+  if (status === 400) {
+    const data = await response.json().catch(() => null);
+    if (data?.code === 'PILOT_DRAFT_TOO_LONG') throw new WritingRequestError('draftTooLong');
+    if (data?.code === 'PILOT_DRAFT_INVALID') throw new WritingRequestError('draftInvalid');
+    if (data?.code === 'PRESENTER_REQUIRED') throw new WritingRequestError('choosePresenter');
+    if (data?.code === 'AVATAR_INVALID') throw new WritingRequestError('avatarInvalid');
+    if (data?.code === 'VOICE_MISMATCH') throw new WritingRequestError('voiceMismatch');
+    throw new WritingRequestError('invalidSettings');
+  }
+  if (status === 409 || status === 500 || status === 503) {
     const data = await response.json().catch(() => null);
     if (data?.code === 'TRANSCRIPT_REQUIRED') throw new WritingRequestError('noTranscript');
+    if (data?.code === 'PRODUCT_CONTEXT_REQUIRED') throw new WritingRequestError('productAccessRequired');
+    if (data?.code === 'LIP_SYNC_UNAVAILABLE') throw new WritingRequestError('avatarUnavailable');
+    if (data?.code === 'PILOT_PREPARE_FAILED') throw new WritingRequestError('prepareFailed');
   }
   throw new WritingRequestError(status === 409 || status === 404 ? 'writeChanged' : 'startFailed');
 }
@@ -124,16 +129,21 @@ export async function refineSummaryTiming(endpoint: string, suggestedAt: string,
 
 export async function composeWithPilot(endpoint: string, settings: object, route: Assistant,
   signal: AbortSignal, showApproval: (url: string) => void, localProduct?: string, onWriting?: () => void) {
-  const { pilotAccount, transcript, brief } = await authFetch(endpoint, {
+  const { pilotAccount, transcript, brief, sourceRevision } = await authFetch(endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
     body: JSON.stringify({ ...settings, pilotPrepare: true, exploreProducts: true }),
   }).then(readWritingResponse);
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   signal.throwIfAborted();
   onWriting?.();
-  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief });
-  if (!Array.isArray(draft?.sections) || !draft.sections.length) throw Error('No usable Pilot draft');
-  return draft;
+  const draft = await send('compose', { route, transcript, brief: localProduct ? { ...brief, product: localProduct } : brief })
+    .catch(error => {
+      if (error?.name === 'TimeoutError') throw new WritingRequestError('writerTimeout');
+      throw error;
+    });
+  signal.throwIfAborted();
+  if (!Array.isArray(draft?.sections) || !draft.sections.length) throw new WritingRequestError('draftInvalid');
+  return sourceRevision ? { ...draft, sourceRevision } : draft;
 }
 
 export async function analyzeImprovements(endpoint:string, settings:object, route:Assistant, signal:AbortSignal, showApproval:(url:string)=>void) {

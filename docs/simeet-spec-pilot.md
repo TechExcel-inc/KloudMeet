@@ -2,7 +2,21 @@
 
 Select a SiMeet Coding and Testing Spec and choose **Generate Writing**. In the review dialog, choose an assistant under **Continue with** and select **Continue**. The review uses the current SiMeet environment. Meeting summaries run independently. **Review in Product** on a saved spec preserves the original and lets you edit the revision prompt.
 
-## Run the local bridge
+## AI Write in Pilot X Desktop
+
+In SiMeet, open **Improve AI Write** and choose **Pilot X for Codex** or **Pilot X for Claude Code** under **Write with**. If the local service is offline, the choice opens the installed Pilot X desktop app. Allow the browser to open Pilot X and reach the local network if prompted. SiMeet checks readiness for the chosen assistant and waits for it before submitting. **Meeting content only** skips Pilot X. Cursor and Copilot require their configured read-only adapters.
+
+When you select **Improve this write**, Pilot X brings the chosen window forward once it accepts the authorized request. A temporary status appears above your existing workspace. **Show Pilot X** brings it back without starting another job. Older services use the desktop launch link on submit. No background connection check, timing estimate or prompt suggestion activates a window.
+
+Pilot X returns topic sections, evidence references, visual suggestions and the requested introduction and closing lines. SiMeet saves the revision, prepares narration and queues avatar video rendering. Keep SiMeet open until it accepts the draft. Returning a draft does not mean the video is ready.
+
+The app owns a single writing service on 127.0.0.1 port 5197. The launch link only selects a host. The local service checks assistant readiness independently of the desktop windows on ports 5295 and 5296. The browser must still obtain an origin-bound grant before sending meeting content. Reconnecting never replays a submitted job.
+
+### Build the macOS developer preview
+
+With the Pilot X desktop build prerequisites installed, run `bash scripts/spec-pilot/build-desktop.sh` from the SiMeet checkout on the target Mac. It builds the desktop app, bundles this version of the writing service and its screenshot dependencies, then signs and verifies the staged app. Set `EAD_PILOT_ROOT` to the Pilot X checkout if needed. The final line prints the app path. For a distribution build, run `node scripts/spec-pilot/package-desktop.mjs "$APP/Contents/Resources/app"` on the staged app before distribution signing. Older builds without this service need an update.
+
+## Standalone development bridge
 
 Use a signed-in Codex CLI with GPT-6.3 Astra available, Chrome, and the EAD Pilot checkout with its Codex companion, built MCP server and ead-test Playwright dependencies. From KloudMeet, run the following command with Node 22.9 or newer.
 

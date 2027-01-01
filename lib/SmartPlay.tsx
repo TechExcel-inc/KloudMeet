@@ -746,10 +746,11 @@ export function SmartPlay({
   const momentStop = !clip || !picture ? 0 : lead || (appearing?.seconds
     ? Math.min(appearing.seconds, clip.seconds) : momentEnd(ends.map(end => end * clip.seconds), clip.seconds));
   const landscape = !render || render.aspect === '16:9';
-  const protectContent = appearing?.seconds && avatarChoice !== 'side' &&
+  const protectContent = !slide.avatarSegment && appearing?.seconds && avatarChoice !== 'side' &&
     (liveContent || shot || diagram || showReplayVisual || marked);
   const sectionUse = !picture || avatarChoice === 'off' || drawing.editing ? undefined
     : !landscape || avatarChoice === 'corner' || protectContent ? 'window' as const
+    : slide.avatarSegment && appearing!.use === 'half' ? 'half' as const
     : placeFor(avatarChoice === 'side' ? 'half' : appearing!.use, picture.soft);
   // Under the opening title the avatar is already there, unseen, with its clip in step with the voice.
   // It stays mounted for a moment after that, to go back to the name instead of vanishing.

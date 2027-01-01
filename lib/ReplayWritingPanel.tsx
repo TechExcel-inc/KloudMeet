@@ -9,7 +9,8 @@ import { narrationAvatar, narrationVoices, WritingAvatarPicker, type AvatarChoic
 import { connectReplayChecks } from './replayProductChecks';
 import { originalFor, type TopicPlan } from './writingTopicPlan';
 import { isWritingId } from './replayWriting';
-import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, discoverAssistants, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant, type Ready } from './pilotSummaryTiming';
+import { PilotApprovalError, WritingRequestError, readWritingResponse, analyzeImprovements, composeWithPilot, preferredAssistant, writingRoute, assistantIds, assistantNames, type Assistant } from './pilotSummaryTiming';
+import { connectWriters, desktopUrl, showWriter, type Writers } from './pilotWriterConnection';
 import { formatClock } from './notesReplay/captions';
 import { playbackMeetingTitle, writingEditions, editionLanguage, editionSeconds, narrationLanguages, writingFamily } from './writingEditions';
 import { ApprovalCountdown, PilotApproval, SpecReview } from './SpecReviewPanel';
@@ -40,11 +41,11 @@ import type { WritePlan } from '@/lib/editTalk';
 import { correctionForms, replaceForms, type ShownName } from '@/lib/meetingCorrections';
 import { useCompanyPlayLook } from '@/lib/companyPlayLook';
 import { useVideoExport, VideoExportCard, VideoExportDialog } from '@/lib/VideoExportPanel';
-import { WritingLipSync, notifyAvatarEdit } from '@/lib/LipSyncStatus';
+import { LipSyncLine, notifyAvatarEdit, useLipSync } from '@/lib/LipSyncStatus';
 import { AlignLeft, Clapperboard, Video } from 'lucide-react';
 import { SmartVideoDialog } from './SmartVideoDialog';
 
-import { combinePrompts, corrections, improvementIssue, improvementOptions, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
+import { combinePrompts, corrections, improvementIssue, improvementOptions, isAvatarImprovement, type ImprovementOption, type Instructions, type Correction } from './writingImprovements';
 
 /** The suggestion groups, in the order they are shown, and the write types in each. */
 const SUGGESTION_GROUPS = [
@@ -121,12 +122,11 @@ type Draft = Omit<WritingBrief, 'minutes'> & {
   language: WritingLanguage;
   languages?: string[];
   rebuildTranslation?: boolean;
+  animatePresenter?: boolean;
   minutes: WritingLength | 'auto';
   custom?: boolean;
   plans?: (TopicPlan & { selected: boolean; id: string; sourceId?: string })[];
   mode: 'new' | 'edit' | 'improve' | 'delete' | 'apply' | 'regenerate' | 'restore';
-  /** Board 34 (G2): an improvement is saved as a copy to review (the default) or changes this write. */
-  inPlace?: boolean;
   /** Board 34: an 'edit' opened from the menu or the language chips shows one part of the write: its name, its narrator, or its languages. */
   section?: 'name' | 'voice' | 'languages';
   sourceId?: string;
@@ -219,12 +219,17 @@ export function ReplayWritingPanel({
     setMeetingOnly(false);
     setFailedWrite('');
   }
-  const [ready, setReady] = useState<Ready[]>();
+  const [writers, setWriters] = useState<Writers>();
+  const ready = writers?.routes;
+  const connecting = useRef<{ controller: AbortController; result: Promise<Writers> }>();
+  const [starting, setStarting] = useState(false);
   const [route, setRoute] = useState<Assistant | ''>('');
   const [meetingOnly, setMeetingOnly] = useState(false);
   const assistant = meetingOnly ? '' : route;
-  const writerReady = meetingOnly || (!!ready && !!assistant);
-  const pilotUnavailable = !meetingOnly && !!ready && !assistant;
+  const selectedReady = !!assistant && !!ready?.some(r => r.route === assistant);
+  const writerReady = meetingOnly || selectedReady || (starting && !!assistant);
+  const pilotUnavailable = !meetingOnly && !!ready && !selectedReady && !starting;
+  const writerIssue = pilotUnavailable && (writers?.offline ? 'offline' : assistant ? writers?.issues[assistant] ?? 'unavailable' : 'choose');
   const [pilotFailed, setPilotFailed] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const endpoint = `/api/recordings/${encodeURIComponent(recordingKey)}/writing`;
@@ -311,6 +316,9 @@ export function ReplayWritingPanel({
   const timingRequest = useRef<AbortController | null>(null);
   useEffect(() => () => timingRequest.current?.abort(), [endpoint]);
   const submitting = saving;
+  const pilotLabel = pilotPhase && t('replay.write.' + pilotPhase, {
+    assistant: assistant ? assistantNames[assistant] : 'Pilot X',
+  });
 
   const dialog = useRef<HTMLDialogElement>(null);
   const picker = useRef<HTMLDetailsElement>(null);
@@ -423,15 +431,8 @@ export function ReplayWritingPanel({
     setOutdatedHidden(next);
     try { localStorage.setItem(OUTDATED_HIDDEN_KEY, JSON.stringify(next)); } catch { /* private mode */ }
   }
-  // Board 34 (G2): a fix asked for in place is applied to the write as soon as it is ready, and the copy goes.
-  // The ids are kept on this device, so a fix finished while the page was closed is applied on the next visit.
+  // Finish pending requests made by older clients. New improvements run entirely on the server.
   const applyingFix = useRef(new Set<string>());
-  function rememberInPlace(id: string) {
-    try {
-      const ids: string[] = JSON.parse(localStorage.getItem(IN_PLACE_KEY) ?? '[]');
-      localStorage.setItem(IN_PLACE_KEY, JSON.stringify([...ids.filter(item => item !== id), id].slice(-20)));
-    } catch { /* private mode: the copy stays, with its Apply button */ }
-  }
   useEffect(() => {
     if (!canEditWriting) return;
     let ids: string[] = [];
@@ -467,6 +468,11 @@ export function ReplayWritingPanel({
   const [savedAvatar, setSavedAvatar] = useState<{ id: string; ref: string; revision: number }>();
   const avatarRef = current?.status === 'GENERATING' && savedAvatar?.id === current.id
     ? savedAvatar.ref : avatarsRef(current);
+  // Keep the player up to date even with Improve closed. Only the editor renders recovery actions.
+  const presenter = useLipSync(recordingKey, canEditWriting && current?.presentation && avatarRef ? {
+    writingId: current.id, portraitRef: avatarRef, prechecked: !!current.avatars?.length, voice: current.voice,
+    editRevision: savedAvatar?.id === current.id ? savedAvatar.revision : undefined,
+  } : undefined);
   const lastSelection = useRef<ReplayWriting>();
   useEffect(()=>{
     if (current) { lastSelection.current = current; return; }
@@ -614,27 +620,66 @@ export function ReplayWritingPanel({
     return () => controller.abort();
   }, [endpoint, needsCatalog, refresh]);
   const showingWriter = canCreate && !review && (chooser || draft?.mode === 'improve' || draft?.mode === 'new' || (!hasSavedWrite && !!suggestions));
-  useEffect(() => {
-    if (!showingWriter) { setMeetingOnly(false); setPilotFailed(false); setReady(undefined); setRoute(''); return; }
+  const checkWriters = useCallback((choice?: Assistant, launch = false) => {
+    connecting.current?.controller.abort();
     const controller = new AbortController();
-    setReady(undefined);
-    discoverAssistants(AbortSignal.any([controller.signal, AbortSignal.timeout(12000)])).then(routes => {
+    setStarting(!!choice);
+    const result = connectWriters(controller.signal, launch ? choice : undefined);
+    connecting.current = { controller, result };
+    void result.then(found => {
       if (controller.signal.aborted) return;
-      setReady(routes);
-      let last = null;
-      try { last = localStorage.getItem(LAST_ASSISTANT); } catch {}
-      setRoute(preferredAssistant(routes, last));
-    }).catch(() => { if (!controller.signal.aborted) { setReady([]); setRoute(''); } });
-    return () => controller.abort();
-  }, [showingWriter, refresh, endpoint]);
-  const waitingForPilot = (!!draft?.plans && draft.type === 'recap') && pilotUnavailable && !submitting;
+      setWriters(found);
+      if (!choice) {
+        let last = null;
+        try { last = localStorage.getItem(LAST_ASSISTANT); } catch {}
+        setRoute(preferredAssistant(found.routes, last));
+      }
+    }, () => { /* cancelled when changing assistant or closing the dialog */ }).finally(() => {
+      if (controller.signal.aborted) return;
+      connecting.current = undefined;
+      setStarting(false);
+    });
+  }, []);
   useEffect(() => {
-    if (!waitingForPilot) return;
-    const retry = () => setRefresh(n => n + 1);
+    setMeetingOnly(false);
+    setPilotFailed(false);
+    setWriters(undefined);
+    setRoute('');
+    setStarting(false);
+    if (showingWriter) checkWriters();
+    return () => { connecting.current?.controller.abort(); connecting.current = undefined; };
+  }, [showingWriter, endpoint, checkWriters]);
+  useEffect(() => {
+    if (!showingWriter || !pilotUnavailable || submitting) return;
+    const retry = () => checkWriters(assistant || undefined);
     window.addEventListener('focus', retry);
-    const timer = window.setTimeout(retry, 15000);
-    return () => { window.removeEventListener('focus', retry); window.clearTimeout(timer); };
-  }, [waitingForPilot]);
+    return () => window.removeEventListener('focus', retry);
+  }, [showingWriter, pilotUnavailable, submitting, assistant, checkWriters]);
+
+  function selectWriter(choice: Assistant | 'meeting', retry = false) {
+    setPilotFailed(false);
+    setApprovalIssue(undefined);
+    setRequestFailed(false);
+    setShowIssues(false);
+    setMeetingOnly(choice === 'meeting');
+    if (choice === 'meeting' || (!retry && ready?.some(r => r.route === choice))) {
+      connecting.current?.controller.abort();
+      connecting.current = undefined;
+      setStarting(false);
+      if (choice !== 'meeting') setRoute(choice);
+      return;
+    }
+    setRoute(choice);
+    checkWriters(choice, !writers || !!writers.offline || retry && pilotFailed);
+  }
+  async function waitForWriter(signal: AbortSignal) {
+    const pending = connecting.current;
+    if (pending) {
+      const found = await pending.result;
+      signal.throwIfAborted();
+      if (!found.routes.some(r => r.route === assistant)) throw Error('Selected assistant is unavailable');
+    } else if (!selectedReady) throw Error('Check the selected assistant');
+  }
   function rememberAssistant() {
     if (assistant) try { localStorage.setItem(LAST_ASSISTANT, assistant); } catch {}
   }
@@ -644,12 +689,15 @@ export function ReplayWritingPanel({
     if (writer === 'default') return settings;
     if (writer === 'meeting') return { ...settings, productId: undefined, meetingOnly: true };
     if (!assistant) throw Error('Kloud Pilot unavailable');
+    // Older services cannot signal their desktop. Keep the launch in the submit gesture.
+    if (mode === 'improve' && selectedReady && !starting && !writers?.desktopActivation) showWriter(assistant);
     setPilotFailed(false);
     const controller = new AbortController();
     timingRequest.current = controller;
     setApprovalIssue(undefined);
     try {
       setPilotPhase('preparing');
+      await waitForWriter(controller.signal);
       const pilotDraft = await composeWithPilot(endpoint, settings, assistant, controller.signal, setApprovalUrl, undefined,
         () => setPilotPhase('composing'));
       rememberAssistant();
@@ -665,28 +713,29 @@ export function ReplayWritingPanel({
   function assistantField() {
     return <div className={s.summaryPilot}>
       <label className={s.writingProductField}>{t('replay.write.assistant')}
-        <select data-assistant disabled={submitting} value={meetingOnly ? 'meeting' : assistant} onChange={e => {
-          const choice = e.target.value;
-          setMeetingOnly(choice === 'meeting');
-          if (choice !== 'meeting') setRoute(choice as Assistant);
-          setPilotFailed(false);
-          setApprovalIssue(undefined);
-          setRequestFailed(false);
-        }}>
-          {!route && <option value="" disabled>{t(ready ? 'replay.write.pilotUnavailable' : 'replay.write.checkPilot')}</option>}
+        <select data-assistant disabled={submitting} value={meetingOnly ? 'meeting' : assistant}
+          onChange={e => selectWriter(e.target.value as Assistant | 'meeting')}>
+          {!route && <option value="" disabled>{t(ready ? 'replay.write.writer.choose' : 'replay.write.checkPilot')}</option>}
           {assistantIds.map(id => {
             const match = ready?.find(r => r.route === id);
-            return <option key={id} value={id} disabled={!match}>{assistantNames[id]} · {match?.model ?? t('replay.write.offline')}</option>;
+            const status = starting && id === assistant ? 'starting' : desktopUrl(id) && writers?.offline ? 'start'
+              : writers?.issues[id] === 'adapter' ? 'needsAdapter' : 'check';
+            return <option key={id} value={id}>{assistantNames[id]} · {match?.model ?? t('replay.write.writer.' + status)}</option>;
           })}
           <option value="meeting">{t('replay.write.meetingOnly')}</option>
         </select>
       </label>
       {draft?.mode==='improve' && assistant && <small>{t('replay.write.improveShare')}</small>}
       {!meetingOnly && <small title={t('replay.write.pilotShare')}>{t('replay.write.explore')}</small>}
-      {!approvalUrl && !proposing && (improving ? !showIssues && pilotUnavailable : pilotUnavailable || pilotFailed) && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
-      <div><button type="button" className={s.writingSuggestAgain} disabled={submitting || !ready}
-        onClick={() => { setPilotFailed(false); setApprovalIssue(undefined); setRequestFailed(false); setRefresh(n => n + 1); }}>{t('replay.write.connect')}</button>
-      </div>
+      {!meetingOnly && !approvalUrl && <>
+        {starting && <small role="status">{t('replay.write.writer.starting')}</small>}
+        {writerIssue && writerIssue !== 'choose' && <p role="alert" className={s.writingDialogError}>{t('replay.write.writer.' + writerIssue)}</p>}
+        {!improving && !proposing && pilotFailed && !writerIssue && <p role="alert" className={s.writingDialogError}>{t('replay.write.pilotRetry')}</p>}
+        <div><button type="button" className={s.writingSuggestAgain} disabled={submitting || starting || !ready}
+          onClick={() => { setRefresh(n => n + 1); selectWriter(assistant || 'pilot', true); }}>
+          {t(!assistant && writers?.offline ? 'replay.write.writer.startCodex' : pilotUnavailable || pilotFailed ? 'replay.write.writer.retry' : 'replay.write.connect')}
+        </button></div>
+      </>}
       {approvalIssue && !improving && <p role="alert" className={s.writingDialogError}>{t('replay.write.approval.' + approvalIssue)}</p>}
       {analyzing && <div role="status">{t('replay.write.analyzingAreas')}</div>}
     </div>;
@@ -816,7 +865,10 @@ export function ReplayWritingPanel({
         checks = ['other'];
         prompts.other = item?.prompt || brief?.description || '';
       } else if (canReviewProduct) checks = ['product'];
-      else if (!checks.length && !isSpec(item)) checks = ['visuals'];
+      else if (!checks.length && !isSpec(item)) {
+        checks = ['visuals'];
+        if (!item.lipSyncOff && (item.avatars?.some(a => !a.still) || item.portraitRef)) checks.push('avatarIntro', 'avatarClosing');
+      }
     }
     const suggestion = mode === 'new' && brief && availableSuggestions.find(row => row.id === brief.id);
     const prior = suggestion && suggestionSource(suggestion);
@@ -838,7 +890,6 @@ export function ReplayWritingPanel({
       type: type ?? item?.type ?? (mode === 'new' ? 'recap' : undefined),
       productId: item?.product?.id ?? (brief?.id && (type === 'coding' || type === 'testing') ? productFor(brief.id) : undefined),
       sourceId: prior ? prior.id : mode === 'improve' ? (item?.presentation ? item.id : item?.sourceId) : undefined,
-      ...(mode === 'improve' && item?.presentation && !isSpec(item) ? { inPlace: false } : {}),
     });
   }
 
@@ -930,13 +981,14 @@ export function ReplayWritingPanel({
     setSubmitting(true);
     setRequestFailed(false);
     try {
+      await waitForWriter(controller.signal);
       const result = await analyzeImprovements(endpoint,{id:entry.id,sourceId:entry.sourceId,voice:entry.voice,minutes:entry.minutes,
-        language:entry.language,type:entry.type,name:entry.name,description:entry.description,areas:entry.checks,prompt:entry.description},assistant,
+        language:entry.language,type:entry.type,name:entry.name,description:entry.description,areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId,prompt:entry.description},assistant,
         controller.signal,setApprovalUrl);
       const prompts = {...entry.prompts};
       for (const area of entry.checks) {
         const suggestion=result.prompts[area];
-        if (area !== 'other' && typeof suggestion==='string' && suggestion.trim() && suggestion.length<=300 &&
+        if (!isAvatarImprovement(area) && area !== 'other' && typeof suggestion==='string' && suggestion.trim() && suggestion.length<=300 &&
             prompts[area]===t(`replay.write.improvement.${area}.prompt`)) prompts[area]=suggestion.trim();
       }
       setDraft({...entry,prompts,description:combinePrompts(entry.checks,prompts),
@@ -1025,14 +1077,13 @@ export function ReplayWritingPanel({
         method: deleting ? 'DELETE' : editing || applying || restoring ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(restoring ? { id: entry.id, restoreVersion: true } : applying ? { id: entry.id, applyRepair: true } : deleting ? { id: entry.id } : editing
-          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
+          ? { id: entry.id, name: entry.name, description: entry.description, voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, animatePresenter: entry.animatePresenter, languages: entry.languages, rebuildTranslation:entry.rebuildTranslation }
           : await writingPayload({ id: entry.id, name: entry.name, description: entry.description, prompt: entry.description, minutes: entry.minutes,
               voice: entry.voice, portraitRef: entry.portraitRef, avatars: entry.avatars, language: entry.mode === 'new' ? DEFAULT_WRITING_LANGUAGE : entry.language, type: entry.type,
-              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas:entry.checks, regenerate: entry.mode === 'regenerate' }, entry.mode)),
+              combinedSpec: entry.mode === 'new' && (entry.type === 'coding' || entry.type === 'testing'), productId: entry.mode === 'new' ? entry.productId : undefined, sourceId: entry.sourceId, areas: entry.checks, improveCurrent: entry.mode === 'improve' && !!entry.sourceId && entry.id !== entry.sourceId, regenerate: entry.mode === 'regenerate' }, entry.mode)),
       });
       const { writings: saved, selectedId }: { writings: ReplayWriting[]; selectedId?: string } = await readWritingResponse(response);
       setWritings(saved);
-      if (entry.mode === 'improve' && entry.inPlace && entry.sourceId) rememberInPlace(entry.id);
       const shownRef = avatarsRef(entry);
       setSavedAvatar(previous => !deleting && shownRef
         ? { id: selectedId ?? entry.id, ref: shownRef, revision: (previous?.revision ?? 0) + 1 }
@@ -1293,7 +1344,7 @@ export function ReplayWritingPanel({
         {!approvalUrl && <div className={s.writingSuggestActions}>
           <button type="button" className={s.writingSuggestGo} disabled={submitting || !pickedSuggestions.length || (pickedSuggestions.some(item => item.type === 'recap') && !writerReady)}
             onClick={() => void generateSelected()}>
-            {saving ? t(pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving') : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.generate')}
+            {saving ? (pilotLabel || t('replay.write.saving')) : pickedSuggestions.length ? t('replay.write.generateBatch', { n: pickedSuggestions.length }) : t('replay.write.generate')}
           </button>
           <button type="button" className={s.writingSwitch} disabled={submitting} onClick={() => openDraft()}>{t('replay.write.customPrompt')}</button>
           {!saving && <span className={s.writingSuggestHint} aria-live="polite">{pickedSuggestions.length
@@ -1479,10 +1530,12 @@ export function ReplayWritingPanel({
   const selectedPlans = draft?.plans?.filter(p => p.selected);
   const issue = improving ? improvementIssue(draft, {
     signedIn, canManage: canEditWriting, hasTranscript, canReviewProduct: !!canReviewProduct,
+    hasPresenter: !!draft.portraitRef || draft.avatars.some(a => !a.still),
     writerReady, checking: !ready, limit: WRITING_DESCRIPTION_LIMIT,
   }) : undefined;
   const visibleIssue = showIssues ? issue : undefined;
-  const feedback = !improving || submitting ? undefined : visibleIssue?.reason ??
+  const feedback = !improving || submitting ? undefined : writerIssue && (showIssues || requestFailed || pilotFailed)
+    ? 'writer.' + writerIssue : visibleIssue?.reason ??
     (approvalIssue ? 'approval.' + approvalIssue : pilotFailed ? 'pilotRetry' :
       requestFailed instanceof WritingRequestError ? requestFailed.reason : requestFailed ? 'startFailed' : undefined);
   const validDraft = improving ? !issue : selectedPlans
@@ -1815,11 +1868,6 @@ export function ReplayWritingPanel({
           notifyAvatarEdit(recordingKey, current.id);
           setSmartVideoId('');
         }} />}
-      {canEditWriting && current && avatarRef && (current.presentation || current.status === 'GENERATING') &&
-        <WritingLipSync key={[recordingKey, current.id, avatarRef, current.voice, savedAvatar?.id === current.id ? savedAvatar.revision : 0].join('/')}
-          recordingKey={recordingKey} writingId={current.id} portraitRef={avatarRef} checked={avatarRef.includes(' ')}
-          preparing={current.status === 'GENERATING'} enabled={!current.lipSyncOff}
-          onChangePhoto={() => openSection(current, 'voice')} />}
       {current && video.status && <VideoExportCard status={video.status} canManage={canManage} title={current.name || current.presentation?.title || ''}
         shareKey={recordingShareKey} writingId={current.id} fileUrl={video.fileUrl} saveToLiveDoc={video.saveToLiveDoc}
         onRestart={() => setVideoDialog(true)} onRemove={what => void video.remove(what)} />}
@@ -1954,18 +2002,23 @@ export function ReplayWritingPanel({
             </p> : draft.mode === 'delete' ? <p className={s.writingDeleteNote}>
               {t('replay.write.deleteConfirm', { name: draft.name })}
             </p> : draft.mode === 'improve' ? <>
-              {draft.inPlace !== undefined && <div className={s.improveTarget} role="radiogroup" aria-label={t('replay.write.improveTarget')}>
-                {([false, true] as const).map(inPlace => <label key={String(inPlace)}>
-                  <input type="radio" name="improve-target" checked={draft.inPlace === inPlace}
-                    onChange={() => setDraft({ ...draft, inPlace })} />
-                  <span>{t(inPlace ? 'replay.write.improveInPlace' : 'replay.write.improveAsCopy')}
-                    <small>{t(inPlace ? 'replay.write.improveInPlaceHint' : 'replay.write.improveAsCopyHint')}</small></span>
-                </label>)}
-              </div>}
-              {draft.inPlace === undefined && <p className={s.muted}>{t('replay.write.improveCopy')}</p>}
+              {!isSpec(draft) && <p className={s.muted}>{t('replay.write.improveInPlaceHint')}</p>}
               <strong className={s.improveSubject}>{current?.name}</strong>
+              {canEditWriting && current?.presentation && draft.sourceId === current.id && <>
+                {presenter.status && <LipSyncLine status={presenter.status}
+                  onRetry={presenter.retry} onForce={presenter.force} onChangePhoto={() => openSection(current, 'voice')} />}
+                {!!current.presentation.reviewTerms?.length && <details className={s.writingReview}>
+                  <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
+                  <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
+                </details>}
+                {!!current.presentation.termCorrections?.length && <details className={s.writingReview}>
+                  <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
+                  {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
+                </details>}
+              </>}
               <div className={s.writingChecks}>
                 {improvementOptions.map(area => {
+                  if (isAvatarImprovement(area) && isSpec(draft)) return null;
                   if (area==='product' && draft.type!=='coding' && draft.type!=='testing') return null;
                   const checked=draft.checks.includes(area);
                   const unavailable=area==='product' && !canReviewProduct;
@@ -1980,7 +2033,7 @@ export function ReplayWritingPanel({
                       {area==='terms' && draft.proposed && <small role="status">{t('replay.write.termCount',{n:draft.proposed.length})}</small>}
                     </label>
                     {unavailable && <small>{t('replay.write.liveUnavailable')}</small>}
-                    {checked && <>
+                    {isAvatarImprovement(area) ? <small>{draft.prompts?.[area]}</small> : checked && <>
                       {area==='terms' && draft.proposed?.map(pair=><small key={pair.before}>{pair.before} → {pair.after}</small>)}
                       <textarea name={area} aria-label={label+' · '+t('replay.write.improvementPrompt')} rows={3}
                         aria-invalid={visibleIssue?.area === area || undefined}
@@ -2086,8 +2139,14 @@ export function ReplayWritingPanel({
               <WritingAvatarPicker onLibrary={setVoiceLibrary} recordingKey={recordingKey} key={draft.id} speakers={speakers}
                 value={{ avatars: draft.avatars, portraitRef: draft.portraitRef ?? null }} onChange={(choice, voice) => setDraft(old => old && {
                   ...old, ...choice,
-                  voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new') ? voice : old.voice,
+                  voice: voice && isWritingVoice(voice) && (old.mode === 'edit' || old.mode === 'new' || old.mode === 'improve') ? voice : old.voice,
                 })} />}
+            {draft.mode === 'edit' && (!draft.section || draft.section === 'voice') && avatarsRef(draft) &&
+              <label className={s.rebuildTranslation}>
+                <input type="checkbox" checked={draft.animatePresenter ?? !current?.lipSyncOff}
+                  onChange={event => setDraft({ ...draft, animatePresenter: event.target.checked })} />
+                <span>{t('replay.write.animatePresenter')}</span>
+              </label>}
             {draft.mode === 'edit' && (!draft.section || draft.section === 'languages') && current?.editionOf && draft.languages?.includes(editionLanguage(current)) && (
               <label className={s.rebuildTranslation}><input type="checkbox" checked={!!draft.rebuildTranslation}
                 onChange={e => setDraft({...draft, rebuildTranslation:e.target.checked})} /><span>{t('replay.write.rebuildTranslation', {language:languageLabel(current)})}</span></label>
@@ -2102,7 +2161,8 @@ export function ReplayWritingPanel({
             {draft.mode === 'new' && !proposing && draft.type === 'recap' && assistantField()}
           </fieldset>
           {!improving && requestFailed && !pilotFailed && <p className={s.writingDialogError} role="alert">
-            {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' : 'replay.write.startFailed')}
+            {t(draft.custom && !draft.plans ? 'replay.write.planFailed' : draft.mode === 'apply' ? 'replay.write.applyRepairFailed' : draft.mode === 'delete' ? 'replay.write.deleteFailed' : draft.mode === 'edit' ? 'replay.write.saveFailed' :
+              requestFailed instanceof WritingRequestError ? 'replay.write.' + requestFailed.reason : 'replay.write.startFailed')}
           </p>}
           {!approvalUrl && <div className={s.writingActions}>
             {feedback && <div className={s.improveFeedback} id={issueId} role="alert">
@@ -2112,15 +2172,20 @@ export function ReplayWritingPanel({
               {(feedback === 'signInRequired' || feedback === 'readOnly') &&
                 <button type="button" className={s.writingSwitch} onClick={onSignIn}>{t('nav.signIn')}</button>}
             </div>}
-            <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing}
-              onClick={()=>analyzing ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>
+            {improving && pilotLabel && <div className={s.pilotWorking} role="status">
+              <span className={s.writingProgressOrb} aria-hidden="true" />{pilotLabel}
+              {assistant && desktopUrl(assistant) && <button type="button" className={s.writingSuggestAgain}
+                onClick={() => showWriter(assistant)}>{t('replay.write.showPilot')}</button>}
+            </div>}
+            <button type="button" className={s.replayBtn} data-cancel disabled={submitting && !analyzing && !(improving && pilotPhase)}
+              onClick={() => analyzing || pilotPhase ? timingRequest.current?.abort() : cancelDialog()}>{t('replay.write.cancel')}</button>
             {draft.plans && <button type="button" className={s.replayBtn} disabled={submitting}
               onClick={() => { setRequestFailed(false); setDraft({ ...draft, plans: undefined }); }}>{t('replay.write.editRequest')}</button>}
-            <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
+            {!(improving && pilotLabel) && <button type="submit" className={draft.mode === 'delete' ? s.writingDeleteButton : s.primaryBtn}
               aria-describedby={feedback ? issueId : undefined}
               disabled={submitting || (!improving && !validDraft)}>
-              {t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? pilotPhase ? 'replay.write.' + pilotPhase : 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : draft.inPlace ? 'replay.write.fixInPlace' : 'replay.write.createCopy' : 'replay.write.generate')}
-            </button>
+              {pilotLabel || t(draft.custom && !draft.plans ? saving ? 'replay.write.analyzing' : 'replay.write.analyzeTopics' : saving ? 'replay.write.saving' : draft.mode === 'apply' ? 'replay.write.applyRepair' : draft.mode === 'delete' ? 'replay.write.delete' : draft.mode === 'regenerate' ? 'replay.write.regenerate' : draft.mode === 'restore' ? 'replay.write.restoreAction' : draft.mode === 'edit' ? 'replay.write.save' : draft.mode === 'improve' ? live ? 'replay.write.continueReview' : 'replay.write.fixInPlace' : 'replay.write.generate')}
+            </button>}
           </div>}
         </form>}
       </dialog>}
@@ -2176,14 +2241,6 @@ export function ReplayWritingPanel({
                 {p1WriteId && <button type="button" className={s.writingSwitch} onClick={fileSelectedSpec}>{t('replay.write.fileP1')}</button>}</dd>
             </>}
           </dl>}
-          {!!current.presentation?.termCorrections?.length && <details className={s.improveCard}>
-            <summary>{t('replay.write.corrected',{n:current.presentation.termCorrections.length})}</summary>
-            {current.presentation.termCorrections.map(pair=><p key={pair.before}>{pair.before} → {pair.after}</p>)}
-          </details>}
-          {canEditWriting && !!current.presentation?.reviewTerms?.length && <details className={s.improveCard}>
-            <summary>{t('replay.write.reviewTerms')} · {current.presentation.reviewTerms.length}</summary>
-            <ul>{current.presentation.reviewTerms.map(term => <li key={term}>{term}</li>)}</ul>
-          </details>}
           {current.presentation?.writingAssistant && assistantIds.includes(current.presentation.writingAssistant) &&
             <span className={s.muted}><Sparkles size={14} aria-hidden="true" /> {assistantNames[current.presentation.writingAssistant]}</span>}
           {current.description && <p className={s.muted}>{sentenceCase(current.description, current.presentation.language)}</p>}

@@ -83,6 +83,10 @@ export async function astra(route, productId, task, images = [], signal) {
     signal?.throwIfAborted();
     signal?.addEventListener('abort', close, { once: true });
     await client.initialize();
+    if (!task) {
+      const account = await client.request('account/read', { refreshToken: false });
+      if (account.requiresOpenaiAuth && !account.account) throw Error('Sign in to Codex.');
+    }
     const list = await client.request('model/list', { limit: 100 });
     if (!list.data.some((m) => m.id === model || m.model === model))
       throw Error('GPT-6.3 Astra is unavailable.');

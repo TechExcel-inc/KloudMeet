@@ -1,8 +1,10 @@
 import type { RecordingWriting } from '@prisma/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PATCH } from '@/app/api/recordings/[id]/writing/route';
+import { avatarMoments } from '../avatarMoments';
+import { PATCH, POST } from '@/app/api/recordings/[id]/writing/route';
 import { generateReplayWriting, writingRevision, writingState } from '@/lib/replayWriting.server';
 import { buildReplayWriting } from '@/lib/replayWriting';
+import { openEadPilotAccount } from '@/lib/eadPilotProducts.server';
 
 const { rows, prepare, write } = vi.hoisted(() => ({
   rows: new Map<string, RecordingWriting>(),
@@ -14,6 +16,18 @@ vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(),
   after: (task: () => void) => task(),
 }));
+vi.mock('@/lib/meetingEvidence.server', () => ({
+  withMeetingEvidence: (_r: unknown, _m: number, lines: unknown) => lines,
+  readMeetingScreens: vi.fn(),
+  reuseMeetingScreens: vi.fn(),
+}));
+vi.mock('@/lib/eadPilotProducts.server', async importOriginal => ({
+  ...await importOriginal<typeof import('@/lib/eadPilotProducts.server')>(),
+  openEadPilotAccount: vi.fn(),
+}));
+vi.mock('@/lib/portraitStore.server', () => ({ allowsNarrationVoice: async () => true }));
+vi.mock('@/lib/writingPortrait.server', () => ({ requestedAvatars: async (_m: number, _id: number, a: unknown) => a }));
+vi.mock('@/lib/lipSync.server', () => ({ lipSyncConfigured: () => true, queueLipSync: vi.fn() }));
 vi.mock('@/lib/replaySpokenNames.server', () => ({ loadReplaySpokenNames: async () => (text: string) => text }));
 vi.mock('@/lib/smartPlayNarration.server', () => ({ prepareSmartPlayVoice: prepare }));
 vi.mock('@/lib/meetingSummaryServer', () => ({ callSummaryAI: write }));
@@ -43,11 +57,11 @@ vi.mock('@/lib/db', () => {
     },
   };
   return { prisma: { recordingWriting,
-    recording: { findUnique: async () => ({ id: 1, meetingId: 5, teamMemberId: 2, status: 'READY', shareKey: 'recording' }) },
+    recording: { findFirst: async () => ({ id: 1 }), findUnique: async () => ({ id: 1, meetingId: 5, teamMemberId: 2, status: 'READY', shareKey: 'recording' }) },
     accountOwnerAndAdmin: { findFirst: async ({ where }: { where: { teamMemberId: number; accountId: number } }) =>
       where.teamMemberId === 7 && where.accountId === 9 ? { id: 1 } : null },
-    meeting: { findUnique: async () => ({ createdByMemberId: 3, accountId: 9 }), findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
-    meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 10 }] },
+    meeting: { findUnique: async () => ({ _count: { recordings: 1 }, createdByMemberId: 3, accountId: 9 }), findUniqueOrThrow: async () => ({ title: 'Standup', roomName: 'room' }) },
+    meetingTranscript: { findMany: async () => [{ id: 1, sourceId: 'assemblyai-1-0', speakerName: 'Sam', speakerMemberId: null, content: '需要关机。', offsetSeconds: 400 }] },
     meetingParticipant: { findMany: async () => [] },
     $transaction: (run: (tx: { recordingWriting: typeof recordingWriting; $queryRaw: () => void }) => unknown) =>
     run({ recordingWriting, $queryRaw: vi.fn() }) } };
@@ -70,6 +84,7 @@ function apply() {
 describe('Apply speaker repair to the original AI Write', () => {
   beforeEach(() => {
     rows.clear();
+    vi.mocked(openEadPilotAccount).mockReset().mockResolvedValue(null);
     prepare.mockClear().mockResolvedValue(true);
     const original = buildReplayWriting({ sections: [{ title: '会后与贵妇确认关机事项', text: 'tierenz 让贵妇稍等。' }] }, lines, 'Standup')!;
     const repaired = buildReplayWriting({ sections: [
@@ -85,6 +100,132 @@ describe('Apply speaker repair to the original AI Write', () => {
       ...row, id: repairId, name: 'Repaired', voice: 'cedar',
       content: JSON.parse(JSON.stringify({ ...repaired, sourceId: originalId, sourceRevision: writingRevision(writingState(row)!) })),
     });
+  });
+
+  function prepareImprovement(areas: string[], writingType = 'brief') {
+    const row = rows.get(originalId)!;
+    if (writingType) row.content = { ...(row.content as object), writingType };
+    return POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({
+        id: '22222222-1111-4111-8111-111111111111', sourceId: originalId, improveCurrent: true,
+        name: 'Standup', voice: 'marin', minutes: 'auto', prompt: 'Summarize the meeting.',
+        pilotPrepare: true, exploreProducts: true, areas,
+      }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+  }
+
+  it('prepares avatar narration without a hosted Pilot account or a product lookup', async () => {
+    const areas = ['avatarIntro', 'avatarClosing'];
+    const response = await prepareImprovement(areas);
+    expect(response.status).toBe(200);
+    expect(openEadPilotAccount).not.toHaveBeenCalled();
+    const data = await response.json();
+    expect(data.brief).toMatchObject({ areas, type: 'brief' });
+    expect(data.brief.direction).toContain('Organize by topic');
+    expect(data.brief.direction).not.toContain('one section per verified speaker turn');
+    expect(data.brief.direction).toContain('"avatarIntro"');
+    expect(data.brief.direction).toContain('"avatarClosing"');
+    expect(data.sourceRevision).toBe(writingRevision(writingState(rows.get(originalId)!)!));
+    expect(rows.get(originalId)?.status).toBe('READY');
+    expect(rows.size).toBe(2);
+  });
+
+  it.each(['sign-in required', 'catalog offline'])('keeps Pilot writing with visuals and avatars when %s', async reason => {
+    if (reason === 'catalog offline') vi.mocked(openEadPilotAccount).mockRejectedValueOnce(Error('Offline'));
+    const response = await prepareImprovement(['visuals', 'avatarIntro', 'avatarClosing']);
+    expect(openEadPilotAccount).toHaveBeenCalledOnce();
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.brief.context).toBeUndefined();
+    expect(data.brief.direction).toContain('"avatarClosing"');
+    expect(data.transcript).toContain('需要关机。');
+  });
+
+  it('keeps an explicit product review dependent on authorized product access', async () => {
+    const response = await prepareImprovement(['product', 'avatarIntro']);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: 'PRODUCT_CONTEXT_REQUIRED' });
+  });
+
+  it('retains available product context for illustrated meeting summaries', async () => {
+    const get = vi.fn().mockResolvedValueOnce(Response.json([{ productId: 2, name: 'Standup' }]))
+      .mockResolvedValueOnce(Response.json({ productId: 2, rootNode: { nodeName: 'Agenda' } }));
+    vi.mocked(openEadPilotAccount).mockResolvedValueOnce({ get });
+    const response = await prepareImprovement(['visuals', 'avatarIntro']);
+    expect((await response.json()).brief.context.maps[0].features).toEqual(['Agenda']);
+  });
+
+  it('sends only the requested avatar line for a legacy recording without a writing type', async () => {
+    const response = await prepareImprovement(['avatarClosing'], '');
+    const { brief } = await response.json();
+    expect(brief.direction).toContain('"avatarClosing"');
+    expect(brief.direction).not.toContain('"avatarIntro"');
+  });
+
+  it('rejects an improvement drafted before another edit without touching the current write', async () => {
+    const before = rows.get(originalId);
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: '22222222-1111-4111-8111-111111111111', sourceId: originalId,
+        improveCurrent: true, name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Fix names.',
+        pilotDraft: { sourceRevision: 'stale', sections: [{ title: 'Old', text: 'Outdated.' }] } }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(409);
+    expect(rows.get(originalId)).toEqual(before);
+    expect(rows.size).toBe(2);
+  });
+
+  it('keeps the original available when an in-place rewrite fails', async () => {
+    const row = rows.get(originalId)!;
+    const before = writingState(row)!;
+    row.status = 'GENERATING';
+    await generateReplayWriting({ id: 1, meetingId: 5 }, before, row.startedAt, 7, lines, {
+      auto: false, fromPrompt: true, keepOnFailure: true, pilotDraft: { sections: [] },
+      source: { id: originalId, revision: writingRevision(before), presentation: before.presentation! },
+    });
+    expect(writingState(rows.get(originalId)!)).toEqual(before);
+  });
+
+  it.each([
+    [[], 'PILOT_DRAFT_INVALID'],
+    [[{ title: 'Missing narration' }], 'PILOT_DRAFT_INVALID'],
+    [Array(121).fill({ title: 'News', text: 'Update' }), 'PILOT_DRAFT_TOO_LONG'],
+    [[{ title: 'News', text: 'A'.repeat(300001) }], 'PILOT_DRAFT_TOO_LONG'],
+  ] as const)('rejects unusable Pilot drafts before reserving the write (%#)', async (sections, code) => {
+    rows.delete(repairId);
+    const before = { ...rows.get(originalId)! };
+    const response = await POST(new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.', pilotDraft: { sections } }),
+    }) as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code });
+    expect(rows.get(originalId)).toEqual(before);
+    expect(rows.size).toBe(1);
+  });
+
+  it.each([1, 41])('improves the same write with %i sections, a restore point and two playable avatar moments', async count => {
+    rows.delete(repairId);
+    const before = rows.get(originalId)!.content;
+    const request = new Request('https://example.test/recording', {
+      method: 'POST', body: JSON.stringify({ id: repairId, sourceId: originalId, improveCurrent: true,
+        areas: ['avatarIntro', 'avatarClosing'], avatars: [{ key: 'sam', name: 'Sam', ref: 'avatar' }],
+        name: 'Standup', minutes: 5, voice: 'marin', prompt: 'Summarize the meeting.',
+        pilotDraft: { avatarIntro: '今天讨论关机安排。', avatarClosing: '关机安排已确认。',
+          sections: Array.from({ length: count }, (_, i) => ({ title: '关机' + i, text: '需要关机。', sourceLineIds: [1] })) },
+      }),
+    });
+    const response = await POST(request as Parameters<typeof POST>[0], { params: Promise.resolve({ id: 'recording' }) });
+    expect(await response.json()).toMatchObject({ selectedId: originalId });
+    await vi.waitFor(() => expect(rows.get(originalId)?.status).toBe('READY'));
+    const saved = rows.get(originalId)!;
+    const current = writingState(saved)!;
+    expect(current.sourceId).toBeUndefined();
+    expect(rows.has(repairId)).toBe(false);
+    expect([...rows.values()].find(r => r.status === 'SUPERSEDED')?.content).toMatchObject({ snapshot: { content: before } });
+    expect(avatarMoments(saved.content, current.presentation!.slides)).toMatchObject([
+      { index: 0, use: 'half', beside: true, resolution: '720p', line: '今天讨论关机安排。' },
+      { index: count + 1, use: 'half', key: 'sam', line: '关机安排已确认。' },
+    ]);
   });
 
   it('keeps the source revision and validated corrections on an actual generated copy', async () => {

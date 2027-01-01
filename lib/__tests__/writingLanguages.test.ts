@@ -63,6 +63,17 @@ it('queues the saved portrait without rewriting the script and stops when cleare
   expect(mocks.stop).toHaveBeenCalledWith(5, 'a');
   expect(mocks.generate).not.toHaveBeenCalled();
 });
+it.each([true, false])('saves presenter animation %s in voice settings without rewriting the script', async enabled => {
+  await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en'], 'chosen',
+    undefined, false, undefined, enabled);
+  await Promise.all(mocks.after.mock.calls.map(([task]) => task()));
+  expect(mocks.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ content: expect.objectContaining({ lipSyncOff: !enabled }) }),
+  }));
+  expect(enabled ? mocks.queue : mocks.stop).toHaveBeenCalledWith(5, 'a');
+  expect(enabled ? mocks.stop : mocks.queue).not.toHaveBeenCalled();
+  expect(mocks.generate).not.toHaveBeenCalled();
+});
 it('passes the portrait to newly requested translations', async () => {
   await editLanguages(recording, 1, original, { name: 'Demo', description: '' }, 'marin', ['en','zh'], 'chosen');
   await Promise.all(mocks.after.mock.calls.map(([task]) => task()));

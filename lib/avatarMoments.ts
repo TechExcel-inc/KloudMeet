@@ -18,6 +18,8 @@ export type WritingAvatar = {
   still?: FaceVerdict;
 };
 export type AvatarMoment = {
+  /** Saved with the request. Older clips retain their original server default. */
+  resolution?: '720p';
   /** Smart Video clips cover only the opening of the selected theme. */
   seconds?: number;
   index: number;
@@ -39,6 +41,7 @@ export const MOMENT_LIMIT = 4;
 const LINE_LIMIT = 140;
 
 type Slide = {
+  avatarSegment?: 'intro' | 'closing';
   narration: string;
   speaker?: string | null;
   attribution?: { key: string; name: string } | null;
@@ -135,17 +138,20 @@ function plainMoments(slides: readonly Slide[], avatars: readonly WritingAvatar[
  */
 export function readMoments(value: unknown, slides: readonly Slide[], avatars: readonly WritingAvatar[]): AvatarMoment[] | null {
   if (!Array.isArray(value)) return null;
-  const budget = momentBudget(slides);
+  // Explicitly requested opening and closing clips can both play even on a short write.
+  const budget = Math.max(momentBudget(slides), Math.min(2, slides.filter(s => s.avatarSegment).length));
   const out = new Map<number, AvatarMoment>();
   let full = 0;
   let told = 0;
   for (const raw of value.slice(0, 40)) {
-    const { index, use, line, beside, seconds } = (raw ?? {}) as Record<string, unknown>;
+    const { index, use, line, beside, seconds, resolution } = (raw ?? {}) as Record<string, unknown>;
     const say = readOwnVoice((raw as { say?: unknown } | null)?.say);
     if (say ? out.size - told >= SAY_LIMIT : told >= budget) continue;
     if (!Number.isSafeInteger(index) || out.has(index as number)) continue;
     const slide = slides[index as number];
-    const who = slide && slideAvatar(slide, avatars);
+    const who = slide?.avatarSegment && !say
+      ? avatars.find(a => !a.still && a.key === raw.key && a.name === slide.speaker)
+      : slide && slideAvatar(slide, avatars);
     if (!who || !portraitUses.includes(use as PortraitUse)) continue;
     const place = use === 'full' && ++full > 2 ? 'half' : use as PortraitUse;
     const split = place === 'half' && use === 'half' && beside === true ? { beside: true as const } : {};
@@ -159,6 +165,7 @@ export function readMoments(value: unknown, slides: readonly Slide[], avatars: r
     told++;
     const words = typeof line === 'string' ? line.trim() : '';
     out.set(index as number, { index: index as number, use: place, key: who.key, ...split,
+      ...(resolution === '720p' ? { resolution } : {}),
       ...(typeof seconds === 'number' && Number.isInteger(seconds) && seconds >= 3 && seconds <= LIP_SYNC_SECONDS ? { seconds } : {}),
       ...(words && words.length <= LINE_LIMIT && slide.narration.includes(words) ? { line: words } : {}) });
   }
