@@ -20,7 +20,6 @@ function install() {
   const heading = node('h2');
   const status = node('strong');
   const steps = node('div', '', 'opt-stages');
-  const events = node('ol');
   const note = node('p');
   const badge = node('small');
   const bar = node('div', '', 'sm-heading');
@@ -42,10 +41,10 @@ function install() {
   ipcRenderer.on('simeet:openFailed', (_event, id) => {
     if (current?.id === id) note.textContent = current.zh ? '请返回 SiMeet 打开回放。' : 'Return to SiMeet to open this replay.';
   });
-  panel.append(bar, badge, events, note, card, back);
+
   sessions.append(pin);
   sessions.prepend(resume);
-  chat.append(panel);
+
   resume.hidden = true;
 
   // Use the existing workspace for manual browser tests. Never navigate based
@@ -55,18 +54,36 @@ function install() {
   const board = node('div', '', 'sm-board');
   const player = node('div', '', 'sm-player');
   const observations = node('p', '', 'sm-observation');
-  const feedback = node('details', '', 'sm-feedback');
-  const summary = node('summary');
-  const notes = node('textarea');
-  const copy = node('button');
+  const feedback = node('section', '', 'sm-feedback');
+  const summary = node('strong');
+  const suggest = node('button');
+  const confirmReview = node('button');
   const meter = node('progress');
-  const focus = node('aside', '', 'sm-focus');
-  const record = node('button');
+  const stop = node('button', '', 'sm-stop');
+  const stopInfo = node('p');
+  const keep = node('button');
+  const actions = node('section', '', 'sm-actions');
+  const subject = node('b');
   const test = node('p');
-  const topic = node('b');
-  focus.append(node('small'),topic,test,record);
-  focus.hidden = true;
-  panel.insertBefore(focus, back);
+  const request = node('article', '', 'message user');
+  const reply = node('article', '', 'message assistant');
+  const checks = node('details', '', 'sm-checks');
+  const checkTitle = node('summary');
+  const details = node('div');
+  checks.append(checkTitle, details);
+  const result = node('section', '', 'sm-result');
+  const preview = node('button', '', 'sm-preview');
+  const reviewed = node('p', '', 'sm-reviewed');
+  const scroll = el('conversation-scroll');
+  const input = el('chat-input');
+  let confirmed = false, stopPending = false, stopStep, waiting = false;
+  pin.append(bar, meter, note, actions);
+  actions.append(stopInfo, keep, stop, back);
+  panel.append(request, reply, checks, result, preview, card, reviewed);
+  const contextHint = node('small', '', 'sm-context');
+  el('chat-form').prepend(contextHint);
+  scroll.prepend(panel);
+  feedback.append(summary, suggest, confirmReview);
   const stage = node('div', '', 'sm-stage');
   const scenes = node('div', '', 'sm-scenes');
   const t = (en, zh) => current?.zh ? zh : en;
@@ -79,26 +96,103 @@ function install() {
   });
   tabs.append(...buttons);
   board.append(stage, scenes);
-  feedback.append(summary, notes, copy);
-  notes.rows = 3;
-  notes.oninput = () => { copy.disabled = !notes.value.trim(); copy.textContent = t('Copy for Improve AI Write','复制到改进 AI 文稿'); };
-  copy.onclick = async () => {
-    notes.select();
-    try {
-      await navigator.clipboard.writeText(notes.value);
-      copy.textContent = t('Copied','已复制');
-    } catch {
-      copy.textContent = t('Press ⌘C to copy','按 ⌘C 复制');
-    }
+  pane.prepend(tabs, board, player);
+  pane.append(feedback);
+  const checkProduct = node('button', '', 'sm-check-product');
+  const report = node('div', '', 'sm-report');
+  report.setAttribute('role','status');
+  checks.after(report);
+  tabs.append(checkProduct);
+  checkProduct.onclick = () => {
+    if (!current.recording || mode !== 'product' || !chat.dataset.smChat) return;
+    checkProduct.disabled = true;
+    report.textContent = t('Checking the live recording and writing controls…','正在检查录制内容和文稿操作…');
+    document.dispatchEvent(new Event('simeet-check'));
   };
-  pane?.prepend(tabs, board, player);
-  pane?.append(feedback);
-  panel.insertBefore(meter, card);
+  document.addEventListener('simeet-checked', () => {
+    checkProduct.disabled = false;
+    const rows = JSON.parse(chat.dataset.smResults || '[]');
+    report.replaceChildren(node('b',t('Live product checks','实时产品检查')));
+    if (!rows.length) report.append(node('p',t('No results. Check access to the meeting and try again.','暂无结果。请检查会议访问权限，然后重试。')));
+    for (const row of rows) {
+      const label = row.status === 'passed' ? t('Passed','通过') : row.status === 'failed' ? t('Failed','未通过') : t('Unverified','未验证');
+      report.append(node('p',label + ' · ' + row.label, 'sm-' + row.status));
+    }
+    if (rows.length) report.append(node('button', t('Discuss findings','讨论检查结果')));
+    const discuss = report.querySelector('button');
+    if (discuss) discuss.onclick = () => {
+      if (input.readOnly) return;
+      input.value += (input.value ? '\n' : '') + t('Review these live checks and suggest improvements.','请根据以下实时检查结果提出改进建议。') +
+        '\n' + rows.map(row=>row.status+' · '+row.label).join('\n');
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      input.focus();
+    };
+  });
+  preview.onclick = () => select('play');
+  function review() {
+    const ready = current.phase === 'ready' || current.phase === 'drafted';
+    summary.textContent = confirmed ? t('Reviewed in Pilot X','已在 Pilot X 审阅') : t('Review outcome','审阅结果');
+    confirmReview.textContent = confirmed ? t('✓ Confirmed','✓ 已确认') : t('✓ Confirm','✓ 确认');
+    confirmReview.disabled = !ready || confirmed;
+    confirmReview.title = ready ? t('Mark this result reviewed for this session','在本次会话中标记为已审阅') : t('Available when the result is ready','结果就绪后可确认');
+    suggest.textContent = t('Suggest change','提出改进');
+    suggest.title = t('Draft a message in chat. Apply changes separately in SiMeet.','在对话中起草建议。在 SiMeet 中另行应用修改。');
+    reviewed.textContent = confirmed ? t('You confirmed this result in Pilot X.','你已在 Pilot X 确认此结果。') : '';
+  }
+  confirmReview.onclick = () => { confirmed = true; review(); };
+  suggest.onclick = () => {
+    if (chat.dataset.smChat !== chat.dataset.smRequest || input.readOnly) return;
+    const target = mode === 'story' && subject.textContent ? subject.textContent
+      : mode === 'play' ? t('the replay','回放') : t('the meeting summary','会议总结');
+    const prompt = t('Suggest a revision to ' + target + ' for Improve AI Write. ',
+      '请为“' + target + '”提出可用于改进 AI 文稿的修改建议。');
+    input.value += (input.value ? '\n' : '') + prompt;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.focus();
+    confirmed = false;
+    review();
+  };
+  function stopControls() {
+    const active = chat.hasAttribute('data-turn-active') && chat.dataset.smChat === chat.dataset.smRequest;
+    stop.hidden = !!current.ended && !active;
+    stop.disabled = stopPending;
+    const submitted = current.step >= 2;
+    if (stop.hidden || stopStep !== submitted) stopInfo.hidden = true;
+    stopStep = submitted;
+    keep.hidden = stopInfo.hidden || stopPending;
+    keep.textContent = t('Keep running','继续运行');
+    stop.textContent = stopPending ? t('Stopping…','正在停止…') : stopInfo.hidden
+      ? t('Stop current session','停止当前会话') : t('Stop now','确认停止');
+    stopInfo.textContent = current.ended ? t('Stop this chat turn?','停止本轮对话？')
+      : submitted ? t('Stop this Pilot session? SiMeet will continue work already submitted.','停止本次 Pilot 会话？SiMeet 会继续已提交的任务。')
+      : t('Stop writing and any active chat turn for this meeting?','停止此次撰写和当前会议的对话？');
+  }
+  keep.onclick = () => { stopInfo.hidden = true; stopControls(); };
+  stop.onclick = () => {
+    if (stopInfo.hidden) { stopInfo.hidden = false; stopControls(); return; }
+    if (chat.hasAttribute('data-turn-active') && chat.dataset.smChat === chat.dataset.smRequest) el('chat-stop').click();
+    stopInfo.hidden = true;
+    if (!current.ended) {
+      stopPending = true;
+      ipcRenderer.send('simeet:stop', current.id);
+    }
+    stopControls();
+  };
+  new MutationObserver(() => { if (current) stopControls(); })
+    .observe(chat,{attributes:true,attributeFilter:['data-turn-active']});
+  ipcRenderer.on('simeet:stopFailed', (_event,id) => {
+    if (current?.id !== id) return;
+    stopPending = false;
+    note.textContent = t('Could not stop the session. Try again.','无法停止会话，请重试。');
+    stopControls();
+  });
   function select(name) {
     mode = name;
+    checkProduct.hidden = name !== 'product' || !current.recording;
+    checkProduct.textContent = t('Run checks','运行检查');
     if (pane) pane.dataset.sm = name;
     buttons.forEach((b,i) => b.setAttribute('aria-pressed', String(name === modes[i])));
-    focus.hidden = name !== 'story' || !topic.textContent;
+
     if (name !== 'play') {
       player.replaceChildren();
       frame = null;
@@ -109,12 +203,19 @@ function install() {
       ipcRenderer.send('simeet:preview', current.id);
     }
     if (name === 'product' && !productOpened) {
-      if (!pane?.querySelector('.verification-address')) el('verification-new')?.click();
-      const field = pane?.querySelector('.verification-address input');
-      if (field && !field.value && current.preview?.siMeet) {
-        field.value = 'https://meet.kloud.cn/';
-        field.form.requestSubmit();
-      } else if (field && !field.value) field.focus();
+      const target = 'https://meet.kloud.cn/' + (/^[\w-]{1,128}$/.test(current.recording || '') ? 'recordings/' + current.recording : '');
+      const activeInput = () => pane.querySelector('.verification-body:not([hidden]) .verification-address input');
+      const existing = Array.from(pane.querySelectorAll('.verification-address input')).find(field => field.value === target);
+      if (existing) {
+        el(existing.closest('.verification-body').getAttribute('aria-labelledby'))?.click();
+      } else {
+        if (!activeInput() || activeInput().value) el('verification-new')?.click();
+        const field = activeInput();
+        if (field && !field.value) {
+          field.value = target;
+          field.form.requestSubmit();
+        }
+      }
       productOpened = true;
     }
   }
@@ -145,6 +246,8 @@ function install() {
     const topics = info?.sections || [];
     scenes.replaceChildren();
     if (!topics.length) {
+      result.replaceChildren();
+      chat.dataset.smContext = JSON.stringify({ areas: info.areas });
       stage.replaceChildren(node('small', t('WRITING BRIEF','撰写要求')),
         node('h2', heading.textContent), node('p', badge.textContent));
       const labels = { speakers:t('Speaker review','发言人核对'), terms:t('Transcription','转录校正'), visuals:t('Illustrations','插图'),
@@ -160,22 +263,20 @@ function install() {
     function show(index) {
       scene = index;
       const item = items[index];
-      focus.hidden = mode !== 'story';
-      focus.firstChild.textContent = t('SCENE REVIEW','分镜检查');
-      topic.textContent = item.title;
+      subject.textContent = item.title;
+      chat.dataset.smContext = JSON.stringify({selected: item.title, scenes: items}).slice(0,48000);
       test.textContent = item.references === 0 ? t('No matching transcript citation. Verify the wording against the recording before sharing.', '未匹配到转录引用。分享前请对照录音核实措辞。')
         : item.flow?.length ? t('Compare the proposed steps with the live product. Check for missing steps or incorrect button names.', '请对照实时产品，检查流程是否缺少步骤或按钮名称有误。')
         : item.visual === 'screen' || item.presenter === 'window' ? t('Check that the presenter leaves the important controls and text visible.', '检查数字人是否遮挡了重要控件或文字。')
         : item.visual === 'recording' ? t('Check that the footage matches the speaker and lines up with the narration.', '检查原始视频中的发言人与旁白是否一致。')
         : index === items.length-1 && info.recap ? t('Check that the recap separates confirmed actions from open questions.', '确认总结区分了已经确认的行动和待定的问题。')
         : t('Listen for pacing and verify names and key terms against the meeting.', '请试听语速，核对会议中的人名与关键词。');
-      record.textContent = t('Add review note','添加检查记录');
-      record.onclick = () => {
-        feedback.open = true;
-        notes.value += (notes.value ? '\n' : '') + item.title + ' — ';
-        notes.oninput();
-        notes.focus();
-      };
+      const quote = node('blockquote');
+      quote.append(subject, node('p', item.excerpt));
+      if (item.flow?.length) quote.append(node('small', item.flow.join(' → ')));
+      const jump = node('button', t('View storyboard →','查看分镜 →'));
+      jump.onclick = () => select('story');
+      result.replaceChildren(node('small', t('DRAFT EXCERPT','文稿节选') + '  ·  ' + (index + 1) + ' / ' + items.length),quote,test,jump);
       const label = [visual[item.visual],visual[item.presenter]].filter(Boolean).join('  ·  ');
       stage.replaceChildren(node('small', t('DRAFT','草稿') + '   ' + (index + 1) + ' / ' + items.length + (label ? '    ·    ' + label : '')),
         node('h2',item.title), node('p',item.excerpt));
@@ -196,70 +297,105 @@ function install() {
     show(Math.min(scene,items.length-1));
   }
 
-  function studio(run, fresh, log) {
-    const info = run.preview;
-    const topics = info?.sections;
+  function studio(run, fresh, title, writer) {
+    const info = run.preview || {lines:0, features:0};
+    const topics = info.sections || [];
     buttons[0].textContent = t('Storyboard','分镜');
     buttons[1].textContent = t('Live product','实时产品');
     buttons[2].textContent = t('AI Play','AI 回放');
     buttons[2].disabled = !run.canPreview;
     if (fresh) {
       scene = 0;
-      topic.textContent = '';
-      notes.value = '';
-      notes.oninput();
-      feedback.open = false;
-      productOpened = false;
-      select('story');
+      report.replaceChildren();
+      checkProduct.disabled = false;
+      chat.dataset.smRecording = run.recording || '';
+      delete chat.dataset.smResults;
+      subject.textContent = '';
+      confirmed = stopPending = productOpened = false;
+      stopInfo.hidden = true;
+      checks.open = false;
+      chat.dataset.smRequest = 'writing-' + run.id;
+      chat.dataset.smTitle = badge.textContent;
+      chat.dataset.smPlaceholder = t('Ask ' + writer + ' or suggest a change…','询问 ' + writer + ' 或提出修改…');
+    }
+    contextHint.textContent = topics.length ? t('Draft excerpts included · Apply edits in SiMeet','附带文稿节选 · 在 SiMeet 应用修改')
+      : t('Discuss the brief while the draft is in progress','在撰写过程中讨论文稿要求');
+    const scope = {speakers:t('speaker names','发言人姓名'), terms:t('transcription','转录'), visuals:t('topic illustrations','主题插图'),
+      product:t('product workflows','产品流程'), avatarIntro:t('presenter opening','数字人开场'), avatarClosing:t('closing recap','结尾总结'), other:t('custom edits','其他改进')};
+    const areas = (info.areas||[]).map(k=>scope[k]).filter(Boolean).join(t(', ','、'));
+    request.textContent = [heading.textContent + ' · ' + title, areas].filter(Boolean).join('\n');
+    const missing = topics.filter(s=>!s.references);
+    reply.textContent = topics.length
+      ? t('I grouped the draft into ' + topics.length + ' topics. ' + (missing.length ? 'Review the uncited topics before sharing.' : 'Each topic cites a supplied transcript line.'),
+        '文稿分为 ' + topics.length + ' 个主题。' + (missing.length ? '分享前请核对缺少引用的主题。' : '每个主题都引用了已有转录内容。'))
+      : run.ended ? note.textContent : t('I’ll use the meeting evidence to distinguish decisions from open questions. You can explore the product alongside the draft.',
+        '我会根据会议内容区分已确定的决定和待解决的问题。你可以同时浏览实际产品。');
+    checkTitle.textContent = topics.length ? t('Transcript references','转录引用') : t('Meeting context','会议资料');
+    details.replaceChildren(node('p',t(info.lines + ' transcript lines · ' + info.features + ' product features',
+      info.lines + ' 条转录 · ' + info.features + ' 项产品功能')));
+    if (topics.length) {
+      details.append(node('p',t('Matched line numbers only. Review the wording against the meeting.', '仅核对了引用行号，仍需根据会议核实内容。')));
+      topics.forEach((s,i) => {
+        const b = node('button', (s.references ? '✓ ' : '? ') + s.title);
+        b.onclick = () => { select('story'); scenes.children[i + Number(!!info.intro)]?.click(); };
+        details.append(b);
+      });
     }
     if (fresh || run.phase === 'writing' || run.phase === 'returning' || !stage.children.length) storyboard(info);
-    summary.textContent = t('Review notes','改进建议');
-    notes.placeholder = t('What should change in the next revision? Copy your notes into Other improvements.','记录改进建议，复制到“其他改进”中。');
-    notes.setAttribute('aria-label',summary.textContent);
-    if (run.phase === 'writing' && info?.areas.includes('visuals')) {
-      log.push(t('Requested shared screens for visual evidence and diagrams for workflows. The storyboard will appear when the draft arrives.', '已请求使用共享画面展示依据，使用流程图说明操作。草稿完成后将显示分镜。'));
-    }
-    if (info?.lines) log.splice(1,0,t('Prepared ' + info.lines + ' transcript lines for source checks.', '已准备 ' + info.lines + ' 条转录内容用于核对。'));
-    if (info?.features) log.splice(2,0,t('Included ' + info.features + ' product features for terminology and workflow context.',
-      '已提供 ' + info.features + ' 项产品功能作为术语和流程参考。'));
-    if (topics?.length) {
-      const missing = topics.filter(s=>!s.references).length;
-      const visuals = topics.filter(s=>s.visual || s.flow.length).length;
-      const pos = log.findIndex(v => v.startsWith(t('Checked','已检查')));
-      log.splice(pos < 0 ? log.length : pos, 1,
-        t('Drafted ' + topics.length + ' topics. ' + (missing ? missing + ' need a source check in the storyboard.' : 'Every topic cites a supplied transcript line.'),
-          '已撰写 ' + topics.length + ' 个主题。' + (missing ? missing + ' 个需在分镜中核对来源。' : '每个主题都引用了已有转录内容。')),
-        ...(visuals ? [t('Proposed visuals for ' + visuals + ' topics. Review the scene order on the right.', '已为 ' + visuals + ' 个主题建议了画面。请在右侧检查顺序。')] : []));
-    }
     const progress = run.progress;
     meter.hidden = run.phase !== 'rendering' || !progress?.total;
     if (!meter.hidden) {
       meter.max = progress.total;
       meter.value = progress.done;
-      meter.setAttribute('aria-label',t('Presenter scenes saved','已保存的数字人场景'));
-      const left = progress.total - progress.done;
-      note.textContent = t(progress.done + ' presenter ' + (progress.done === 1 ? 'scene saved' : 'scenes saved') + ' · ' + left + ' remaining. ' +
-        'HD video can take several minutes. You can preview the narration now.', '已保存 ' + progress.done + ' 个数字人场景，还剩 ' + left + ' 个。高清视频可能需要数分钟，可先预览旁白。');
+      meter.setAttribute('aria-label',t('Presenter video progress','数字人视频进度'));
+      note.textContent = t('Preparing presenter video · ' + Math.round(progress.done/progress.total*100) + '%',
+        '正在制作数字人视频 · ' + Math.round(progress.done/progress.total*100) + '%');
     }
+    preview.hidden = !run.canPreview;
+    preview.textContent = run.phase === 'ready' ? t('▶  Play replay','▶  播放回放') : t('▶  Preview narration','▶  试听旁白');
     if (run.ended && !run.canPreview && mode === 'play') select('story');
     if (run.phase === 'ready' && mode === 'play') {
       observations.textContent = t('Replay ready. Reopen AI Play to refresh the final video.','回放已就绪。重新打开 AI 回放以刷新最终视频。');
     }
+    review();
+    stopControls();
   }
 
   function open() {
+    if (!current || document.body.hasAttribute('data-simeet-wizard')) return;
     lastView = document.body.dataset.view;
+    document.dispatchEvent(new Event('simeet-chat-open'));
+    if (chat.dataset.smChat !== chat.dataset.smRequest) {
+      waiting = true;
+      resume.hidden = false;
+      resume.title = t('Finish the active turn to open the meeting chat.','结束当前对话后打开会议。');
+      return;
+    }
+    waiting = false;
+    checkProduct.disabled = false;
     document.body.setAttribute('data-simeet-wizard', '');
     agent.click();
+    select(productOpened ? mode : 'product');
     resume.hidden = true;
+    scroll.scrollTop = 0;
+    stopControls();
   }
-  function minimize() {
-    if (mode === 'play') select('story');
+  function hide() {
+    if (mode === 'play') select('product');
+    stopInfo.hidden = true;
     document.body.removeAttribute('data-simeet-wizard');
     resume.hidden = false;
+    waiting = false;
   }
+  function minimize() {
+    if (chat.dataset.smChat) document.dispatchEvent(new Event('simeet-chat-close'));
+    else hide();
+  }
+  document.addEventListener('simeet-chat-ready', () => { if (waiting) open(); });
+  document.addEventListener('simeet-chat-closed', hide);
   back.onclick = () => {
     minimize();
+    if (chat.dataset.smChat) return;
     if (lastView === 'pilot') el('view-pilot')?.click();
     if (lastView === 'p1') el('p1-switch')?.click();
   };
@@ -271,7 +407,9 @@ function install() {
 
   ipcRenderer.on('simeet:writing', (_event, run) => {
     const fresh = current?.id !== run.id;
+    if (fresh && current) minimize();
     current = run;
+    if (run.ended) { stopPending = false; stopInfo.hidden = true; }
     const t = (en, zh) => run.zh ? zh : en;
     const title = {
       summary: t('Meeting summary','会议总结'), recap: t('Meeting recap','会议回顾'),
@@ -290,7 +428,7 @@ function install() {
     action.textContent = t('Open AI Play in SiMeet ↗','在 SiMeet 中打开 AI 回放 ↗');
     const outcome = { drafted: t('Draft sent','文稿已发送'), failed: t('Writing failed','撰写失败'),
       ready: t('Ready to play','回放已就绪'), incomplete: t('Presenter video incomplete','数字人视频未完成'),
-      unconfirmed: t('Check SiMeet','请查看 SiMeet'), cancelled: t('Cancelled','已取消') }[run.phase];
+      unconfirmed: t('Check SiMeet','请查看 SiMeet'), cancelled: t('Stopped','已停止') }[run.phase];
     heading.textContent = run.improve ? t('Improve AI Write','改进 AI 文稿') : t('New AI Write','新建 AI 文稿');
     status.textContent = outcome || t('Running','运行中');
     resume.textContent = heading.textContent + ' · ' + status.textContent;
@@ -304,13 +442,6 @@ function install() {
       if (active) row.setAttribute('aria-current', 'step');
       return row;
     }));
-    const log = [t('Received the writing request from SiMeet.','已收到 SiMeet 的撰写请求。')];
-    if (run.step >= 1) log.push(writer + (run.improve ? t(' started revising the draft.',' 已开始改进文稿。') : t(' started writing.',' 已开始撰写。')));
-    if (run.step >= 2) log.push(t('Checked the draft for written sections.','已检查文稿章节。'));
-    if (finished || run.step >= 3) log.push(t('Sent the draft to SiMeet.','已将文稿发回 SiMeet。'));
-    if (run.step >= 4 || ready) log.push(t('SiMeet prepared the narration.','SiMeet 已准备好旁白。'));
-    if (ready && run.step >= 4) log.push(t('Presenter video is ready.','数字人视频已就绪。'));
-
     const parts = [run.intro && t('avatar introduction','数字人开场'), run.recap && t('avatar recap','数字人总结')].filter(Boolean);
     note.textContent = {
       preparing: t('Preparing the meeting context…','正在准备会议资料…'),
@@ -323,11 +454,9 @@ function install() {
       incomplete: t('Open Improve AI Write in SiMeet to check the presenters.','请在 SiMeet 的改进 AI 文稿中检查数字人。'),
       unconfirmed: t('Could not confirm playback. Check the meeting in SiMeet.','无法确认回放状态，请在 SiMeet 中查看会议。'),
       failed: t('Could not finish this revision. Check the meeting in SiMeet.','未能完成本次修改，请在 SiMeet 中查看会议。'),
-      cancelled: t('The request was cancelled in SiMeet.','请求已在 SiMeet 中取消。'),
+      cancelled: run.step >= 2 ? t('Pilot stopped. Submitted work continues in SiMeet.','Pilot 已停止。已提交的工作在 SiMeet 中继续。') : t('Writing stopped.','撰写已停止。'),
     }[run.phase];
-    studio(run, fresh, log);
-    events.replaceChildren(...log.map(line => node('li', line)));
-    if (fresh) panel.scrollTop = 0;
+    studio(run, fresh, title, writer);
     back.textContent = run.ended ? t('Back to workspace','返回工作区') : t('Run in background','在后台运行');
     clearInterval(timer);
     function tick() {

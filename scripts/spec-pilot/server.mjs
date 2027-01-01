@@ -17,6 +17,14 @@ const production = 'https://meet.kloud.cn';
 const origins = new Set([production, 'http://localhost:3201', 'http://127.0.0.1:3201']);
 const jobs = new Map();
 let timingBusy = false;
+let writer;
+if (desktop) process.on('message', message => {
+  if (message?.type !== 'stopWriting' || !message.id) return;
+  if (writer?.id === message.id) {
+    writer.stopped = true;
+    writer.abort.abort();
+  } else replays.stop(message.id);
+});
 const key = () => randomBytes(24).toString('hex');
 let pair = key();
 const ttl = 30 * 60 * 1000;
@@ -283,6 +291,10 @@ const server = createServer(async (req, res) => {
       timingBusy = true;
       const job = desktop && writingJob(b);
       const id = job && key();
+      if (job) {
+        writer = { id, abort };
+        if (origin === production && typeof b.recording === 'string' && /^[\w-]{1,128}$/.test(b.recording)) job.recording = b.recording;
+      }
       const track = job && b.followReplay === true;
       const report = (phase, playback, progress, preview) => {
         if (job && process.connected) process.send({ type: 'writing', ...job, id, phase, playback, progress, preview }, () => {});
@@ -331,10 +343,15 @@ const server = createServer(async (req, res) => {
         return res.end(JSON.stringify(b.action === 'summaryTiming'
           ? { ...result, localProducts: catalog.filter(p => p.id < 0) } : result));
       } catch (error) {
+        if (writer?.stopped) {
+          report('cancelled');
+          return res.end(JSON.stringify({ stopped: true }));
+        }
         report(res.destroyed ? 'cancelled' : 'failed');
         throw error;
       } finally {
         clearTimeout(timeout);
+        writer = undefined;
         timingBusy = false;
       }
     }

@@ -180,3 +180,16 @@ it('keeps desktop run IDs outside of the draft and sends the receipt after save'
     action:'watchReplay',receipt:'receipt',path:'/recordings/key?write=legacy-5',id:replayRun,
   });
 });
+
+it('routes Live product to the current recording and treats a desktop stop as cancellation', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'grant' });
+  const local = vi.fn().mockResolvedValueOnce(Response.json({ connected: true }))
+    .mockResolvedValueOnce(Response.json({ stopped: true }));
+  vi.stubGlobal('fetch', local);
+  vi.mocked(authFetch).mockResolvedValueOnce(Response.json({ ...input, brief: { type: 'recap' } }));
+  const receive = vi.fn();
+  await expect(composeWithPilot('/api/recordings/abc-12/writing', {}, 'pilot',
+    new AbortController().signal, vi.fn(), undefined, undefined, receive)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(JSON.parse(local.mock.calls[1][1].body)).toMatchObject({ action: 'compose', recording: 'abc-12' });
+  expect(receive).not.toHaveBeenCalled();
+});

@@ -704,7 +704,7 @@ export function ReplayWritingPanel({
       return { ...settings, pilotDraft, pilotRoute: assistant };
     } catch (error) {
       if (error instanceof PilotApprovalError) setApprovalIssue(error.reason);
-      else if (!controller.signal.aborted && !(error instanceof WritingRequestError)) setPilotFailed(true);
+      else if (!controller.signal.aborted && !(error instanceof WritingRequestError) && !(error instanceof Error && error.name === 'AbortError')) setPilotFailed(true);
       throw error;
     } finally { setApprovalUrl(''); setPilotPhase(undefined); }
   }

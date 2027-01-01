@@ -43,3 +43,15 @@ test('only the live desktop child can report writing activity', () => {
   assert.deepEqual(activity.update.mock.calls, [[msg]]);
   assert.equal(activity.clear.mock.calls.length, 1);
 });
+
+test('sends Stop to the live writing child and never terminates the companion', () => {
+  const child = Object.assign(new EventEmitter(), { connected: true, send: vi.fn(), disconnect: vi.fn() });
+  const activity = { onStop: vi.fn(), clear: vi.fn() };
+  const close = supervise('/pilot-app', () => child, activity);
+  const stop = activity.onStop.mock.calls[0][0];
+  assert.equal(stop('my-run'), true);
+  assert.deepEqual(child.send.mock.calls[0][0], { type: 'stopWriting', id: 'my-run' });
+  assert.equal(child.disconnect.mock.calls.length, 0);
+  close();
+  assert.equal(stop('my-run'), false);
+});

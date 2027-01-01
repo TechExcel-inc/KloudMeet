@@ -18,6 +18,14 @@ function writingActivity({ app, session, ipcMain, shell }, ports) {
         sender !== windows.get(run.host) || senderFrame !== sender.mainFrame) return;
     sender.send('simeet:frame', id, playbackUrl + '&view=playback');
   });
+  let stop;
+  function stopFailed(id) {
+    if (run?.id === id && !run.ended) windows.get(run.host)?.send('simeet:stopFailed', id);
+  }
+  ipcMain.on('simeet:stop', ({ sender, senderFrame }, id) => {
+    if (!run || id !== run.id || run.ended || sender !== windows.get(run.host) || senderFrame !== sender.mainFrame) return;
+    if (!stop?.(id)) stopFailed(id);
+  });
   function publish() {
     const web = windows.get(run.host);
     if (web && !web.isDestroyed()) web.send('simeet:writing', run);
@@ -37,13 +45,13 @@ function writingActivity({ app, session, ipcMain, shell }, ports) {
     if (run?.host === host) publish();
   });
 
-  function update({ host, phase, id, kind, improve, intro, recap, playback, preview, progress }) {
+  function update({ host, phase, id, kind, improve, intro, recap, playback, preview, progress, recording }) {
     if (!['codex', 'claude'].includes(host) || !id) return;
     if (phase === 'preparing') {
       if (run?.id === id || !['summary','coding','testing','combined','recap','write'].includes(kind)) return;
       playbackUrl = undefined;
       run = { host, id, kind, improve: !!improve, intro: !!intro, recap: !!recap,
-        phase, preview, step: 0, started: Date.now(), zh: app.getLocale().startsWith('zh') };
+        phase, preview, recording, step: 0, started: Date.now(), zh: app.getLocale().startsWith('zh') };
       app.emit('open-url', { preventDefault() {} }, 'pilotx://open/' + host);
       if (process.platform === 'darwin') app.focus({ steal: true });
     } else {
@@ -76,6 +84,6 @@ function writingActivity({ app, session, ipcMain, shell }, ports) {
   function clear() {
     if (run && !run.ended) update({ ...run, phase: 'failed' });
   }
-  return { update, clear };
+  return { update, clear, onStop(handler) { stop = handler; }, stopFailed };
 }
 module.exports = { writingActivity };

@@ -44,15 +44,20 @@ export function replayTracker(request = fetch) {
       report('unconfirmed');
     }, 120000);
     timer.unref();
-    pending.set(id, { origin, token, report, timer });
+    pending.set(id, { origin, token, report, timer, controller: new AbortController() });
     report('saving');
   }
   function attach({ id, path, receipt }, origin, token) {
     const job = pending.get(id);
-    if (!job || job.origin !== origin || job.token !== token) throw Error('Unknown Pilot replay');
-    const { timer, report } = job;
-    clearTimeout(timer);
-    pending.delete(id);
+    if (!job || job.attached || job.origin !== origin || job.token !== token) throw Error('Unknown Pilot replay');
+    clearTimeout(job.timer);
+    job.attached = true;
+    const { signal } = job.controller;
+    function report(phase, ...args) {
+      if (signal.aborted) return;
+      if (phase !== 'rendering') pending.delete(id);
+      job.report(phase, ...args);
+    }
     if (!path) return report('failed');
     if (typeof path !== 'string' || !/^\/recordings\/[\w-]{1,128}\?write=(?:legacy-(?:3|5|10|20)|[a-f0-9-]{36})$/i.test(path)
       || typeof receipt !== 'string' || receipt.length > 1000) return report('unconfirmed');
@@ -63,7 +68,7 @@ export function replayTracker(request = fetch) {
       try {
         const response = await request(origin + '/api/account/ead-pilot/replay', {
           method: 'POST', redirect: 'error', headers: { Authorization: 'Bearer ' + receipt },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
         });
         if ([401,403,404].includes(response.status)) return report('unconfirmed');
         if (response.ok) {
@@ -75,11 +80,20 @@ export function replayTracker(request = fetch) {
           if (phase !== 'idle') idle = 0;
         }
       } catch { /* Retry a transient connection failure without re-submitting the write. */ }
-      setTimeout(check, 6000).unref();
+      if (!signal.aborted) { job.timer = setTimeout(check, 6000); job.timer.unref(); }
     }
     void check();
   }
-  return { begin, attach };
+  // The receipt only authorizes status reads. Leave already submitted SiMeet work intact.
+  function stop(id) {
+    const job = pending.get(id);
+    if (!job) return;
+    pending.delete(id);
+    clearTimeout(job.timer);
+    job.controller.abort();
+    job.report('cancelled');
+  }
+  return { begin, attach, stop };
 }
 
 // Only pass bounded display text from the generated draft to the local wizard.

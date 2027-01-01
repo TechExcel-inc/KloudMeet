@@ -171,3 +171,43 @@ it('keeps reporting scene progress and gates the embedded preview on the matchin
   expect(web.send).toHaveBeenLastCalledWith('simeet:frame','a',playback+'&view=playback');
   expect(shell.openExternal).not.toHaveBeenCalled();
 });
+
+it('accepts Stop only from the owning main frame for the running job', async () => {
+  const { web, ready, send, activity, ipcMain } = fixture();
+  const stop = vi.fn(() => true);
+  activity.onStop(stop);
+  await ready();
+  send('preparing');
+  const click = (id, senderFrame = web.mainFrame) => ipcMain.emit('simeet:stop', { sender: web, senderFrame }, id);
+  click('old');
+  click('a', {});
+  expect(stop).not.toHaveBeenCalled();
+  click('a');
+  expect(stop).toHaveBeenCalledWith('a');
+  send('cancelled');
+  click('a');
+  expect(stop).toHaveBeenCalledTimes(1);
+});
+
+it('stops only the selected replay poll and ignores a late completion', async () => {
+  vi.useFakeTimers();
+  try {
+    const report = vi.fn();
+    let finish;
+    const request = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const tracker = replayTracker(request);
+    const origin = 'https://meet.kloud.cn';
+    const path = '/recordings/key?write=legacy-5';
+    tracker.begin('a', origin, 'grant', report);
+    tracker.begin('b', origin, 'grant', vi.fn());
+    tracker.attach({ id: 'a', path, receipt: 'test' }, origin, 'grant');
+    tracker.stop('b');
+    expect(request.mock.calls[0][1].signal.aborted).toBe(false);
+    tracker.stop('a');
+    expect(request.mock.calls[0][1].signal.aborted).toBe(true);
+    finish(Response.json({phase: 'ready'}));
+    await vi.advanceTimersByTimeAsync(130000);
+    expect(report.mock.calls).toEqual([['saving'], ['cancelled']]);
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});

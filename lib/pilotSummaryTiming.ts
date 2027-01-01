@@ -138,11 +138,13 @@ export async function composeWithPilot(endpoint: string, settings: object, route
   const send = await authorizedPilot(pilotAccount, signal, showApproval);
   signal.throwIfAborted();
   onWriting?.();
-  const result = await send('compose', { route, transcript, ...(onReplay ? { followReplay: true } : {}), brief: localProduct ? { ...brief, product: localProduct } : brief })
+  const recording = /^\/api\/recordings\/([\w-]{1,128})\/writing$/.exec(endpoint)?.[1];
+  const result = await send('compose', { route, transcript, ...(onReplay ? { followReplay: true, recording } : {}), brief: localProduct ? { ...brief, product: localProduct } : brief })
     .catch(error => {
       if (error?.name === 'TimeoutError') throw new WritingRequestError('writerTimeout');
       throw error;
     });
+  if (result?.stopped === true) throw new DOMException('Stopped in Pilot X', 'AbortError');
   // Older companions return only the draft. The run id belongs to the bridge, never to model output.
   const tracked = onReplay && /^[a-f0-9]{48}$/.test(result?.replayRun) && result?.draft;
   if (tracked) onReplay((receipt, path) => {
