@@ -262,6 +262,11 @@
                 max-width: var(--screenshare-aside-tile) !important;
                 height: var(--screenshare-aside-tile) !important;
               }
+              /* Under an open bottom sheet (More, views...), not on top of its rows */
+              body:has([data-km-action-sheet='open']) .kloud-mobile-meeting .webcam-collapse-toggle {
+                z-index: 1002 !important;
+                transition: none !important; /* at once: the button's own transition covers z-index too */
+              }
               @media (orientation: portrait) {
                 /* Above the toolbar, as the gallery is */
                 .kloud-mobile-meeting .main-meeting-area.kloud-mobile-share-view {
